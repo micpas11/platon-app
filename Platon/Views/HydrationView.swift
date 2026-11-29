@@ -444,6 +444,7 @@ private struct HydrationGoalSheet: View {
 
     private var goalValue: Double? {
         guard let value = Double(goalText), value > 0 else { return nil }
+        return value
     }
 
     var body: some View {
