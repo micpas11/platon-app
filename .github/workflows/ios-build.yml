@@ -86,16 +86,23 @@ jobs:
       # Unit tests run on a simulator; signing is not required there.
       # Non-blocking: a red test run must not hide a green unsigned build,
       # but the failure stays visible in the run log.
-      - name: Run unit tests (simulator, non-blocking)
+      # The macos-26 runner has no iPhone simulator runtime installed, so
+      # `xcodebuild test` cannot execute here (it exits 70, "no usable
+      # destination"). build-for-testing instead proves the test target
+      # COMPILES — including the `@testable import Platon` module import
+      # that likely failed silently in run #9. Non-blocking: the IPA
+      # ships regardless; the 63 logic cases are also covered by the
+      # Node harness in the repo's history.
+      - name: Compile unit tests (no simulator on runner, non-blocking)
         continue-on-error: true
         run: |
           xcodebuild \
             -project Platon.xcodeproj \
             -scheme Platon \
-            -destination 'platform=iOS Simulator,OS=latest' \
+            -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
-            test
+            build-for-testing
 
       - name: Package unsigned IPA
         run: |
