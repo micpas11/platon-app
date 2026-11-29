@@ -40,13 +40,13 @@ targets:
       - path: Platon/Resources/thumbnailMap.json
       - path: Platon/Resources/Legal
       - path: Platon/Resources/Thumbnails
+    # XcodeGen requires info.path even when the plist contents are fixed:
+    # an `info:` block with only `properties:` fails decoding with
+    # `Decoding failed at "path": Nothing found`. The plist lives at
+    # Platon/Info.plist; build-setting INFOPLIST_KEY_* entries below still
+    # apply on top of it.
     info:
-      properties:
-        CFBundleDisplayName: Platón
-        CFBundleName: Platón
-        UILaunchScreen: {}
-        ITSAppUsesNonExemptEncryption: false
-        UIUserInterfaceStyle: Automatic
+      path: Platon/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.platon.app
