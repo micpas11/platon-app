@@ -48,6 +48,19 @@ struct ProgramSetupWizardView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
 
+    /// Explicit init with the finish handler LAST, so every call
+    /// site can use trailing-closure form no matter which flags it
+    /// passes. The memberwise init required `onFinished` first,
+    /// which made `ProgramSetupWizardView(isPushed: true) { _ in }`
+    /// resolve the closure to the wrong parameter (CI: "incorrect
+    /// argument labels"). The @Query/@Environment/@State wrappers
+    /// keep the initial values from their declarations.
+    init(isFirstRun: Bool = false, isPushed: Bool = false, onFinished: @escaping (TrainingProgram) -> Void) {
+        self.isFirstRun = isFirstRun
+        self.isPushed = isPushed
+        self.onFinished = onFinished
+    }
+
     private enum Step: Int, CaseIterable {
         case trainingDays, prioritize, emphasis, workoutType, split, gym, injuries, summary
     }

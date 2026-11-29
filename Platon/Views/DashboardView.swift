@@ -149,6 +149,72 @@ struct DashboardView: View {
         showFirstRunWizard = true
     }
 
+    // Patch 27: the DEXA countdown tile lives in its own
+    // @ViewBuilder so the compiler type-checks Dashboard's body
+    // in pieces — one giant body expression timed out the
+    // type-checker (CI: "unable to type-check in reasonable
+    // time"). Wording, gating, and tap targets are unchanged.
+    @ViewBuilder
+    private var dexaCountdownTile: some View {
+        if profile?.dexaEnabled == true, let dexaDate = profile?.dexaDate {
+            // A past DEXA date never renders a negative countdown:
+            // overdue wording with a tap target to Settings, where
+            // the DEXA date is set. daysUntil itself returns
+            // negatives by design (DEXALogic) and is not changed
+            // here. Gating is unchanged: tile only when enabled
+            // and a date exists.
+            let days = daysUntil(from: Date(), to: dexaDate)
+            if days < 0 {
+                dexaOverdueTile
+            } else {
+                dexaUpcomingTile(days: days)
+            }
+        }
+    }
+
+    private var dexaOverdueTile: some View {
+        NavigationLink(destination: SettingsView()) {
+            PlatonCard {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("DEXA date passed")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                    Text("Set a new date in Settings")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("DEXA date passed — set a new date in Settings")
+    }
+
+    private func dexaUpcomingTile(days: Int) -> some View {
+        // The non-overdue tile is tappable too (into Settings,
+        // where the date is set), matching the overdue branch.
+        // "0 days" reads as "Today".
+        NavigationLink(destination: SettingsView()) {
+            PlatonCard {
+                VStack(alignment: .leading, spacing: 2) {
+                    if days == 0 {
+                        Text("Today")
+                            .font(.system(size: PlatonType.hero, weight: .bold))
+                        Text("Dexa is today")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("\(days)")
+                            .font(.system(size: PlatonType.hero, weight: .bold))
+                        Text(days == 1 ? "day to next Dexa" : "days to next Dexa")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(days == 0 ? "Dexa is today — open Settings" : "\(days) days to next Dexa — open Settings")
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -198,58 +264,7 @@ struct DashboardView: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        if profile?.dexaEnabled == true, let dexaDate = profile?.dexaDate {
-                            // A past DEXA date never renders a
-                            // negative countdown: overdue wording
-                            // with a tap target to Settings, where
-                            // the DEXA date is set. daysUntil itself
-                            // returns negatives by design (DEXALogic)
-                            // and is not changed here. Gating is
-                            // unchanged: tile only when enabled and
-                            // a date exists.
-                            let days = daysUntil(from: Date(), to: dexaDate)
-                            if days < 0 {
-                                NavigationLink(destination: SettingsView()) {
-                                    PlatonCard {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text("DEXA date passed")
-                                                .font(.system(size: PlatonType.body, weight: .semibold))
-                                            Text("Set a new date in Settings")
-                                                .font(.system(size: PlatonType.sub))
-                                                .foregroundStyle(.secondary)
-                                        }
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("DEXA date passed — set a new date in Settings")
-                            } else {
-                                // The non-overdue tile is tappable
-                                // too (into Settings, where the date
-                                // is set), matching the overdue
-                                // branch. "0 days" reads as "Today".
-                                NavigationLink(destination: SettingsView()) {
-                                    PlatonCard {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            if days == 0 {
-                                                Text("Today")
-                                                    .font(.system(size: PlatonType.hero, weight: .bold))
-                                                Text("Dexa is today")
-                                                    .font(.system(size: PlatonType.sub))
-                                                    .foregroundStyle(.secondary)
-                                            } else {
-                                                Text("\(days)")
-                                                    .font(.system(size: PlatonType.hero, weight: .bold))
-                                                Text(days == 1 ? "day to next Dexa" : "days to next Dexa")
-                                                    .font(.system(size: PlatonType.sub))
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                        }
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(days == 0 ? "Dexa is today — open Settings" : "\(days) days to next Dexa — open Settings")
-                            }
-                        }
+                        dexaCountdownTile
                     }
 
                     // Cycle phase pill: gated, see CyclePhasePill.
