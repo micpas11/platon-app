@@ -32,7 +32,9 @@ struct OptimizationRow: Identifiable {
 
 /// Shown on every 4th completion of a workout. Nothing changes
 /// without confirmation: each suggestion needs Confirm, or
-/// "Keep as is" leaves the exercise untouched. Confirmed changes
+/// "Keep as is" leaves the exercise untouched. Pushed page
+/// (PATCH24-MENU): no own NavigationStack — the caller presents
+/// this inside its flow's single NavigationStack. Confirmed changes
 /// apply to the saved program, so the next session of the workout
 /// carries them; with no saved program, Confirm only records the
 /// decision and the sheet says so (see `hasSavedProgram`).
@@ -50,69 +52,69 @@ struct QuickOptimizationsView: View {
     @State private var decided: Set<UUID> = []
 
     var body: some View {
-        PlatonSheet {
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        if let summary {
-                            Text(summary)
-                                .font(.system(size: PlatonType.body, weight: .semibold))
-                        }
-                        Text("Suggestions for \(workoutName). Nothing changes unless you confirm it.")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
-                        if !hasSavedProgram {
-                            Text("No program is saved, so confirming a suggestion changes nothing — it only records your decision.")
-                                .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(.secondary)
-                        }
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                if let summary {
+                    Text(summary)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                }
+                Text("Suggestions for \(workoutName). Nothing changes unless you confirm it.")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
+                if !hasSavedProgram {
+                    Text("No program is saved, so confirming a suggestion changes nothing — it only records your decision.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                }
 
-                    if rows.isEmpty {
-                        PlatonEmptyState(message: "No optimizations to suggest right now.", systemImage: "checkmark.circle")
-                    } else {
-                        ForEach(rows) { row in
-                            PlatonCard {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text(row.exerciseName)
-                                        .font(.system(size: PlatonType.title3, weight: .semibold))
-                                    Text(row.suggestion)
-                                        .font(.system(size: PlatonType.body))
-                                    if decided.contains(row.id) {
-                                        Text("Decision recorded.")
-                                            .font(.system(size: PlatonType.sub))
-                                            .foregroundStyle(.secondary)
-                                    } else if row.showsDecisionButtons {
-                                        HStack(spacing: PlatonLayout.gap) {
-                                            Button("Confirm") {
-                                                onDecision(row, true)
-                                                decided.insert(row.id)
-                                            }
-                                            .buttonStyle(PlatonButtonStyle(isPrimary: true))
-                                            Button("Keep as is") {
-                                                onDecision(row, false)
-                                                decided.insert(row.id)
-                                            }
-                                            .buttonStyle(PlatonButtonStyle(isPrimary: false))
-                                        }
+            if rows.isEmpty {
+                PlatonEmptyState(message: "No optimizations to suggest right now.", systemImage: "checkmark.circle")
+            } else {
+                ForEach(rows) { row in
+                    PlatonCard {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(row.exerciseName)
+                                .font(.system(size: PlatonType.title3, weight: .semibold))
+                            Text(row.suggestion)
+                                .font(.system(size: PlatonType.body))
+                            if decided.contains(row.id) {
+                                Text("Decision recorded.")
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(.secondary)
+                            } else if row.showsDecisionButtons {
+                                HStack(spacing: PlatonLayout.gap) {
+                                    // PATCH24-MENU: one button hierarchy — the
+                                    // shared primary/secondary styles (same
+                                    // rendering as the direct ButtonStyle
+                                    // calls before; one call pattern only).
+                                    Button("Confirm") {
+                                        onDecision(row, true)
+                                        decided.insert(row.id)
                                     }
+                                    .platonPrimary()
+                                    Button("Keep as is") {
+                                        onDecision(row, false)
+                                        decided.insert(row.id)
+                                    }
+                                    .platonSecondary()
                                 }
                             }
                         }
                     }
+                }
+            }
 
-                }
-                .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.bottomClearance)
-                }
-                .navigationTitle("Quick optimizations")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
-                    }
-                }
+        }
+        .padding(PlatonLayout.margin)
+        .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        .navigationTitle("Quick optimizations")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
             }
         }
     }

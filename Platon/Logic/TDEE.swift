@@ -80,6 +80,38 @@ public func activityFactor(_ level: ActivityLevel) -> Double {
     }
 }
 
+/// Picker-only TDEE: Mifflin-St Jeor BMR x the activity-level picker,
+/// with NO measured activity blended in.
+///
+/// This is the explicit entry point for the profile-setup
+/// recommendation (and any other caller that must show the
+/// picker-only number the setup UI labels as picker-only). It exists
+/// so that picker-only callers never have to rely on
+/// `PlatonTargets.tdee(profile:)` happening to receive no measured
+/// data: that shared helper always runs the measured-activity /
+/// blend path, and returns the picker value only when the measured
+/// input it was given yields no measured value (e.g. the empty
+/// dictionaries the setup call passes today). Composing
+/// `bmrMifflin` + `activityFactor` directly here makes the
+/// picker-only result independent of any measured data by
+/// construction. No behaviour of any existing caller changes: this
+/// is the same arithmetic `blendedTDEE(..., measured: nil)` performs.
+/// (Patch 24 audit: the setup call as written was already
+/// picker-only in effect, via empty measured inputs; this helper
+/// only makes that guarantee explicit and testable. Wiring the
+/// setup view / `PlatonTargets` recommendation helpers to it is a
+/// separate, view-layer change — see the Patch 24 report.)
+public func pickerOnlyTDEE(
+    sex: Sex,
+    ageYears: Int,
+    heightInches: Double,
+    weightLbs: Double,
+    activityLevel: ActivityLevel
+) -> Double {
+    bmrMifflin(sex: sex, ageYears: ageYears, heightInches: heightInches, weightLbs: weightLbs)
+        * activityFactor(activityLevel)
+}
+
 /// Recency-weighted average daily activity calories over the trailing
 /// `windowDays` calendar days ending on `endDate` (inclusive).
 ///

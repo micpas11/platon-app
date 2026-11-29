@@ -408,6 +408,15 @@ struct PlatonSheet<Content: View>: View {
 /// hand-rolls today into one helper so a new sheet cannot omit a
 /// piece of it.
 ///
+/// THE ONE PATTERN (Patch 24, menus unification): this scaffold is
+/// the ONLY sheet root. A flow has at most one sheet, built with
+/// this scaffold; every detail inside that flow is a PUSHED page
+/// in the scaffold's single NavigationStack (plain content +
+/// `.platonPageTitle(_)`), never a second sheet with its own
+/// NavigationStack. Tab roots (Hydration, Nutrition, Dashboard,
+/// Workout, Progress) each own one NavigationStack the same way.
+/// No new code hand-rolls `PlatonSheet { NavigationStack { ... } }`.
+///
 /// - `onDismiss` is the dismiss action. Cancel runs `onCancel`
 ///   when one is given and otherwise falls back to `onDismiss`.
 ///   Cancel defaults to the "Cancel" label: pass
@@ -473,6 +482,145 @@ struct PlatonSheetScaffold<Content: View>: View {
                     }
             }
         }
+    }
+}
+
+/// Pushed-page chrome (Patch 24, the one pattern): the inline
+/// title + opaque toolbar every pushed page carries, matching the
+/// web build's back-arrow pages. Apply to pushed content only;
+/// sheet roots use `PlatonSheetScaffold` instead, which owns the
+/// NavigationStack. The toolbar background is the opaque sheet
+/// background token, as every hand-rolled page used before.
+extension View {
+    func platonPageTitle(_ title: String) -> some View {
+        self
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+    }
+}
+
+/// The ONE search field (Patch 24): a pill with a magnifier, as on
+/// the web build's picker pages. Plain rectangular
+/// `.textFieldStyle(.roundedBorder)` search fields are not used
+/// for picker search anywhere: pickers use this. The clear button
+/// is assistant-chosen (standard search-field behaviour); the
+/// pill + magnifier shape is the web pattern.
+struct PlatonSearchField: View {
+    var placeholder: String
+    @Binding var text: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+            TextField(placeholder, text: $text)
+                .font(.system(size: PlatonType.body))
+                .textInputAutocapitalization(.never)
+                .disableAutocorrection(true)
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(PlatonColor.surfaceSecondary)
+        .clipShape(Capsule())
+        .overlay(
+            Capsule()
+                .stroke(Color.white.opacity(0.65), lineWidth: 1)
+        )
+    }
+}
+
+/// The ONE card row (Patch 24): a white-glass `PlatonCard` row
+/// with an optional star (favorites), an optional 44pt icon tile,
+/// a title + subtitle, and caller-supplied trailing content
+/// (value text, a Toggle, or a chevron via `showChevron`).
+/// Tapping anywhere except an inner control runs `onTap`.
+/// Inner controls (star, Toggle, trailing buttons) are sibling
+/// controls inside the card: a tap on one runs that control, not
+/// `onTap` — the same control-precedence the old Settings rows
+/// relied on for their toggles. That precedence is device-only
+/// to confirm for the star/trailing-button rows.
+struct PlatonCardRow<Trailing: View>: View {
+    var title: String
+    var subtitle: String? = nil
+    var systemImage: String? = nil
+    var isStarred: Bool? = nil
+    var onStar: (() -> Void)? = nil
+    var showChevron: Bool = false
+    var onTap: () -> Void
+    let trailing: Trailing
+
+    init(
+        title: String,
+        subtitle: String? = nil,
+        systemImage: String? = nil,
+        isStarred: Bool? = nil,
+        onStar: (() -> Void)? = nil,
+        showChevron: Bool = false,
+        onTap: @escaping () -> Void,
+        @ViewBuilder trailing: () -> Trailing
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.systemImage = systemImage
+        self.isStarred = isStarred
+        self.onStar = onStar
+        self.showChevron = showChevron
+        self.onTap = onTap
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        PlatonCard {
+            HStack(spacing: 12) {
+                if let isStarred, let onStar {
+                    Button(action: onStar) {
+                        Image(systemName: isStarred ? "star.fill" : "star")
+                            .font(.system(size: 20))
+                            .foregroundStyle(isStarred ? PlatonColor.amber : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isStarred ? "Unstar \(title)" : "Star \(title)")
+                }
+                if let systemImage {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(PlatonColor.accent.opacity(0.12))
+                            .frame(width: 44, height: 44)
+                        Image(systemName: systemImage)
+                            .font(.system(size: 20))
+                            .foregroundStyle(PlatonColor.accent)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                trailing
+                if showChevron {
+                    Image(systemName: "chevron.right")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onTap)
     }
 }
 

@@ -3,22 +3,53 @@ import SwiftData
 
 // MARK: - Program setup wizard
 //
-// First-run program setup, following the reference flow: availability
-// -> days per week -> muscle priority -> upper/lower emphasis ->
-// workout type -> split -> gym/equipment -> injuries -> summary.
-// Finishing saves a TrainingProgram (active when "Start This
-// Program", library-only when "Save to Library"). The summary shows
-// the generated days and every assumption the generator made.
+// First-run program setup, following the reference flow: training
+// days -> muscle priority -> upper/lower emphasis -> workout type
+// -> split -> gym/equipment -> injuries -> summary. (Patch 24:
+// availability + days-per-week are ONE step — the picked days ARE
+// the training days — and the gym preset + equipment checklist are
+// ONE step, so the flow never double-asks.) Finishing saves a
+// TrainingProgram (active when "Start This Program", library-only
+// when "Save to Library"). The summary shows the generated days
+// and every assumption the generator made.
+//
+// Navigation (Patch 24, single-stack rule): the wizard's steps
+// live in ONE NavigationStack/flow with an inline title and an
+// in-flow Back button; there are no nested sheets inside the
+// wizard. When pushed from Programs/Accessory views it renders
+// without its own NavigationStack (`isPushed`); when presented as
+// a sheet (Workout tab, Dashboard first-run) it provides its own.
+// First-run mode (`isFirstRun`) has no Cancel/close control and
+// is interactive-dismiss-disabled: the only way out is finishing
+// via "Start This Program" or "Save to Library", which clears the
+// first-run flag (see `saveProgram`). Normal launches keep normal
+// dismiss behaviour.
+
+/// UserDefaults key for the first-run program contract: owned by
+/// Worker A in ProfileSetupView
+/// (`ProfileSetupView.firstRunNeedsProgramKey`), set to `true`
+/// when first-run macros are confirmed, then setup dismisses;
+/// the Dashboard presents this wizard while the flag is set and
+/// no program exists. The wizard clears it on finishing via that
+/// same key, so the contract has exactly one spelling.
 
 struct ProgramSetupWizardView: View {
     var onFinished: (TrainingProgram) -> Void
+    /// True when this wizard is the mandatory first-run step: no
+    /// Cancel control, no interactive dismissal, finish-only exit.
+    var isFirstRun: Bool = false
+    /// True when pushed onto a host NavigationStack (Programs /
+    /// Accessory views): the host provides the stack, so this view
+    /// renders no NavigationStack of its own and the system back
+    /// arrow is the way back. False when sheet-presented.
+    var isPushed: Bool = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
 
     private enum Step: Int, CaseIterable {
-        case availability, daysPerWeek, prioritize, emphasis, workoutType, split, gym, equipment, injuries, summary
+        case trainingDays, prioritize, emphasis, workoutType, split, gym, injuries, summary
     }
 
     @State private var answers = ProgramAnswers()
@@ -29,28 +60,29 @@ struct ProgramSetupWizardView: View {
     @State private var programName = ""
 
     private var steps: [Step] {
-        var list: [Step] = [.availability, .daysPerWeek, .prioritize, .emphasis, .workoutType, .split, .gym]
-        if answers.gymType == .custom { list.append(.equipment) }
-        list.append(.injuries)
-        list.append(.summary)
-        return list
+        // Fixed order (Patch 24): one training-days step and one
+        // gym/equipment step — no conditional equipment step, since
+        // the checklist lives inside the gym step.
+        [.trainingDays, .prioritize, .emphasis, .workoutType, .split, .gym, .injuries, .summary]
     }
 
     private var step: Step { steps[min(stepIndex, steps.count - 1)] }
 
     private var canContinue: Bool {
         switch step {
-        case .availability:
-            return answers.availableWeekdays.count >= 2
-        case .daysPerWeek:
-            return answers.daysPerWeek >= 2 && answers.daysPerWeek <= answers.availableWeekdays.count
+        case .trainingDays:
+            // 2–6 selected days required; the count IS the
+            // days-per-week (derived in ProgramAnswers).
+            return answers.availableWeekdays.count >= 2 && answers.availableWeekdays.count <= 6
         case .split:
             return !splitId.isEmpty
-        case .equipment:
-            // Custom with nothing checked would generate a
-            // barbell program via the relaxed fallback: require
-            // at least one item, mirroring the injuries step.
-            return !answers.customEquipmentTags.isEmpty
+        case .gym:
+            // At least one equipment item ticked, or the Bodyweight
+            // preset (empty ticks = bodyweight-only, which is a
+            // real selection). Custom with nothing ticked would
+            // generate via the relaxed fallback: require a pick,
+            // mirroring the injuries step.
+            return answers.gymType == .bodyweight || !answers.customEquipmentTags.isEmpty
         case .injuries:
             // "Yes" with no part selected is not an answer: it must
             // never silently become "No" at generation time.
@@ -66,52 +98,70 @@ struct ProgramSetupWizardView: View {
     }
 
     var body: some View {
-        PlatonSheet {
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        Text(stepTitle)
-                            .font(.system(size: PlatonType.title2, weight: .semibold))
-                        Text(stepSubtitle)
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
+        if isPushed {
+            // Host NavigationStack provides the chrome: no nested
+            // stack, so the system back arrow works and there is
+            // exactly one NavigationStack in the flow.
+            PlatonSheet { wizardContent }
+        } else {
+            PlatonSheet {
+                NavigationStack { wizardContent }
+            }
+            // First-run mode only: the sheet cannot be swiped away.
+            // Programmatic dismiss on finishing still works, and
+            // normal launches are unaffected (flag is false).
+            .interactiveDismissDisabled(isFirstRun)
+        }
+    }
 
-                        switch step {
-                        case .availability: availabilityStep
-                        case .daysPerWeek: daysStep
-                        case .prioritize: prioritizeStep
-                        case .emphasis: emphasisStep
-                        case .workoutType: workoutTypeStep
-                        case .split: splitStep
-                        case .gym: gymStep
-                        case .equipment: equipmentStep
-                        case .injuries: injuriesStep
-                        case .summary: summaryStep
-                        }
+    /// The wizard flow itself, shared by the sheet and pushed
+    /// presentations: one ScrollView, inline title, and a Cancel
+    /// toolbar item that exists ONLY outside first-run mode. No
+    /// other dismiss path exists in this view: Back only moves
+    /// between steps, and finishing dismisses via `saveProgram`.
+    private var wizardContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                Text(stepTitle)
+                    .font(.system(size: PlatonType.title2, weight: .semibold))
+                Text(stepSubtitle)
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
 
-                        HStack(spacing: PlatonLayout.gap) {
-                            if stepIndex > 0 {
-                                Button("Back") { stepIndex -= 1 }
-                                    .buttonStyle(PlatonButtonStyle(isPrimary: false))
-                            }
-                            if step != .summary {
-                                Button("Continue") { advance() }
-                                    .buttonStyle(PlatonButtonStyle(isPrimary: true))
-                                    .disabled(!canContinue)
-                            }
-                        }
-                    }
-                    .padding(PlatonLayout.margin)
-                    .padding(.bottom, PlatonLayout.bottomClearance)
+                switch step {
+                case .trainingDays: trainingDaysStep
+                case .prioritize: prioritizeStep
+                case .emphasis: emphasisStep
+                case .workoutType: workoutTypeStep
+                case .split: splitStep
+                case .gym: gymStep
+                case .injuries: injuriesStep
+                case .summary: summaryStep
                 }
-                .navigationTitle("Create a program")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
+
+                HStack(spacing: PlatonLayout.gap) {
+                    if stepIndex > 0 {
+                        Button("Back") { stepIndex -= 1 }
+                            .buttonStyle(PlatonButtonStyle(isPrimary: false))
                     }
+                    if step != .summary {
+                        Button("Continue") { advance() }
+                            .buttonStyle(PlatonButtonStyle(isPrimary: true))
+                            .disabled(!canContinue)
+                    }
+                }
+            }
+            .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        .navigationTitle("Create a program")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbar {
+            if !isFirstRun {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
                 }
             }
         }
@@ -119,14 +169,12 @@ struct ProgramSetupWizardView: View {
 
     private var stepTitle: String {
         switch step {
-        case .availability: return "Which days are you available?"
-        case .daysPerWeek: return "How many days per week?"
+        case .trainingDays: return "Which days do you train?"
         case .prioritize: return "Which muscle group do you want to prioritize?"
         case .emphasis: return "What's most important to you?"
         case .workoutType: return "What kind of workouts do you prefer?"
         case .split: return "Choose your workout split"
         case .gym: return "What gym will you train at?"
-        case .equipment: return "Which equipment do you have access to?"
         case .injuries: return "Do you have any injuries?"
         case .summary: return "Your program"
         }
@@ -134,21 +182,19 @@ struct ProgramSetupWizardView: View {
 
     private var stepSubtitle: String {
         switch step {
-        case .availability: return "Pick at least 2 days. Your training days come from this list."
-        case .daysPerWeek: return "Between 2 and 6 days, up to your available days."
+        case .trainingDays: return "Tap the days you'll train. The days you pick are your training days — pick 2 to 6."
         case .prioritize: return "That muscle group is ordered first in each workout."
         case .emphasis: return "This shifts how many exercises upper- and lower-body days get."
         case .workoutType: return "Full body means every workout trains the whole body; targeted splits focus each day."
         case .split: return "The recommended split is picked for your days and preferences."
-        case .gym: return "Exercises are filtered to what you can actually do there."
-        case .equipment: return "Check everything you can use."
+        case .gym: return "Pick a starting point, then tick exactly what you can use. Editing the ticks switches to Custom. Bodyweight exercises are always available."
         case .injuries: return "Injured areas are left out of the generated workouts. You can re-add exercises by hand later."
         case .summary: return "Review the plan, rename it if you like, then start it or save it for later."
         }
     }
 
     private func advance() {
-        if step == .daysPerWeek || step == .workoutType {
+        if step == .trainingDays || step == .workoutType {
             // The split list depends on these answers: reselect the
             // recommended split for the new list.
             splitId = ""
@@ -167,6 +213,15 @@ struct ProgramSetupWizardView: View {
         var copy = answers
         copy.splitId = splitId
         copy.injuries = injuryAnswer == true ? answers.injuries : []
+        // Defence in depth for the gym rule: if the ticked tags do
+        // not match the preset's tags, the selection is Custom with
+        // exactly the ticked tags, whatever `gymType` currently
+        // says. The wizard already maintains this invariant on
+        // every tick/preset tap; this keeps a stale state honest.
+        if !copy.customEquipmentTags.isEmpty,
+           copy.customEquipmentTags != availableTags(gymType: copy.gymType, customTags: []) {
+            copy.gymType = .custom
+        }
         guard let split = splitChoices.first(where: { $0.id == splitId }) ?? splitChoices.first else { return }
         let result = generateProgram(answers: copy, entries: ExerciseLibrary.loadAll(), split: split)
         generation = result
@@ -175,32 +230,51 @@ struct ProgramSetupWizardView: View {
 
     // MARK: Steps
 
-    private var availabilityStep: some View {
-        VStack(spacing: 8) {
+    /// Merged days step (Patch 24): the 7 days, Monday-first, as
+    /// tap-to-select rows. Selected days ARE the training days;
+    /// there is no separate "how many days" question. 2–6 required
+    /// to continue; a 7th tap is ignored (the count text says so)
+    /// rather than silently dropping a day.
+    private var trainingDaysStep: some View {
+        VStack(alignment: .leading, spacing: 8) {
             ForEach(mondayFirstWeekdays, id: \.0) { weekday, label in
-                Toggle(label, isOn: Binding(
-                    get: { answers.availableWeekdays.contains(weekday) },
-                    set: { isOn in
-                        if isOn { answers.availableWeekdays.insert(weekday) }
-                        else { answers.availableWeekdays.remove(weekday) }
-                        answers.daysPerWeek = min(answers.daysPerWeek, max(2, answers.availableWeekdays.count))
+                let selected = answers.availableWeekdays.contains(weekday)
+                Button {
+                    if selected {
+                        answers.availableWeekdays.remove(weekday)
+                    } else if answers.availableWeekdays.count < 6 {
+                        answers.availableWeekdays.insert(weekday)
                     }
-                ))
+                } label: {
+                    HStack {
+                        Text(label)
+                        Spacer()
+                        if selected {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                        }
+                    }
+                }
+                .buttonStyle(PlatonButtonStyle(isPrimary: selected))
+            }
+            let count = answers.availableWeekdays.count
+            Text("\(count) day\(count == 1 ? "" : "s") selected")
+                .font(.system(size: PlatonType.sub))
+                .foregroundStyle(.secondary)
+            if count < 2 {
+                Text("Pick at least 2 days to continue.")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
+            } else if count == 6 {
+                Text("That's the most — deselect a day to pick another.")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
             }
         }
     }
 
     private var mondayFirstWeekdays: [(Int, String)] {
         [(2, "Monday"), (3, "Tuesday"), (4, "Wednesday"), (5, "Thursday"), (6, "Friday"), (7, "Saturday"), (1, "Sunday")]
-    }
-
-    private var daysStep: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Stepper("\(answers.daysPerWeek) days per week", value: $answers.daysPerWeek, in: 2...min(6, max(2, answers.availableWeekdays.count)))
-            Text("You picked \(answers.availableWeekdays.count) available days.")
-                .font(.system(size: PlatonType.sub))
-                .foregroundStyle(.secondary)
-        }
     }
 
     private func optionButton<Selection: Equatable>(label: String, value: Selection, selection: Binding<Selection>, badge: String? = nil) -> some View {
@@ -272,31 +346,88 @@ struct ProgramSetupWizardView: View {
         }
     }
 
+    /// Merged gym/equipment step (Patch 24): one coherent flow, no
+    /// double-ask. The gym presets are STARTING POINTS that
+    /// pre-tick their tags; the checklist below is the actual
+    /// selection. Rule, documented here and in `availableTags`:
+    /// tapping a preset sets the ticks to that preset's tags, and
+    /// editing ANY tick switches the gym type to Custom with
+    /// exactly the ticked tags. Generation is therefore always
+    /// constrained to exactly what is ticked.
     private var gymStep: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
             ForEach(ProgramGymType.allCases, id: \.self) { option in
-                optionButton(label: option.label, value: option, selection: $answers.gymType)
+                optionButton(label: option.label, value: option, selection: gymPresetSelection)
             }
-        }
-    }
-
-    private var equipmentStep: some View {
-        VStack(spacing: 8) {
-            ForEach(customEquipmentChecklist, id: \.label) { item in
-                Toggle(item.label, isOn: Binding(
-                    get: { answers.customEquipmentTags.contains(item.tag) },
-                    set: { isOn in
-                        if isOn { answers.customEquipmentTags.insert(item.tag) }
-                        else { answers.customEquipmentTags.remove(item.tag) }
-                    }
-                ))
+            ForEach(equipmentGroups, id: \.title) { group in
+                Text(group.title)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .padding(.top, 8)
+                ForEach(group.items, id: \.tag) { item in
+                    Toggle(item.label, isOn: Binding(
+                        get: { answers.customEquipmentTags.contains(item.tag) },
+                        set: { isOn in
+                            if isOn { answers.customEquipmentTags.insert(item.tag) }
+                            else { answers.customEquipmentTags.remove(item.tag) }
+                            // Editing ticks switches to Custom with
+                            // exactly the ticked tags.
+                            answers.gymType = .custom
+                        }
+                    ))
+                }
             }
-            if answers.customEquipmentTags.isEmpty {
-                Text("Pick at least one item to continue.")
+            if answers.customEquipmentTags.isEmpty && answers.gymType != .bodyweight {
+                Text("Pick at least one item to continue, or choose Bodyweight.")
                     .font(.system(size: PlatonType.sub))
                     .foregroundStyle(.secondary)
             }
+            Text("Bodyweight exercises need no equipment and are always available.")
+                .font(.system(size: PlatonType.sub))
+                .foregroundStyle(.secondary)
         }
+        .onAppear { syncEquipmentTicksIfPreset() }
+    }
+
+    /// Preset selection: choosing a preset pre-ticks its tags.
+    /// `availableTags(preset, customTags: [])` is the preset's tag
+    /// set (empty for Bodyweight and Custom, which is exactly the
+    /// starting state for both: Bodyweight needs nothing ticked,
+    /// Custom needs the user to tick).
+    private var gymPresetSelection: Binding<ProgramGymType> {
+        Binding(
+            get: { answers.gymType },
+            set: { preset in
+                answers.gymType = preset
+                answers.customEquipmentTags = availableTags(gymType: preset, customTags: [])
+            }
+        )
+    }
+
+    /// On first arrival at the gym step, a fresh preset answer has
+    /// no ticks yet (`customEquipmentTags` starts empty) while the
+    /// preset grants tags: pre-tick them so the checklist shows the
+    /// preset honestly. Never runs for Custom (edited ticks are
+    /// the selection) or Bodyweight (empty is the selection), and
+    /// never overwrites non-empty ticks.
+    private func syncEquipmentTicksIfPreset() {
+        guard answers.gymType != .custom, answers.gymType != .bodyweight,
+              answers.customEquipmentTags.isEmpty else { return }
+        answers.customEquipmentTags = availableTags(gymType: answers.gymType, customTags: [])
+    }
+
+    /// Presentation-only grouping of the one-row-per-tag checklist
+    /// (assistant-chosen groups, Patch 24): grouping changes no
+    /// tags. Every checklist tag appears in exactly one group.
+    private var equipmentGroups: [(title: String, items: [(label: String, tag: String)])] {
+        let byTag = Dictionary(customEquipmentChecklist.map { ($0.tag, $0) }, uniquingKeysWith: { first, _ in first })
+        func items(for tags: [String]) -> [(label: String, tag: String)] {
+            tags.compactMap { byTag[$0] }
+        }
+        return [
+            ("Free weights", items(for: ["barbell", "dumbbell", "kettlebell", "plate"])),
+            ("Machines & stations", items(for: ["cable", "machine", "smith", "pullup"])),
+            ("Bench & accessories", items(for: ["bench", "box", "band", "medball", "ball", "trx", "sled"])),
+        ]
     }
 
     private var injuriesStep: some View {
@@ -370,6 +501,13 @@ struct ProgramSetupWizardView: View {
 
     private func saveProgram(start: Bool) {
         guard let generation else { return }
+        // First-run exit (Patch 24 contract): BOTH finish paths —
+        // "Start This Program" and "Save to Library" — clear the
+        // flag and enter the app. Normal launches (isFirstRun
+        // false) never touch the flag.
+        if isFirstRun {
+            UserDefaults.standard.set(false, forKey: ProfileSetupView.firstRunNeedsProgramKey)
+        }
         if start {
             for existing in programs { existing.isActive = false }
         }
@@ -435,11 +573,21 @@ struct ProgramsView: View {
                         Button("Done") { dismiss() }
                     }
                 }
-                .sheet(isPresented: $showWizard) {
-                    ProgramSetupWizardView { _ in }
+                // Patch 24 single-stack rule: sub-screens PUSH onto
+                // this NavigationStack (no nested sheets). The
+                // wizard renders without its own stack (`isPushed`)
+                // so the system back arrow is the way back; the
+                // week editor likewise has no stack of its own.
+                .navigationDestination(isPresented: $showWizard) {
+                    ProgramSetupWizardView(isPushed: true) { _ in }
                 }
-                .sheet(item: $viewingProgram) { program in
-                    ProgramWeekEditorView(program: program)
+                .navigationDestination(isPresented: Binding(
+                    get: { viewingProgram != nil },
+                    set: { if !$0 { viewingProgram = nil } }
+                )) {
+                    if let program = viewingProgram {
+                        ProgramWeekEditorView(program: program)
+                    }
                 }
                 .alert("Delete this program?", isPresented: $showDeleteConfirm) {
                     Button("Delete", role: .destructive) {
@@ -533,13 +681,15 @@ struct ProgramWeekEditorView: View {
         try? modelContext.save()
     }
 
+    // Patch 24: no NavigationStack of its own — this view is
+    // only ever pushed from ProgramsView, so the host stack
+    // provides the chrome and the system back arrow.
     var body: some View {
         PlatonSheet {
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        HStack {
-                            Text(program.name)
+            ScrollView {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    HStack {
+                        Text(program.name)
                                 .font(.system(size: PlatonType.title2, weight: .semibold))
                             Spacer()
                             Button("Rename") { name = program.name; showRename = true }
@@ -601,15 +751,17 @@ struct ProgramWeekEditorView: View {
                         Button("Done") { dismiss() }
                     }
                 }
-                .sheet(isPresented: Binding(
+                // Patch 24: the day editor PUSHES (no nested
+                // sheet). It renders without its own stack when
+                // pushed (`isPushed`), so the back arrow works.
+                .navigationDestination(isPresented: Binding(
                     get: { editingWeekday != nil },
                     set: { if !$0 { editingWeekday = nil } }
                 )) {
                     if let weekday = editingWeekday {
-                        ProgramDayEditorView(program: program, weekday: weekday) {}
+                        ProgramDayEditorView(program: program, weekday: weekday, isPushed: true) {}
                     }
                 }
-            }
         }
     }
 }
@@ -618,10 +770,17 @@ struct ProgramWeekEditorView: View {
 
 /// Edits one program day: name, rest toggle, and the exercise list
 /// (add from the library, set counts, rep ranges, remove). Saving
-/// writes the day back into the program.
+/// writes the day back into the program. Patch 24: when pushed
+/// (`isPushed`, from the week editor) the host NavigationStack
+/// provides the chrome; when sheet-presented (Workout tab) it
+/// provides its own, as before. The exercise picker PUSHES in
+/// either mode.
 struct ProgramDayEditorView: View {
     var program: TrainingProgram
     var weekday: Int
+    /// True when pushed onto a host NavigationStack: render
+    /// without a NavigationStack of its own.
+    var isPushed: Bool = false
     var onSaved: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -636,53 +795,61 @@ struct ProgramDayEditorView: View {
     private var library: [ExerciseEntry] { ExerciseLibrary.loadAll() }
 
     var body: some View {
-        PlatonSheet {
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        Text(Calendar.current.weekdaySymbols[weekday - 1])
-                            .font(.system(size: PlatonType.title2, weight: .semibold))
-                        Toggle("Rest day", isOn: $isRest)
-                        if !isRest {
-                            TextField("Workout name (e.g. Push)", text: $workoutName)
-                                .textFieldStyle(.roundedBorder)
-                            ForEach(exercises.indices, id: \.self) { index in
-                                exerciseRow(index: index)
-                            }
-                            Button("Add exercise") { showPicker = true }
-                                .platonSecondary()
-                        }
-                        Button("Save day") { save() }
-                            .platonPrimary()
-                            .disabled(!isRest && workoutName.trimmingCharacters(in: .whitespaces).isEmpty)
+        if isPushed {
+            PlatonSheet { dayEditorContent }
+        } else {
+            PlatonSheet {
+                NavigationStack { dayEditorContent }
+            }
+        }
+    }
+
+    private var dayEditorContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                Text(Calendar.current.weekdaySymbols[weekday - 1])
+                    .font(.system(size: PlatonType.title2, weight: .semibold))
+                Toggle("Rest day", isOn: $isRest)
+                if !isRest {
+                    TextField("Workout name (e.g. Push)", text: $workoutName)
+                        .textFieldStyle(.roundedBorder)
+                    ForEach(exercises.indices, id: \.self) { index in
+                        exerciseRow(index: index)
                     }
-                    .padding(PlatonLayout.margin)
-                    .padding(.bottom, PlatonLayout.bottomClearance)
+                    Button("Add exercise") { showPicker = true }
+                        .platonSecondary()
                 }
-                .navigationTitle("Edit day")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
-                    }
-                }
-                .onAppear {
-                    guard !loaded else { return }
-                    loaded = true
-                    if let day = program.day(forWeekday: weekday) {
-                        workoutName = day.workoutName
-                        isRest = day.isRest
-                        exercises = day.exercises
-                    }
-                }
-                .sheet(isPresented: $showPicker) {
-                    ProgramExercisePickerView { entry in
-                        let range = defaultRepRange(for: entry) ?? 8...12
-                        exercises.append(ProgramExercise(exerciseId: entry.id, sets: 3, repRangeLower: range.lowerBound, repRangeUpper: range.upperBound))
-                    }
-                }
+                Button("Save day") { save() }
+                    .platonPrimary()
+                    .disabled(!isRest && workoutName.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        .navigationTitle("Edit day")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { dismiss() }
+            }
+        }
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            if let day = program.day(forWeekday: weekday) {
+                workoutName = day.workoutName
+                isRest = day.isRest
+                exercises = day.exercises
+            }
+        }
+        // Patch 24: the exercise picker PUSHES (no nested sheet);
+        // the picker has no NavigationStack of its own.
+        .navigationDestination(isPresented: $showPicker) {
+            ProgramExercisePickerView { entry in
+                let range = defaultRepRange(for: entry) ?? 8...12
+                exercises.append(ProgramExercise(exerciseId: entry.id, sets: 3, repRangeLower: range.lowerBound, repRangeUpper: range.upperBound))
             }
         }
     }
@@ -755,7 +922,10 @@ struct ProgramDayEditorView: View {
 // MARK: - Exercise picker (multi-select)
 
 /// Searchable library picker. Tap exercises to select them, then
-/// Add: each selection is handed to `onAdd` in order.
+/// Add: each selection is handed to `onAdd` in order. Patch 24:
+/// no NavigationStack of its own — only ever pushed from the day
+/// editor and the accessory editor, so the host stack provides
+/// the chrome and the system back arrow.
 struct ProgramExercisePickerView: View {
     var onAdd: (ExerciseEntry) -> Void
 
@@ -783,8 +953,7 @@ struct ProgramExercisePickerView: View {
 
     var body: some View {
         PlatonSheet {
-            NavigationStack {
-                VStack(spacing: 0) {
+            VStack(spacing: 0) {
                     TextField("Search exercises", text: $query)
                         .textFieldStyle(.roundedBorder)
                         .padding(PlatonLayout.margin)
@@ -833,7 +1002,6 @@ struct ProgramExercisePickerView: View {
                         Button("Cancel") { dismiss() }
                     }
                 }
-            }
         }
     }
 }
@@ -996,7 +1164,13 @@ struct ProgressReviewsView: View {
                         Button("Done") { dismiss() }
                     }
                 }
-                .sheet(isPresented: Binding(
+                // Patch 24: the review PUSHES (no nested sheet).
+                // QuickOptimizationsView still provides its own
+                // NavigationStack (it lives in another file and is
+                // also sheet-presented from the live workout), so
+                // the true single-stack finish for this screen is
+                // flagged to the coordinator — see the report.
+                .navigationDestination(isPresented: Binding(
                     get: { reviewingWorkout != nil },
                     set: { if !$0 { reviewingWorkout = nil } }
                 )) {
@@ -1008,8 +1182,8 @@ struct ProgressReviewsView: View {
         }
     }
 
-    /// The review sheet for one workout, from the shared plateau
-    /// computation (kept in a helper so the sheet builder stays a
+    /// The review view for one workout, from the shared plateau
+    /// computation (kept in a helper so the push destination stays a
     /// single view expression). A consumed block reopens read-only:
     /// its rows carry no decision buttons, so Confirm cannot run
     /// again and stack changes. Marking happens only when a change
@@ -1231,13 +1405,17 @@ struct AccessoryWorkoutsView: View {
                         Button("Done") { dismiss() }
                     }
                 }
-                .sheet(isPresented: $showEditor) {
+                // Patch 24 single-stack rule: the editor and the
+                // wizard PUSH (no nested sheets). Both render
+                // without their own NavigationStack when pushed
+                // (editor: stack-less; wizard: `isPushed`).
+                .navigationDestination(isPresented: $showEditor) {
                     if let program = activeProgram {
                         AccessoryRoutineEditorView(program: program, routine: editingRoutine ?? AccessoryRoutine(name: ""))
                     }
                 }
-                .sheet(isPresented: $showWizard) {
-                    ProgramSetupWizardView { _ in }
+                .navigationDestination(isPresented: $showWizard) {
+                    ProgramSetupWizardView(isPushed: true) { _ in }
                 }
                 .alert("Delete this accessory workout?", isPresented: $showDeleteConfirm) {
                     Button("Delete", role: .destructive) {
@@ -1251,6 +1429,13 @@ struct AccessoryWorkoutsView: View {
                     }
                     Button("Cancel", role: .cancel) { routineToDelete = nil }
                 }
+                // RETAINED (Patch 24, flagged to the coordinator):
+                // opening a routine starts a live workout, which is
+                // a full-screen flow (the Workout tab presents live
+                // workouts the same way). It is not a sheet stack,
+                // and pushing a workout onto the navigation stack
+                // would change its full-screen semantics — a
+                // coordinator/Worker C decision, not a silent one.
                 .fullScreenCover(isPresented: Binding(
                     get: { openingRoutine != nil },
                     set: { if !$0 { openingRoutine = nil } }
@@ -1296,6 +1481,9 @@ struct AccessoryWorkoutsView: View {
 }
 
 /// Creates or edits one accessory routine on the active program.
+/// Patch 24: no NavigationStack of its own — only ever pushed from
+/// AccessoryWorkoutsView, so the host stack provides the chrome
+/// and the system back arrow. The exercise picker PUSHES.
 struct AccessoryRoutineEditorView: View {
     var program: TrainingProgram
     var routine: AccessoryRoutine
@@ -1310,10 +1498,9 @@ struct AccessoryRoutineEditorView: View {
 
     var body: some View {
         PlatonSheet {
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        TextField("Routine name (e.g. Arms)", text: $name)
+            ScrollView {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    TextField("Routine name (e.g. Arms)", text: $name)
                             .textFieldStyle(.roundedBorder)
                         ForEach(exercises.indices, id: \.self) { index in
                             exerciseRow(index: index)
@@ -1346,13 +1533,14 @@ struct AccessoryRoutineEditorView: View {
                     name = routine.name
                     exercises = routine.exercises
                 }
-                .sheet(isPresented: $showPicker) {
+                // Patch 24: the exercise picker PUSHES (no nested
+                // sheet); the picker has no NavigationStack of its own.
+                .navigationDestination(isPresented: $showPicker) {
                     ProgramExercisePickerView { entry in
                         let range = defaultRepRange(for: entry) ?? 8...12
                         exercises.append(ProgramExercise(exerciseId: entry.id, sets: 3, repRangeLower: range.lowerBound, repRangeUpper: range.upperBound))
                     }
                 }
-            }
         }
     }
 

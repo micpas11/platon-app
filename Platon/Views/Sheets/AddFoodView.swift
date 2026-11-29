@@ -1,7 +1,9 @@
 import SwiftUI
 import SwiftData
 
-/// Add / edit food detail. Every selection has a measurement-unit
+/// Add / edit food detail, PUSHED inside its flow's single
+/// NavigationStack (PATCH24-MENU) — never a second sheet over
+/// search. Every selection has a measurement-unit
 /// picker. Mass conversions use the serving weight only when it is
 /// set; volume units convert among themselves exactly. Volume <->
 /// mass is honestly unavailable (no density data) and says so.
@@ -148,112 +150,108 @@ struct AddFoodView: View {
     private var scaledFat: Double? { effectiveFood.fat.flatMap { fat in scale.map { $0 * fat } } }
 
     var body: some View {
-        PlatonSheet {
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        Text(food.name)
-                            .font(.system(size: PlatonType.title2, weight: .semibold))
-                        if let brand = food.brand {
-                            Text(brand).font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
-                        }
-                        Text(listedServingText)
-                            .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
-
-                        // Meal picker only when EDITING an entry (so it can be
-                        // moved). For a fresh add the meal was already
-                        // chosen by the + button that opened this flow;
-                        // asking again is redundant, and the button
-                        // below names that meal.
-                        if existingEntry != nil {
-                            Picker("Meal", selection: $selectedMeal) {
-                                ForEach(Meal.allCases, id: \.self) { meal in
-                                    Text(meal.label).tag(meal)
-                                }
-                            }
-                            .pickerStyle(.segmented)
-                        }
-
-                        HStack(spacing: PlatonLayout.gap) {
-                            TextField("Amount", text: $amountText)
-                                .keyboardType(.decimalPad)
-                                .focused($amountFocused)
-                                .textFieldStyle(.roundedBorder)
-                            Picker("Unit", selection: $selectedUnit) {
-                                ForEach(units, id: \.self) { unit in
-                                    Text(unit).tag(unit)
-                                }
-                            }
-                            .pickerStyle(.menu)
-                        }
-
-                        if let unavailableText = conversionUnavailableText {
-                            Text(unavailableText)
-                                .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(.secondary)
-                        }
-
-                        nutrientRow(label: "Calories", value: scaledCalories, unit: "cal")
-                        nutrientRow(label: "Protein", value: scaledProtein, unit: "g")
-                        nutrientRow(label: "Carbs", value: scaledCarbs, unit: "g", listed: effectiveFood.carbs != nil)
-                        nutrientRow(label: "Fat", value: scaledFat, unit: "g", listed: effectiveFood.fat != nil)
-                        nutrientRow(label: "Fiber", value: scale.flatMap { $0 * (effectiveFood.fiber ?? 0) }, unit: "g", listed: effectiveFood.fiber != nil)
-                        nutrientRow(label: "Sugar", value: scale.flatMap { $0 * (effectiveFood.sugar ?? 0) }, unit: "g", listed: effectiveFood.sugar != nil)
-                        nutrientRow(label: "Sodium", value: scale.flatMap { $0 * (effectiveFood.sodium ?? 0) }, unit: "mg", listed: effectiveFood.sodium != nil)
-
-                        Toggle("Favorite", isOn: $isFavorite)
-
-                        Button(existingEntry == nil ? "Add to \(selectedMeal.label)" : "Save changes") {
-                            save()
-                        }
-                        .platonPrimary()
-                        .disabled(scale == nil)
-                    }
-                    .padding(PlatonLayout.margin)
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                Text(food.name)
+                    .font(.system(size: PlatonType.title2, weight: .semibold))
+                if let brand = food.brand {
+                    Text(brand).font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
                 }
-                .scrollDismissesKeyboard(.interactively)
-                .navigationTitle("Add food")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
+                Text(listedServingText)
+                    .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
+
+                // Meal picker only when EDITING an entry (so it can be
+                // moved). For a fresh add the meal was already
+                // chosen by the + button that opened this flow;
+                // asking again is redundant, and the button
+                // below names that meal.
+                if existingEntry != nil {
+                    Picker("Meal", selection: $selectedMeal) {
+                        ForEach(Meal.allCases, id: \.self) { meal in
+                            Text(meal.label).tag(meal)
+                        }
                     }
-                    // The amount field uses the decimal pad, which
-                    // has no return key: without this the keyboard
-                    // can only be dismissed by scrolling or tapping
-                    // a button. Done resigns the amount field.
-                    ToolbarItemGroup(placement: .keyboard) {
-                        Spacer()
-                        Button("Done") { amountFocused = false }
+                    .pickerStyle(.segmented)
+                }
+
+                HStack(spacing: PlatonLayout.gap) {
+                    TextField("Amount", text: $amountText)
+                        .keyboardType(.decimalPad)
+                        .focused($amountFocused)
+                        .textFieldStyle(.roundedBorder)
+                    Picker("Unit", selection: $selectedUnit) {
+                        ForEach(units, id: \.self) { unit in
+                            Text(unit).tag(unit)
+                        }
                     }
+                    .pickerStyle(.menu)
                 }
-                .onAppear {
-                    selectedUnit = food.servingUnit
-                    // Prefill at full precision: the amount is
-                    // parsed back, so rounding it to 1 decimal
-                    // (cleanNumber) would silently drift values
-                    // like 0.33 or 1.25 on a no-touch save.
-                    // Priority: the entry being edited, then the
-                    // last-used amount for this foodKey, then the
-                    // food's listed serving. No history means the
-                    // listed serving — never a guessed amount.
-                    // A zero/non-finite serving leaves Amount
-                    // blank; the scale guard keeps Add disabled
-                    // for such foods.
-                    let prefilled = prefillAmountAndUnit(
-                        serving: food.serving, servingUnit: food.servingUnit,
-                        existingAmount: existingEntry?.servingAmount,
-                        existingUnit: existingEntry?.servingUnit,
-                        lastUsed: existingEntry == nil ? loadLastUsedServing(foodKey: effectiveFoodKey, from: .standard) : nil,
-                        allowedUnits: units
-                    )
-                    amountText = prefilled.amountText
-                    selectedUnit = prefilled.unit
-                    isFavorite = favorites.contains { $0.foodKey == effectiveFoodKey }
+
+                if let unavailableText = conversionUnavailableText {
+                    Text(unavailableText)
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
                 }
+
+                nutrientRow(label: "Calories", value: scaledCalories, unit: "cal")
+                nutrientRow(label: "Protein", value: scaledProtein, unit: "g")
+                nutrientRow(label: "Carbs", value: scaledCarbs, unit: "g", listed: effectiveFood.carbs != nil)
+                nutrientRow(label: "Fat", value: scaledFat, unit: "g", listed: effectiveFood.fat != nil)
+                nutrientRow(label: "Fiber", value: scale.flatMap { $0 * (effectiveFood.fiber ?? 0) }, unit: "g", listed: effectiveFood.fiber != nil)
+                nutrientRow(label: "Sugar", value: scale.flatMap { $0 * (effectiveFood.sugar ?? 0) }, unit: "g", listed: effectiveFood.sugar != nil)
+                nutrientRow(label: "Sodium", value: scale.flatMap { $0 * (effectiveFood.sodium ?? 0) }, unit: "mg", listed: effectiveFood.sodium != nil)
+
+                Toggle("Favorite", isOn: $isFavorite)
+
+                Button(existingEntry == nil ? "Add to \(selectedMeal.label)" : "Save changes") {
+                    save()
+                }
+                .platonPrimary()
+                .disabled(scale == nil)
             }
+            .padding(PlatonLayout.margin)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle("Add food")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { dismiss() }
+            }
+            // The amount field uses the decimal pad, which
+            // has no return key: without this the keyboard
+            // can only be dismissed by scrolling or tapping
+            // a button. Done resigns the amount field.
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { amountFocused = false }
+            }
+        }
+        .onAppear {
+            selectedUnit = food.servingUnit
+            // Prefill at full precision: the amount is
+            // parsed back, so rounding it to 1 decimal
+            // (cleanNumber) would silently drift values
+            // like 0.33 or 1.25 on a no-touch save.
+            // Priority: the entry being edited, then the
+            // last-used amount for this foodKey, then the
+            // food's listed serving. No history means the
+            // listed serving — never a guessed amount.
+            // A zero/non-finite serving leaves Amount
+            // blank; the scale guard keeps Add disabled
+            // for such foods.
+            let prefilled = prefillAmountAndUnit(
+                serving: food.serving, servingUnit: food.servingUnit,
+                existingAmount: existingEntry?.servingAmount,
+                existingUnit: existingEntry?.servingUnit,
+                lastUsed: existingEntry == nil ? loadLastUsedServing(foodKey: effectiveFoodKey, from: .standard) : nil,
+                allowedUnits: units
+            )
+            amountText = prefilled.amountText
+            selectedUnit = prefilled.unit
+            isFavorite = favorites.contains { $0.foodKey == effectiveFoodKey }
         }
     }
 

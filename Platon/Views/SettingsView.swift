@@ -3,9 +3,22 @@ import SwiftData
 import UIKit
 
 /// Settings is a list of rows. Each row summarizes its current state;
-/// tapping it opens that one detail sheet. Nothing is inline: the
-/// controls live in their detail, and gated sections (Mesocycle,
-/// DEXA, cycle tracking) hide their detail until turned on.
+/// tapping it PUSHES its detail page in the single NavigationStack
+/// owned by the Dashboard (Settings itself is a pushed page, not a
+/// sheet root) — the one pattern (Patch 24): back arrow + inline
+/// title, no stacked sheets, no second NavigationStack. Nothing is
+/// inline: the controls live in their detail, and gated sections
+/// (Mesocycle, DEXA, cycle tracking) hide their detail controls
+/// until turned on. Alerts/confirmation dialogs stay dialogs.
+///
+/// Detail pages are registered with `.navigationDestination` here.
+/// Export and Legal are pushed pages (Worker E converted them in
+/// Patch 24, so they carry no own NavigationStack). Profile is
+/// the one exception: ProfileSetupView (Worker A) still
+/// hard-codes its own PlatonSheet + NavigationStack chrome, so
+/// pushing it nests a NavigationStack inside this stack until
+/// that file exposes navigation-agnostic content. That residue
+/// is flagged in the Patch 24 report; the nested SHEETS are gone.
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -14,11 +27,8 @@ struct SettingsView: View {
 
     @AppStorage("platonAppearance") private var appearanceRaw: String = PlatonAppearance.light.rawValue
 
-    @State private var showProfileSetup = false
-    @State private var showCycle = false
-    @State private var showExport = false
-    @State private var legalDocument: LegalView.Document?
-    @State private var detail: SettingsDetail?
+    /// The detail-page stack: rows append, Done/back pops.
+    @State private var path: [SettingsDetail] = []
     @State private var healthStatus: HealthSyncStatus = .notConnected
     @State private var showHealthNote = false
     @State private var nutritionOverrideDirty = false
@@ -28,170 +38,156 @@ struct SettingsView: View {
     private var appearance: PlatonAppearance { PlatonAppearance(rawValue: appearanceRaw) ?? .light }
 
     var body: some View {
-        PlatonSheet {
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        if let profile {
-                            settingsRow(
-                                icon: "person",
-                                title: profile.firstName.isEmpty ? "Profile" : profile.firstName,
-                                subtitle: (profile.sex == nil && profile.ageYears == nil)
-                                    ? "Not set up yet" : profileSummary(profile)
-                            ) { showProfileSetup = true }
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                if let profile {
+                    settingsRow(
+                        icon: "person",
+                        title: profile.firstName.isEmpty ? "Profile" : profile.firstName,
+                        subtitle: (profile.sex == nil && profile.ageYears == nil)
+                            ? "Not set up yet" : profileSummary(profile)
+                    ) { path.append(.profile) }
 
-                            settingsRow(
-                                icon: "paintpalette",
-                                title: "Appearance",
-                                subtitle: "Liquid Glass \(appearance.label)"
-                            ) { detail = .appearance }
+                    settingsRow(
+                        icon: "paintpalette",
+                        title: "Appearance",
+                        subtitle: "Liquid Glass \(appearance.label)"
+                    ) { path.append(.appearance) }
 
-                            settingsRow(
-                                icon: "arrow.clockwise",
-                                title: "Mesocycle",
-                                subtitle: profile.mesocycleEnabled
-                                    ? "\(profile.mesocycleHardWeeks) hard weeks · Deload \(Int(profile.mesocycleDeloadWeightPct * 100))% / \(Int(profile.mesocycleDeloadRepsPct * 100))% / \(Int(profile.mesocycleDeloadSetsPct * 100))%"
-                                    : "Off — advanced training blocks",
-                                toggle: Binding(
-                                    get: { profile.mesocycleEnabled },
-                                    set: { profile.mesocycleEnabled = $0; try? modelContext.save() }
-                                )
-                            ) { detail = .mesocycle }
+                    settingsRow(
+                        icon: "arrow.clockwise",
+                        title: "Mesocycle",
+                        subtitle: profile.mesocycleEnabled
+                            ? "\(profile.mesocycleHardWeeks) hard weeks · Deload \(Int(profile.mesocycleDeloadWeightPct * 100))% / \(Int(profile.mesocycleDeloadRepsPct * 100))% / \(Int(profile.mesocycleDeloadSetsPct * 100))%"
+                            : "Off — advanced training blocks",
+                        toggle: Binding(
+                            get: { profile.mesocycleEnabled },
+                            set: { profile.mesocycleEnabled = $0; try? modelContext.save() }
+                        )
+                    ) { path.append(.mesocycle) }
 
-                            settingsRow(
-                                icon: "calendar",
-                                title: "DEXA",
-                                subtitle: profile.dexaEnabled
-                                    ? dexaSubtitle(profile)
-                                    : "Off — no countdown on the Dashboard",
-                                toggle: Binding(
-                                    get: { profile.dexaEnabled },
-                                    set: { profile.dexaEnabled = $0; try? modelContext.save() }
-                                )
-                            ) { detail = .dexa }
+                    settingsRow(
+                        icon: "calendar",
+                        title: "DEXA",
+                        subtitle: profile.dexaEnabled
+                            ? dexaSubtitle(profile)
+                            : "Off — no countdown on the Dashboard",
+                        toggle: Binding(
+                            get: { profile.dexaEnabled },
+                            set: { profile.dexaEnabled = $0; try? modelContext.save() }
+                        )
+                    ) { path.append(.dexa) }
 
-                            settingsRow(
-                                icon: "calendar.badge.checkmark",
-                                title: "Check-in",
-                                subtitle: "Weekly check-in · \(weekdayName(profile.checkInWeekday))s"
-                            ) { detail = .checkin }
+                    settingsRow(
+                        icon: "calendar.badge.checkmark",
+                        title: "Check-in",
+                        subtitle: "Weekly check-in · \(weekdayName(profile.checkInWeekday))s"
+                    ) { path.append(.checkin) }
 
-                            settingsRow(
-                                icon: "slider.horizontal.3",
-                                title: "Preferences",
-                                subtitle: preferencesSummary(profile)
-                            ) { detail = .preferences }
+                    settingsRow(
+                        icon: "slider.horizontal.3",
+                        title: "Preferences",
+                        subtitle: preferencesSummary(profile)
+                    ) { path.append(.preferences) }
 
-                            settingsRow(
-                                icon: "fork.knife",
-                                title: "Nutrition targets",
-                                subtitle: nutritionSummary(profile)
-                            ) { detail = .nutrition }
+                    settingsRow(
+                        icon: "fork.knife",
+                        title: "Nutrition targets",
+                        subtitle: nutritionSummary(profile)
+                    ) { path.append(.nutrition) }
 
-                            settingsRow(
-                                icon: "heart.fill",
-                                title: "Apple Health",
-                                subtitle: healthSubtitle(profile),
-                                toggle: Binding(
-                                    get: { profile.healthSyncEnabled },
-                                    set: {
-                                        profile.healthSyncEnabled = $0
-                                        try? modelContext.save()
-                                        if $0 {
-                                            Task {
-                                                healthStatus = await HealthKitService().requestAuthorization()
-                                                showHealthNote = true
-                                            }
-                                        }
+                    settingsRow(
+                        icon: "heart.fill",
+                        title: "Apple Health",
+                        subtitle: healthSubtitle(profile),
+                        toggle: Binding(
+                            get: { profile.healthSyncEnabled },
+                            set: {
+                                profile.healthSyncEnabled = $0
+                                try? modelContext.save()
+                                if $0 {
+                                    Task {
+                                        healthStatus = await HealthKitService().requestAuthorization()
+                                        showHealthNote = true
                                     }
-                                )
-                            ) { detail = .health }
-
-                            // Cycle tracking: only visible when sex == female.
-                            if profile.sex == .female {
-                                settingsRow(
-                                    icon: "calendar.badge.clock",
-                                    title: "Cycle tracking",
-                                    subtitle: profile.cycleTrackingEnabled
-                                        ? (profile.cycleDiscreetMode ? "On · Discreet" : "On")
-                                        : "Off — period tracking",
-                                    toggle: Binding(
-                                        get: { profile.cycleTrackingEnabled },
-                                        set: { profile.cycleTrackingEnabled = $0; try? modelContext.save() }
-                                    )
-                                ) { detail = .cycle }
+                                }
                             }
+                        )
+                    ) { path.append(.health) }
 
-                            settingsRow(
-                                icon: "square.and.arrow.down",
-                                title: "Export your data",
-                                subtitle: "Share your logged data as CSV files"
-                            ) { showExport = true }
-                        }
+                    // Cycle tracking: only visible when sex == female.
+                    if profile.sex == .female {
+                        settingsRow(
+                            icon: "calendar.badge.clock",
+                            title: "Cycle tracking",
+                            subtitle: profile.cycleTrackingEnabled
+                                ? (profile.cycleDiscreetMode ? "On · Discreet" : "On")
+                                : "Off — period tracking",
+                            toggle: Binding(
+                                get: { profile.cycleTrackingEnabled },
+                                set: { profile.cycleTrackingEnabled = $0; try? modelContext.save() }
+                            )
+                        ) { path.append(.cycle) }
+                    }
 
-                        Text("Legal")
-                            .font(.system(size: PlatonType.title3, weight: .semibold))
-                            .padding(.top, 8)
-                        settingsRow(icon: "doc.text", title: "Privacy Policy", subtitle: "Draft") {
-                            legalDocument = .privacy
-                        }
-                        settingsRow(icon: "doc.text", title: "Terms of Service", subtitle: "Draft") {
-                            legalDocument = .terms
-                        }
-                        settingsRow(icon: "doc.text", title: "Health Disclaimer", subtitle: "Draft") {
-                            legalDocument = .health
-                        }
-                        Text("All three documents are drafts.")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
+                    settingsRow(
+                        icon: "square.and.arrow.down",
+                        title: "Export your data",
+                        subtitle: "Share your logged data as CSV files"
+                    ) { path.append(.export) }
+                }
 
-                        Text("Platón v1.0 (native scaffold)")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .center)
-                            .padding(.top, 8)
-                    }
-                    .padding(PlatonLayout.margin)
+                Text("Legal")
+                    .font(.system(size: PlatonType.title3, weight: .semibold))
+                    .padding(.top, 8)
+                settingsRow(icon: "doc.text", title: "Privacy Policy", subtitle: "Draft") {
+                    path.append(.legal(.privacy))
                 }
-                .navigationTitle("Settings")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
-                    }
+                settingsRow(icon: "doc.text", title: "Terms of Service", subtitle: "Draft") {
+                    path.append(.legal(.terms))
                 }
-                .sheet(isPresented: $showProfileSetup) {
-                    if let profile { ProfileSetupView(profile: profile) }
+                settingsRow(icon: "doc.text", title: "Health Disclaimer", subtitle: "Draft") {
+                    path.append(.legal(.health))
                 }
-                .sheet(isPresented: $showExport) {
-                    ExportView()
-                }
-                .sheet(item: $detail) { detail in
-                    if let profile {
-                        detailSheet(detail, profile: profile)
-                    }
-                }
-                .sheet(isPresented: Binding(
-                    get: { legalDocument != nil },
-                    set: { if !$0 { legalDocument = nil } }
-                )) {
-                    if let legalDocument {
-                        LegalView(document: legalDocument)
-                    }
-                }
+                Text("All three documents are drafts.")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
+
+                Text("Platón v1.0 (native scaffold)")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.top, 8)
+            }
+            .padding(PlatonLayout.margin)
+        }
+        .platonPageTitle("Settings")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
+        .navigationDestination(for: SettingsDetail.self) { detail in
+            if let profile {
+                detailDestination(detail, profile: profile)
             }
         }
     }
 
+    /// Pops one pushed detail page. Guarded: Done on a page whose
+    /// stack entry is already gone must not trap on removeLast.
+    private func popDetail() {
+        if !path.isEmpty { path.removeLast() }
+    }
+
     // MARK: - Rows
 
-    /// The whole row is one Button (icon, text, and card padding
-    /// included), so tapping anywhere on the row opens its detail.
-    /// A row toggle stays a separate control inside the button: taps
-    /// on the switch itself toggle it, taps elsewhere open the
-    /// detail. Toggle separation is device-only to confirm.
+    /// One shared card row (see `PlatonCardRow` in Design.swift):
+    /// icon tile, title + subtitle, and either a Toggle or a
+    /// chevron. Tapping anywhere except the toggle pushes the
+    /// detail page. Toggle taps toggle (control precedence inside
+    /// the card row); that separation is device-only to confirm,
+    /// as it was for the old whole-row Button.
     private func settingsRow(
         icon: String,
         title: String,
@@ -199,364 +195,282 @@ struct SettingsView: View {
         toggle: Binding<Bool>? = nil,
         open: @escaping () -> Void
     ) -> some View {
-        Button(action: open) {
-            PlatonCard {
-                HStack(spacing: 12) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(PlatonColor.accent.opacity(0.12))
-                            .frame(width: 44, height: 44)
-                        Image(systemName: icon)
-                            .font(.system(size: 20))
-                            .foregroundStyle(PlatonColor.accent)
+        PlatonCardRow(
+            title: title,
+            subtitle: subtitle,
+            systemImage: icon,
+            showChevron: toggle == nil,
+            onTap: open
+        ) {
+            if let toggle {
+                Toggle("", isOn: toggle)
+                    .labelsHidden()
+            }
+        }
+    }
+
+    // MARK: - Detail pages (pushes, not sheets)
+
+    @ViewBuilder
+    private func detailDestination(_ detail: SettingsDetail, profile: Profile) -> some View {
+        switch detail {
+        case .profile:
+            // Owned by Worker A (ProfileSetupView): pushed as-is.
+            // Its own NavigationStack nests inside this stack —
+            // flagged, not fixable from this file.
+            ProfileSetupView(profile: profile)
+        case .export:
+            // Owned by Worker E (ExportView): a pushed page, no
+            // own NavigationStack (converted in Patch 24).
+            ExportView()
+        case .legal(let document):
+            // Owned by Worker E (LegalView): a pushed page, no own
+            // NavigationStack (converted in Patch 24).
+            LegalView(document: document)
+        case .cycleLog:
+            CycleTrackingView()
+                .platonPageTitle("Cycle")
+        case .mesocycle:
+            ScrollView {
+                MesocycleDetailView(profile: profile, onDone: { popDetail() })
+                    .padding(PlatonLayout.margin)
+            }
+            .platonPageTitle("Mesocycle")
+        case .nutrition:
+            ScrollView {
+                detailContent(detail, profile: profile)
+                    .padding(PlatonLayout.margin)
+            }
+            .platonPageTitle(detail.title)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        if nutritionOverrideDirty {
+                            showNutritionDiscardAlert = true
+                        } else {
+                            popDetail()
+                        }
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title)
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                            .foregroundStyle(.primary)
-                        Text(subtitle)
+                }
+            }
+            .alert("Discard unsaved changes?", isPresented: $showNutritionDiscardAlert) {
+                Button("Discard changes", role: .destructive) {
+                    nutritionOverrideDirty = false
+                    popDetail()
+                }
+                Button("Keep editing", role: .cancel) {}
+            } message: {
+                Text("Your nutrition override edits have not been saved.")
+            }
+            .onDisappear { nutritionOverrideDirty = false }
+        default:
+            ScrollView {
+                detailContent(detail, profile: profile)
+                    .padding(PlatonLayout.margin)
+            }
+            .platonPageTitle(detail.title)
+        }
+    }
+
+    /// The pushed content for a detail page: card-wrapped controls
+    /// only, no sheet, no NavigationStack, no title (the
+    /// destination applies `.platonPageTitle`). Save-on-change
+    /// pages (all except Mesocycle and Nutrition) keep their
+    /// existing immediate-save bindings; the back chevron is
+    /// their exit. Gating is unchanged: Mesocycle/DEXA/cycle
+    /// controls stay hidden until their toggle is on.
+    @ViewBuilder
+    private func detailContent(_ detail: SettingsDetail, profile: Profile) -> some View {
+        switch detail {
+        case .appearance:
+            PlatonCard {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    Text("Appearance")
+                        .font(.system(size: PlatonType.body))
+                    Picker("Appearance", selection: Binding(
+                        get: { appearance },
+                        set: { appearanceRaw = $0.rawValue }
+                    )) {
+                        ForEach(PlatonAppearance.allCases, id: \.self) { appearance in
+                            Text(appearance.label).tag(appearance)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    Text("System follows your phone: light by day, dark at night.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        case .mesocycle:
+            // Unreachable: .mesocycle has its own destination
+            // branch (the shared MesocycleDetailView). Kept so
+            // this switch stays exhaustive over SettingsDetail.
+            MesocycleDetailView(profile: profile, onDone: { popDetail() })
+        case .dexa:
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                PlatonCard {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                        Toggle("DEXA enabled", isOn: Binding(
+                            get: { profile.dexaEnabled },
+                            set: { profile.dexaEnabled = $0; try? modelContext.save() }
+                        ))
+                        if profile.dexaEnabled {
+                            DatePicker("DEXA date", selection: Binding(
+                                get: { profile.dexaDate ?? Date() },
+                                set: { profile.dexaDate = $0; try? modelContext.save() }
+                            ), displayedComponents: .date)
+                            if let dexaDate = profile.dexaDate, daysUntil(from: Date(), to: dexaDate) < 0 {
+                                Text("This DEXA date has passed. Set a new date — the Dashboard shows “DEXA date passed” until you do.")
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(PlatonColor.danger)
+                            } else if profile.dexaDate == nil {
+                                Text("No date set yet. Pick a date above — the Dashboard countdown appears once a date is set.")
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                if !profile.dexaEnabled {
+                    Text("Turn the countdown on to set your next Dexa date. It will appear beside your streak on the Dashboard.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        case .checkin:
+            PlatonCard {
+                pickerRow(label: "Check-in day", selection: Binding(
+                    get: { profile.checkInWeekday },
+                    set: { profile.checkInWeekday = $0; try? modelContext.save() }
+                )) {
+                    ForEach(1...7, id: \.self) { weekday in
+                        Text(weekdayName(weekday)).tag(weekday)
+                    }
+                }
+            }
+        case .preferences:
+            PlatonCard {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    pickerRow(label: "Weight", selection: Binding(
+                        get: { profile.unitsWeight },
+                        set: { profile.unitsWeight = $0; try? modelContext.save() }
+                    )) {
+                        Text("Pounds (lb)").tag(UnitPreference.pounds)
+                        Text("Kilograms (kg)").tag(UnitPreference.kilograms)
+                    }
+                    Divider()
+                    pickerRow(label: "Length", selection: Binding(
+                        get: { profile.unitsLength },
+                        set: { profile.unitsLength = $0; try? modelContext.save() }
+                    )) {
+                        Text("Inches").tag(UnitPreference.inches)
+                        Text("Centimeters").tag(UnitPreference.centimeters)
+                    }
+                    Divider()
+                    pickerRow(label: "Distance", selection: Binding(
+                        get: { profile.unitsDistance },
+                        set: { profile.unitsDistance = $0; try? modelContext.save() }
+                    )) {
+                        Text("Miles").tag(UnitPreference.miles)
+                        Text("Kilometers").tag(UnitPreference.kilometers)
+                    }
+                    Divider()
+                    pickerRow(label: "Week starts on", selection: Binding(
+                        get: { profile.weekStart },
+                        set: { profile.weekStart = $0; try? modelContext.save() }
+                    )) {
+                        Text("Sunday").tag(WeekStart.sunday)
+                        Text("Monday").tag(WeekStart.monday)
+                    }
+                }
+            }
+        case .health:
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                PlatonCard {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                        Toggle("Health sync", isOn: Binding(
+                            get: { profile.healthSyncEnabled },
+                            set: {
+                                profile.healthSyncEnabled = $0
+                                try? modelContext.save()
+                                if $0 {
+                                    Task {
+                                        healthStatus = await HealthKitService().requestAuthorization()
+                                        showHealthNote = true
+                                    }
+                                }
+                            }
+                        ))
+                        Text("Apple Health is not connected in this build. HealthKit requires a paid Developer account and an entitlement this build does not include. See HealthKitService.swift for the exact upgrade steps.")
                             .font(.system(size: PlatonType.sub))
                             .foregroundStyle(.secondary)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    if let toggle {
-                        Toggle("", isOn: toggle)
-                            .labelsHidden()
-                    } else {
-                        Image(systemName: "chevron.right")
-                            .foregroundStyle(.secondary)
+                }
+                if showHealthNote {
+                    switch healthStatus {
+                    case .notConnected:
+                        Text("Not connected.")
+                    case .unavailable(let reason):
+                        Text(reason)
+                    case .connected:
+                        Text("Connected.")
                     }
                 }
             }
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - Detail sheets (one sheet per row)
-
-    @ViewBuilder
-    private func detailSheet(_ detail: SettingsDetail, profile: Profile) -> some View {
-        PlatonSheet {
-            NavigationStack {
-                ScrollView {
+        case .cycle:
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                PlatonCard {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        switch detail {
-                        case .appearance:
-                            PlatonCard {
-                                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                                    // Visible row label, following the
-                                    // pickerRow pattern used elsewhere
-                                    // in this sheet (label on the left,
-                                    // picker on the right); the
-                                    // segmented control needs the full
-                                    // row width, so it sits below.
-                                    Text("Appearance")
-                                        .font(.system(size: PlatonType.body))
-                                    Picker("Appearance", selection: Binding(
-                                        get: { appearance },
-                                        set: { appearanceRaw = $0.rawValue }
-                                    )) {
-                                        ForEach(PlatonAppearance.allCases, id: \.self) { appearance in
-                                            Text(appearance.label).tag(appearance)
-                                        }
-                                    }
-                                    .pickerStyle(.segmented)
-                                    .labelsHidden()
-                                    Text("System follows your phone: light by day, dark at night.")
-                                        .font(.system(size: PlatonType.sub))
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        case .mesocycle:
-                            PlatonCard {
-                                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                                    Toggle("Mesocycle enabled", isOn: Binding(
-                                        get: { profile.mesocycleEnabled },
-                                        set: { profile.mesocycleEnabled = $0; try? modelContext.save() }
-                                    ))
-                                    if profile.mesocycleEnabled {
-                                        Stepper("Hard weeks: \(profile.mesocycleHardWeeks)", value: Binding(
-                                            get: { profile.mesocycleHardWeeks },
-                                            set: { profile.mesocycleHardWeeks = $0; try? modelContext.save() }
-                                        ), in: 1...12)
-                                        .font(.system(size: PlatonType.body))
-                                        Divider()
-                                        DatePicker("Start date", selection: Binding(
-                                            get: { profile.mesocycleStartDate ?? Date() },
-                                            set: { profile.mesocycleStartDate = $0; try? modelContext.save() }
-                                        ), displayedComponents: .date)
-                                        .font(.system(size: PlatonType.body))
-                                        // Deload controls bound to the SAME
-                                        // Profile fields the Workout-tab
-                                        // Mesocycle sheet edits, with the
-                                        // same ranges and 5% steps, so
-                                        // there is one source of truth
-                                        // for the values. The sheets
-                                        // still diverge in gating and
-                                        // save timing (this sheet gates
-                                        // controls behind the toggle and
-                                        // saves on change; the Workout
-                                        // sheet shows all controls and
-                                        // saves only on Done) — that
-                                        // cross-file divergence is
-                                        // flagged for the coordinator;
-                                        // this file cannot fix the
-                                        // other sheet. Deload weight at
-                                        // 100% sits at the range cap
-                                        // (0.50...1.00), so SwiftUI
-                                        // greys its + button by
-                                        // standard Stepper behaviour;
-                                        // that is not a bug.
-                                        Divider()
-                                        Stepper("Deload weight: \(Int(profile.mesocycleDeloadWeightPct * 100))%", value: Binding(
-                                            get: { profile.mesocycleDeloadWeightPct },
-                                            set: { profile.mesocycleDeloadWeightPct = $0; try? modelContext.save() }
-                                        ), in: 0.50...1.00, step: 0.05)
-                                        .font(.system(size: PlatonType.body))
-                                        Divider()
-                                        Stepper("Deload reps: \(Int(profile.mesocycleDeloadRepsPct * 100))%", value: Binding(
-                                            get: { profile.mesocycleDeloadRepsPct },
-                                            set: { profile.mesocycleDeloadRepsPct = $0; try? modelContext.save() }
-                                        ), in: 0.40...1.00, step: 0.05)
-                                        .font(.system(size: PlatonType.body))
-                                        Divider()
-                                        Stepper("Deload sets: \(Int(profile.mesocycleDeloadSetsPct * 100))%", value: Binding(
-                                            get: { profile.mesocycleDeloadSetsPct },
-                                            set: { profile.mesocycleDeloadSetsPct = $0; try? modelContext.save() }
-                                        ), in: 0.30...1.00, step: 0.05)
-                                        .font(.system(size: PlatonType.body))
-                                    }
-                                }
-                            }
-                            if !profile.mesocycleEnabled {
-                                Text("Turn Mesocycle on to set up your training blocks, hard weeks, and deload.")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
-                            }
-                        case .dexa:
-                            PlatonCard {
-                                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                                    Toggle("DEXA enabled", isOn: Binding(
-                                        get: { profile.dexaEnabled },
-                                        set: { profile.dexaEnabled = $0; try? modelContext.save() }
-                                    ))
-                                    if profile.dexaEnabled {
-                                        DatePicker("DEXA date", selection: Binding(
-                                            get: { profile.dexaDate ?? Date() },
-                                            set: { profile.dexaDate = $0; try? modelContext.save() }
-                                        ), displayedComponents: .date)
-                                        if let dexaDate = profile.dexaDate, daysUntil(from: Date(), to: dexaDate) < 0 {
-                                            Text("This DEXA date has passed. Set a new date — the Dashboard shows “DEXA date passed” until you do.")
-                                                .font(.system(size: PlatonType.sub))
-                                                .foregroundStyle(PlatonColor.danger)
-                                        } else if profile.dexaDate == nil {
-                                            Text("No date set yet. Pick a date above — the Dashboard countdown appears once a date is set.")
-                                                .font(.system(size: PlatonType.sub))
-                                                .foregroundStyle(.secondary)
-                                        }
-                                    }
-                                }
-                            }
-                            if !profile.dexaEnabled {
-                                Text("Turn the countdown on to set your next Dexa date. It will appear beside your streak on the Dashboard.")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
-                            }
-                        case .checkin:
-                            PlatonCard {
-                                pickerRow(label: "Check-in day", selection: Binding(
-                                    get: { profile.checkInWeekday },
-                                    set: { profile.checkInWeekday = $0; try? modelContext.save() }
-                                )) {
-                                    ForEach(1...7, id: \.self) { weekday in
-                                        Text(weekdayName(weekday)).tag(weekday)
-                                    }
-                                }
-                            }
-                        case .preferences:
-                            PlatonCard {
-                                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                                    pickerRow(label: "Weight", selection: Binding(
-                                        get: { profile.unitsWeight },
-                                        set: { profile.unitsWeight = $0; try? modelContext.save() }
-                                    )) {
-                                        Text("Pounds (lb)").tag(UnitPreference.pounds)
-                                        Text("Kilograms (kg)").tag(UnitPreference.kilograms)
-                                    }
-                                    Divider()
-                                    pickerRow(label: "Length", selection: Binding(
-                                        get: { profile.unitsLength },
-                                        set: { profile.unitsLength = $0; try? modelContext.save() }
-                                    )) {
-                                        Text("Inches").tag(UnitPreference.inches)
-                                        Text("Centimeters").tag(UnitPreference.centimeters)
-                                    }
-                                    Divider()
-                                    pickerRow(label: "Distance", selection: Binding(
-                                        get: { profile.unitsDistance },
-                                        set: { profile.unitsDistance = $0; try? modelContext.save() }
-                                    )) {
-                                        Text("Miles").tag(UnitPreference.miles)
-                                        Text("Kilometers").tag(UnitPreference.kilometers)
-                                    }
-                                    Divider()
-                                    pickerRow(label: "Week starts on", selection: Binding(
-                                        get: { profile.weekStart },
-                                        set: { profile.weekStart = $0; try? modelContext.save() }
-                                    )) {
-                                        Text("Sunday").tag(WeekStart.sunday)
-                                        Text("Monday").tag(WeekStart.monday)
-                                    }
-                                }
-                            }
-                        case .health:
-                            PlatonCard {
-                                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                                    Toggle("Health sync", isOn: Binding(
-                                        get: { profile.healthSyncEnabled },
-                                        set: {
-                                            profile.healthSyncEnabled = $0
-                                            try? modelContext.save()
-                                            if $0 {
-                                                Task {
-                                                    healthStatus = await HealthKitService().requestAuthorization()
-                                                    showHealthNote = true
-                                                }
-                                            }
-                                        }
-                                    ))
-                                    Text("Apple Health is not connected in this build. HealthKit requires a paid Developer account and an entitlement this build does not include. See HealthKitService.swift for the exact upgrade steps.")
-                                        .font(.system(size: PlatonType.sub))
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            if showHealthNote {
-                                switch healthStatus {
-                                case .notConnected:
-                                    Text("Not connected.")
-                                case .unavailable(let reason):
-                                    Text(reason)
-                                case .connected:
-                                    Text("Connected.")
-                                }
-                            }
-                        case .cycle:
-                            PlatonCard {
-                                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                                    Toggle("Cycle tracking", isOn: Binding(
-                                        get: { profile.cycleTrackingEnabled },
-                                        set: { profile.cycleTrackingEnabled = $0; try? modelContext.save() }
-                                    ))
-                                    if profile.cycleTrackingEnabled {
-                                        Toggle("Discreet mode", isOn: Binding(
-                                            get: { profile.cycleDiscreetMode },
-                                            set: { profile.cycleDiscreetMode = $0; try? modelContext.save() }
-                                        ))
-                                        Text("Discreet mode hides phase details on the Dashboard.")
-                                            .font(.system(size: PlatonType.sub))
-                                            .foregroundStyle(.secondary)
-                                        // Assistant-chosen entry point:
-                                        // when Discreet is on and
-                                        // periods are already logged,
-                                        // the Dashboard pill and the
-                                        // first-log card are both
-                                        // hidden, so without this
-                                        // button there is no on-screen
-                                        // path to the Cycle sheet at
-                                        // all. The neutral label shows
-                                        // no phase detail, and the
-                                        // pill stays hidden.
-                                        if profile.cycleDiscreetMode,
-                                           let starts = cycleStates.first?.periodStarts, !starts.isEmpty {
-                                            Divider()
-                                            Button("Open cycle tracking") { showCycle = true }
-                                                .font(.system(size: PlatonType.body, weight: .semibold))
-                                                .foregroundStyle(PlatonColor.accent)
-                                                .accessibilityLabel("Open cycle tracking")
-                                        }
-                                    }
-                                }
-                            }
-                            if !profile.cycleTrackingEnabled {
-                                Text("Turn cycle tracking on to log periods and see phase guidance.")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
-                            }
-                        case .nutrition:
-                            // The Nutrition detail is the only detail
-                            // sheet whose edits are not saved on
-                            // change (hold-to-save), so it alone
-                            // reports unsaved edits for the Done
-                            // discard warning. Every other detail
-                            // sheet saves each control change
-                            // immediately (verified per sheet), so
-                            // Done is safe there with no warning.
-                            NutritionTargetsDetailView(profile: profile, dirty: $nutritionOverrideDirty)
-                        }
-                    }
-                    .padding(PlatonLayout.margin)
-                }
-                .navigationTitle(detail.title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") {
-                            if case .nutrition = detail, nutritionOverrideDirty {
-                                showNutritionDiscardAlert = true
-                            } else {
-                                // The Start date picker displays
-                                // today when no start is stored, but
-                                // displays are not saves: an enabled
-                                // mesocycle with no stored start
-                                // would stay "Not started" despite
-                                // showing a date. Store the displayed
-                                // date (today) on Done, so what was
-                                // shown is what is stored.
-                                if case .mesocycle = detail,
-                                   profile.mesocycleEnabled,
-                                   profile.mesocycleStartDate == nil {
-                                    profile.mesocycleStartDate = Calendar.current.startOfDay(for: Date())
-                                    try? modelContext.save()
-                                }
-                                self.detail = nil
+                        Toggle("Cycle tracking", isOn: Binding(
+                            get: { profile.cycleTrackingEnabled },
+                            set: { profile.cycleTrackingEnabled = $0; try? modelContext.save() }
+                        ))
+                        if profile.cycleTrackingEnabled {
+                            Toggle("Discreet mode", isOn: Binding(
+                                get: { profile.cycleDiscreetMode },
+                                set: { profile.cycleDiscreetMode = $0; try? modelContext.save() }
+                            ))
+                            Text("Discreet mode hides phase details on the Dashboard.")
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(.secondary)
+                            // Assistant-chosen entry point (unchanged
+                            // from the sheet version): when Discreet
+                            // is on and periods are already logged,
+                            // the Dashboard pill and the first-log
+                            // card are both hidden, so without this
+                            // button there is no on-screen path to
+                            // cycle tracking at all. It now PUSHES
+                            // the tracking page instead of opening
+                            // a sheet over the detail sheet.
+                            if profile.cycleDiscreetMode,
+                               let starts = cycleStates.first?.periodStarts, !starts.isEmpty {
+                                Divider()
+                                Button("Open cycle tracking") { path.append(.cycleLog) }
+                                    .font(.system(size: PlatonType.body, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.accent)
+                                    .accessibilityLabel("Open cycle tracking")
                             }
                         }
                     }
                 }
-                .alert("Discard unsaved changes?", isPresented: $showNutritionDiscardAlert) {
-                    Button("Discard changes", role: .destructive) {
-                        nutritionOverrideDirty = false
-                        self.detail = nil
-                    }
-                    Button("Keep editing", role: .cancel) {}
-                } message: {
-                    Text("Your nutrition override edits have not been saved.")
-                }
-                .onDisappear { nutritionOverrideDirty = false }
-                // Assistant-chosen: single-card detail sheets may
-                // present at medium or large; the long Nutrition
-                // override sheet stays large-only. Without a
-                // selection binding the system picks the initial
-                // detent, so the rendered height on device is
-                // unproven here — parity/device check needed.
-                .presentationDetents(detailDetents(detail))
-                .sheet(isPresented: $showCycle) {
-                    CycleViews()
+                if !profile.cycleTrackingEnabled {
+                    Text("Turn cycle tracking on to log periods and see phase guidance.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
                 }
             }
-        }
-    }
-
-    /// Detents for a Settings detail sheet: every detail except
-    /// Nutrition is a single card (plus an explainer line), so it
-    /// may sit at medium height; Nutrition is a long form and
-    /// stays large-only.
-    private func detailDetents(_ detail: SettingsDetail) -> Set<PresentationDetent> {
-        switch detail {
-        case .nutrition: return [.large]
-        default: return [.medium, .large]
+        case .nutrition:
+            // The Nutrition detail is the only save-on-change
+            // exception (hold-to-save), so it alone reports
+            // unsaved edits for the Done discard warning (see
+            // detailDestination). Every other detail page saves
+            // each control change immediately, so back is safe
+            // there with no warning.
+            NutritionTargetsDetailView(profile: profile, dirty: $nutritionOverrideDirty)
+        case .profile, .export, .legal, .cycleLog:
+            // Handled by their own detailDestination branches.
+            EmptyView()
         }
     }
 
@@ -670,13 +584,15 @@ struct SettingsView: View {
     }
 }
 
-private enum SettingsDetail: Identifiable {
-    case appearance, mesocycle, dexa, checkin, preferences, health, cycle, nutrition
+private enum SettingsDetail: Identifiable, Hashable {
+    case profile, appearance, mesocycle, dexa, checkin, preferences, health, cycle, nutrition, export, cycleLog
+    case legal(LegalView.Document)
 
     var id: Self { self }
 
     var title: String {
         switch self {
+        case .profile: return "Profile"
         case .appearance: return "Appearance"
         case .mesocycle: return "Mesocycle"
         case .dexa: return "DEXA"
@@ -685,7 +601,183 @@ private enum SettingsDetail: Identifiable {
         case .health: return "Apple Health"
         case .cycle: return "Cycle tracking"
         case .nutrition: return "Nutrition targets"
+        case .export: return "Export your data"
+        case .cycleLog: return "Cycle"
+        case .legal(let document): return document.title
         }
+    }
+}
+
+// MARK: - Shared Mesocycle detail (Settings row + Workout-tab entry)
+
+/// ONE shared Mesocycle detail page, used by both the Settings row
+/// and the Workout-tab mesocycle block. Sections follow the web
+/// Mesocycle page: Templates, "Mesocycle on" toggle, Cycle rows
+/// (hard weeks, deload length, start date), Deload week (weight
+/// stepper, reps % chips, sets stepper). Defaults are unchanged
+/// (5 hard weeks; deload 100% weight / 60% reps / 67% sets); the
+/// deload/peak math lives in Mesocycle.swift and is untouched.
+///
+/// SEMANTICS (unified, web pattern — one gating/save pattern for
+/// both entry points, superseding the two divergent pre-Patch-24
+/// sheets):
+/// - The page edits a DRAFT (@State copies taken when the page
+///   opens). Nothing is written while editing: the profile is
+///   touched only by `commit()`.
+/// - Done commits the draft and exits (via `onDone`, or the
+///   environment dismiss when no callback is given). Back /
+///   swipe-back discards the draft with no write. There is no
+///   Cancel button on a pushed page: the back chevron is Cancel.
+/// - The toggle gates the Cycle and Deload sections: they show
+///   only while the draft is on, with the explainer text when
+///   off. The Templates section and the toggle always show.
+/// - On Done, disabling writes ONLY the enabled flag (a stored
+///   start date and cycle values are kept, so re-enabling
+///   resumes the same cycle). Enabling writes the draft values
+///   and the draft start date (initialised from the stored start,
+///   or today when none), normalised to start-of-day by
+///   `mesocycleCommittedStartDate` in Mesocycle.swift.
+/// - Templates: see `mesocyclePreset(for:)` — PARTIAL, flagged:
+///   every chip currently resets the draft to the standing
+///   defaults and the selection is draft-local (not persisted),
+///   because no per-template values or Profile field exist.
+/// - Deload length is "1 week", informational: the phase math
+///   (Mesocycle.swift) is hardWeeks + 1 deload week, and no
+///   editable deload-length field exists on Profile.
+struct MesocycleDetailView: View {
+    var profile: Profile
+    /// Called after a successful Done commit. When nil, the
+    /// environment dismiss is used (pops a push / dismisses a
+    /// sheet). Callers that own a navigation path pass a pop.
+    var onDone: (() -> Void)? = nil
+
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var enabled: Bool
+    @State private var hardWeeks: Int
+    @State private var startDate: Date
+    @State private var deloadWeightPct: Double
+    @State private var deloadRepsPct: Double
+    @State private var deloadSetsPct: Double
+    @State private var selectedTemplate: MesocycleTemplate?
+
+    init(profile: Profile, onDone: (() -> Void)? = nil) {
+        self.profile = profile
+        self.onDone = onDone
+        _enabled = State(initialValue: profile.mesocycleEnabled)
+        _hardWeeks = State(initialValue: profile.mesocycleHardWeeks)
+        _startDate = State(initialValue: profile.mesocycleStartDate ?? Date())
+        _deloadWeightPct = State(initialValue: profile.mesocycleDeloadWeightPct)
+        _deloadRepsPct = State(initialValue: profile.mesocycleDeloadRepsPct)
+        _deloadSetsPct = State(initialValue: profile.mesocycleDeloadSetsPct)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            Text("Templates")
+                .font(.system(size: PlatonType.title3, weight: .semibold))
+            PlatonCard {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    HStack(spacing: PlatonLayout.gap) {
+                        ForEach(MesocycleTemplate.allCases, id: \.self) { template in
+                            Button(template.label) {
+                                let preset = mesocyclePreset(for: template)
+                                hardWeeks = preset.hardWeeks
+                                deloadWeightPct = preset.deloadWeightPct
+                                deloadRepsPct = preset.deloadRepsPct
+                                deloadSetsPct = preset.deloadSetsPct
+                                selectedTemplate = template
+                            }
+                            .buttonStyle(PlatonButtonStyle(isPrimary: selectedTemplate == template))
+                        }
+                    }
+                    Text("Templates set the cycle and deload values below.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            PlatonCard {
+                Toggle("Mesocycle on", isOn: $enabled)
+            }
+
+            if enabled {
+                Text("Cycle")
+                    .font(.system(size: PlatonType.title3, weight: .semibold))
+                PlatonCard {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                        Stepper("Hard training weeks: \(hardWeeks)", value: $hardWeeks, in: 1...12)
+                            .font(.system(size: PlatonType.body))
+                        Divider()
+                        HStack {
+                            Text("Deload length")
+                                .font(.system(size: PlatonType.body))
+                            Spacer()
+                            Text("1 week")
+                                .font(.system(size: PlatonType.body))
+                                .foregroundStyle(.secondary)
+                        }
+                        Divider()
+                        DatePicker("Cycle start date", selection: $startDate, displayedComponents: .date)
+                            .font(.system(size: PlatonType.body))
+                    }
+                }
+
+                Text("Deload week")
+                    .font(.system(size: PlatonType.title3, weight: .semibold))
+                PlatonCard {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                        Stepper("Deload weight: \(Int(deloadWeightPct * 100))%", value: $deloadWeightPct, in: 0.50...1.00, step: 0.05)
+                            .font(.system(size: PlatonType.body))
+                        Divider()
+                        Text("Deload reps: \(Int(deloadRepsPct * 100))%")
+                            .font(.system(size: PlatonType.body))
+                        HStack(spacing: PlatonLayout.gap) {
+                            ForEach(mesocycleDeloadRepChipOptions, id: \.self) { option in
+                                Button("\(Int(option * 100))%") { deloadRepsPct = option }
+                                    .buttonStyle(PlatonButtonStyle(isPrimary: deloadRepsPct == option))
+                            }
+                        }
+                        Divider()
+                        Stepper("Deload sets: \(Int(deloadSetsPct * 100))%", value: $deloadSetsPct, in: 0.30...1.00, step: 0.05)
+                            .font(.system(size: PlatonType.body))
+                    }
+                }
+            } else {
+                Text("Turn Mesocycle on to set up your training blocks, hard weeks, and deload.")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") {
+                    commit()
+                    if let onDone {
+                        onDone()
+                    } else {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+
+    private func commit() {
+        profile.mesocycleEnabled = enabled
+        if enabled {
+            profile.mesocycleHardWeeks = hardWeeks
+            profile.mesocycleDeloadWeightPct = deloadWeightPct
+            profile.mesocycleDeloadRepsPct = deloadRepsPct
+            profile.mesocycleDeloadSetsPct = deloadSetsPct
+            profile.mesocycleStartDate = mesocycleCommittedStartDate(
+                enabled: true,
+                storedStartDate: profile.mesocycleStartDate,
+                draftStartDate: startDate
+            )
+        }
+        try? modelContext.save()
     }
 }
 

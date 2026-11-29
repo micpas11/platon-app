@@ -1,6 +1,23 @@
 import SwiftUI
 import SwiftData
 
+/// Destinations inside the Nutrition tab's single NavigationStack.
+/// AddFoodView (Worker E) is a pushed page and is pushed here.
+/// FoodSearchView (Worker E) is a FLOW ROOT: it owns its own
+/// NavigationStack(path:) with internal push destinations, so it
+/// is presented as this flow's ONE sheet (see `searchMeal` below),
+/// never pushed into this stack. Every other detail is a pushed
+/// page defined in this file.
+private enum NutritionPage: Hashable {
+    case editEntry(PersistentIdentifier)
+    case displaySettings
+    case breakdown
+    case copyMeals
+    case saveMeal
+    case savedMeals
+    case renameMeal(PersistentIdentifier)
+}
+
 struct NutritionView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [Profile]
@@ -14,7 +31,7 @@ struct NutritionView: View {
     /// Settings toggles below so the choice survives relaunch.
     @AppStorage("nutrition.display.showConsumed") private var showConsumed = true
     @State private var expandedMeal: Meal?
-    @State private var showDisplaySettings = false
+    @State private var path: [NutritionPage] = []
     /// Per-macro meal-header chip visibility (Display Settings sheet).
     /// Persisted with @AppStorage so a change survives relaunch;
     /// defaults all ON; the hero macros always show.
@@ -23,17 +40,15 @@ struct NutritionView: View {
     @AppStorage("nutrition.display.showCarbsChip") private var showCarbsChip = true
     @AppStorage("nutrition.display.showFatChip") private var showFatChip = true
     @State private var showCopyPopover = false
+    /// The meal food search was opened for, or nil. Food search is
+    /// the flow's one sheet: Worker E's FoodSearchView owns its
+    /// own NavigationStack, and pushing it here would nest stacks.
     @State private var searchMeal: Meal?
-    @State private var editingEntry: FoodEntry?
     @State private var entryToCopy: FoodEntry?
     /// Entry awaiting swipe-Delete confirmation (one tap on
     /// Delete must not destroy it outright; see the alert in
     /// `mealCard`).
     @State private var entryPendingDelete: FoodEntry?
-    @State private var showBreakdown = false
-    @State private var showSaveMeal = false
-    @State private var showCopyMeals = false
-    @State private var showSavedMealsManage = false
     @State private var copyFromMeal: Meal = .breakfast
     @State private var copyToMeal: Meal = .lunch
     @State private var saveMealMeal: Meal = .breakfast
@@ -99,7 +114,7 @@ struct NutritionView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     dayPager
@@ -160,7 +175,7 @@ struct NutritionView: View {
                                         .foregroundStyle(.secondary)
                                 }
                             }
-                            Button("Full Breakdown") { showBreakdown = true }
+                            Button("Full Breakdown") { path.append(.breakdown) }
                                 .font(.system(size: PlatonType.sub))
                         }
                     }
@@ -181,7 +196,7 @@ struct NutritionView: View {
                                 Text("Meals")
                                     .font(.system(size: PlatonType.title3, weight: .semibold))
                                 Spacer()
-                                Button { showDisplaySettings = true } label: {
+                                Button { path.append(.displaySettings) } label: {
                                     Image(systemName: "gearshape")
                                 }
                                 .accessibilityLabel("Display settings")
@@ -215,75 +230,91 @@ struct NutritionView: View {
                 // intact instead of dropping back here.
                 FoodSearchView(meal: meal, date: selectedDate)
             }
-            .sheet(isPresented: Binding(
-                get: { editingEntry != nil },
-                set: { if !$0 { editingEntry = nil } }
-            )) {
-                if let entry = editingEntry {
-                    // Rebuild the FoodItem from the stored entry for editing.
-                    AddFoodView(
-                        food: FoodItem(
-                            id: UUID().uuidString, name: entry.foodName, brand: entry.brand,
-                            serving: entry.servingAmount, servingUnit: entry.servingUnit,
-                            calories: entry.calories, protein: entry.protein,
-                            carbs: entry.carbs, fat: entry.fat,
-                            fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
-                            barcode: nil, source: "Logged food",
-                            servingWeightGrams: entry.servingWeightGrams
-                        ),
-                        meal: entry.meal, date: entry.date, existingEntry: entry
+            .navigationDestination(for: NutritionPage.self) { page in
+                switch page {
+                case .editEntry(let id):
+                    if let entry = allEntries.first(where: { $0.persistentModelID == id }) {
+                        // Owned by Worker E (AddFoodView), a pushed
+                        // page: no own stack. Rebuild the FoodItem
+                        // from the stored entry for editing.
+                        AddFoodView(
+                            food: FoodItem(
+                                id: UUID().uuidString, name: entry.foodName, brand: entry.brand,
+                                serving: entry.servingAmount, servingUnit: entry.servingUnit,
+                                calories: entry.calories, protein: entry.protein,
+                                carbs: entry.carbs, fat: entry.fat,
+                                fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
+                                barcode: nil, source: "Logged food",
+                                servingWeightGrams: entry.servingWeightGrams
+                            ),
+                            meal: entry.meal, date: entry.date, existingEntry: entry
+                        )
+                    } else {
+                        PlatonEmptyState(message: "This food entry no longer exists.", systemImage: "fork.knife")
+                            .platonPageTitle("Edit food")
+                    }
+                case .displaySettings:
+                    DisplaySettingsPage(
+                        showCalories: $showCalChip,
+                        showProtein: $showProteinChip,
+                        showCarbs: $showCarbsChip,
+                        showFat: $showFatChip
                     )
+                    .platonPageTitle("Display Settings")
+                case .breakdown:
+                    FullBreakdownPage(entries: dayEntries)
+                        .platonPageTitle("Full Breakdown")
+                case .copyMeals:
+                    CopyMealsPage(
+                        fromMeal: $copyFromMeal,
+                        toMeal: $copyToMeal,
+                        mealCounts: Meal.allCases.map { ($0, entries(for: $0).count) },
+                        onCopy: { copyMeal(from: copyFromMeal, to: copyToMeal) }
+                    )
+                    .platonPageTitle("Copy Meals")
+                case .saveMeal:
+                    SaveMealPage(
+                        meal: $saveMealMeal,
+                        name: $saveMealName,
+                        mealCounts: Meal.allCases.map { ($0, entries(for: $0).count) },
+                        onSave: { saveMealAsSavedMeal(meal: saveMealMeal, name: saveMealName) }
+                    )
+                    .platonPageTitle("Save Meal")
+                case .savedMeals:
+                    SavedMealsManagePage(
+                        savedMeals: savedMeals,
+                        onDelete: { deleteSavedMeal($0) },
+                        onRenameRequest: { path.append(.renameMeal($0.persistentModelID)) }
+                    )
+                    .platonPageTitle("Saved meals")
+                case .renameMeal(let id):
+                    if let meal = savedMeals.first(where: { $0.persistentModelID == id }) {
+                        RenameSavedMealPage(meal: meal, onRename: { name in
+                            renameSavedMeal(meal, to: name)
+                            if !path.isEmpty { path.removeLast() }
+                        })
+                        .platonPageTitle("Rename saved meal")
+                    } else {
+                        PlatonEmptyState(message: "This saved meal no longer exists.", systemImage: "tray")
+                            .platonPageTitle("Rename saved meal")
+                    }
                 }
             }
-            .sheet(isPresented: $showDisplaySettings) {
-                DisplaySettingsSheet(
-                    showCalories: $showCalChip,
-                    showProtein: $showProteinChip,
-                    showCarbs: $showCarbsChip,
-                    showFat: $showFatChip
-                )
-            }
-            .sheet(isPresented: $showBreakdown) {
-                FullBreakdownView(entries: dayEntries)
-            }
             .popover(isPresented: $showCopyPopover) {
-                // The copy icon opens a menu: Copy Meals (copy one
-                // meal's foods into another meal on this day), Save
-                // Meal (save one meal as a reusable meal), and Saved
-                // meals (delete/rename saved meal templates).
+                // RETAINED (Patch 24): the copy icon opens a small
+                // action menu; each action now pushes its page in
+                // this stack instead of opening a sheet. The menu
+                // itself stays a popover (not a page, not a sheet).
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    Button("Copy Meals") { showCopyMeals = true; showCopyPopover = false }
+                    Button("Copy Meals") { path.append(.copyMeals); showCopyPopover = false }
                         .platonSecondary()
-                    Button("Save Meal") { showSaveMeal = true; showCopyPopover = false }
+                    Button("Save Meal") { path.append(.saveMeal); showCopyPopover = false }
                         .platonSecondary()
-                    Button("Saved meals") { showSavedMealsManage = true; showCopyPopover = false }
+                    Button("Saved meals") { path.append(.savedMeals); showCopyPopover = false }
                         .platonSecondary()
                 }
                 .padding(PlatonLayout.margin)
                 .frame(width: 280)
-            }
-            .sheet(isPresented: $showCopyMeals) {
-                CopyMealsSheet(
-                    fromMeal: $copyFromMeal,
-                    toMeal: $copyToMeal,
-                    mealCounts: Meal.allCases.map { ($0, entries(for: $0).count) },
-                    onCopy: { copyMeal(from: copyFromMeal, to: copyToMeal) }
-                )
-            }
-            .sheet(isPresented: $showSaveMeal) {
-                SaveMealSheet(
-                    meal: $saveMealMeal,
-                    name: $saveMealName,
-                    mealCounts: Meal.allCases.map { ($0, entries(for: $0).count) },
-                    onSave: { saveMealAsSavedMeal(meal: saveMealMeal, name: saveMealName) }
-                )
-            }
-            .sheet(isPresented: $showSavedMealsManage) {
-                SavedMealsManageSheet(
-                    savedMeals: savedMeals,
-                    onDelete: { deleteSavedMeal($0) },
-                    onRename: { meal, name in renameSavedMeal(meal, to: name) }
-                )
             }
             .alert("Copy to meal", isPresented: Binding(
                 get: { entryToCopy != nil },
@@ -384,7 +415,7 @@ struct NutritionView: View {
                         .foregroundStyle(.secondary)
                     ForEach(mealEntries) { entry in
                         FoodRow(entry: entry) {
-                            editingEntry = entry
+                            path.append(.editEntry(entry.persistentModelID))
                         } onCopy: {
                             entryToCopy = entry
                         } onDelete: {
@@ -497,10 +528,10 @@ struct NutritionView: View {
     }
 }
 
-/// Copy Meals sheet: pick the source and destination meals on the
+/// Copy Meals page (pushed): pick the source and destination meals on the
 /// current day. Copy is disabled when the source meal is empty or
 /// the source and destination are the same meal.
-private struct CopyMealsSheet: View {
+private struct CopyMealsPage: View {
     @Binding var fromMeal: Meal
     @Binding var toMeal: Meal
     var mealCounts: [(Meal, Int)]
@@ -512,8 +543,6 @@ private struct CopyMealsSheet: View {
     }
 
     var body: some View {
-        PlatonSheet {
-            NavigationStack {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     Text("Copy a meal's foods into another meal on this day.")
                         .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
@@ -543,23 +572,17 @@ private struct CopyMealsSheet: View {
                     Spacer()
                 }
                 .padding(PlatonLayout.margin)
-                .navigationTitle("Copy Meals")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
                     }
                 }
-            }
-        }
     }
 }
 
-/// Save Meal sheet: pick one meal and name it; only that meal's
+/// Save Meal page (pushed): pick one meal and name it; only that meal's
 /// foods are saved.
-private struct SaveMealSheet: View {
+private struct SaveMealPage: View {
     @Binding var meal: Meal
     @Binding var name: String
     var mealCounts: [(Meal, Int)]
@@ -571,8 +594,6 @@ private struct SaveMealSheet: View {
     }
 
     var body: some View {
-        PlatonSheet {
-            NavigationStack {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     HStack {
                         Text("Meal")
@@ -592,35 +613,24 @@ private struct SaveMealSheet: View {
                     Spacer()
                 }
                 .padding(PlatonLayout.margin)
-                .navigationTitle("Save Meal")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
                     }
                 }
-            }
-        }
     }
 }
 
-/// Saved-meals management: delete (with confirmation) and rename
+/// Saved-meals management (pushed page): delete (with confirmation) and rename
 /// (trimmed, non-empty name required) saved meal templates. Deleting
 /// a template never deletes entries already logged from it.
-private struct SavedMealsManageSheet: View {
+private struct SavedMealsManagePage: View {
     var savedMeals: [SavedMeal]
     var onDelete: (SavedMeal) -> Void
-    var onRename: (SavedMeal, String) -> Void
-    @Environment(\.dismiss) private var dismiss
+    var onRenameRequest: (SavedMeal) -> Void
     @State private var mealPendingDelete: SavedMeal?
-    @State private var mealToRename: SavedMeal?
-    @State private var renameText = ""
 
     var body: some View {
-        PlatonSheet {
-            NavigationStack {
                 Group {
                     if savedMeals.isEmpty {
                         PlatonEmptyState(message: "No saved meals yet.", systemImage: "tray")
@@ -633,25 +643,13 @@ private struct SavedMealsManageSheet: View {
                                         .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Button("Rename") {
-                                    renameText = meal.name
-                                    mealToRename = meal
-                                }
+                                Button("Rename") { onRenameRequest(meal) }
                                 .font(.system(size: PlatonType.sub))
                                 Button("Delete", role: .destructive) { mealPendingDelete = meal }
                                     .font(.system(size: PlatonType.sub))
                             }
                         }
                         .listStyle(.plain)
-                    }
-                }
-                .navigationTitle("Saved meals")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
                     }
                 }
                 .alert(
@@ -670,45 +668,40 @@ private struct SavedMealsManageSheet: View {
                 } message: { meal in
                     Text("“\(meal.name)” will be removed. Foods already logged from it are kept.")
                 }
-                .sheet(isPresented: Binding(
-                    get: { mealToRename != nil },
-                    set: { if !$0 { mealToRename = nil } }
-                )) {
-                    if let meal = mealToRename {
-                        PlatonSheet {
-                            NavigationStack {
-                                VStack(spacing: PlatonLayout.gap) {
-                                    TextField("Saved meal name", text: $renameText)
-                                        .textFieldStyle(.roundedBorder)
-                                    if renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                        Text("Enter a name.")
-                                            .font(.system(size: PlatonType.sub))
-                                            .foregroundStyle(PlatonColor.danger)
-                                    }
-                                    Button("Rename") {
-                                        onRename(meal, renameText)
-                                        mealToRename = nil
-                                    }
-                                    .platonPrimary()
-                                    .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                                    Spacer()
-                                }
-                                .padding(PlatonLayout.margin)
-                                .navigationTitle("Rename saved meal")
-                                .navigationBarTitleDisplayMode(.inline)
-                                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                                .toolbarBackground(.visible, for: .navigationBar)
-                                .toolbar {
-                                    ToolbarItem(placement: .cancellationAction) {
-                                        Button("Cancel") { mealToRename = nil }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+    }
+}
+
+/// Rename form for a saved meal, pushed from
+/// SavedMealsManagePage in the same stack (was a sheet stacked
+/// over the manage sheet). Back discards; Rename calls onRename
+/// and the caller saves and pops.
+private struct RenameSavedMealPage: View {
+    var meal: SavedMeal
+    var onRename: (String) -> Void
+
+    @State private var renameText: String
+
+    init(meal: SavedMeal, onRename: @escaping (String) -> Void) {
+        self.meal = meal
+        self.onRename = onRename
+        _renameText = State(initialValue: meal.name)
+    }
+
+    var body: some View {
+        VStack(spacing: PlatonLayout.gap) {
+            TextField("Saved meal name", text: $renameText)
+                .textFieldStyle(.roundedBorder)
+            if renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text("Enter a name.")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(PlatonColor.danger)
             }
+            Button("Rename") { onRename(renameText) }
+                .platonPrimary()
+                .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Spacer()
         }
+        .padding(PlatonLayout.margin)
     }
 }
 
@@ -805,7 +798,7 @@ private struct FoodRow: View {
     }
 }
 
-private struct DisplaySettingsSheet: View {
+private struct DisplaySettingsPage: View {
     @Binding var showCalories: Bool
     @Binding var showProtein: Bool
     @Binding var showCarbs: Bool
@@ -813,8 +806,6 @@ private struct DisplaySettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        PlatonSheet {
-            NavigationStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         PlatonCard {
@@ -833,21 +824,15 @@ private struct DisplaySettingsSheet: View {
                     }
                     .padding(PlatonLayout.margin)
                 }
-                .navigationTitle("Display Settings")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
                     }
                 }
-            }
-        }
     }
 }
 
-/// Full Breakdown: Calories Eaten, Macronutrients, Other Nutrients,
+/// Full Breakdown (pushed page): Calories Eaten, Macronutrients, Other Nutrients,
 /// Vitamins. Nutrients with no data read "not listed" — never zero.
 /// Calories and macros are sums of stored entries, and stored
 /// entries hold 0 for unlisted values (non-optional model fields;
@@ -856,13 +841,11 @@ private struct DisplaySettingsSheet: View {
 /// caption: the totals may understate the day. The schema
 /// decision that would fix this per-entry (optional macros) is
 /// flagged for the user and is not made here.
-private struct FullBreakdownView: View {
+private struct FullBreakdownPage: View {
     var entries: [FoodEntry]
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        PlatonSheet {
-            NavigationStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         PlatonCard {
@@ -919,10 +902,6 @@ private struct FullBreakdownView: View {
                     }
                     .padding(PlatonLayout.margin)
                 }
-                .navigationTitle("Full Breakdown")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
@@ -955,8 +934,6 @@ private struct FullBreakdownView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-            }
-        }
     }
 }
 

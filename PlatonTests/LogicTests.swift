@@ -1051,6 +1051,9 @@ final class ProgramGenerationTests: XCTestCase {
     }
 
     func testGenerateProgramSevenDaysWithTrainingAndRest() {
+        // PATCH24: daysPerWeek is derived from availableWeekdays
+        // (the stale init value is ignored) — 6 available days
+        // means 6 training days, 1 rest day.
         let answers = ProgramAnswers(
             availableWeekdays: [2, 3, 4, 5, 6, 7],
             daysPerWeek: 3,
@@ -1062,12 +1065,12 @@ final class ProgramGenerationTests: XCTestCase {
             customEquipmentTags: [],
             injuries: []
         )
-        let split = splitOptions(daysPerWeek: 3, workoutType: .noPreference)[0]
+        let split = splitOptions(daysPerWeek: 6, workoutType: .noPreference)[0]
         let generation = generateProgram(answers: answers, entries: [], split: split)
-        XCTAssertEqual(generation.name, "Beginner Phase 1: 3-Day Full Body")
+        XCTAssertEqual(generation.name, "Beginner Phase 1: 6-Day Push/Pull/Legs")
         XCTAssertEqual(generation.days.count, 7)
-        XCTAssertEqual(generation.days.filter { !$0.isRest }.count, 3)
-        XCTAssertEqual(generation.days.filter { $0.isRest }.count, 4)
+        XCTAssertEqual(generation.days.filter { !$0.isRest }.count, 6)
+        XCTAssertEqual(generation.days.filter { $0.isRest }.count, 1)
     }
 
     func testBlankProgramIsAllRest() {

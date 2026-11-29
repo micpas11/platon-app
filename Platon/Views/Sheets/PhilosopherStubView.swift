@@ -3,6 +3,9 @@ import SwiftUI
 /// The philosopher answers questions with keyword-matched guidance
 /// from a fixed set of built-in answers. Honest by design: no AI,
 /// no network, no generated advice. Anything unmatched says so.
+///
+/// Pushed page (PATCH24-MENU): no own NavigationStack — the caller
+/// presents this inside its flow's single NavigationStack.
 struct PhilosopherStubView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var question = ""
@@ -41,58 +44,54 @@ struct PhilosopherStubView: View {
     ]
 
     var body: some View {
-        PlatonSheet {
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        Text("Answers come from a fixed set of built-in guidance matched to keywords in your question. There is no AI and no network connection here.")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                Text("Answers come from a fixed set of built-in guidance matched to keywords in your question. There is no AI and no network connection here.")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(Self.topicChips, id: \.label) { chip in
-                            Button(chip.label) { question = chip.question }
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(PlatonColor.accent.opacity(0.18))
-                                .foregroundStyle(PlatonColor.accent)
-                                .clipShape(Capsule())
-                        }
-                    }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Self.topicChips, id: \.label) { chip in
+                    Button(chip.label) { question = chip.question }
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(PlatonColor.accent.opacity(0.18))
+                        .foregroundStyle(PlatonColor.accent)
+                        .clipShape(Capsule())
                 }
+            }
+        }
 
-                TextField("Ask a question", text: $question, axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
+        TextField("Ask a question", text: $question, axis: .vertical)
+            .textFieldStyle(.roundedBorder)
+            .font(.system(size: PlatonType.body))
+
+        Button("Ask") { answerQuestion() }
+            .platonPrimary()
+
+        if let answer {
+            PlatonCard {
+                Text(answer)
                     .font(.system(size: PlatonType.body))
-
-                Button("Ask") { answerQuestion() }
-                    .platonPrimary()
-
-                if let answer {
-                    PlatonCard {
-                        Text(answer)
-                            .font(.system(size: PlatonType.body))
-                    }
-                } else {
-                    PlatonEmptyState(
-                        message: "No question asked yet.",
-                        systemImage: "scroll.fill"
-                    )
-                }
-                    }
-                    .padding(PlatonLayout.margin)
-                }
-                .navigationTitle("Ask the philosopher")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
-                    }
-                }
+            }
+        } else {
+            PlatonEmptyState(
+                message: "No question asked yet.",
+                systemImage: "scroll.fill"
+            )
+        }
+            }
+            .padding(PlatonLayout.margin)
+        }
+        .navigationTitle("Ask the philosopher")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
             }
         }
     }

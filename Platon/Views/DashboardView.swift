@@ -12,6 +12,7 @@ struct DashboardView: View {
     @Query(sort: \HydrationEntry.date, order: .reverse) private var hydrationEntries: [HydrationEntry]
     @Query private var cycleStates: [CycleState]
     @Query(sort: \CheckInRecord.weekStartDate, order: .reverse) private var checkIns: [CheckInRecord]
+    @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
 
     /// Tab selection, owned by MainTabView: the Workout / Nutrition /
     /// check-in checklist rows switch to their tabs instead of
@@ -20,11 +21,15 @@ struct DashboardView: View {
     var tabSelection: Binding<Int> = .constant(2)
 
     @State private var selectedDay: Date = Date()
-    @State private var showSettings = false
-    @State private var showPhilosopher = false
-    @State private var showCycle = false
     @State private var showProfileSetup = false
     @State private var setupOffered = false
+    /// First-run program wizard (Patch 24 contract with Worker A):
+    /// Worker A sets `platon.firstRunNeedsProgram` when first-run
+    /// macros are confirmed, then dismisses setup. This flag is
+    /// the wizard's trigger; the wizard itself clears it on
+    /// finishing (see ProgramSetupWizardView.saveProgram).
+    @AppStorage("platon.firstRunNeedsProgram") private var firstRunNeedsProgram = false
+    @State private var showFirstRunWizard = false
     @State private var showWeighIn = false
     @State private var weighInText = ""
 
@@ -123,6 +128,27 @@ struct DashboardView: View {
         return weightLbs
     }
 
+    /// First-run program wizard gate (Patch 24, wizard-wiring
+    /// only): present the wizard while the flag is set and no
+    /// program exists; clear the flag without presenting if a
+    /// program already exists. Never presents over first-run
+    /// setup — when setup is showing, the caller re-checks once
+    /// setup dismisses (see the `showProfileSetup` onChange), so
+    /// the wizard never stacks on top of the setup sheet.
+    private func updateFirstRunWizard() {
+        guard firstRunNeedsProgram else {
+            showFirstRunWizard = false
+            return
+        }
+        if !programs.isEmpty {
+            firstRunNeedsProgram = false
+            showFirstRunWizard = false
+            return
+        }
+        guard !showProfileSetup else { return }
+        showFirstRunWizard = true
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -131,7 +157,9 @@ struct DashboardView: View {
                         Text(greeting)
                             .font(.system(size: PlatonType.title, weight: .bold))
                         Spacer()
-                        Button { showPhilosopher = true } label: {
+                        // Pushed (one pattern): PhilosopherStubView is a
+                        // pushed page (Worker E converted it in Patch 24).
+                        NavigationLink(destination: PhilosopherStubView()) {
                             // The philosopher's FACE, cropped to the face
                             // like the test build (zoomed, focus near
                             // the top of the portrait) — not a scroll.
@@ -152,7 +180,7 @@ struct DashboardView: View {
                             .frame(width: 40, height: 40)
                         }
                         .accessibilityLabel("Ask the philosopher")
-                        Button { showSettings = true } label: {
+                        NavigationLink(destination: SettingsView()) {
                             Image(systemName: "gearshape.fill")
                                 .font(.system(size: 20))
                         }
@@ -181,7 +209,7 @@ struct DashboardView: View {
                             // a date exists.
                             let days = daysUntil(from: Date(), to: dexaDate)
                             if days < 0 {
-                                Button { showSettings = true } label: {
+                                NavigationLink(destination: SettingsView()) {
                                     PlatonCard {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text("DEXA date passed")
@@ -199,7 +227,7 @@ struct DashboardView: View {
                                 // too (into Settings, where the date
                                 // is set), matching the overdue
                                 // branch. "0 days" reads as "Today".
-                                Button { showSettings = true } label: {
+                                NavigationLink(destination: SettingsView()) {
                                     PlatonCard {
                                         VStack(alignment: .leading, spacing: 2) {
                                             if days == 0 {
@@ -226,26 +254,28 @@ struct DashboardView: View {
 
                     // Cycle phase pill: gated, see CyclePhasePill.
                     if let profile, let cycleState {
-                        CyclePhasePill(profile: profile, cycleState: cycleState)
-                            .onTapGesture { showCycle = true }
+                        NavigationLink(destination: CycleTrackingView()) {
+                            CyclePhasePill(profile: profile, cycleState: cycleState)
+                        }
+                        .buttonStyle(.plain)
                     }
 
                     // First-log entry point: cycle tracking is on
                     // and sex is Female, but no CycleState exists
                     // yet (or it holds no starts). Without this,
-                    // there is no way to reach the Cycle sheet
+                    // there is no way to reach the Cycle page
                     // from the Dashboard: the only CycleState
                     // insert in the app is inside CycleLogSheet,
-                    // reached only from that sheet. The sheet
-                    // presentation already exists here
-                    // ($showCycle -> CycleViews), so no seam is
+                    // reached only from that page. The push
+                    // already exists here
+                    // (pushed CycleTrackingView), so no seam is
                     // needed. In discreet mode the entry shows no
                     // phase detail — only the neutral "Cycle"
                     // label — matching discreet semantics (phase
                     // details hidden, tracking itself not hidden).
                     if let profile, profile.sex == .female, profile.cycleTrackingEnabled,
                        cycleState?.periodStarts.isEmpty ?? true {
-                        Button { showCycle = true } label: {
+                        NavigationLink(destination: CycleTrackingView()) {
                             PlatonCard {
                                 HStack {
                                     Image(systemName: "calendar.badge.clock")
@@ -363,11 +393,15 @@ struct DashboardView: View {
             .background(PlatonField())
             .navigationTitle("Dashboard")
             .navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: $showSettings) { SettingsView() }
-            .sheet(isPresented: $showPhilosopher) { PhilosopherStubView() }
-            .sheet(isPresented: $showCycle) { CycleViews() }
             .sheet(isPresented: $showProfileSetup) {
                 if let profile { ProfileSetupView(profile: profile, isFirstRun: true) }
+            }
+            // First-run program wizard: a SINGLE modal (one sheet
+            // per flow). First-run mode is non-dismissible inside
+            // the wizard itself (no Cancel, interactive-dismiss-
+            // disabled); finishing clears the flag there.
+            .sheet(isPresented: $showFirstRunWizard) {
+                ProgramSetupWizardView(isFirstRun: true) { _ in }
             }
             .alert("Log weight", isPresented: $showWeighIn) {
                 // The label follows the units preference, and the
@@ -397,7 +431,13 @@ struct DashboardView: View {
                     setupOffered = true
                     showProfileSetup = true
                 }
+                // First-run program wizard: check on appear, and on
+                // change below (flag, setup dismissal, program list).
+                updateFirstRunWizard()
             }
+            .onChange(of: firstRunNeedsProgram) { _, _ in updateFirstRunWizard() }
+            .onChange(of: showProfileSetup) { _, _ in updateFirstRunWizard() }
+            .onChange(of: programs.count) { _, _ in updateFirstRunWizard() }
         }
     }
 }

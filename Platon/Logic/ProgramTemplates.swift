@@ -2,9 +2,14 @@ import Foundation
 
 // MARK: - Program setup wizard + generator
 //
-// Turns the first-run answers (availability, days per week,
-// priority, emphasis, workout type, split, gym/equipment, injuries)
+// Turns the first-run answers (training days, priority,
+// emphasis, workout type, split, gym/equipment, injuries)
 // into a saved TrainingProgram: named days with exercise lists, set
+// counts, and researched default rep ranges. The training days ARE
+// the days the user picked (Patch 24: the old availability +
+// days-per-week steps are one step), and the gym preset +
+// equipment checklist are one step whose ticks are the exact
+// equipment selection (see `availableTags`).
 // counts, and researched default rep ranges.
 //
 // This is a generator, not a coach: pools are curated from the
@@ -101,10 +106,16 @@ public enum InjuryPart: String, CaseIterable, Codable {
 }
 
 /// One wizard answer set. `availableWeekdays` uses Calendar
-/// numbering (1 = Sunday ... 7 = Saturday).
+/// numbering (1 = Sunday ... 7 = Saturday) and IS the training-day
+/// set: the days the user picked in the merged "Which days do you
+/// train?" step are exactly the days that get workouts. `daysPerWeek`
+/// is derived from that set (clamped to the wizard's 2...6 range),
+/// never a separate answer: the old days-per-week Stepper is gone
+/// (Patch 24), so no caller can ask for fewer days than were picked
+/// and silently truncate the selection.
 public struct ProgramAnswers {
     public var availableWeekdays: Set<Int>
-    public var daysPerWeek: Int
+    public var daysPerWeek: Int { min(max(availableWeekdays.count, 2), 6) }
     public var prioritize: ProgramPrioritize
     public var emphasis: ProgramEmphasis
     public var workoutType: ProgramWorkoutType
@@ -115,6 +126,13 @@ public struct ProgramAnswers {
 
     public init(
         availableWeekdays: Set<Int> = [2, 3, 4, 5, 6, 7],
+        // Retained ONLY for source compatibility with existing call
+        // sites and tests: it is intentionally ignored (assistant-
+        // chosen, Patch 24). The count is derived from
+        // `availableWeekdays` above, so a stale or contradictory
+        // value here can never truncate the picked days. Remove
+        // this parameter (and update its call sites) in a later
+        // cleanup pass; do not read it back as meaningful.
         daysPerWeek: Int = 5,
         prioritize: ProgramPrioritize = .balanced,
         emphasis: ProgramEmphasis = .balanced,
@@ -124,8 +142,8 @@ public struct ProgramAnswers {
         customEquipmentTags: Set<String> = [],
         injuries: Set<InjuryPart> = []
     ) {
+        _ = daysPerWeek
         self.availableWeekdays = availableWeekdays
-        self.daysPerWeek = daysPerWeek
         self.prioritize = prioritize
         self.emphasis = emphasis
         self.workoutType = workoutType
@@ -198,7 +216,7 @@ public struct SplitOption: Identifiable {
 public func splitOptions(daysPerWeek: Int, workoutType: ProgramWorkoutType) -> [SplitOption] {
     // Out-of-range day counts clamp to the wizard's 2...6 range
     // instead of silently serving 6-day splits (the old
-    // `default:` branch). The wizard stepper already enforces
+    // `default:` branch). The merged days step already enforces
     // 2...6; this guards direct callers.
     let clampedDays = min(max(daysPerWeek, 2), 6)
     let fullBodyOnly = workoutType == .fullBody
@@ -349,9 +367,20 @@ private func containsStandaloneTBar(_ text: String) -> Bool {
     return false
 }
 
-/// Tags a gym type makes available. "Limited" is everything except
-/// fixed machines and Smith; "Home" adds no barbell/cable/machine.
+/// Tags a gym type makes available. Rule (Patch 24): an explicit
+/// equipment selection wins over the gym preset. The wizard keeps
+/// `customTags` in sync with the checklist ticks at all times, so a
+/// non-empty `customTags` is exactly what the user ticked, and
+/// generation must be constrained to exactly those tags — the old
+/// behaviour (non-custom gym types silently ignoring `customTags`)
+/// let a restricted selection generate a full-gym program. An empty
+/// `customTags` means "no explicit selection": the preset applies
+/// (for `.custom`, empty means bodyweight-only, as before). The
+/// wizard additionally sets `gymType` to `.custom` whenever the
+/// ticks are edited, so the stored answers stay honest about which
+/// of the two the selection came from.
 public func availableTags(gymType: ProgramGymType, customTags: Set<String>) -> Set<String> {
+    if !customTags.isEmpty { return customTags }
     switch gymType {
     case .fullGym:
         return ["smith", "cable", "dumbbell", "barbell", "machine", "kettlebell", "band", "pullup", "bench", "plate", "medball", "ball", "box", "trx", "sled"]
@@ -370,23 +399,29 @@ public func availableTags(gymType: ProgramGymType, customTags: Set<String>) -> S
     }
 }
 
-/// Checklist items for the Custom gym step: label + the tag it grants.
-/// Every tag the generator's pools require is offered: barbell pool
-/// exercises need the plate tag (squat, hip thrust, deadlift, leg
-/// press all list plates), so "Plates" is present. No pool exercise
-/// needs a mat tag — equipmentTags() never produces one — so there
-/// is no mat row: exercises mentioning a mat are always available.
-/// Tags no pool exercise needs (medball, trx, sled) are not offered.
+/// Checklist items for the gym/equipment step: label + the tag it
+/// grants. Exactly ONE row per tag `equipmentTags()` can produce
+/// (all 15), each row mapping to exactly one existing tag — no new
+/// tags are invented, and no exotic equipment beyond what the
+/// library can use. The old list (Patch 23) had 22 rows with
+/// several labels sharing one tag (three bench rows, six machine
+/// rows, two band rows) and NO rows for medball, trx, or sled, on
+/// the claim that no pool exercise needs them. That claim was
+/// pool-scoped and misleading: `equipmentTags()` does produce
+/// those tags from real library entries (e.g. Medicine Ball Slam,
+/// TRX Suspension Row, Sled Push), so a user with that kit had no
+/// way to say so. Bodyweight needs no row: exercises with no tags
+/// are always available. Grouping for presentation lives in the
+/// wizard view only; this list is the single source of rows.
 public let customEquipmentChecklist: [(label: String, tag: String)] = [
-    ("Adjustable Bench", "bench"), ("Barbell", "barbell"),
-    ("Bench Press Setup", "bench"), ("Box", "box"), ("Cable Machine", "cable"),
-    ("Chest Fly Machine", "machine"), ("Chest Press Machine", "machine"),
-    ("Dip Machine", "machine"), ("Dumbbells", "dumbbell"), ("Flat Bench", "bench"),
-    ("GHD", "machine"), ("Kettlebell", "kettlebell"), ("Leg Press", "machine"),
-    ("Mini-bands", "band"), ("Pec Deck", "machine"), ("Plates", "plate"),
-    ("Pull-up Bar", "pullup"),
-    ("Resistance Bands", "band"), ("Seated Calf Machine", "machine"),
-    ("Seated Leg Curl", "machine"), ("Smith Machine", "smith"), ("Swiss Ball", "ball"),
+    ("Barbell", "barbell"), ("Dumbbells", "dumbbell"),
+    ("Kettlebells", "kettlebell"), ("Weight plates", "plate"),
+    ("Cable station", "cable"), ("Machines", "machine"),
+    ("Smith machine", "smith"), ("Pull-up bar", "pullup"),
+    ("Bench", "bench"), ("Plyo box / step", "box"),
+    ("Resistance bands", "band"), ("Medicine ball", "medball"),
+    ("Stability ball", "ball"), ("Suspension trainer (TRX)", "trx"),
+    ("Sled", "sled"),
 ]
 
 // MARK: - Injury exclusions
@@ -451,11 +486,24 @@ func generateProgram(answers: ProgramAnswers, entries: [ExerciseEntry], split: S
         return entry
     }
 
-    // Training weekdays in Monday-first order, capped at daysPerWeek.
+    // Training weekdays are EXACTLY the selected days, in
+    // Monday-first order (Patch 24: `daysPerWeek` is derived from
+    // this set, so the old `prefix(daysPerWeek)` cap is the
+    // identity for every valid wizard selection of 2...6 days, not
+    // a truncation). The two guards below are only for direct
+    // callers outside the wizard: more than 6 selected days keep
+    // the first 6 Monday-first (said honestly), and fewer than 2
+    // keep the short selection (the wizard itself blocks < 2).
     let mondayFirst = answers.availableWeekdays.sorted { (($0 + 5) % 7) < (($1 + 5) % 7) }
-    let trainingWeekdays = Array(mondayFirst.prefix(max(2, answers.daysPerWeek)))
-    if trainingWeekdays.count < answers.daysPerWeek {
-        notes.append("Only \(trainingWeekdays.count) available days, so the program trains \(trainingWeekdays.count) days a week.")
+    let trainingWeekdays: [Int]
+    if mondayFirst.count > 6 {
+        trainingWeekdays = Array(mondayFirst.prefix(6))
+        notes.append("You selected \(mondayFirst.count) days, so the program trains the first 6 days (Monday-first) and the rest are rest days.")
+    } else {
+        trainingWeekdays = mondayFirst
+    }
+    if trainingWeekdays.count < 2 {
+        notes.append("Only \(trainingWeekdays.count) available day(s), so the program trains \(trainingWeekdays.count) day(s) a week.")
     }
 
     // An empty split has no kinds to assign: return all-rest days
@@ -549,8 +597,8 @@ func generateProgram(answers: ProgramAnswers, entries: [ExerciseEntry], split: S
         notes.append("\(answers.prioritize.label) is ordered first in each workout.")
     }
 
-    // The name uses the ACTUAL training days, not the requested
-    // daysPerWeek (availability can force fewer).
+    // The name uses the ACTUAL selected training days, which is
+    // the derived days-per-week count.
     let name = "Beginner Phase 1: \(trainingWeekdays.count)-Day \(split.shortTitle)"
     return ProgramGeneration(name: name, days: days, notes: notes)
 }

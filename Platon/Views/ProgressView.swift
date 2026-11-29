@@ -2,6 +2,18 @@ import SwiftUI
 import SwiftData
 import Charts
 
+/// Destinations inside the Progress tab's single NavigationStack.
+/// Photo/tape is owned by Worker E and is a pushed page (no own
+/// NavigationStack, converted in Patch 24); the goal,
+/// micro-settings, and check-in pages are defined in this file.
+/// Explanatory tile popovers are kept as popovers (see report).
+private enum ProgressPage: Hashable {
+    case goal
+    case photoTape
+    case microSettings
+    case checkIn
+}
+
 struct ProgressView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [Profile]
@@ -16,9 +28,7 @@ struct ProgressView: View {
     @State private var weightExpanded = false
     @State private var nutritionExpanded = false
     @State private var workoutsExpanded = false
-    @State private var showGoalPicker = false
-    @State private var showPhotoTape = false
-    @State private var showMicroSettings = false
+    @State private var path: [ProgressPage] = []
     /// Selected micros, persisted with @AppStorage as a
     /// comma-joined string (micro names contain no commas), so the
     /// choice survives relaunch. Defaults: Fiber, Sodium, Sugar.
@@ -26,7 +36,6 @@ struct ProgressView: View {
     @State private var showTDEEPopover = false
     @State private var showStreakPopover = false
     @State private var showAvgCalPopover = false
-    @State private var showCheckIn = false
     @State private var selectedWeightDate: Date?
 
     /// Decoded micro selection; unknown names in the stored string
@@ -200,7 +209,7 @@ struct ProgressView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     // Goal card.
@@ -223,7 +232,7 @@ struct ProgressView: View {
                                     .font(.system(size: PlatonType.sub))
                                     .foregroundStyle(.secondary)
                             }
-                            Button("Change") { showGoalPicker = true }
+                            Button("Change") { path.append(.goal) }
                                 .font(.system(size: PlatonType.sub))
                         }
                     }
@@ -233,7 +242,7 @@ struct ProgressView: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("Weekly check-in due")
                                     .font(.system(size: PlatonType.title3, weight: .semibold))
-                                Button("Open check-in") { showCheckIn = true }
+                                Button("Open check-in") { path.append(.checkIn) }
                                     .platonPrimary()
                             }
                         }
@@ -245,7 +254,7 @@ struct ProgressView: View {
                                 Text("Your check-in day this week has passed. You can still enter this week's check-in late.")
                                     .font(.system(size: PlatonType.sub))
                                     .foregroundStyle(.secondary)
-                                Button("Enter check-in late") { showCheckIn = true }
+                                Button("Enter check-in late") { path.append(.checkIn) }
                                     .platonPrimary()
                             }
                         }
@@ -269,7 +278,7 @@ struct ProgressView: View {
                     VStack(spacing: PlatonLayout.gap) {
                         stepsRow
                         Button {
-                            showPhotoTape = true
+                            path.append(.photoTape)
                         } label: {
                             PlatonCard {
                                 HStack {
@@ -346,17 +355,22 @@ struct ProgressView: View {
             .background(PlatonField())
             .navigationTitle("Progress")
             .navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: $showGoalPicker) {
-                if let profile { GoalPickerSheet(profile: profile) }
-            }
-            .sheet(isPresented: $showPhotoTape) {
-                PhotoTapeStubView()
-            }
-            .sheet(isPresented: $showMicroSettings) {
-                MicroSettingsSheet(selected: selectedMicrosBinding)
-            }
-            .sheet(isPresented: $showCheckIn) {
-                CheckInSheet(profile: profile, datedWeeklyAverages: datedWeeklyAverages, weighInDates: weighIns.map(\.date))
+            .navigationDestination(for: ProgressPage.self) { page in
+                switch page {
+                case .goal:
+                    if let profile { GoalPickerPage(profile: profile).platonPageTitle("Goal") }
+                case .photoTape:
+                    // Owned by Worker E (PhotoTapeStubView): a
+                    // pushed page, no own NavigationStack
+                    // (converted in Patch 24).
+                    PhotoTapeStubView()
+                case .microSettings:
+                    MicroSettingsPage(selected: selectedMicrosBinding)
+                        .platonPageTitle("Micro Consumption")
+                case .checkIn:
+                    CheckInPage(profile: profile, datedWeeklyAverages: datedWeeklyAverages, weighInDates: weighIns.map(\.date))
+                        .platonPageTitle("Weekly check-in")
+                }
             }
         }
     }
@@ -538,7 +552,7 @@ struct ProgressView: View {
                         Text("Micro Consumption")
                             .font(.system(size: PlatonType.title3, weight: .semibold))
                         Spacer()
-                        Button { showMicroSettings = true } label: {
+                        Button { path.append(.microSettings) } label: {
                             Image(systemName: "gearshape")
                         }
                         .accessibilityLabel("Micro settings")
@@ -867,7 +881,7 @@ private struct MacroBarRow: View {
     }
 }
 
-private struct GoalPickerSheet: View {
+private struct GoalPickerPage: View {
     var profile: Profile
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -887,8 +901,6 @@ private struct GoalPickerSheet: View {
     private var paceOverCap: Bool { (paceValue ?? 0) > 2.0 }
 
     var body: some View {
-        PlatonSheet {
-            NavigationStack {
                 VStack(spacing: PlatonLayout.gap) {
                     ForEach([Goal.loseFat, Goal.maintain, Goal.leanBulk], id: \.self) { option in
                         Button(option.label) {
@@ -940,10 +952,6 @@ private struct GoalPickerSheet: View {
                     Spacer()
                 }
                 .padding(PlatonLayout.margin)
-                .navigationTitle("Goal")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
                 .onAppear {
                     goal = profile.goal
                     // A stored pace of 0 means Maintain cleared it:
@@ -955,15 +963,13 @@ private struct GoalPickerSheet: View {
                         Button("Cancel") { dismiss() }
                     }
                 }
-            }
-        }
     }
 }
 
 /// Micro settings: 8 micros, pick up to 4. Amounts only.
 /// The selection is persisted by the caller (see ProgressView's
 /// @AppStorage-backed binding).
-private struct MicroSettingsSheet: View {
+private struct MicroSettingsPage: View {
     @Binding var selected: Set<String>
     @Environment(\.dismiss) private var dismiss
     @State private var capMessageShown = false
@@ -971,8 +977,6 @@ private struct MicroSettingsSheet: View {
     private let allMicros = ["Fiber", "Sodium", "Sugar", "Calcium", "Iron", "Potassium", "Vitamin C", "Vitamin D"]
 
     var body: some View {
-        PlatonSheet {
-            NavigationStack {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     Text("Pick up to 4")
                         .font(.system(size: PlatonType.sub))
@@ -1010,21 +1014,15 @@ private struct MicroSettingsSheet: View {
                     Spacer()
                 }
                 .padding(PlatonLayout.margin)
-                .navigationTitle("Micro Consumption")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
                     }
                 }
-            }
-        }
     }
 }
 
-private struct CheckInSheet: View {
+private struct CheckInPage: View {
     var profile: Profile?
     var datedWeeklyAverages: [(weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)]
     var weighInDates: [Date] = []
@@ -1135,8 +1133,6 @@ private struct CheckInSheet: View {
     }
 
     var body: some View {
-        PlatonSheet {
-            NavigationStack {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     if hasGapWeek {
                         Text("No weigh-ins last week — rate cannot be computed.")
@@ -1197,16 +1193,10 @@ private struct CheckInSheet: View {
                     Spacer()
                 }
                 .padding(PlatonLayout.margin)
-                .navigationTitle("Weekly check-in")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
                     }
                 }
-            }
-        }
     }
 }

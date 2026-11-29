@@ -38,7 +38,6 @@ struct WorkoutView: View {
     @State private var showLibrary = false
     @State private var showReorder = false
     @State private var swapDay: WeekDayPlan?
-    @State private var showMesocycleSettings = false
     @State private var showPrograms = false
     @State private var showProgramWizard = false
     @State private var showReviews = false
@@ -526,7 +525,12 @@ struct WorkoutView: View {
                     Text("Mesocycle")
                         .font(.system(size: PlatonType.title3, weight: .semibold))
                     Spacer()
-                    Button("Settings") { showMesocycleSettings = true }
+                    // Pushes the ONE shared Mesocycle detail page
+                    // (MesocycleDetailView, SettingsView.swift) in
+                    // this tab's single NavigationStack — no sheet,
+                    // no second stack. Done commits the draft and
+                    // pops via the environment dismiss fallback.
+                    NavigationLink("Settings", destination: MesocycleDetailView(profile: profile))
                         .font(.system(size: PlatonType.sub))
                 }
                 if let start = profile.mesocycleStartDate {
@@ -548,9 +552,6 @@ struct WorkoutView: View {
                 }
                 FatigueCheckInView(profile: profile, lastSessionEffort: lastSessionEffort)
             }
-        }
-        .sheet(isPresented: $showMesocycleSettings) {
-            MesocycleSettingsSheet(profile: profile)
         }
     }
 }
@@ -827,76 +828,6 @@ private struct FatigueCheckInView: View {
             appliedMessage = "Deload starts today."
         }
         try? modelContext.save()
-    }
-}
-
-private struct MesocycleSettingsSheet: View {
-    var profile: Profile
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var modelContext
-
-    var body: some View {
-        PlatonSheet {
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        PlatonCard {
-                            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                                Toggle("Mesocycle enabled", isOn: Binding(
-                                    get: { profile.mesocycleEnabled },
-                                    set: { profile.mesocycleEnabled = $0 }
-                                ))
-                                Stepper("Hard weeks: \(profile.mesocycleHardWeeks)", value: Binding(
-                                    get: { profile.mesocycleHardWeeks },
-                                    set: { profile.mesocycleHardWeeks = $0 }
-                                ), in: 1...12)
-                                DatePicker("Start date", selection: Binding(
-                                    get: { profile.mesocycleStartDate ?? Date() },
-                                    set: { profile.mesocycleStartDate = $0 }
-                                ), displayedComponents: .date)
-                                // Deload controls (defaults 100% weight, 60%
-                                // reps, 67% sets): 5% steps.
-                                Stepper("Deload weight: \(Int(profile.mesocycleDeloadWeightPct * 100))%", value: Binding(
-                                    get: { profile.mesocycleDeloadWeightPct },
-                                    set: { profile.mesocycleDeloadWeightPct = $0 }
-                                ), in: 0.50...1.00, step: 0.05)
-                                Stepper("Deload reps: \(Int(profile.mesocycleDeloadRepsPct * 100))%", value: Binding(
-                                    get: { profile.mesocycleDeloadRepsPct },
-                                    set: { profile.mesocycleDeloadRepsPct = $0 }
-                                ), in: 0.40...1.00, step: 0.05)
-                                Stepper("Deload sets: \(Int(profile.mesocycleDeloadSetsPct * 100))%", value: Binding(
-                                    get: { profile.mesocycleDeloadSetsPct },
-                                    set: { profile.mesocycleDeloadSetsPct = $0 }
-                                ), in: 0.30...1.00, step: 0.05)
-                            }
-                        }
-                    }
-                    .padding(PlatonLayout.margin)
-                }
-                .navigationTitle("Mesocycle")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") {
-                            // Mirror Settings: the start-date picker
-                            // displays today when no start is stored,
-                            // but displays are not saves. An enabled
-                            // mesocycle with no stored start would
-                            // stay "Not started" despite showing a
-                            // date — store the displayed date (today)
-                            // on Done, so what was shown is stored.
-                            if profile.mesocycleEnabled, profile.mesocycleStartDate == nil {
-                                profile.mesocycleStartDate = Calendar.current.startOfDay(for: Date())
-                            }
-                            try? modelContext.save()
-                            dismiss()
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -1367,6 +1298,11 @@ struct LiveWorkoutView: View {
                 }
             }
             .sheet(isPresented: $showWrapUp) {
+                // PATCH24-MENU (coordinator): WrapUpView is a pushed
+                // page with no own NavigationStack, so the sheet
+                // presentation supplies one — otherwise its title /
+                // toolbar would have no bar to render in.
+                NavigationStack {
                 if let data = wrapUpData {
                     WrapUpView(
                         workoutName: workoutName,
@@ -1389,8 +1325,12 @@ struct LiveWorkoutView: View {
                         }
                     }
                 }
+                }
             }
             .sheet(isPresented: $showOptimizations) {
+                // PATCH24-MENU (coordinator): same NavigationStack
+                // supply as the wrap-up sheet above — see that site.
+                NavigationStack {
                 QuickOptimizationsView(
                     workoutName: workoutName,
                     summary: optimizationSummary(),
@@ -1413,6 +1353,7 @@ struct LiveWorkoutView: View {
                 .onDisappear {
                     // After Quick Optimizations, back to the schedule.
                     dismiss()
+                }
                 }
             }
         }

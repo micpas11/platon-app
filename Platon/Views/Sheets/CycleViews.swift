@@ -10,12 +10,39 @@ import SwiftData
 /// "Log period start" action stays — logging a start reveals no
 /// phase, and hiding the action would strand the user. The first
 /// CycleState is created inside CycleLogSheet's Save, so this
-/// sheet can log a first period with no state yet; reaching this
-/// sheet the first time needs a Dashboard entry point (see the
-/// H-13 seam note in the Patch 20 report).
+/// view can log a first period with no state yet; reaching it the
+/// first time needs a Dashboard entry point (see the H-13 seam
+/// note in the Patch 20 report).
+///
+/// Patch 24 (one pattern): the tracking content is
+/// `CycleTrackingView` — plain content with no sheet and no
+/// NavigationStack, pushed inside the caller's single stack
+/// (Dashboard / Settings). `CycleViews` below is only the sheet
+/// wrapper (via `PlatonSheetScaffold`, the one sheet root) for
+/// callers that still present it modally.
 struct CycleViews: View {
-    @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        PlatonSheetScaffold(
+            title: "Cycle",
+            onDismiss: { dismiss() },
+            cancelLabel: nil,
+            doneLabel: "Done",
+            onDone: { dismiss() }
+        ) {
+            CycleTrackingView()
+        }
+    }
+}
+
+/// The cycle-tracking page content: pushed, never sheeted. Title
+/// and exit chrome come from the caller (push destination title +
+/// back chevron, or the `CycleViews` sheet wrapper). The log form
+/// (`CycleLogSheet`) stays a sheet: it is the one genuinely modal
+/// form in this flow, presented from the pushed page.
+struct CycleTrackingView: View {
+    @Environment(\.modelContext) private var modelContext
     @Query private var cycleStates: [CycleState]
     @Query private var profiles: [Profile]
 
@@ -27,9 +54,7 @@ struct CycleViews: View {
     private var cycleState: CycleState? { cycleStates.first }
 
     var body: some View {
-        PlatonSheet {
-            NavigationStack {
-                ScrollView {
+        ScrollView {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         if profile?.cycleDiscreetMode == true {
                         Text("Cycle tracking is in discreet mode. Phase details are hidden.")
@@ -94,15 +119,6 @@ struct CycleViews: View {
                 }
                 .padding(PlatonLayout.margin)
             }
-            .navigationTitle("Cycle")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
             .sheet(isPresented: $showLogSheet) {
                 CycleLogSheet(initialDate: editingStart ?? Date(), replacingDate: editingStart)
             }
@@ -125,8 +141,6 @@ struct CycleViews: View {
             } message: { start in
                 Text("The logged start on \(start.formatted(date: .abbreviated, time: .omitted)) will be removed. This cannot be undone.")
             }
-            }
-        }
     }
 
     private func phaseCard(starts: [Date]) -> some View {
@@ -207,9 +221,11 @@ private struct CycleLogSheet: View {
     @State private var futureError: String?
 
     var body: some View {
-        PlatonSheet {
-            NavigationStack {
-                VStack(spacing: PlatonLayout.gap) {
+        PlatonSheetScaffold(
+            title: replacingDate == nil ? "Log period start" : "Edit period start",
+            onDismiss: { dismiss() }
+        ) {
+            VStack(spacing: PlatonLayout.gap) {
                     // Future dates are rejected: a future start made
                     // the phase read "—" and skewed the prediction
                     // and average. The picker is bounded at today
@@ -250,16 +266,6 @@ private struct CycleLogSheet: View {
                 }
                 .onAppear { startDate = initialDate }
                 .padding(PlatonLayout.margin)
-                .navigationTitle(replacingDate == nil ? "Log period start" : "Edit period start")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
-                    }
-                }
-            }
         }
     }
 }

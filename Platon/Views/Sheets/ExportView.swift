@@ -4,6 +4,12 @@ import UIKit
 
 /// Data export: one CSV per section, shared with the system share sheet.
 /// Headers only when a section is empty.
+///
+/// Pushed page (PATCH24-MENU): no own NavigationStack — the caller
+/// presents this inside its flow's single NavigationStack. The
+/// system share sheet is the only remaining modal here (see the
+/// `.sheet` below): UIActivityViewController has no push
+/// equivalent and is a share action, not a menu.
 struct ExportView: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
@@ -29,14 +35,17 @@ struct ExportView: View {
     @State private var failedFilenames: [String] = []
 
     var body: some View {
-        PlatonSheet {
-            NavigationStack {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    Text("One CSV file per section. Sections with no entries export headers only. Your data stays on your device; sharing sends the files only where you choose.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                Text("One CSV file per section. Sections with no entries export headers only. Your data stays on your device; sharing sends the files only where you choose.")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
 
-                    ForEach(exportSummary, id: \.0) { name, detail in
+                // PATCH24-MENU: the file list is card rows — the one
+                // shared white-glass card (title + value), like the
+                // web rows. Counts and contents are unchanged.
+                ForEach(exportSummary, id: \.0) { name, detail in
+                    PlatonCard {
                         HStack {
                             Text(name).font(.system(size: PlatonType.body))
                             Spacer()
@@ -45,38 +54,38 @@ struct ExportView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                }
 
-                    Button("Export CSV files") { prepareShare() }
-                        .platonPrimary()
-                        .alert("Some files could not be written", isPresented: $showPartialExportError) {
-                            Button("Share the files that were written") {
-                                isSharePresented = true
-                            }
-                            Button("Cancel", role: .cancel) {}
-                        } message: {
-                            Text("These sections failed to write and will not be in the shared export: \(failedFilenames.joined(separator: ", ")). Share the rest, or cancel and try again.")
+                Button("Export CSV files") { prepareShare() }
+                    .platonPrimary()
+                    .alert("Some files could not be written", isPresented: $showPartialExportError) {
+                        Button("Share the files that were written") {
+                            isSharePresented = true
                         }
-                    Spacer()
-                }
-                .padding(PlatonLayout.margin)
-                .navigationTitle("Export your data")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("These sections failed to write and will not be in the shared export: \(failedFilenames.joined(separator: ", ")). Share the rest, or cancel and try again.")
                     }
-                }
-                .sheet(isPresented: $isSharePresented) {
-                    ActivityView(activityItems: shareURLs)
-                }
-                .alert("Export failed", isPresented: $showExportError) {
-                    Button("OK", role: .cancel) {}
-                } message: {
-                    Text("No files could be written. Nothing was shared — try again.")
-                }
             }
+            .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        .navigationTitle("Export your data")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
+        .sheet(isPresented: $isSharePresented) {
+            ActivityView(activityItems: shareURLs)
+        }
+        .alert("Export failed", isPresented: $showExportError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("No files could be written. Nothing was shared — try again.")
         }
     }
 

@@ -87,3 +87,89 @@ public func fatigueSuggestion(soreness: Int, sleepPoor: Bool, inDeloadWeek: Bool
     }
     return .bringDeloadForward
 }
+
+// MARK: - Mesocycle detail (shared Settings / Workout page, Patch 24)
+//
+// The detail page is ONE shared SwiftUI view (MesocycleDetailView,
+// in SettingsView.swift) used from both entry points, editing a
+// draft that is committed only on Done. The pure rules below pin
+// the commit semantics and the template presets so tests can cover
+// them without a SwiftData store.
+
+/// Mesocycle template names, as on the web Mesocycle page
+/// (Hypertrophy / Strength / Cut chips).
+public enum MesocycleTemplate: String, CaseIterable {
+    case hypertrophy
+    case strength
+    case cut
+
+    public var label: String {
+        switch self {
+        case .hypertrophy: return "Hypertrophy"
+        case .strength: return "Strength"
+        case .cut: return "Cut"
+        }
+    }
+}
+
+/// The cycle + deload values a template stands for.
+public struct MesocyclePreset: Equatable {
+    public var hardWeeks: Int
+    public var deloadWeightPct: Double
+    public var deloadRepsPct: Double
+    public var deloadSetsPct: Double
+
+    public init(hardWeeks: Int, deloadWeightPct: Double, deloadRepsPct: Double, deloadSetsPct: Double) {
+        self.hardWeeks = hardWeeks
+        self.deloadWeightPct = deloadWeightPct
+        self.deloadRepsPct = deloadRepsPct
+        self.deloadSetsPct = deloadSetsPct
+    }
+}
+
+/// The standing defaults: 5 hard weeks, deload at 100% weight,
+/// 60% reps, 67% sets. These are the Profile defaults and must not
+/// change (see Models.swift).
+public let mesocycleStandingPreset = MesocyclePreset(
+    hardWeeks: 5,
+    deloadWeightPct: 1.0,
+    deloadRepsPct: 0.60,
+    deloadSetsPct: 0.67
+)
+
+/// The preset a template chip applies.
+///
+/// ASSISTANT-CHOSEN, FLAGGED — PARTIAL: every template currently
+/// returns the standing defaults. No per-template values exist in
+/// the native code (no template field on Profile, no template
+/// definitions anywhere in the repo), and the web preset values
+/// were not available to verify, so inventing distinct
+/// Hypertrophy/Strength/Cut numbers would change mesocycle math
+/// on a guess. Tapping a chip therefore resets the draft to the
+/// standing defaults and marks the chip selected for the session;
+/// the selection itself is not persisted. A real template system
+/// needs verified web values plus a Profile field (Models.swift,
+/// outside Patch 24 Worker C scope).
+public func mesocyclePreset(for template: MesocycleTemplate) -> MesocyclePreset {
+    mesocycleStandingPreset
+}
+
+/// Deload-reps chips on the detail page, as on the web page
+/// (60 / 70 / 80%). All three sit inside the stored deload-reps
+/// range (0.40...1.00, 5% steps) the old steppers used, so a chip
+/// tap never writes an out-of-range value. A stored reps % outside
+/// this set leaves no chip selected until the user taps one.
+public let mesocycleDeloadRepChipOptions: [Double] = [0.60, 0.70, 0.80]
+
+/// The start date a Done commit stores, or nil when nothing is
+/// stored. Rules (unified from the two divergent pre-Patch-24
+/// sheets): disabling never clears a stored start date (re-enabling
+/// resumes the same cycle); enabling stores the draft date —
+/// which the detail page initialises from the stored start, or
+/// from today when none is stored — normalised to start-of-day,
+/// so what was shown is what is stored. The draft date itself is
+/// never written on Cancel / back — the commit is the only write.
+public func mesocycleCommittedStartDate(enabled: Bool, storedStartDate: Date?, draftStartDate: Date) -> Date? {
+    guard enabled else { return storedStartDate }
+    return mesocycleCalendar.startOfDay(for: draftStartDate)
+}
