@@ -1296,7 +1296,7 @@ struct LiveWorkoutView: View {
             // Real progress: completed sets / total sets. Guarded
             // against a zero total (an empty workout has no bar).
             if totalSets > 0 {
-                ProgressView(value: Double(completedSets), total: Double(totalSets))
+                SwiftUI.ProgressView(value: Double(completedSets), total: Double(totalSets))
                     .accessibilityLabel("\(completedSets) of \(totalSets) sets complete")
             }
         }

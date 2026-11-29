@@ -371,10 +371,10 @@ private let injuryExclusions: [InjuryPart: [String]] = [
 
 // MARK: - Generation
 
-public struct ProgramGeneration {
-    public let name: String
-    public let days: [ProgramDay]
-    public let notes: [String]
+struct ProgramGeneration {
+    let name: String
+    let days: [ProgramDay]
+    let notes: [String]
 }
 
 /// Primary-muscle keywords for the prioritize step.
@@ -390,7 +390,7 @@ private func prioritizeKeywords(_ prioritize: ProgramPrioritize) -> [String] {
     }
 }
 
-public func generateProgram(answers: ProgramAnswers, entries: [ExerciseEntry], split: SplitOption) -> ProgramGeneration {
+func generateProgram(answers: ProgramAnswers, entries: [ExerciseEntry], split: SplitOption) -> ProgramGeneration {
     // Keep the first entry on a duplicate id instead of trapping
     // (Dictionary(uniqueKeysWithValues:) traps on duplicates).
     let byId = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -522,6 +522,6 @@ public func generateProgram(answers: ProgramAnswers, entries: [ExerciseEntry], s
 
 /// An empty 7-day program for "Build program from scratch": every
 /// day rest, ready for the user to add workouts.
-public func blankProgram() -> [ProgramDay] {
+func blankProgram() -> [ProgramDay] {
     (1...7).map { ProgramDay(weekday: $0, workoutName: "", isRest: true) }
 }

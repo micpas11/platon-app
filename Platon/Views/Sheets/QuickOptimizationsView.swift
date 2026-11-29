@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import SwiftData
 
 /// The change a confirmed suggestion applies to the saved program
 /// template. Nil on a row means advice only: Confirm records the
