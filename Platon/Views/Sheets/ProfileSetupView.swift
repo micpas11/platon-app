@@ -86,6 +86,7 @@ struct ProfileSetupView: View {
                     ForEach([Sex.female, Sex.male], id: \.self) { option in
                         Button(option == .female ? "Female" : "Male") {
                             sex = option
+                            showSexRequired = false
                         }
                         .buttonStyle(PlatonButtonStyle(isPrimary: sex == option))
                     }
@@ -170,7 +171,11 @@ struct ProfileSetupView: View {
             }
         }
         if let weight = profile.weightLbs {
-            weightText = String(format: "%.1f", weight)
+            // Display follows the units preference: a stored pound
+            // value shown in a kilogram field (and multiplied again
+            // on save) corrupted the weight on every round trip.
+            let display = profile.unitsWeight == .kilograms ? lbsToKg(weight) : weight
+            weightText = String(format: "%.1f", display)
         }
         goal = profile.goal
         paceText = String(profile.paceLbsPerWeek)
@@ -188,10 +193,14 @@ struct ProfileSetupView: View {
             if feet > 0 || inches > 0 { profile.heightInches = feet * 12 + inches }
         }
         if let weight = Double(weightText) {
-            profile.weightLbs = profile.unitsWeight == .kilograms ? weight * 2.20462 : weight
+            // Stored unit is pounds; convert with the shared Logic
+            // factor (1 lb = 0.45359237 kg), not a rounded literal.
+            profile.weightLbs = profile.unitsWeight == .kilograms ? kgToLbs(weight) : weight
         }
         profile.goal = goal
-        profile.paceLbsPerWeek = Double(paceText) ?? profile.paceLbsPerWeek
+        if let pace = Double(paceText), pace > 0 {
+            profile.paceLbsPerWeek = pace
+        }
         try? modelContext.save()
         dismiss()
     }

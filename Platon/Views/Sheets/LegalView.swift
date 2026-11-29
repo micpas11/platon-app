@@ -20,28 +20,36 @@ struct LegalView: View {
 
     let document: Document
 
+    @Environment(\.dismiss) private var dismiss
     @State private var text: String?
 
     var body: some View {
         PlatonSheet {
-            ScrollView {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    PlatonChip(text: "Draft", color: .orange)
-                    if let text {
-                        Text(text)
-                            .font(.system(size: PlatonType.body))
-                    } else {
-                        PlatonEmptyState(
-                            message: "This draft has not been bundled yet.",
-                            systemImage: "doc.text"
-                        )
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                        PlatonChip(text: "Draft", color: .orange)
+                        if let text {
+                            Text(text)
+                                .font(.system(size: PlatonType.body))
+                        } else {
+                            PlatonEmptyState(
+                                message: "This draft has not been bundled yet.",
+                                systemImage: "doc.text"
+                            )
+                        }
+                        Spacer()
                     }
-                    Spacer()
+                    .padding(PlatonLayout.margin)
                 }
-                .padding(PlatonLayout.margin)
+                .navigationTitle(document.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
             }
-            .navigationTitle(document.title)
-            .navigationBarTitleDisplayMode(.inline)
         }
         .onAppear { load() }
     }

@@ -26,12 +26,14 @@ struct FoodSearchView: View {
     @Query private var favorites: [FavoriteFood]
     @Query private var savedMeals: [SavedMeal]
     @Query private var recipes: [Recipe]
+    @Query private var customFoods: [CustomFood]
     @Query(sort: \FoodEntry.date, order: .reverse) private var recentEntries: [FoodEntry]
 
     @State private var tab: FoodSearchTab = .food
     @State private var query = ""
     @State private var results: [FoodItem] = []
     @State private var liveLookupUnavailable = false
+    @State private var searchTask: Task<Void, Never>?
     @State private var showBarcode = false
     @State private var showAIScan = false
     @State private var showDescribe = false
@@ -65,6 +67,7 @@ struct FoodSearchView: View {
                     if tab == .food {
                         searchTiles
                         SearchBar(query: $query, onSearch: runSearch)
+                            .onChange(of: query) { _, _ in scheduleSearch() }
                         if liveLookupUnavailable {
                             Text("Live lookup unavailable — showing the built-in database only")
                                 .font(.system(size: PlatonType.sub))
@@ -100,8 +103,8 @@ struct FoodSearchView: View {
                 .sheet(isPresented: $showBarcode) { BarcodeSheet(meal: meal, onSelect: onSelect) }
                 .sheet(isPresented: $showAIScan) { AIScanSheet() }
                 .sheet(isPresented: $showDescribe) { DescribeSheet(onSelect: onSelect) }
-                .sheet(isPresented: $showQuickLog) { QuickLogSheet(meal: meal) }
-                .sheet(isPresented: $showAddCustom) { CustomFoodSheet(meal: meal) }
+                .sheet(isPresented: $showQuickLog) { QuickLogSheet(meal: meal, date: date) }
+                .sheet(isPresented: $showAddCustom) { CustomFoodSheet(meal: meal, date: date) }
                 .onAppear { runSearch() }
             }
         }
@@ -169,10 +172,14 @@ struct FoodSearchView: View {
                 PlatonEmptyState(message: "No recipes yet.", systemImage: "book")
             } else {
                 List(recipes) { recipe in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(recipe.name).font(.system(size: PlatonType.body, weight: .medium))
-                        Text("\(recipe.servings) servings · \(recipe.ingredientItems.count) ingredients")
-                            .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
+                    Button {
+                        addRecipe(recipe)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(recipe.name).font(.system(size: PlatonType.body, weight: .medium))
+                            Text("\(recipe.servings) servings · \(recipe.ingredientItems.count) ingredients")
+                                .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .listStyle(.plain)
@@ -180,13 +187,71 @@ struct FoodSearchView: View {
         }
     }
 
+    /// Logs one serving of a recipe: the ingredient totals divided
+    /// by the recipe's serving count.
+    private func addRecipe(_ recipe: Recipe) {
+        let servings = max(recipe.servings, 1)
+        let divisor = Double(servings)
+        let entry = FoodEntry(
+            date: date, meal: meal, foodName: recipe.name,
+            calories: recipe.ingredientItems.reduce(0) { $0 + $1.calories } / divisor,
+            protein: recipe.ingredientItems.reduce(0) { $0 + $1.protein } / divisor,
+            carbs: recipe.ingredientItems.reduce(0) { $0 + $1.carbs } / divisor,
+            fat: recipe.ingredientItems.reduce(0) { $0 + $1.fat } / divisor,
+            servingAmount: 1, servingUnit: "serving",
+            isCustom: true
+        )
+        modelContext.insert(entry)
+        try? modelContext.save()
+        dismiss()
+    }
+
+    /// Search as the user types (debounced 0.3s), so results appear
+    /// without waiting for the Return key and the live lookup is not
+    /// fired on every keystroke.
+    private func scheduleSearch() {
+        searchTask?.cancel()
+        searchTask = Task {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
+            runSearch()
+        }
+    }
+
     private func runSearch() {
-        results = FoodDatabase.search(query, favorites: Set(favoriteKeys), oftenLogged: oftenLoggedNames)
+        var found = FoodDatabase.search(query, favorites: Set(favoriteKeys), oftenLogged: oftenLoggedNames)
+        // Custom foods live in SwiftData, not the bundled database:
+        // merge the ones matching the query in front, so foods the
+        // user created are findable again instead of write-only.
+        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let q = query.lowercased()
+            let customs = customFoods
+                .filter { $0.name.lowercased().contains(q) || ($0.brand?.lowercased().contains(q) ?? false) }
+                .map { custom in
+                    FoodItem(
+                        name: custom.name, brand: custom.brand,
+                        serving: custom.servingAmount, servingUnit: custom.servingUnit,
+                        calories: custom.calories, protein: custom.protein,
+                        carbs: custom.carbs, fat: custom.fat,
+                        fiber: custom.fiber, sugar: custom.sugar, sodium: custom.sodium,
+                        barcode: custom.barcode, source: "Custom food",
+                        servingWeightGrams: custom.servingWeightGrams
+                    )
+                }
+            let bundledIds = Set(found.map(\.id))
+            found = customs.filter { !bundledIds.contains($0.id) } + found
+        }
+        results = found
         // Live lookup is attempted in the background; a failure only
         // sets the honest fallback message, never fabricates results.
         if !query.isEmpty {
+            // Guard against stale responses: a lookup started for an
+            // earlier query must not append its items to the results
+            // of the query the user has since typed.
+            let searchedQuery = query
             Task {
                 let live = await OpenFoodFactsService.search(query)
+                guard searchedQuery == query else { return }
                 if case .success(let items) = live, !items.isEmpty {
                     let bundledIds = Set(results.map(\.id))
                     results.append(contentsOf: items.filter { !bundledIds.contains($0.id) })
@@ -265,6 +330,7 @@ private struct BarcodeSheet: View {
                         .textFieldStyle(.roundedBorder)
                     Button("Look up") { lookUp() }
                         .platonPrimary()
+                        .disabled(barcode.isEmpty)
                     if let message {
                         Text(message)
                             .font(.system(size: PlatonType.sub))
@@ -387,6 +453,7 @@ private struct DescribeSheet: View {
 
 private struct QuickLogSheet: View {
     var meal: Meal
+    var date: Date
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -417,7 +484,7 @@ private struct QuickLogSheet: View {
                     Button("Log") {
                         guard let calories = Double(caloriesText), !name.isEmpty else { return }
                         let entry = FoodEntry(
-                            date: Date(), meal: meal, foodName: name,
+                            date: date, meal: meal, foodName: name,
                             calories: calories,
                             protein: Double(proteinText) ?? 0,
                             carbs: Double(carbsText) ?? 0,
@@ -448,6 +515,7 @@ private struct QuickLogSheet: View {
 
 private struct CustomFoodSheet: View {
     var meal: Meal
+    var date: Date
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -499,7 +567,7 @@ private struct CustomFoodSheet: View {
                             )
                             modelContext.insert(custom)
                             let entry = FoodEntry(
-                                date: Date(), meal: meal, foodName: name,
+                                date: date, meal: meal, foodName: name,
                                 brand: brand.isEmpty ? nil : brand,
                                 calories: caloriesValue,
                                 protein: Double(protein) ?? 0,

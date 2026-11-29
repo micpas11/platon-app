@@ -6,6 +6,7 @@ import SwiftData
 /// Settings). Discreet mode hides phase detail everywhere.
 struct CycleViews: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
     @Query private var cycleStates: [CycleState]
     @Query private var profiles: [Profile]
 
@@ -16,9 +17,10 @@ struct CycleViews: View {
 
     var body: some View {
         PlatonSheet {
-            ScrollView {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    if profile?.cycleDiscreetMode == true {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                        if profile?.cycleDiscreetMode == true {
                         Text("Cycle tracking is in discreet mode. Phase details are hidden.")
                             .font(.system(size: PlatonType.body))
                     } else if let starts = cycleState?.periodStarts, !starts.isEmpty {
@@ -51,8 +53,14 @@ struct CycleViews: View {
             }
             .navigationTitle("Cycle")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
             .sheet(isPresented: $showLogSheet) {
                 CycleLogSheet()
+            }
             }
         }
     }

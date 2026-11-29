@@ -63,7 +63,11 @@ struct WrapUpView: View {
                                 Text("No previous session of this workout to compare with yet.")
                                     .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
                             } else {
-                                ForEach(perExerciseComparison, id: \.exerciseName) { row in
+                                // Indices as identity: the same
+                                // exercise can appear twice in one
+                                // workout.
+                                ForEach(perExerciseComparison.indices, id: \.self) { index in
+                                    let row = perExerciseComparison[index]
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(row.exerciseName).font(.system(size: PlatonType.body, weight: .semibold))
                                         Text(row.summary).font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
@@ -101,7 +105,8 @@ private struct TrendBars: View {
     var body: some View {
         let maxVolume = points.map(\.volume).max() ?? 1
         HStack(alignment: .bottom, spacing: 8) {
-            ForEach(points.suffix(12), id: \.date) { point in
+            // Indices as identity: two sessions can share a date.
+            ForEach(Array(points.suffix(12).enumerated()), id: \.offset) { _, point in
                 VStack {
                     RoundedRectangle(cornerRadius: 4)
                         .fill(PlatonColor.accent)

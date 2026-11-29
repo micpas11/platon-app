@@ -30,7 +30,16 @@ struct PlatonApp: App {
         do {
             return try ModelContainer(for: schema, configurations: [modelConfiguration])
         } catch {
-            fatalError("Could not create ModelContainer: \(error)")
+            // Never hard-crash on a store failure (e.g. a schema
+            // mismatch after an update): fall back to an in-memory
+            // store so the app still opens. The on-disk store is
+            // left untouched for later recovery.
+            let memoryConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+            do {
+                return try ModelContainer(for: schema, configurations: [memoryConfiguration])
+            } catch {
+                fatalError("Could not create ModelContainer: \(error)")
+            }
         }
     }()
 

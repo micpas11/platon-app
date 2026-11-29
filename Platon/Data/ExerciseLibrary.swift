@@ -54,12 +54,23 @@ public enum ExerciseLibrary {
     private static let cachedEntries: [ExerciseEntry] = {
         guard let url = Bundle.main.url(forResource: "exercises", withExtension: "json"),
               let data = try? Data(contentsOf: url),
-              let entries = try? JSONDecoder().decode([ExerciseEntry].self, from: data)
+              let lenient = try? JSONDecoder().decode([LenientExerciseEntry].self, from: data)
         else {
             return []
         }
-        return entries
+        return lenient.compactMap(\.entry)
     }()
+
+    /// Same tolerance as FoodDatabase's lenient decode: one malformed
+    /// entry must never empty the whole library.
+    private struct LenientExerciseEntry: Decodable {
+        let entry: ExerciseEntry?
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            entry = try? container.decode(ExerciseEntry.self)
+        }
+    }
 
     /// All bundled exercises, in file order. Returns `[]` if the bundle
     /// resource is missing or undecodable — never crashes.

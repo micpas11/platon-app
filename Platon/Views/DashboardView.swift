@@ -11,6 +11,12 @@ struct DashboardView: View {
     @Query private var cycleStates: [CycleState]
     @Query(sort: \CheckInRecord.weekStartDate, order: .reverse) private var checkIns: [CheckInRecord]
 
+    /// Tab selection, owned by MainTabView: the Workout / Nutrition /
+    /// check-in checklist rows switch to their tabs instead of
+    /// being dead chevrons. Defaults to Dashboard when constructed
+    /// standalone (previews).
+    var tabSelection: Binding<Int> = .constant(2)
+
     @State private var selectedDay: Date = Date()
     @State private var showSettings = false
     @State private var showPhilosopher = false
@@ -25,7 +31,7 @@ struct DashboardView: View {
 
     private var weekDays: [Date] {
         let calendar = Calendar.current
-        let start = calendar.startOfWeek(for: Date(), weekStart: profile?.weekStart ?? .sunday)
+        let start = calendar.startOfWeek(for: Date(), weekStart: profile?.weekStart ?? .monday)
         return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
     }
 
@@ -66,6 +72,13 @@ struct DashboardView: View {
         guard weekday == profile.checkInWeekday else { return false }
         let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
         return !checkIns.contains { $0.weekStartDate.isSameDay(as: weekStart) }
+    }
+
+    private var enteredWeightLbs: Double? {
+        guard let entered = Double(weighInText) else { return nil }
+        let weightLbs = profile?.unitsWeight == .kilograms ? kgToLbs(entered) : entered
+        guard (50...600).contains(weightLbs) else { return nil }
+        return weightLbs
     }
 
     var body: some View {
@@ -159,7 +172,7 @@ struct DashboardView: View {
                                     ? "Completed"
                                     : "See the Workout tab",
                                 isDone: workoutDoneSelectedDay
-                            ) {}
+                            ) { tabSelection.wrappedValue = 3 }
                             Divider()
                             ChecklistRow(
                                 title: "Nutrition",
@@ -167,14 +180,14 @@ struct DashboardView: View {
                                     "\(todaysCalories.cleanNumber) / \($0.cleanNumber) cal"
                                 } ?? "\(todaysCalories.cleanNumber) cal logged",
                                 isDone: calorieTarget.map { todaysCalories >= $0 } ?? false
-                            ) {}
+                            ) { tabSelection.wrappedValue = 1 }
                             if checkInDue {
                                 Divider()
                                 ChecklistRow(
                                     title: "Weekly check-in",
                                     subline: "Due today",
                                     isDone: false
-                                ) {}
+                                ) { tabSelection.wrappedValue = 4 }
                             }
                         }
                     }
@@ -186,6 +199,7 @@ struct DashboardView: View {
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
             }
+            .background(PlatonField())
             .navigationTitle("Dashboard")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showSettings) { SettingsView() }
@@ -195,15 +209,20 @@ struct DashboardView: View {
                 if let profile { ProfileSetupView(profile: profile, isFirstRun: true) }
             }
             .alert("Log weight", isPresented: $showWeighIn) {
-                TextField("Weight (lb)", text: $weighInText)
+                // The label follows the units preference, and the
+                // value is converted to pounds (the stored unit)
+                // before saving. Save stays disabled outside the
+                // 50–600 lb range, as in the prototype popup.
+                TextField("Weight (\(profile?.unitsWeight == .kilograms ? "kg" : "lb"))", text: $weighInText)
                     .keyboardType(.decimalPad)
                 Button("Save") {
-                    if let weight = Double(weighInText) {
-                        modelContext.insert(WeighIn(date: selectedDay, weightLbs: weight))
+                    if let weightLbs = enteredWeightLbs {
+                        modelContext.insert(WeighIn(date: selectedDay, weightLbs: weightLbs))
                         try? modelContext.save()
+                        weighInText = ""
                     }
-                    weighInText = ""
                 }
+                .disabled(enteredWeightLbs == nil)
                 Button("Cancel", role: .cancel) { weighInText = "" }
             }
             .onAppear {
@@ -234,7 +253,9 @@ private struct DayCircle: View {
                     .frame(width: 38, height: 38)
                 Text(day, format: .dateTime.day())
                     .font(.system(size: PlatonType.body, weight: isToday ? .bold : .regular))
-                    .foregroundStyle(isSelected ? .white : .primary)
+                    // Dark ink on the gold selected circle, matching
+                    // the shared primary-button text color.
+                    .foregroundStyle(isSelected ? Color(red: 0.20, green: 0.15, blue: 0.07) : .primary)
             }
         }
         .frame(maxWidth: .infinity)
@@ -251,7 +272,7 @@ private struct ChecklistRow: View {
         Button(action: action) {
             HStack {
                 Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isDone ? .green : .secondary)
+                    .foregroundStyle(isDone ? PlatonColor.accent : .secondary)
                     .font(.system(size: 20))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.system(size: PlatonType.body, weight: .semibold))

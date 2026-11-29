@@ -159,6 +159,18 @@ public struct FoodItem: Codable, Identifiable, Hashable {
         )
     }
 
+    /// The key favorites are stored under: barcode when present,
+    /// else "source:name" — the same formula AddFoodView uses when
+    /// it records a favorite. (This is NOT `id`: `id` is the barcode
+    /// or "name|brand", so comparing favorite keys to `id` silently
+    /// never matched barcode-less foods.)
+    public var foodKey: String {
+        if let barcode, !barcode.isEmpty { return barcode }
+        return "\(source):\(name)"
+    }
+
+    // Restored: the audit's foodKey edit overwrote this header,
+    // orphaning the encode body below (build-breaking).
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(id, forKey: .id)
@@ -188,12 +200,29 @@ public enum FoodDatabase {
     private static let cachedItems: [FoodItem] = {
         guard let url = Bundle.main.url(forResource: "foods", withExtension: "json"),
               let data = try? Data(contentsOf: url),
-              let items = try? JSONDecoder().decode([FoodItem].self, from: data)
+              let lenient = try? JSONDecoder().decode([LenientFoodItem].self, from: data)
         else {
             return []
         }
-        return items
+        return lenient.compactMap(\.item)
     }()
+
+    /// Decodes one array element tolerantly. A single malformed entry
+    /// decodes to nil instead of failing the whole array: 34 bundled
+    /// entries have null carbs/fat (screenshot-derived foods whose
+    /// screenshots did not show them), and a plain `[FoodItem]` decode
+    /// is all-or-nothing, so those 34 entries silently emptied the
+    /// entire 23,216-entry library at runtime and only live lookup
+    /// returned results. Skipped entries are incomplete records; the
+    /// foods remain findable through live lookup.
+    private struct LenientFoodItem: Decodable {
+        let item: FoodItem?
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            item = try? container.decode(FoodItem.self)
+        }
+    }
 
     /// All bundled foods, in file order. Returns `[]` if the bundle
     /// resource is missing or undecodable — never crashes.
@@ -216,11 +245,13 @@ public enum FoodDatabase {
         if trimmed.isEmpty {
             var seen = Set<String>()
             var ordered: [FoodItem] = []
-            for item in all where favorites.contains(item.id) && seen.insert(item.id).inserted {
+            for item in all where favorites.contains(item.foodKey) && seen.insert(item.id).inserted {
                 ordered.append(item)
             }
-            for id in oftenLogged where seen.insert(id).inserted {
-                if let item = all.first(where: { $0.id == id }) {
+            // `oftenLogged` holds food NAMES: match by name, not id,
+            // and track the matched item's id so it is not listed twice.
+            for name in oftenLogged {
+                if let item = all.first(where: { $0.name == name }), seen.insert(item.id).inserted {
                     ordered.append(item)
                 }
             }
@@ -260,11 +291,12 @@ public enum FoodDatabase {
         }
         ranked.sort {
             if $0.rank != $1.rank { return $0.rank < $1.rank }
-            let aFav = favorites.contains($0.item.id)
-            let bFav = favorites.contains($1.item.id)
+            let aFav = favorites.contains($0.item.foodKey)
+            let bFav = favorites.contains($1.item.foodKey)
             if aFav != bFav { return aFav }
-            let aOften = oftenIndex[$0.item.id] ?? Int.max
-            let bOften = oftenIndex[$1.item.id] ?? Int.max
+            // `oftenLogged` holds food NAMES.
+            let aOften = oftenIndex[$0.item.name] ?? Int.max
+            let bOften = oftenIndex[$1.item.name] ?? Int.max
             if aOften != bOften { return aOften < bOften }
             return $0.item.name.localizedCaseInsensitiveCompare($1.item.name) == .orderedAscending
         }

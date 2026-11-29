@@ -215,7 +215,7 @@ final class Profile {
          unitsWeight: UnitPreference = .pounds,
          unitsLength: UnitPreference = .inches,
          unitsDistance: UnitPreference = .miles,
-         weekStart: WeekStart = .sunday, checkInWeekday: Int = 1,
+         weekStart: WeekStart = .monday, checkInWeekday: Int = 1,
          healthSyncEnabled: Bool = false, cycleTrackingEnabled: Bool = false,
          cycleDiscreetMode: Bool = false, hydrationGoalOz: Double = 128,
          createdAt: Date = Date()) {

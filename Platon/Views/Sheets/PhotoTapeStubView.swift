@@ -14,11 +14,13 @@ struct PhotoTapeStubView: View {
     @State private var tapeSecond = ""
     @State private var tapeUnit = "in"
     @State private var tapes: [TapeMeasurement] = []
+    @State private var setPendingDelete: ProgressPhotoSet?
 
     var body: some View {
         PlatonSheet {
-            ScrollView {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     PlatonCard {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Capture only — no body-fat estimate is computed")
@@ -105,8 +107,7 @@ struct PhotoTapeStubView: View {
                             }
                             .platonSecondary()
                             ForEach(tapes) { tape in
-                                Text("\(tape.site): \(tape.first.cleanNumber) / \(tape.second.cleanNumber) \(tape.unit)")
-                                    .font(.system(size: PlatonType.body))
+                                tapeRow(tape)
                             }
                             if tapes.isEmpty {
                                 Text("No tape measurements entered yet.")
@@ -131,6 +132,7 @@ struct PhotoTapeStubView: View {
                         dismiss()
                     }
                     .platonPrimary()
+                    .disabled(tapes.isEmpty)
 
                     if photoSets.isEmpty {
                         PlatonEmptyState(message: "No progress photo entries yet.", systemImage: "photo")
@@ -138,11 +140,16 @@ struct PhotoTapeStubView: View {
                         ForEach(photoSets) { set in
                             PlatonCard {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(set.date, style: .date)
-                                        .font(.system(size: PlatonType.title3, weight: .semibold))
+                                    HStack {
+                                        Text(set.date, style: .date)
+                                            .font(.system(size: PlatonType.title3, weight: .semibold))
+                                        Spacer()
+                                        Button("Delete") { setPendingDelete = set }
+                                            .font(.system(size: PlatonType.sub))
+                                            .foregroundStyle(.red)
+                                    }
                                     ForEach(set.tapeMeasurements) { tape in
-                                        Text("\(tape.site): \(tape.first.cleanNumber) / \(tape.second.cleanNumber) \(tape.unit)")
-                                            .font(.system(size: PlatonType.body))
+                                        tapeRow(tape)
                                     }
                                     if let note = set.note {
                                         Text(note).font(.system(size: PlatonType.sub))
@@ -160,6 +167,49 @@ struct PhotoTapeStubView: View {
             }
             .navigationTitle("Progress Photos")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .alert(
+                "Delete this entry?",
+                isPresented: Binding(
+                    get: { setPendingDelete != nil },
+                    set: { if !$0 { setPendingDelete = nil } }
+                ),
+                presenting: setPendingDelete
+            ) { set in
+                Button("Delete", role: .destructive) {
+                    modelContext.delete(set)
+                    try? modelContext.save()
+                    setPendingDelete = nil
+                }
+                Button("Cancel", role: .cancel) { setPendingDelete = nil }
+            } message: { _ in
+                Text("The saved tape measurements and note will be removed.")
+            }
+            }
         }
+    }
+
+    /// One tape row: the two readings, their average, and a
+    /// re-measure flag when the pair differs by more than 0.5 in
+    /// (1.3 cm) — the prototype's re-measure rule.
+    private func tapeRow(_ tape: TapeMeasurement) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(tape.site): \(tape.first.cleanNumber) / \(tape.second.cleanNumber) \(tape.unit) · avg \(((tape.first + tape.second) / 2).cleanNumber) \(tape.unit)")
+                .font(.system(size: PlatonType.body))
+            if tapeNeedsRemeasure(tape) {
+                Text("Re-measure: readings differ by more than \(tape.unit == "cm" ? "1.3 cm" : "0.5 in").")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.orange)
+            }
+        }
+    }
+
+    private func tapeNeedsRemeasure(_ tape: TapeMeasurement) -> Bool {
+        let threshold = tape.unit == "cm" ? 1.3 : 0.5
+        return abs(tape.first - tape.second) > threshold
     }
 }

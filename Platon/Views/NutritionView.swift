@@ -15,12 +15,21 @@ struct NutritionView: View {
     @State private var showChips = true
     @State private var showCopyPopover = false
     @State private var searchMeal: Meal?
+    /// The meal the detail sheet logs into. Kept separate from
+    /// `searchMeal`: the search sheet's callback clears `searchMeal`
+    /// when it dismisses, so reading `searchMeal ?? .breakfast` in the
+    /// detail sheet always fell back to Breakfast — food opened from
+    /// Dinner was labeled (and saved) as Breakfast.
+    @State private var pendingMeal: Meal = .breakfast
     @State private var selectedFood: FoodItem?
     @State private var editingEntry: FoodEntry?
-    @State private var copyDestination: Meal = .lunch
     @State private var entryToCopy: FoodEntry?
     @State private var showBreakdown = false
     @State private var showSaveMeal = false
+    @State private var showCopyMeals = false
+    @State private var copyFromMeal: Meal = .breakfast
+    @State private var copyToMeal: Meal = .lunch
+    @State private var saveMealMeal: Meal = .breakfast
     @State private var saveMealName = ""
 
     private var profile: Profile? { profiles.first }
@@ -39,12 +48,18 @@ struct NutritionView: View {
     private var fat: Double { dayEntries.reduce(0) { $0 + $1.fat } }
 
     private var calorieTop: Double? { profile.flatMap { PlatonTargets.calorieCenter(profile: $0) } }
+
+    /// Top of the calorie target RANGE (centre +/- 50 kcal, the UI
+    /// presentation rule documented in Logic). The hero bar, the over
+    /// badge, and Remaining all measure against the range top, so
+    /// 100% fill is the top of the range — not the centre.
+    private var calorieRangeTop: Double? { calorieTop.map { $0 + 50 } }
     private var macroTop: (protein: Double, carbs: Double, fat: Double)? {
         profile.flatMap { PlatonTargets.macroTargets(profile: $0) }
     }
 
     private var overBadge: Int? {
-        guard let top = calorieTop, calories > top else { return nil }
+        guard let top = calorieRangeTop, calories > top else { return nil }
         return Int((calories - top).rounded())
     }
 
@@ -74,7 +89,7 @@ struct NutritionView: View {
                             if showConsumed {
                                 Text("\(calories.cleanNumber) cal")
                                     .font(.system(size: PlatonType.hero, weight: .bold))
-                            } else if let top = calorieTop {
+                            } else if let top = calorieRangeTop {
                                 Text(remainingText(consumed: calories, top: top, unit: "calories"))
                                     .font(.system(size: PlatonType.title2, weight: .semibold))
                             } else {
@@ -82,7 +97,7 @@ struct NutritionView: View {
                                     .font(.system(size: PlatonType.sub))
                                     .foregroundStyle(.secondary)
                             }
-                            if let top = calorieTop {
+                            if let top = calorieRangeTop {
                                 PlatonBar(value: calories, topOfRange: top, fillColor: PlatonColor.calories)
                             }
                             Button("Full Breakdown") { showBreakdown = true }
@@ -125,10 +140,16 @@ struct NutritionView: View {
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
             }
+            .background(PlatonField())
             .navigationTitle("Nutrition")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                // Collapsed by default whenever the tab is opened.
+                expandedMeal = nil
+            }
             .sheet(item: $searchMeal) { meal in
                 FoodSearchView(meal: meal, date: selectedDate) { item in
+                    pendingMeal = meal
                     searchMeal = nil
                     selectedFood = item
                 }
@@ -138,7 +159,7 @@ struct NutritionView: View {
                 set: { if !$0 { selectedFood = nil } }
             )) {
                 if let item = selectedFood {
-                    AddFoodView(food: item, meal: searchMeal ?? .breakfast, date: selectedDate)
+                    AddFoodView(food: item, meal: pendingMeal, date: selectedDate)
                 }
             }
             .sheet(isPresented: Binding(
@@ -168,32 +189,40 @@ struct NutritionView: View {
                 FullBreakdownView(entries: dayEntries)
             }
             .popover(isPresented: $showCopyPopover) {
+                // The copy icon opens a menu with exactly two
+                // choices, as in the prototype: Copy Meals (copy one
+                // meal's foods into another meal on this day) and
+                // Save Meal (save one meal as a reusable meal).
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    Text("Copy Meals").font(.system(size: PlatonType.title3, weight: .semibold))
-                    Text("Copy a meal's foods into another meal on this day.")
-                        .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
-                    Picker("From", selection: $copyDestination) {
-                        ForEach(Meal.allCases, id: \.self) { Text($0.label).tag($0) }
-                    }
+                    Button("Copy Meals") { showCopyMeals = true; showCopyPopover = false }
+                        .platonSecondary()
                     Button("Save Meal") { showSaveMeal = true; showCopyPopover = false }
                         .platonSecondary()
-                    TextField("Saved meal name", text: $saveMealName)
-                        .textFieldStyle(.roundedBorder)
-                    Button("Save current day as meal") {
-                        saveCurrentDayAsMeal()
-                        showCopyPopover = false
-                    }
-                    .platonPrimary()
-                    .disabled(saveMealName.isEmpty || dayEntries.isEmpty)
                 }
                 .padding(PlatonLayout.margin)
-                .frame(width: 320)
+                .frame(width: 280)
+            }
+            .sheet(isPresented: $showCopyMeals) {
+                CopyMealsSheet(
+                    fromMeal: $copyFromMeal,
+                    toMeal: $copyToMeal,
+                    mealCounts: Meal.allCases.map { ($0, entries(for: $0).count) },
+                    onCopy: { copyMeal(from: copyFromMeal, to: copyToMeal) }
+                )
+            }
+            .sheet(isPresented: $showSaveMeal) {
+                SaveMealSheet(
+                    meal: $saveMealMeal,
+                    name: $saveMealName,
+                    mealCounts: Meal.allCases.map { ($0, entries(for: $0).count) },
+                    onSave: { saveMealAsSavedMeal(meal: saveMealMeal, name: saveMealName) }
+                )
             }
             .alert("Copy to meal", isPresented: Binding(
                 get: { entryToCopy != nil },
                 set: { if !$0 { entryToCopy = nil } }
             )) {
-                ForEach(Meal.allCases, id: \.self) { meal in
+                ForEach(copyTargetMeals, id: \.self) { meal in
                     Button(meal.label) { copyEntryToMeal(meal) }
                 }
                 Button("Cancel", role: .cancel) { entryToCopy = nil }
@@ -280,6 +309,13 @@ struct NutritionView: View {
         .padding(.vertical, 4)
     }
 
+    /// Meals a copied entry may go to: every meal except the one
+    /// the entry already belongs to (copying into the same meal
+    /// would just duplicate it in place).
+    private var copyTargetMeals: [Meal] {
+        Meal.allCases.filter { $0 != entryToCopy?.meal }
+    }
+
     private func copyEntryToMeal(_ meal: Meal) {
         guard let entry = entryToCopy else { return }
         let copy = FoodEntry(
@@ -294,17 +330,119 @@ struct NutritionView: View {
         entryToCopy = nil
     }
 
-    private func saveCurrentDayAsMeal() {
-        let items = dayEntries.map {
+    /// Copies every food in one meal into another meal on the
+    /// same day (the Copy Meals action).
+    private func copyMeal(from source: Meal, to destination: Meal) {
+        guard source != destination else { return }
+        for entry in entries(for: source) {
+            modelContext.insert(FoodEntry(
+                date: entry.date, meal: destination, foodName: entry.foodName, brand: entry.brand,
+                calories: entry.calories, protein: entry.protein, carbs: entry.carbs,
+                fat: entry.fat, fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
+                servingAmount: entry.servingAmount, servingUnit: entry.servingUnit,
+                servingWeightGrams: entry.servingWeightGrams, isCustom: entry.isCustom
+            ))
+        }
+        try? modelContext.save()
+    }
+
+    /// Saves one meal's foods as a reusable saved meal, snapshotting
+    /// the values as they are now.
+    private func saveMealAsSavedMeal(meal: Meal, name: String) {
+        let items = entries(for: meal).map {
             SavedMealItem(
                 name: $0.foodName, calories: $0.calories, protein: $0.protein,
                 carbs: $0.carbs, fat: $0.fat,
                 servingAmount: $0.servingAmount, servingUnit: $0.servingUnit
             )
         }
-        modelContext.insert(SavedMeal(name: saveMealName, snapshotEntries: items))
+        modelContext.insert(SavedMeal(name: name, snapshotEntries: items))
         try? modelContext.save()
         saveMealName = ""
+    }
+}
+
+/// Copy Meals sheet: pick the source and destination meals on the
+/// current day. Copy is disabled when the source meal is empty or
+/// the source and destination are the same meal.
+private struct CopyMealsSheet: View {
+    @Binding var fromMeal: Meal
+    @Binding var toMeal: Meal
+    var mealCounts: [(Meal, Int)]
+    var onCopy: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private func count(for meal: Meal) -> Int {
+        mealCounts.first { $0.0 == meal }?.1 ?? 0
+    }
+
+    var body: some View {
+        PlatonSheet {
+            NavigationStack {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    Text("Copy a meal's foods into another meal on this day.")
+                        .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
+                    Picker("From", selection: $fromMeal) {
+                        ForEach(Meal.allCases, id: \.self) { Text("\($0.label) (\(count(for: $0)))").tag($0) }
+                    }
+                    Picker("To", selection: $toMeal) {
+                        ForEach(Meal.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                    Button("Copy") { onCopy(); dismiss() }
+                        .platonPrimary()
+                        .disabled(fromMeal == toMeal || count(for: fromMeal) == 0)
+                    Spacer()
+                }
+                .padding(PlatonLayout.margin)
+                .navigationTitle("Copy Meals")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Save Meal sheet: pick one meal and name it; only that meal's
+/// foods are saved.
+private struct SaveMealSheet: View {
+    @Binding var meal: Meal
+    @Binding var name: String
+    var mealCounts: [(Meal, Int)]
+    var onSave: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private func count(for meal: Meal) -> Int {
+        mealCounts.first { $0.0 == meal }?.1 ?? 0
+    }
+
+    var body: some View {
+        PlatonSheet {
+            NavigationStack {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    Picker("Meal", selection: $meal) {
+                        ForEach(Meal.allCases, id: \.self) { Text("\($0.label) (\(count(for: $0)))").tag($0) }
+                    }
+                    TextField("Saved meal name", text: $name)
+                        .textFieldStyle(.roundedBorder)
+                    Button("Save meal") { onSave(); dismiss() }
+                        .platonPrimary()
+                        .disabled(name.isEmpty || count(for: meal) == 0)
+                    Spacer()
+                }
+                .padding(PlatonLayout.margin)
+                .navigationTitle("Save Meal")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -355,7 +493,7 @@ private struct FoodRow: View {
     var onDelete: () -> Void
 
     var body: some View {
-        Button(action: onTap) {
+        SwipeableRow(onTap: onTap, actionsWidth: 152) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.foodName).font(.system(size: PlatonType.body))
@@ -364,11 +502,22 @@ private struct FoodRow: View {
                 }
                 Spacer()
             }
-        }
-        .buttonStyle(.plain)
-        .swipeActions(edge: .trailing) {
-            Button("Copy", action: onCopy).tint(.blue)
-            Button("Delete", role: .destructive, action: onDelete)
+            .padding(.vertical, 4)
+        } actions: {
+            HStack(spacing: 0) {
+                Button("Copy", action: onCopy)
+                    .frame(width: 76)
+                    .frame(maxHeight: .infinity)
+                    .background(PlatonColor.accent)
+                    .foregroundStyle(Color(red: 0.20, green: 0.15, blue: 0.07))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                Button("Delete", action: onDelete)
+                    .frame(width: 76)
+                    .frame(maxHeight: .infinity)
+                    .background(Color.red)
+                    .foregroundStyle(.white)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+            }
         }
     }
 }

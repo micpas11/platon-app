@@ -12,6 +12,19 @@ struct AddFoodView: View {
     /// When non-nil, editing this entry instead of creating one.
     var existingEntry: FoodEntry?
 
+    /// The meal this entry logs into. A local state (not the passed-in
+    /// `meal` directly) so the detail shows a meal picker the user can
+    /// change before saving.
+    @State private var selectedMeal: Meal
+
+    init(food: FoodItem, meal: Meal, date: Date, existingEntry: FoodEntry? = nil) {
+        self.food = food
+        self.meal = meal
+        self.date = date
+        self.existingEntry = existingEntry
+        _selectedMeal = State(initialValue: existingEntry?.meal ?? meal)
+    }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Query private var favorites: [FavoriteFood]
@@ -62,8 +75,15 @@ struct AddFoodView: View {
                         if let brand = food.brand {
                             Text(brand).font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
                         }
-                        Text("Listed serving: \(food.serving.cleanNumber) \(food.servingUnit)\(food.servingWeightGrams.map { " · \($0.cleanNumber) g" } ?? " · serving weight not listed")")
+                        Text(listedServingText)
                             .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
+
+                        Picker("Meal", selection: $selectedMeal) {
+                            ForEach(Meal.allCases, id: \.self) { meal in
+                                Text(meal.label).tag(meal)
+                            }
+                        }
+                        .pickerStyle(.segmented)
 
                         HStack(spacing: PlatonLayout.gap) {
                             TextField("Amount", text: $amountText)
@@ -93,7 +113,7 @@ struct AddFoodView: View {
 
                         Toggle("Favorite", isOn: $isFavorite)
 
-                        Button(existingEntry == nil ? "Add to \(meal.label)" : "Save changes") {
+                        Button(existingEntry == nil ? "Add to \(selectedMeal.label)" : "Save changes") {
                             save()
                         }
                         .platonPrimary()
@@ -110,9 +130,9 @@ struct AddFoodView: View {
                 }
                 .onAppear {
                     selectedUnit = food.servingUnit
-                    amountText = String(food.serving)
+                    amountText = food.serving.cleanNumber
                     if let existingEntry {
-                        amountText = String(existingEntry.servingAmount)
+                        amountText = existingEntry.servingAmount.cleanNumber
                         selectedUnit = existingEntry.servingUnit
                     }
                     isFavorite = favorites.contains { $0.foodKey == foodKey }
@@ -123,6 +143,20 @@ struct AddFoodView: View {
 
     private var foodKey: String {
         food.barcode ?? "\(food.source):\(food.name)"
+    }
+
+    /// "Listed serving: 100 g" — the weight suffix is omitted when the
+    /// serving unit is already grams, so it never reads "100 g · 100 g".
+    private var listedServingText: String {
+        var text = "Listed serving: \(food.serving.cleanNumber) \(food.servingUnit)"
+        if let weight = food.servingWeightGrams {
+            if food.servingUnit != "g" {
+                text += " · \(weight.cleanNumber) g"
+            }
+        } else {
+            text += " · serving weight not listed"
+        }
+        return text
     }
 
     private func nutrientRow(label: String, value: Double?, unit: String, listed: Bool = true) -> some View {
@@ -148,6 +182,7 @@ struct AddFoodView: View {
               let amount = Double(amountText) else { return }
 
         if let existingEntry {
+            existingEntry.meal = selectedMeal
             existingEntry.foodName = food.name
             existingEntry.brand = food.brand
             existingEntry.calories = calories
@@ -162,7 +197,7 @@ struct AddFoodView: View {
             existingEntry.servingWeightGrams = food.servingWeightGrams
         } else {
             let entry = FoodEntry(
-                date: date, meal: meal, foodName: food.name, brand: food.brand,
+                date: date, meal: selectedMeal, foodName: food.name, brand: food.brand,
                 calories: calories, protein: protein, carbs: carbs, fat: fat,
                 fiber: food.fiber.map { $0 * scale },
                 sugar: food.sugar.map { $0 * scale },

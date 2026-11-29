@@ -19,13 +19,11 @@ struct HydrationView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [Profile]
     @Query(sort: \HydrationEntry.date) private var allEntries: [HydrationEntry]
-    @Query(sort: \CustomDrink.name) private var customDrinks: [CustomDrink]
 
     @State private var selectedDate = Date()
     @State private var drinksExpanded = false
     @State private var showBeverageSearch = false
     @State private var editingEntry: HydrationEntry?
-    @State private var showNewDrink = false
 
     private var profile: Profile? { profiles.first }
     private var goalOz: Double { profile?.hydrationGoalOz ?? 128 }
@@ -107,48 +105,18 @@ struct HydrationView: View {
                         }
                     }
 
-                    // Full log list: tap-to-edit, swipe delete.
-                    PlatonSectionHeader(title: "Log")
-                    if dayEntries.isEmpty {
-                        PlatonEmptyState(message: "No drinks logged for this day.", systemImage: "drop")
-                    } else {
-                        PlatonCard {
-                            VStack(spacing: 4) {
-                                ForEach(dayEntries) { entry in
-                                    HydrationRow(entry: entry) {
-                                        editingEntry = entry
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Custom drinks: create + two-tap delete, custom only.
-                    PlatonSectionHeader(title: "My drinks")
-                    if customDrinks.isEmpty {
-                        Text("No custom drinks yet. Create one from the + button in beverage search.")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(customDrinks) { drink in
-                            HStack {
-                                Text(drink.name).font(.system(size: PlatonType.body))
-                                Spacer()
-                                Text("\(drink.defaultAmountOz.cleanNumber) oz")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
-                                Button("Delete", role: .destructive) {
-                                    modelContext.delete(drink)
-                                    try? modelContext.save()
-                                }
-                                .font(.system(size: PlatonType.sub))
-                            }
-                        }
-                    }
+                    // Today's Drinks is the single log for the day:
+                    // tap-to-edit, swipe delete. (A second "Log"
+                    // section listing the same entries was removed:
+                    // the prototype has one log, collapsible here.)
+                    // Custom drinks are managed inside beverage search
+                    // (create + two-tap delete under "My drinks" there),
+                    // not as a section on this tab.
                 }
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
             }
+            .background(PlatonField())
             .navigationTitle("Hydration")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showBeverageSearch) {
@@ -197,7 +165,7 @@ private struct HydrationRow: View {
     var onTap: () -> Void
 
     var body: some View {
-        Button(action: onTap) {
+        SwipeableRow(onTap: onTap, actionsWidth: 76) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.drinkName).font(.system(size: PlatonType.body))
@@ -209,13 +177,17 @@ private struct HydrationRow: View {
                 Text("\(entry.amountOz.cleanNumber) oz")
                     .font(.system(size: PlatonType.body, weight: .semibold))
             }
-        }
-        .buttonStyle(.plain)
-        .swipeActions(edge: .trailing) {
-            Button("Delete", role: .destructive) {
+            .padding(.vertical, 4)
+        } actions: {
+            Button("Delete") {
                 modelContext.delete(entry)
                 try? modelContext.save()
             }
+            .frame(width: 76)
+            .frame(maxHeight: .infinity)
+            .background(Color.red)
+            .foregroundStyle(.white)
+            .font(.system(size: PlatonType.body, weight: .semibold))
         }
     }
 }
@@ -246,13 +218,14 @@ private struct HydrationEditSheet: View {
                         .pickerStyle(.segmented)
                     }
                     Button("Save") {
-                        if let amount = Double(amountText) {
+                        if let amount = Double(amountText), amount > 0 {
                             entry.amountOz = amountInOz(amount, unit: unit)
                             try? modelContext.save()
                         }
                         dismiss()
                     }
                     .platonPrimary()
+                    .disabled((Double(amountText) ?? 0) <= 0)
                     Spacer()
                 }
                 .padding(PlatonLayout.margin)
@@ -399,9 +372,15 @@ private struct BeverageSearchView: View {
                 .pickerStyle(.segmented)
                 .frame(width: 150)
                 Button("Log") {
-                    let raw = Double(amountText) ?? defaultOz
+                    // Only this row's own typed amount counts: the
+                    // amount field is shared state, so an amount typed
+                    // for another drink must not leak into this one —
+                    // and neither must its unit: a unit picked for one
+                    // row must not convert another row's default.
+                    let raw = selectedDrink == name ? (Double(amountText) ?? defaultOz) : defaultOz
+                    let effectiveUnit = selectedDrink == name ? unit : "oz"
                     let oz: Double
-                    switch unit {
+                    switch effectiveUnit {
                     case "ml": oz = raw / 29.5735
                     case "cups": oz = raw * 8
                     default: oz = raw

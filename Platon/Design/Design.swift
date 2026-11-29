@@ -26,8 +26,10 @@ enum PlatonLayout {
 // MARK: - Colors
 
 enum PlatonColor {
-    /// Liquid Glass accent blue.
-    static let accent = Color(red: 0.45, green: 0.65, blue: 0.95)
+    /// Gold — the Platon brand accent. (Was Liquid Glass blue; the
+    /// shipped app rendered flat blue everywhere, which read as a
+    /// stock iOS app instead of Platon.)
+    static let accent = Color(red: 0.80, green: 0.62, blue: 0.25)
     static let gold = Color(red: 0.80, green: 0.62, blue: 0.25)
     /// Macro colors: distinct in both light and dark schemes.
     static let protein = Color(red: 0.68, green: 0.60, blue: 0.95) // lavender
@@ -61,6 +63,27 @@ enum PlatonAppearance: String, CaseIterable {
     }
 }
 
+// MARK: - Shared field background
+
+/// The warm field every tab sits on, so the glass cards read as
+/// glass. Without it the cards sat on plain white and looked flat
+/// gray. Light: warm ivory fading toward pale gold. Dark: deep warm
+/// charcoal. Sheets keep their own opaque material and do not use it.
+struct PlatonField: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        LinearGradient(
+            colors: colorScheme == .dark
+                ? [Color(red: 0.11, green: 0.10, blue: 0.08), Color(red: 0.06, green: 0.05, blue: 0.04)]
+                : [Color(red: 0.98, green: 0.96, blue: 0.91), Color(red: 0.93, green: 0.89, blue: 0.79)],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .ignoresSafeArea()
+    }
+}
+
 // MARK: - Shared components (one primary + one secondary button everywhere)
 
 struct PlatonCard<Content: View>: View {
@@ -76,9 +99,10 @@ struct PlatonCard<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.ultraThinMaterial)
             .clipShape(RoundedRectangle(cornerRadius: 18))
+            .shadow(color: Color.black.opacity(0.07), radius: 14, x: 0, y: 5)
             .overlay(
                 RoundedRectangle(cornerRadius: 18)
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+                    .stroke(Color.primary.opacity(0.12), lineWidth: 1)
             )
     }
 }
@@ -92,7 +116,7 @@ struct PlatonButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
             .background(isPrimary ? PlatonColor.accent : Color.primary.opacity(0.08))
-            .foregroundStyle(isPrimary ? .white : .primary)
+            .foregroundStyle(isPrimary ? Color(red: 0.20, green: 0.15, blue: 0.07) : .primary)
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
@@ -147,6 +171,71 @@ struct PlatonSheet<Content: View>: View {
     var body: some View {
         content
             .background(.regularMaterial)
+    }
+}
+
+/// Swipe-left-to-reveal row actions. SwiftUI's `.swipeActions` only
+/// works inside a `List`; these rows live in a ScrollView, so the
+/// stock modifier compiled fine and silently did nothing. This
+/// component reproduces the behavior with a drag gesture: drag left
+/// to reveal the actions, release past halfway to stay open, tap the
+/// row to close it, tap it while closed to run `onTap`.
+struct SwipeableRow<Content: View, Actions: View>: View {
+    var onTap: () -> Void
+    var actionsWidth: CGFloat
+    var content: Content
+    var actions: Actions
+
+    @State private var restOffset: CGFloat = 0
+    @GestureState private var dragTranslation: CGFloat = 0
+
+    init(
+        onTap: @escaping () -> Void,
+        actionsWidth: CGFloat,
+        @ViewBuilder content: () -> Content,
+        @ViewBuilder actions: () -> Actions
+    ) {
+        self.onTap = onTap
+        self.actionsWidth = actionsWidth
+        self.content = content()
+        self.actions = actions()
+    }
+
+    private var offset: CGFloat {
+        min(0, max(-actionsWidth, restOffset + dragTranslation))
+    }
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            actions
+                .frame(width: actionsWidth)
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(PlatonField())
+                .offset(x: offset)
+                .gesture(
+                    DragGesture(minimumDistance: 12)
+                        .updating($dragTranslation) { value, state, _ in
+                            state = value.translation.width
+                        }
+                        .onEnded { value in
+                            let total = restOffset + value.translation.width
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                restOffset = total < -actionsWidth / 2 ? -actionsWidth : 0
+                            }
+                        }
+                )
+                .onTapGesture {
+                    if restOffset != 0 {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            restOffset = 0
+                        }
+                    } else {
+                        onTap()
+                    }
+                }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 }
 

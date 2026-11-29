@@ -5,6 +5,7 @@ import UIKit
 /// Data export: one CSV per section, shared with the system share sheet.
 /// Headers only when a section is empty.
 struct ExportView: View {
+    @Environment(\.dismiss) private var dismiss
     @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
     @Query(sort: \FoodEntry.date) private var foodEntries: [FoodEntry]
     @Query(sort: \WorkoutSession.date) private var sessions: [WorkoutSession]
@@ -35,6 +36,8 @@ struct ExportView: View {
 
                 Button("Export CSV files") { prepareShare() }
                     .platonPrimary()
+                Button("Done") { dismiss() }
+                    .platonSecondary()
                 Spacer()
             }
             .padding(PlatonLayout.margin)
@@ -66,8 +69,14 @@ struct ExportView: View {
         var urls: [URL] = []
         for file in files {
             let url = directory.appendingPathComponent(file.filename)
-            try? file.csv.write(to: url, atomically: true, encoding: .utf8)
-            urls.append(url)
+            // Only share files that actually wrote: a failed write
+            // must not hand the share sheet a missing file.
+            do {
+                try file.csv.write(to: url, atomically: true, encoding: .utf8)
+                urls.append(url)
+            } catch {
+                continue
+            }
         }
         shareURLs = urls
         isSharePresented = true

@@ -16,7 +16,7 @@ struct MainTabView: View {
                 .tabItem { Label("Nutrition", systemImage: "fork.knife") }
                 .tag(1)
 
-            DashboardView()
+            DashboardView(tabSelection: $selection)
                 .tabItem { Label("Dashboard", systemImage: "house.fill") }
                 .tag(2)
 
@@ -28,6 +28,7 @@ struct MainTabView: View {
                 .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
                 .tag(4)
         }
+        .tint(PlatonColor.accent)
         .onAppear {
             _ = ensureProfile(in: modelContext, existing: profiles)
         }

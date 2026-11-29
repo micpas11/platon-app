@@ -22,11 +22,13 @@ struct WorkoutView: View {
     @Query(sort: \ActivityLog.date, order: .reverse) private var activities: [ActivityLog]
 
     @State private var weekPlans: [WeekDayPlan] = []
+    @State private var builtWeekStart: Date?
     @State private var expandedDay: Date?
     @State private var showAddActivity = false
     @State private var addActivityDay: Date = Date()
     @State private var showLiveWorkout = false
     @State private var liveWorkoutName = ""
+    @State private var liveWorkoutDate: Date = Date()
     @State private var liveSessionToReview: WorkoutSession?
     @State private var showLibrary = false
     @State private var showReorder = false
@@ -36,7 +38,7 @@ struct WorkoutView: View {
     private var profile: Profile? { profiles.first }
 
     private var weekStart: Date {
-        Calendar.current.startOfWeek(for: Date(), weekStart: profile?.weekStart ?? .sunday)
+        Calendar.current.startOfWeek(for: Date(), weekStart: profile?.weekStart ?? .monday)
     }
 
     var body: some View {
@@ -62,21 +64,26 @@ struct WorkoutView: View {
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
             }
+            .background(PlatonField())
             .navigationTitle("Workout")
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear { buildWeekIfNeeded() }
+            .onAppear {
+                buildWeekIfNeeded()
+                // Collapsed by default whenever the tab is opened.
+                expandedDay = nil
+            }
             .sheet(isPresented: $showAddActivity) {
                 AddActivityView(date: addActivityDay)
             }
             .fullScreenCover(isPresented: $showLiveWorkout) {
-                LiveWorkoutView(workoutName: liveWorkoutName, existingSession: nil, profile: profile)
+                LiveWorkoutView(workoutName: liveWorkoutName, date: liveWorkoutDate, existingSession: nil, profile: profile)
             }
             .fullScreenCover(isPresented: Binding(
                 get: { liveSessionToReview != nil },
                 set: { if !$0 { liveSessionToReview = nil } }
             )) {
                 if let session = liveSessionToReview {
-                    LiveWorkoutView(workoutName: session.workoutName, existingSession: session, profile: profile)
+                    LiveWorkoutView(workoutName: session.workoutName, date: session.date, existingSession: session, profile: profile)
                 }
             }
             .sheet(isPresented: $showLibrary) {
@@ -89,7 +96,13 @@ struct WorkoutView: View {
     }
 
     private func buildWeekIfNeeded() {
-        guard weekPlans.isEmpty else { return }
+        // Rebuild when the week rolls over or the week-start
+        // preference changes; otherwise the schedule goes stale
+        // (the view stays alive across tab switches). Rebuilding
+        // also resets the week's reorder/swap/delete edits, which
+        // is correct for a new week.
+        guard weekPlans.isEmpty || builtWeekStart != weekStart else { return }
+        builtWeekStart = weekStart
         let calendar = Calendar.current
         weekPlans = (0..<7).compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: offset, to: weekStart) else { return nil }
@@ -130,15 +143,22 @@ struct WorkoutView: View {
                     .buttonStyle(.plain)
                     Spacer()
                     if isCompleted {
-                        PlatonChip(text: "Completed", color: .green)
+                        PlatonChip(text: "Completed", color: PlatonColor.accent)
                     }
                     Menu {
                         Button("Reorder") { showReorder = true }
                         Button("Swap") { swapDay = plan }
                         Button("Delete workout", role: .destructive) {
                             if let index = weekPlans.firstIndex(where: { $0.id == plan.id }) {
+                                // Clearing the scheduled name only: a
+                                // recorded session is history and is
+                                // never deleted from here. The day
+                                // stays non-rest when a session exists,
+                                // so it still reads as completed
+                                // instead of "Rest day + Completed".
+                                let hasSession = sessions.contains { $0.date.isSameDay(as: plan.date) }
                                 weekPlans[index].workoutName = ""
-                                weekPlans[index].isRest = true
+                                weekPlans[index].isRest = !hasSession
                             }
                         }
                     } label: {
@@ -161,6 +181,7 @@ struct WorkoutView: View {
                         // Rest day: exactly Add workout + Add activity.
                         Button("Add workout") {
                             liveWorkoutName = "Workout"
+                            liveWorkoutDate = plan.date
                             showLiveWorkout = true
                         }
                         .platonPrimary()
@@ -175,6 +196,7 @@ struct WorkoutView: View {
                             .foregroundStyle(.secondary)
                         Button("Open workout") {
                             liveWorkoutName = plan.workoutName.isEmpty ? "Workout" : plan.workoutName
+                            liveWorkoutDate = plan.date
                             showLiveWorkout = true
                         }
                         .platonPrimary()
@@ -253,29 +275,43 @@ func mesocyclePhaseLabel(startDate: Date, today: Date, hardWeeks: Int) -> String
 
 // MARK: - Reorder / Swap sheets
 
+/// Reorder moves the workout ASSIGNMENTS between days; the dates
+/// stay fixed in calendar order. (Moving the whole day plan,
+/// date included, scrambled the week and broke the day-to-date
+/// mapping.) Sessions and completion stay with their dates.
 private struct ReorderSheet: View {
     @Binding var plans: [WeekDayPlan]
     @Environment(\.dismiss) private var dismiss
+    @State private var assignments: [(name: String, isRest: Bool)] = []
 
     var body: some View {
         PlatonSheet {
             NavigationStack {
                 List {
-                    ForEach(plans) { plan in
-                        Text("\(plan.date, format: .dateTime.weekday(.wide).month().day()) — \(plan.workoutName.isEmpty ? (plan.isRest ? "Rest" : "No workout") : plan.workoutName)")
+                    ForEach(assignments.indices, id: \.self) { index in
+                        Text("\(plans[index].date, format: .dateTime.weekday(.wide).month().day()) — \(assignments[index].name.isEmpty ? (assignments[index].isRest ? "Rest" : "No workout") : assignments[index].name)")
                     }
                     .onMove { source, destination in
-                        plans.move(fromOffsets: source, toOffset: destination)
+                        assignments.move(fromOffsets: source, toOffset: destination)
                     }
                 }
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
+                        Button("Done") {
+                            for index in plans.indices {
+                                plans[index].workoutName = assignments[index].name
+                                plans[index].isRest = assignments[index].isRest
+                            }
+                            dismiss()
+                        }
                     }
                     ToolbarItem(placement: .primaryAction) { EditButton() }
                 }
                 .navigationTitle("Reorder days")
                 .navigationBarTitleDisplayMode(.inline)
+                .onAppear {
+                    assignments = plans.map { ($0.workoutName, $0.isRest) }
+                }
             }
         }
     }
@@ -362,9 +398,20 @@ private struct MesocycleSettingsSheet: View {
                         get: { profile.mesocycleStartDate ?? Date() },
                         set: { profile.mesocycleStartDate = $0 }
                     ), displayedComponents: .date)
-                    Text("Deload: \(Int(profile.mesocycleDeloadWeightPct * 100))% weight, \(Int(profile.mesocycleDeloadRepsPct * 100))% of the rep range, \(Int(profile.mesocycleDeloadSetsPct * 100))% of sets.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                    // Deload controls (defaults 100% weight, 60%
+                    // reps, 67% sets): 5% steps.
+                    Stepper("Deload weight: \(Int(profile.mesocycleDeloadWeightPct * 100))%", value: Binding(
+                        get: { profile.mesocycleDeloadWeightPct },
+                        set: { profile.mesocycleDeloadWeightPct = $0 }
+                    ), in: 0.50...1.00, step: 0.05)
+                    Stepper("Deload reps: \(Int(profile.mesocycleDeloadRepsPct * 100))%", value: Binding(
+                        get: { profile.mesocycleDeloadRepsPct },
+                        set: { profile.mesocycleDeloadRepsPct = $0 }
+                    ), in: 0.40...1.00, step: 0.05)
+                    Stepper("Deload sets: \(Int(profile.mesocycleDeloadSetsPct * 100))%", value: Binding(
+                        get: { profile.mesocycleDeloadSetsPct },
+                        set: { profile.mesocycleDeloadSetsPct = $0 }
+                    ), in: 0.30...1.00, step: 0.05)
                 }
                 .navigationTitle("Mesocycle")
                 .navigationBarTitleDisplayMode(.inline)
@@ -508,6 +555,9 @@ struct AddActivityView: View {
 
 struct LiveWorkoutView: View {
     var workoutName: String
+    /// The day this session belongs to (the tapped schedule day).
+    /// New sessions are saved with this date, not "now".
+    var date: Date = Date()
     var existingSession: WorkoutSession?
     var profile: Profile?
 
@@ -517,12 +567,14 @@ struct LiveWorkoutView: View {
 
     @State private var exercises: [LoggedExercise] = []
     @State private var startTime = Date()
+    @State private var didFinish = false
     @State private var showAddExercise = false
     @State private var showWrapUp = false
     @State private var showOptimizations = false
     @State private var wrapUpData: WrapUpData?
     @State private var restSeconds = 90
     @State private var restRemaining: Int?
+    @State private var restGeneration = 0
     @State private var notesHistoryExercise: LoggedExercise?
     @State private var swapExerciseIndex: Int?
 
@@ -577,13 +629,18 @@ struct LiveWorkoutView: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(existingSession == nil ? "Finish" : "Finish") { finish() }
+                    Button("Finish") { finish() }
+                        .disabled(didFinish)
                 }
             }
             .onAppear {
                 if exercises.isEmpty {
                     exercises = existingSession?.exercises ?? []
-                    startTime = existingSession?.date ?? Date()
+                    // The timer starts when the view opens. (It used
+                    // to start at the reviewed session's own date, so
+                    // re-finishing a review recorded a duration of
+                    // days instead of minutes.)
+                    startTime = Date()
                 }
             }
             .sheet(isPresented: $showAddExercise) {
@@ -626,8 +683,14 @@ struct LiveWorkoutView: View {
                         trendPoints: data.trend
                     )
                     .onDisappear {
-                        if data.count % 4 == 0 && data.count > 0 {
+                        // Quick Optimizations only after a NEW 4th
+                        // completion (a review re-save is not a new
+                        // completion). Otherwise the wrap-up hands
+                        // back to the schedule.
+                        if data.count % 4 == 0 && data.count > 0 && existingSession == nil {
                             showOptimizations = true
+                        } else {
+                            dismiss()
                         }
                     }
                 }
@@ -637,6 +700,10 @@ struct LiveWorkoutView: View {
                     workoutName: workoutName,
                     rows: optimizationRows()
                 ) { _, _ in }
+                .onDisappear {
+                    // After Quick Optimizations, back to the schedule.
+                    dismiss()
+                }
             }
         }
     }
@@ -655,9 +722,9 @@ struct LiveWorkoutView: View {
 
     private func mesocycleGuidance(profile: Profile) -> some View {
         let currentPhase = profile.mesocycleStartDate.map {
-            phase(startDate: $0, today: Date(), hardWeeks: profile.mesocycleHardWeeks)
+            phase(startDate: $0, today: date, hardWeeks: profile.mesocycleHardWeeks)
         }
-        let phaseText = currentPhase.map { _ in mesocyclePhaseLabel(startDate: profile.mesocycleStartDate ?? Date(), today: Date(), hardWeeks: profile.mesocycleHardWeeks) } ?? "Not started"
+        let phaseText = currentPhase.map { _ in mesocyclePhaseLabel(startDate: profile.mesocycleStartDate ?? Date(), today: date, hardWeeks: profile.mesocycleHardWeeks) } ?? "Not started"
         let isDeload = currentPhase == .deload
         let isPeak = currentPhase == .peak
         return PlatonCard {
@@ -673,7 +740,9 @@ struct LiveWorkoutView: View {
                     Text("Peak week: take your top set to failure (AMRAP). Estimated 1RM below uses the Epley formula.")
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(.secondary)
-                    if let best = exercises.flatMap(\.sets).max(by: { $0.weight < $1.weight }) {
+                    if let best = exercises.flatMap(\.sets)
+                        .filter({ $0.type == .working || $0.type == .drop })
+                        .max(by: { estimated1RM(weight: $0.weight, reps: $0.reps) < estimated1RM(weight: $1.weight, reps: $1.reps) }) {
                         Text("Estimated 1RM: \(estimated1RM(weight: best.weight, reps: best.reps).cleanNumber) lb")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                     }
@@ -701,14 +770,24 @@ struct LiveWorkoutView: View {
             Button(restRemaining == nil ? "Start rest" : "Stop") {
                 if restRemaining == nil {
                     restRemaining = restSeconds
+                    // Generation guard: a previous countdown task
+                    // still inside its 1s sleep must not keep
+                    // decrementing the new countdown (double speed).
+                    restGeneration += 1
+                    let generation = restGeneration
                     Task {
-                        while let remaining = restRemaining, remaining > 0 {
+                        while restGeneration == generation, let remaining = restRemaining, remaining > 0 {
                             try? await Task.sleep(nanoseconds: 1_000_000_000)
-                            restRemaining = remaining - 1
+                            if restGeneration == generation {
+                                restRemaining = remaining - 1
+                            }
                         }
-                        restRemaining = nil
+                        if restGeneration == generation {
+                            restRemaining = nil
+                        }
                     }
                 } else {
+                    restGeneration += 1
                     restRemaining = nil
                 }
             }
@@ -731,7 +810,7 @@ struct LiveWorkoutView: View {
                         .font(.system(size: PlatonType.title3, weight: .semibold))
                     Spacer()
                     if exercise.isSupersetWithNext {
-                        PlatonChip(text: "Superset", color: .purple)
+                        PlatonChip(text: "Superset", color: PlatonColor.accent)
                     }
                     Button("Swap") { swapExerciseIndex = index }
                         .font(.system(size: PlatonType.sub))
@@ -745,11 +824,12 @@ struct LiveWorkoutView: View {
                     TargetMusclesView(entry: entry)
                 }
 
-                // Column headers with overload arrows.
+                // Column headers. (Overload arrows live on the set
+                // rows themselves, not in the headers.)
                 HStack {
                     Text("SET").frame(width: 44, alignment: .leading)
-                    Text("LBS ↑").frame(maxWidth: .infinity, alignment: .leading)
-                    Text("REPS ↑").frame(maxWidth: .infinity, alignment: .leading)
+                    Text("LBS").frame(maxWidth: .infinity, alignment: .leading)
+                    Text("REPS").frame(maxWidth: .infinity, alignment: .leading)
                     Text("PREVIOUS").frame(width: 74, alignment: .leading)
                     Text("").frame(width: 28)
                 }
@@ -783,7 +863,9 @@ struct LiveWorkoutView: View {
     private func setRow(exerciseIndex: Int, setIndex: Int, previous: [LoggedSet]) -> some View {
         let set = exercises[exerciseIndex].sets[setIndex]
         let previousSet = setIndex < previous.count ? previous[setIndex] : nil
-        let previousBest1RM = previous.map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
+        let previousBest1RM = previous
+            .filter { $0.type == .working || $0.type == .drop }
+            .map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
         let current1RM = estimated1RM(weight: set.weight, reps: set.reps)
         let isOverload = set.weight > 0 && set.reps > 0 && current1RM > previousBest1RM && previousBest1RM > 0
 
@@ -817,14 +899,14 @@ struct LiveWorkoutView: View {
                 exercises[exerciseIndex].sets[setIndex].isComplete.toggle()
             } label: {
                 Image(systemName: set.isComplete ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(set.isComplete ? .green : .secondary)
+                    .foregroundStyle(set.isComplete ? PlatonColor.accent : .secondary)
             }
             .buttonStyle(.plain)
             EffortPickerButton(effort: set.effort) { newEffort in
                 exercises[exerciseIndex].sets[setIndex].effort = newEffort
             }
             if let effort = set.effort {
-                PlatonChip(text: effort.label, color: .teal)
+                PlatonChip(text: effort.label, color: effortChipColor(effort))
             }
             Button(role: .destructive) {
                 exercises[exerciseIndex].sets.remove(at: setIndex)
@@ -835,6 +917,16 @@ struct LiveWorkoutView: View {
             .disabled(exercises[exerciseIndex].sets.count <= 1) // Last set is protected.
         }
         .font(.system(size: PlatonType.body))
+    }
+
+    /// Effort chip colors follow the prototype: Easy teal,
+    /// Ideal yellow, Max salmon.
+    private func effortChipColor(_ effort: Effort) -> Color {
+        switch effort {
+        case .easy: return .teal
+        case .ideal: return .yellow
+        case .max: return Color(red: 0.94, green: 0.55, blue: 0.48)
+        }
     }
 
     private func previousSets(for exercise: LoggedExercise) -> [LoggedSet] {
@@ -860,20 +952,30 @@ struct LiveWorkoutView: View {
     }
 
     private func finish() {
-        let duration = Int(Date().timeIntervalSince(startTime) / 60)
+        // Finishing twice must not insert the session twice: the
+        // wrap-up sheet sits on top of this still-open view.
+        guard !didFinish else { return }
+        didFinish = true
+        // A review keeps its recorded duration; a new session gets
+        // the minutes since this view opened.
+        let duration = existingSession?.durationMinutes ?? Int(Date().timeIntervalSince(startTime) / 60)
         let priorSameName = sessions.filter { $0.workoutName == workoutName && $0.id != existingSession?.id }
 
-        // PRs: estimated 1RM beating every previous best for that exercise.
+        // PRs: estimated 1RM beating every previous best for that
+        // exercise, working + drop sets only (warmup and deload
+        // sets never set records).
         var prs: [String] = []
         var comparisons: [(exerciseName: String, summary: String)] = []
         for exercise in exercises {
             let previous = previousSets(for: exercise)
-            let previousBest = previous.map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
-            let currentBest = exercise.sets.map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
+            let previousWorking = previous.filter { $0.type == .working || $0.type == .drop }
+            let currentWorking = exercise.sets.filter { $0.type == .working || $0.type == .drop }
+            let previousBest = previousWorking.map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
+            let currentBest = currentWorking.map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
             if previousBest > 0 && currentBest > previousBest {
                 prs.append("\(exercise.exerciseName): estimated 1RM \(currentBest.cleanNumber) lb")
             }
-            if let last = previous.last, let current = exercise.sets.last {
+            if let last = previousWorking.last, let current = currentWorking.last {
                 comparisons.append((exercise.exerciseName, "Last time \(last.weight.cleanNumber) lb × \(last.reps). This time \(current.weight.cleanNumber) lb × \(current.reps)."))
             }
         }
@@ -883,7 +985,7 @@ struct LiveWorkoutView: View {
             existingSession.durationMinutes = duration
         } else {
             let session = WorkoutSession(
-                date: Date(), workoutName: workoutName,
+                date: date, workoutName: workoutName,
                 durationMinutes: duration, exercises: exercises
             )
             modelContext.insert(session)
@@ -891,9 +993,13 @@ struct LiveWorkoutView: View {
         try? modelContext.save()
 
         let count = priorSameName.count + 1
-        let trend = (priorSameName + (existingSession.map { [$0] } ?? [])).map { session in
-            (date: session.date, volume: session.workingVolume)
-        }.sorted { $0.date < $1.date }
+        // The trend includes the session just finished. The @Query
+        // snapshot above predates this save, so the current point
+        // is appended explicitly with its fresh volume (for a
+        // review, the stored session still holds the old sets).
+        let trend = (priorSameName.map { (date: $0.date, volume: $0.workingVolume) }
+            + [(date: date, volume: workingVolume)])
+            .sorted { $0.date < $1.date }
         wrapUpData = WrapUpData(
             duration: duration, volume: workingVolume, prs: prs,
             comparisons: comparisons, count: count, trend: trend
@@ -911,16 +1017,19 @@ private struct SetTypeBadgeButton: View {
     @State private var showPicker = false
 
     private var badge: String {
+        // Badge letters follow the set-type sheet: Warmup (W),
+        // Drop (D), Light/Deload (L). Working sets show the bare
+        // set number with no letter.
         switch set.type {
-        case .working: return "W"
-        case .warmup: return "WU"
+        case .working: return ""
+        case .warmup: return "W"
         case .drop: return "D"
         case .deload: return "L"
         }
     }
 
     var body: some View {
-        Button("\(setNumber) \(badge)") { showPicker = true }
+        Button(badge.isEmpty ? "\(setNumber)" : badge) { showPicker = true }
             .font(.system(size: PlatonType.sub, weight: .semibold))
             .frame(width: 44, alignment: .leading)
             .confirmationDialog("Set type", isPresented: $showPicker) {
@@ -950,6 +1059,8 @@ private struct EffortPickerButton: View {
                 Button("Max") { onPick(.max) }
                 Button("Clear", role: .destructive) { onPick(nil) }
                 Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Easy: could have done 3+ more reps. Ideal: could have done 1–3 more reps. Max: no more reps with good form.")
             }
     }
 }
@@ -1050,7 +1161,10 @@ private struct NotesHistoryView: View {
                     if notes.isEmpty {
                         PlatonEmptyState(message: "No notes recorded for this exercise yet.", systemImage: "note.text")
                     } else {
-                        ForEach(notes, id: \.0) { date, note in
+                        // Indices as identity: two sessions on the
+                        // same day would collide on date identity.
+                        ForEach(notes.indices, id: \.self) { index in
+                            let (date, note) = notes[index]
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(date, style: .date)
                                     .font(.system(size: PlatonType.caption))
@@ -1326,8 +1440,12 @@ struct ExerciseDetailView: View {
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
     @State private var showHistory = false
 
-    private var history: [LoggedExercise] {
-        sessions.flatMap(\.exercises).filter { $0.exerciseId == entry.id }
+    private var history: [(date: Date, logged: LoggedExercise)] {
+        sessions.flatMap { session in
+            session.exercises
+                .filter { $0.exerciseId == entry.id }
+                .map { (date: session.date, logged: $0) }
+        }
     }
 
     var body: some View {
@@ -1363,14 +1481,18 @@ struct ExerciseDetailView: View {
                         if history.isEmpty {
                             PlatonEmptyState(message: "No recorded history for this exercise yet.", systemImage: "clock")
                         } else {
-                            ForEach(history) { logged in
+                            ForEach(history.indices, id: \.self) { index in
+                                let item = history[index]
                                 PlatonCard {
                                     VStack(alignment: .leading, spacing: 4) {
-                                        ForEach(logged.sets) { set in
+                                        Text(item.date, style: .date)
+                                            .font(.system(size: PlatonType.caption))
+                                            .foregroundStyle(.secondary)
+                                        ForEach(item.logged.sets) { set in
                                             Text("\(set.weight.cleanNumber) lb × \(set.reps) (\(set.type == .working ? "working" : String(describing: set.type)))")
                                                 .font(.system(size: PlatonType.body))
                                         }
-                                        if let note = logged.note {
+                                        if let note = item.logged.note {
                                             Text(note).font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
                                         }
                                     }

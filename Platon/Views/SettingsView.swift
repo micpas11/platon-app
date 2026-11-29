@@ -3,6 +3,7 @@ import SwiftData
 
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
     @Query private var profiles: [Profile]
 
     @AppStorage("platonAppearance") private var appearanceRaw: String = PlatonAppearance.light.rawValue
@@ -29,11 +30,11 @@ struct SettingsView: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(profile.firstName.isEmpty ? "Profile" : profile.firstName)
                                             .font(.system(size: PlatonType.body, weight: .semibold))
-                                        Text("Not set up yet")
-                                            .font(.system(size: PlatonType.sub))
-                                            .foregroundStyle(.secondary)
-                                            .opacity(profile.sex == nil && profile.ageYears == nil ? 1 : 0)
-                                        if profile.sex != nil || profile.ageYears != nil {
+                                        if profile.sex == nil && profile.ageYears == nil {
+                                            Text("Not set up yet")
+                                                .font(.system(size: PlatonType.sub))
+                                                .foregroundStyle(.secondary)
+                                        } else {
                                             Text(profileSummary(profile))
                                                 .font(.system(size: PlatonType.sub))
                                                 .foregroundStyle(.secondary)
@@ -219,6 +220,11 @@ struct SettingsView: View {
                 }
                 .navigationTitle("Settings")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
                 .sheet(isPresented: $showProfileSetup) {
                     if let profile { ProfileSetupView(profile: profile) }
                 }
@@ -241,8 +247,21 @@ struct SettingsView: View {
         var parts: [String] = []
         if let sex = profile.sex { parts.append(sex == .female ? "Female" : "Male") }
         if let age = profile.ageYears { parts.append("\(age) years") }
-        if let height = profile.heightInches { parts.append("\(height.cleanNumber) in") }
-        if let weight = profile.weightLbs { parts.append("\(weight.cleanNumber) lb") }
+        // Display only: stored values stay in inches/pounds.
+        if let height = profile.heightInches {
+            if profile.unitsLength == .centimeters {
+                parts.append("\(inchesToCm(height).cleanNumber) cm")
+            } else {
+                parts.append("\(height.cleanNumber) in")
+            }
+        }
+        if let weight = profile.weightLbs {
+            if profile.unitsWeight == .kilograms {
+                parts.append("\(lbsToKg(weight).cleanNumber) kg")
+            } else {
+                parts.append("\(weight.cleanNumber) lb")
+            }
+        }
         return parts.joined(separator: " · ")
     }
 

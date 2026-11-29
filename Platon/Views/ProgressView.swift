@@ -13,9 +13,9 @@ struct ProgressView: View {
     @Query(sort: \ActivityLog.date, order: .reverse) private var activities: [ActivityLog]
     @Query private var cycleStates: [CycleState]
 
-    @State private var weightExpanded = true
-    @State private var nutritionExpanded = true
-    @State private var workoutsExpanded = true
+    @State private var weightExpanded = false
+    @State private var nutritionExpanded = false
+    @State private var workoutsExpanded = false
     @State private var showGoalPicker = false
     @State private var showPhotoTape = false
     @State private var showMicroSettings = false
@@ -53,15 +53,42 @@ struct ProgressView: View {
     /// logged cardio calories (steps: none in this build, HealthKit
     /// is not connected). Falls back to picker-only when fewer than
     /// 7 active days are logged.
-    private var estimatedTDEE: Double? {
-        guard let profile else { return nil }
+    private var cardioCaloriesByDay: [Date: Double] {
         var cardioByDay: [Date: Double] = [:]
         for activity in activities {
             if let calories = activity.calories {
                 cardioByDay[activity.date.dayStart, default: 0] += calories
             }
         }
-        return PlatonTargets.tdee(profile: profile, cardioCaloriesByDay: cardioByDay, stepsByDay: [:])
+        return cardioByDay
+    }
+
+    private var estimatedTDEE: Double? {
+        guard let profile else { return nil }
+        return PlatonTargets.tdee(profile: profile, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
+    }
+
+    /// Breakdown of the TDEE tile, computed from the same public
+    /// Logic functions as the tile value, so the two can never drift:
+    /// BMR, picker TDEE, measured activity (nil = picker-only
+    /// fallback), and whether the blend was used.
+    private var tdeeBreakdown: (bmr: Double, pickerTDEE: Double, measured: Double?, blended: Double, usedBlend: Bool)? {
+        guard let profile,
+              let sex = profile.sex,
+              let age = profile.ageYears,
+              let height = profile.heightInches,
+              let weight = profile.weightLbs else { return nil }
+        let bmr = bmrMifflin(sex: sex, ageYears: age, heightInches: height, weightLbs: weight)
+        let factor = activityFactor(profile.activityLevel)
+        let measured = measuredActivityCalories(
+            cardioCaloriesByDay: cardioCaloriesByDay,
+            stepsByDay: [:],
+            weightLbs: weight,
+            endDate: Date(),
+            windowDays: 28
+        )
+        let blend = blendedTDEE(bmr: bmr, pickerFactor: factor, measured: measured)
+        return (bmr: bmr, pickerTDEE: bmr * factor, measured: measured, blended: blend.tdee, usedBlend: blend.usedBlend)
     }
 
     /// Weekly averages from Logic: oldest week first, only weeks with
@@ -101,8 +128,15 @@ struct ProgressView: View {
                             Text("Goal")
                                 .font(.system(size: PlatonType.title3, weight: .semibold))
                             if let profile {
-                                Text("\(profile.goal.label) · \(profile.paceLbsPerWeek.cleanNumber) lb per week")
-                                    .font(.system(size: PlatonType.body))
+                                // Pace only applies to Lose Fat / Lean Bulk;
+                                // Maintain has no weekly rate.
+                                if profile.goal == .maintain {
+                                    Text(profile.goal.label)
+                                        .font(.system(size: PlatonType.body))
+                                } else {
+                                    Text("\(profile.goal.label) · \(profile.paceLbsPerWeek.cleanNumber) lb per week")
+                                        .font(.system(size: PlatonType.body))
+                                }
                             } else {
                                 Text("No goal set yet.")
                                     .font(.system(size: PlatonType.sub))
@@ -192,6 +226,7 @@ struct ProgressView: View {
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
             }
+            .background(PlatonField())
             .navigationTitle("Progress")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showGoalPicker) {
@@ -267,7 +302,6 @@ struct ProgressView: View {
                             if let change = row.changeVsPrior {
                                 Text("\(change >= 0 ? "↑" : "↓") \(abs(change).cleanNumber)")
                                     .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(change <= 0 ? .green : .orange)
                             } else {
                                 Text("--").font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
                             }
@@ -310,7 +344,7 @@ struct ProgressView: View {
                     showTDEEPopover = true
                 }
                 .popover(isPresented: $showTDEEPopover) {
-                    popoverText("Estimated TDEE uses Mifflin-St Jeor BMR from your profile, times the activity-level picker, blended with measured activity from logged cardio and steps when enough days are logged. It uses only what you entered in your profile.")
+                    tdeePopover
                 }
             }
 
@@ -324,9 +358,13 @@ struct ProgressView: View {
                             .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
                     } else {
                         let totals = weeklyMacroTotals
-                        MacroBarRow(label: "Protein", value: totals.protein, color: PlatonColor.protein, unit: "g")
-                        MacroBarRow(label: "Carbs", value: totals.carbs, color: PlatonColor.carbs, unit: "g")
-                        MacroBarRow(label: "Fat", value: totals.fat, color: PlatonColor.fat, unit: "g")
+                        // No target exists for a weekly total, so the
+                        // bars are scaled to the week's largest macro
+                        // (relative lengths) instead of always full.
+                        let scale = max(totals.protein, totals.carbs, totals.fat, 1)
+                        MacroBarRow(label: "Protein", value: totals.protein, color: PlatonColor.protein, unit: "g", topOfRange: scale)
+                        MacroBarRow(label: "Carbs", value: totals.carbs, color: PlatonColor.carbs, unit: "g", topOfRange: scale)
+                        MacroBarRow(label: "Fat", value: totals.fat, color: PlatonColor.fat, unit: "g", topOfRange: scale)
                     }
                 }
             }
@@ -355,7 +393,7 @@ struct ProgressView: View {
     }
 
     private var weeklyMacroTotals: (protein: Double, carbs: Double, fat: Double) {
-        let start = Calendar.current.startOfWeek(for: Date(), weekStart: profile?.weekStart ?? .sunday)
+        let start = Calendar.current.startOfWeek(for: Date(), weekStart: profile?.weekStart ?? .monday)
         let entries = foodEntries.filter { $0.date >= start }
         return (
             entries.reduce(0) { $0 + $1.protein },
@@ -387,7 +425,15 @@ struct ProgressView: View {
             "Vitamin C": MicroKey.vitaminC, "Vitamin D": MicroKey.vitaminD,
         ][micro]
         let value = key.flatMap { microAverages[$0] } ?? nil
-        let unit = micro == "Sodium" ? "mg" : "g"
+        // Units per nutrient (the five without food data here always
+        // read "not listed", but the unit must still be right).
+        let unit: String = {
+            switch micro {
+            case "Sodium", "Calcium", "Iron", "Potassium", "Vitamin C": return "mg"
+            case "Vitamin D": return "mcg"
+            default: return "g"
+            }
+        }()
         return HStack {
             Text(micro).font(.system(size: PlatonType.body))
             Spacer()
@@ -444,7 +490,9 @@ struct ProgressView: View {
         var best: [String: Double] = [:]
         for session in sessions {
             for exercise in session.exercises {
-                for set in exercise.sets {
+                for set in exercise.sets where set.type == .working || set.type == .drop {
+                    // PRs count working + drop sets only: warmup and
+                    // light-deload sets never set records.
                     let estimate = estimated1RM(weight: set.weight, reps: set.reps)
                     if estimate > (best[exercise.exerciseName] ?? 0) {
                         best[exercise.exerciseName] = estimate
@@ -518,6 +566,49 @@ struct ProgressView: View {
         .buttonStyle(.plain)
     }
 
+    private var tdeePopover: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let breakdown = tdeeBreakdown, let profile {
+                Text(breakdown.usedBlend ? "Blended estimate" : "Picker-only estimate")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                breakdownRow("BMR (Mifflin-St Jeor)", "\(breakdown.bmr.cleanNumber) cal")
+                breakdownRow("Activity picker (\(activityLevelLabel(profile.activityLevel)))", "\(breakdown.pickerTDEE.cleanNumber) cal")
+                if let measured = breakdown.measured {
+                    breakdownRow("Measured activity (28 days)", "\(measured.cleanNumber) cal/day")
+                } else {
+                    Text("Fewer than 7 active days logged, so the picker value is used on its own.")
+                        .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
+                }
+                breakdownRow("Estimated TDEE", "\(breakdown.blended.cleanNumber) cal")
+                Text("Blended values are capped at ±15% of the picker value. Uses only what you entered in your profile — no step data in this build.")
+                    .font(.system(size: PlatonType.caption)).foregroundStyle(.secondary)
+            } else {
+                Text("Set up your profile (sex, age, height, weight) to see an estimated TDEE.")
+                    .font(.system(size: PlatonType.sub))
+            }
+        }
+        .padding()
+        .frame(width: 300)
+    }
+
+    private func activityLevelLabel(_ level: ActivityLevel) -> String {
+        switch level {
+        case .sedentary: return "Sedentary"
+        case .light: return "Lightly active"
+        case .moderate: return "Moderately active"
+        case .active: return "Active"
+        case .veryActive: return "Very active"
+        }
+    }
+
+    private func breakdownRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).font(.system(size: PlatonType.sub))
+            Spacer()
+            Text(value).font(.system(size: PlatonType.sub, weight: .semibold))
+        }
+    }
+
     private func popoverText(_ text: String) -> some View {
         Text(text)
             .font(.system(size: PlatonType.sub))
@@ -531,11 +622,12 @@ private struct MacroBarRow: View {
     var value: Double
     var color: Color
     var unit: String
+    var topOfRange: Double
 
     var body: some View {
         HStack {
             Text(label).font(.system(size: PlatonType.body)).frame(width: 64, alignment: .leading)
-            PlatonBar(value: value, topOfRange: max(value, 1), fillColor: color, height: 8)
+            PlatonBar(value: value, topOfRange: topOfRange, fillColor: color, height: 8)
                 .frame(maxWidth: .infinity)
             Text("\(value.cleanNumber) \(unit)").font(.system(size: PlatonType.sub)).frame(width: 76, alignment: .trailing)
         }
@@ -567,11 +659,14 @@ private struct GoalPickerSheet: View {
                     }
                     Button("Save") {
                         profile.goal = goal
-                        profile.paceLbsPerWeek = Double(pace) ?? profile.paceLbsPerWeek
+                        if goal != .maintain, let paceValue = Double(pace), paceValue > 0 {
+                            profile.paceLbsPerWeek = paceValue
+                        }
                         try? modelContext.save()
                         dismiss()
                     }
                     .platonPrimary()
+                    .disabled(goal != .maintain && (Double(pace) ?? 0) <= 0)
                     Spacer()
                 }
                 .padding(PlatonLayout.margin)
