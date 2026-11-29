@@ -1,0 +1,561 @@
+import Foundation
+import SwiftData
+
+// MARK: - Local enums owned by the data layer
+// Logic enums (Sex, ActivityLevel, Goal, WeekStart, CheckInVerdict, SetType)
+// are defined by the sibling Logic module and are intentionally NOT
+// redefined here. UnitPreference, Meal, ActivityKind and Effort are
+// data-layer enums defined here because the models own them.
+
+/// One enum covering all three unit preferences. Each Profile field
+/// defaults to the case that belongs to it.
+enum UnitPreference: String, Codable, CaseIterable {
+    case pounds
+    case kilograms
+    case inches
+    case centimeters
+    case miles
+    case kilometers
+
+    var label: String {
+        switch self {
+        case .pounds: return "lb"
+        case .kilograms: return "kg"
+        case .inches: return "in"
+        case .centimeters: return "cm"
+        case .miles: return "mi"
+        case .kilometers: return "km"
+        }
+    }
+}
+
+enum Meal: String, Codable, CaseIterable {
+    case breakfast
+    case lunch
+    case dinner
+    case snacks
+
+    var label: String {
+        switch self {
+        case .breakfast: return "Breakfast"
+        case .lunch: return "Lunch"
+        case .dinner: return "Dinner"
+        case .snacks: return "Snacks"
+        }
+    }
+}
+
+enum ActivityKind: String, Codable, CaseIterable {
+    case bike
+    case treadmill
+    case soccer
+    case otherCardio
+    case fullWorkout
+    case accessory
+
+    var label: String {
+        switch self {
+        case .bike: return "Bike"
+        case .treadmill: return "Treadmill"
+        case .soccer: return "Soccer"
+        case .otherCardio: return "Other cardio"
+        case .fullWorkout: return "Full workout"
+        case .accessory: return "Accessory workout"
+        }
+    }
+}
+
+enum Effort: String, Codable, CaseIterable {
+    case easy
+    case ideal
+    case max
+
+    var label: String {
+        switch self {
+        case .easy: return "Easy"
+        case .ideal: return "Ideal"
+        case .max: return "Max"
+        }
+    }
+}
+
+// MARK: - Codable value types stored as JSON Data in SwiftData models
+// SwiftData has no reliable built-in support for arrays of Codable
+// structs, so collections are stored as a single JSON Data field with
+// encode/decode helpers, and exposed through computed accessors.
+
+struct LoggedSet: Codable, Identifiable {
+    var id: UUID = UUID()
+    var weight: Double
+    var reps: Int
+    var type: SetType
+    var effort: Effort?
+    var note: String?
+    var isComplete: Bool
+
+    init(weight: Double = 0, reps: Int = 0, type: SetType = .working,
+         effort: Effort? = nil, note: String? = nil, isComplete: Bool = false) {
+        self.weight = weight
+        self.reps = reps
+        self.type = type
+        self.effort = effort
+        self.note = note
+        self.isComplete = isComplete
+    }
+}
+
+struct LoggedExercise: Codable, Identifiable {
+    var id: UUID = UUID()
+    var exerciseId: String
+    var exerciseName: String
+    var sets: [LoggedSet]
+    var note: String?
+    var isSupersetWithNext: Bool
+
+    init(exerciseId: String, exerciseName: String, sets: [LoggedSet] = [],
+         note: String? = nil, isSupersetWithNext: Bool = false) {
+        self.exerciseId = exerciseId
+        self.exerciseName = exerciseName
+        self.sets = sets
+        self.note = note
+        self.isSupersetWithNext = isSupersetWithNext
+    }
+}
+
+struct SavedMealItem: Codable, Identifiable {
+    var id: UUID = UUID()
+    var name: String
+    var calories: Double
+    var protein: Double
+    var carbs: Double
+    var fat: Double
+    var servingAmount: Double
+    var servingUnit: String
+
+    init(name: String, calories: Double, protein: Double, carbs: Double,
+         fat: Double, servingAmount: Double, servingUnit: String) {
+        self.name = name
+        self.calories = calories
+        self.protein = protein
+        self.carbs = carbs
+        self.fat = fat
+        self.servingAmount = servingAmount
+        self.servingUnit = servingUnit
+    }
+}
+
+struct TapeMeasurement: Codable, Identifiable {
+    var id: UUID = UUID()
+    var site: String
+    var first: Double
+    var second: Double
+    var unit: String
+
+    init(site: String, first: Double, second: Double, unit: String) {
+        self.site = site
+        self.first = first
+        self.second = second
+        self.unit = unit
+    }
+}
+
+// MARK: - JSON helpers
+
+enum JSONStore {
+    static func encode<T: Encodable>(_ value: T) -> Data {
+        (try? JSONEncoder().encode(value)) ?? Data()
+    }
+
+    static func decode<T: Decodable>(_ type: T.Type, from data: Data) -> T? {
+        try? JSONDecoder().decode(type, from: data)
+    }
+}
+
+// MARK: - Models
+
+@Model
+final class Profile {
+    var firstName: String
+    var sex: Sex?
+    var ageYears: Int?
+    var heightInches: Double?
+    var weightLbs: Double?
+    var goal: Goal
+    var paceLbsPerWeek: Double
+    var activityLevel: ActivityLevel
+    var dexaEnabled: Bool
+    var dexaDate: Date?
+    var mesocycleEnabled: Bool
+    var mesocycleHardWeeks: Int
+    var mesocycleDeloadRepsPct: Double
+    var mesocycleDeloadSetsPct: Double
+    var mesocycleDeloadWeightPct: Double
+    var mesocycleStartDate: Date?
+    var unitsWeight: UnitPreference
+    var unitsLength: UnitPreference
+    var unitsDistance: UnitPreference
+    var weekStart: WeekStart
+    var checkInWeekday: Int
+    var healthSyncEnabled: Bool
+    var cycleTrackingEnabled: Bool
+    var cycleDiscreetMode: Bool
+    var hydrationGoalOz: Double
+    var createdAt: Date
+
+    init(firstName: String = "", sex: Sex? = nil, ageYears: Int? = nil,
+         heightInches: Double? = nil, weightLbs: Double? = nil,
+         goal: Goal = .maintain, paceLbsPerWeek: Double = 0.5,
+         activityLevel: ActivityLevel = .moderate,
+         dexaEnabled: Bool = false, dexaDate: Date? = nil,
+         mesocycleEnabled: Bool = false, mesocycleHardWeeks: Int = 5,
+         mesocycleDeloadRepsPct: Double = 0.60,
+         mesocycleDeloadSetsPct: Double = 0.67,
+         mesocycleDeloadWeightPct: Double = 1.0,
+         mesocycleStartDate: Date? = nil,
+         unitsWeight: UnitPreference = .pounds,
+         unitsLength: UnitPreference = .inches,
+         unitsDistance: UnitPreference = .miles,
+         weekStart: WeekStart = .sunday, checkInWeekday: Int = 1,
+         healthSyncEnabled: Bool = false, cycleTrackingEnabled: Bool = false,
+         cycleDiscreetMode: Bool = false, hydrationGoalOz: Double = 128,
+         createdAt: Date = Date()) {
+        self.firstName = firstName
+        self.sex = sex
+        self.ageYears = ageYears
+        self.heightInches = heightInches
+        self.weightLbs = weightLbs
+        self.goal = goal
+        self.paceLbsPerWeek = paceLbsPerWeek
+        self.activityLevel = activityLevel
+        self.dexaEnabled = dexaEnabled
+        self.dexaDate = dexaDate
+        self.mesocycleEnabled = mesocycleEnabled
+        self.mesocycleHardWeeks = mesocycleHardWeeks
+        self.mesocycleDeloadRepsPct = mesocycleDeloadRepsPct
+        self.mesocycleDeloadSetsPct = mesocycleDeloadSetsPct
+        self.mesocycleDeloadWeightPct = mesocycleDeloadWeightPct
+        self.mesocycleStartDate = mesocycleStartDate
+        self.unitsWeight = unitsWeight
+        self.unitsLength = unitsLength
+        self.unitsDistance = unitsDistance
+        self.weekStart = weekStart
+        self.checkInWeekday = checkInWeekday
+        self.healthSyncEnabled = healthSyncEnabled
+        self.cycleTrackingEnabled = cycleTrackingEnabled
+        self.cycleDiscreetMode = cycleDiscreetMode
+        self.hydrationGoalOz = hydrationGoalOz
+        self.createdAt = createdAt
+    }
+}
+
+@Model
+final class WeighIn {
+    var date: Date
+    var weightLbs: Double
+    var periodStarted: Bool
+
+    init(date: Date = Date(), weightLbs: Double, periodStarted: Bool = false) {
+        self.date = date
+        self.weightLbs = weightLbs
+        self.periodStarted = periodStarted
+    }
+}
+
+@Model
+final class FoodEntry {
+    var date: Date
+    var meal: Meal
+    var foodName: String
+    var brand: String?
+    var calories: Double
+    var protein: Double
+    var carbs: Double
+    var fat: Double
+    var fiber: Double?
+    var sugar: Double?
+    var sodium: Double?
+    var servingAmount: Double
+    var servingUnit: String
+    var servingWeightGrams: Double?
+    var isCustom: Bool
+
+    init(date: Date = Date(), meal: Meal, foodName: String, brand: String? = nil,
+         calories: Double, protein: Double, carbs: Double, fat: Double,
+         fiber: Double? = nil, sugar: Double? = nil, sodium: Double? = nil,
+         servingAmount: Double, servingUnit: String,
+         servingWeightGrams: Double? = nil, isCustom: Bool = false) {
+        self.date = date
+        self.meal = meal
+        self.foodName = foodName
+        self.brand = brand
+        self.calories = calories
+        self.protein = protein
+        self.carbs = carbs
+        self.fat = fat
+        self.fiber = fiber
+        self.sugar = sugar
+        self.sodium = sodium
+        self.servingAmount = servingAmount
+        self.servingUnit = servingUnit
+        self.servingWeightGrams = servingWeightGrams
+        self.isCustom = isCustom
+    }
+}
+
+@Model
+final class FavoriteFood {
+    var foodKey: String
+
+    init(foodKey: String) {
+        self.foodKey = foodKey
+    }
+}
+
+@Model
+final class CustomFood {
+    var name: String
+    var brand: String?
+    var servingAmount: Double
+    var servingUnit: String
+    var servingWeightGrams: Double?
+    var calories: Double
+    var protein: Double
+    var carbs: Double
+    var fat: Double
+    var fiber: Double?
+    var sugar: Double?
+    var sodium: Double?
+    var barcode: String?
+
+    init(name: String, brand: String? = nil, servingAmount: Double,
+         servingUnit: String, servingWeightGrams: Double? = nil,
+         calories: Double, protein: Double, carbs: Double, fat: Double,
+         fiber: Double? = nil, sugar: Double? = nil, sodium: Double? = nil,
+         barcode: String? = nil) {
+        self.name = name
+        self.brand = brand
+        self.servingAmount = servingAmount
+        self.servingUnit = servingUnit
+        self.servingWeightGrams = servingWeightGrams
+        self.calories = calories
+        self.protein = protein
+        self.carbs = carbs
+        self.fat = fat
+        self.fiber = fiber
+        self.sugar = sugar
+        self.sodium = sodium
+        self.barcode = barcode
+    }
+}
+
+@Model
+final class SavedMeal {
+    var name: String
+    var createdAt: Date
+    var snapshotData: Data
+
+    var snapshotEntries: [SavedMealItem] {
+        get { JSONStore.decode([SavedMealItem].self, from: snapshotData) ?? [] }
+        set { snapshotData = JSONStore.encode(newValue) }
+    }
+
+    init(name: String, snapshotEntries: [SavedMealItem] = [], createdAt: Date = Date()) {
+        self.name = name
+        self.createdAt = createdAt
+        self.snapshotData = JSONStore.encode(snapshotEntries)
+    }
+}
+
+@Model
+final class Recipe {
+    var name: String
+    var servings: Int
+    var totalWeightGrams: Double?
+    var ingredientData: Data
+    var instructionData: Data
+
+    var ingredientItems: [SavedMealItem] {
+        get { JSONStore.decode([SavedMealItem].self, from: ingredientData) ?? [] }
+        set { ingredientData = JSONStore.encode(newValue) }
+    }
+
+    var instructionSteps: [String] {
+        get { JSONStore.decode([String].self, from: instructionData) ?? [] }
+        set { instructionData = JSONStore.encode(newValue) }
+    }
+
+    init(name: String, servings: Int = 1, totalWeightGrams: Double? = nil,
+         ingredientItems: [SavedMealItem] = [], instructionSteps: [String] = []) {
+        self.name = name
+        self.servings = servings
+        self.totalWeightGrams = totalWeightGrams
+        self.ingredientData = JSONStore.encode(ingredientItems)
+        self.instructionData = JSONStore.encode(instructionSteps)
+    }
+}
+
+@Model
+final class WorkoutSession {
+    var date: Date
+    var workoutName: String
+    var isOutsideWorkout: Bool
+    var durationMinutes: Int?
+    var exercisesData: Data
+
+    var exercises: [LoggedExercise] {
+        get { JSONStore.decode([LoggedExercise].self, from: exercisesData) ?? [] }
+        set { exercisesData = JSONStore.encode(newValue) }
+    }
+
+    init(date: Date = Date(), workoutName: String, isOutsideWorkout: Bool = false,
+         durationMinutes: Int? = nil, exercises: [LoggedExercise] = []) {
+        self.date = date
+        self.workoutName = workoutName
+        self.isOutsideWorkout = isOutsideWorkout
+        self.durationMinutes = durationMinutes
+        self.exercisesData = JSONStore.encode(exercises)
+    }
+
+    /// Working volume, matching Logic's workingVolume: working and
+    /// drop sets only. Warmup and deload sets are excluded.
+    var workingVolume: Double {
+        exercises.flatMap { $0.sets }
+            .filter { $0.type == .working || $0.type == .drop }
+            .reduce(0) { $0 + $1.weight * Double($1.reps) }
+    }
+}
+
+@Model
+final class ActivityLog {
+    var date: Date
+    var kind: ActivityKind
+    var customText: String?
+    var durationMinutes: Double?
+    var calories: Double?
+    var distance: Double?
+    var distanceUnit: String
+    var avgWatts: Double?
+    var avgSpeed: Double?
+    var incline: Double?
+    var avgHR: Double?
+    var note: String?
+
+    init(date: Date = Date(), kind: ActivityKind, customText: String? = nil,
+         durationMinutes: Double? = nil, calories: Double? = nil,
+         distance: Double? = nil, distanceUnit: String = "mi",
+         avgWatts: Double? = nil, avgSpeed: Double? = nil,
+         incline: Double? = nil, avgHR: Double? = nil, note: String? = nil) {
+        self.date = date
+        self.kind = kind
+        self.customText = customText
+        self.durationMinutes = durationMinutes
+        self.calories = calories
+        self.distance = distance
+        self.distanceUnit = distanceUnit
+        self.avgWatts = avgWatts
+        self.avgSpeed = avgSpeed
+        self.incline = incline
+        self.avgHR = avgHR
+        self.note = note
+    }
+
+    var displayLabel: String {
+        if kind == .otherCardio, let customText, !customText.isEmpty {
+            return customText
+        }
+        return kind.label
+    }
+}
+
+@Model
+final class HydrationEntry {
+    var date: Date
+    var drinkName: String
+    var amountOz: Double
+    var isCustomDrink: Bool
+
+    init(date: Date = Date(), drinkName: String, amountOz: Double, isCustomDrink: Bool = false) {
+        self.date = date
+        self.drinkName = drinkName
+        self.amountOz = amountOz
+        self.isCustomDrink = isCustomDrink
+    }
+}
+
+@Model
+final class CustomDrink {
+    var name: String
+    var defaultAmountOz: Double
+
+    init(name: String, defaultAmountOz: Double) {
+        self.name = name
+        self.defaultAmountOz = defaultAmountOz
+    }
+}
+
+@Model
+final class CycleState {
+    var periodStartsData: Data
+    var averageCycleLengthDays: Int?
+
+    var periodStarts: [Date] {
+        get { JSONStore.decode([Date].self, from: periodStartsData) ?? [] }
+        set {
+            periodStartsData = JSONStore.encode(newValue)
+            if newValue.count >= 2 {
+                let sorted = newValue.sorted()
+                var gaps: [Double] = []
+                for index in 1..<sorted.count {
+                    gaps.append(sorted[index].timeIntervalSince(sorted[index - 1]) / 86400)
+                }
+                if !gaps.isEmpty {
+                    averageCycleLengthDays = Int((gaps.reduce(0, +) / Double(gaps.count)).rounded())
+                }
+            }
+        }
+    }
+
+    init(periodStarts: [Date] = [], averageCycleLengthDays: Int? = nil) {
+        self.periodStartsData = JSONStore.encode(periodStarts)
+        self.averageCycleLengthDays = averageCycleLengthDays
+    }
+}
+
+@Model
+final class ProgressPhotoSet {
+    var date: Date
+    var photoFilenamesData: Data
+    var tapeData: Data
+    var note: String?
+
+    var photoFilenames: [String] {
+        get { JSONStore.decode([String].self, from: photoFilenamesData) ?? [] }
+        set { photoFilenamesData = JSONStore.encode(newValue) }
+    }
+
+    var tapeMeasurements: [TapeMeasurement] {
+        get { JSONStore.decode([TapeMeasurement].self, from: tapeData) ?? [] }
+        set { tapeData = JSONStore.encode(newValue) }
+    }
+
+    init(date: Date = Date(), photoFilenames: [String] = [],
+         tapeMeasurements: [TapeMeasurement] = [], note: String? = nil) {
+        self.date = date
+        self.photoFilenamesData = JSONStore.encode(photoFilenames)
+        self.tapeData = JSONStore.encode(tapeMeasurements)
+        self.note = note
+    }
+}
+
+@Model
+final class CheckInRecord {
+    var weekStartDate: Date
+    var verdict: String
+    var appliedCalorieChange: Int?
+
+    init(weekStartDate: Date, verdict: String, appliedCalorieChange: Int? = nil) {
+        self.weekStartDate = weekStartDate
+        self.verdict = verdict
+        self.appliedCalorieChange = appliedCalorieChange
+    }
+}
