@@ -299,7 +299,7 @@ final class DatedWeeklyAveragesTests: XCTestCase {
         XCTAssertEqual(weeks[1].weekLabel, "Nov 16")
         XCTAssertEqual(weeks[0].averageLbs, 151, accuracy: 0.001)
         XCTAssertEqual(weeks[1].averageLbs, 149, accuracy: 0.001)
-        XCTAssertEqual(weeks[1].changeVsPrior, -2, accuracy: 0.001)
+        XCTAssertEqual(weeks[1].changeVsPrior ?? 0, -2, accuracy: 0.001)
         XCTAssertFalse(areAdjacentWeeks(weeks[0].weekStart, weeks[1].weekStart))
         // The undated variant keeps the same values (it is the
         // dated variant without the dates).
@@ -319,7 +319,7 @@ final class DatedWeeklyAveragesTests: XCTestCase {
         let weeks = datedWeeklyAverages(weighIns: weighIns, weekStart: .monday)
         XCTAssertEqual(weeks.count, 2)
         XCTAssertTrue(areAdjacentWeeks(weeks[0].weekStart, weeks[1].weekStart))
-        XCTAssertEqual(weeks[1].changeVsPrior, -3, accuracy: 0.001)
+        XCTAssertEqual(weeks[1].changeVsPrior ?? 0, -3, accuracy: 0.001)
     }
 }
 

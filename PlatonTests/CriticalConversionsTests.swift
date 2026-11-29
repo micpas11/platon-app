@@ -23,18 +23,18 @@ final class CriticalConversionsTests: XCTestCase {
 
     // OFF food: serving 100, unit "g", serving weight 100 g.
     // 99 g is 99/100 = 0.99 listed servings.
-    func testScaleServingUnitBranchOffFood() {
-        let scale = scaleForAmount(
+    func testScaleServingUnitBranchOffFood() throws {
+        let scale = try XCTUnwrap(scaleForAmount(
             amount: 99, selectedUnit: "g", serving: 100, servingUnit: "g",
-            servingWeightGrams: 100, gramsPerUnit: gramsPerUnit["g"])
+            servingWeightGrams: 100, gramsPerUnit: gramsPerUnit["g"]))
         XCTAssertEqual(scale, 0.99, accuracy: 0.000001)
     }
 
     // 1 slice of a 2-slice listed serving is half a serving.
-    func testScaleServingUnitBranchCustomFood() {
-        let scale = scaleForAmount(
+    func testScaleServingUnitBranchCustomFood() throws {
+        let scale = try XCTUnwrap(scaleForAmount(
             amount: 1, selectedUnit: "slice", serving: 2, servingUnit: "slice",
-            servingWeightGrams: 60, gramsPerUnit: nil)
+            servingWeightGrams: 60, gramsPerUnit: nil))
         XCTAssertEqual(scale, 0.5, accuracy: 0.000001)
     }
 
@@ -42,35 +42,35 @@ final class CriticalConversionsTests: XCTestCase {
 
     // Custom food: serving 2 slices weighing 60 g in total.
     // 60 g is 60/60 = 1.0 listed serving (NOT 1.0/2 = 0.5).
-    func testScaleMassBranchCustomFoodFullServing() {
-        let scale = scaleForAmount(
+    func testScaleMassBranchCustomFoodFullServing() throws {
+        let scale = try XCTUnwrap(scaleForAmount(
             amount: 60, selectedUnit: "g", serving: 2, servingUnit: "slice",
-            servingWeightGrams: 60, gramsPerUnit: gramsPerUnit["g"])
+            servingWeightGrams: 60, gramsPerUnit: gramsPerUnit["g"]))
         XCTAssertEqual(scale, 1.0, accuracy: 0.000001)
     }
 
     // Same food, half the weight: 30/60 = 0.5 listed servings.
-    func testScaleMassBranchCustomFoodHalfServing() {
-        let scale = scaleForAmount(
+    func testScaleMassBranchCustomFoodHalfServing() throws {
+        let scale = try XCTUnwrap(scaleForAmount(
             amount: 30, selectedUnit: "g", serving: 2, servingUnit: "slice",
-            servingWeightGrams: 60, gramsPerUnit: gramsPerUnit["g"])
+            servingWeightGrams: 60, gramsPerUnit: gramsPerUnit["g"]))
         XCTAssertEqual(scale, 0.5, accuracy: 0.000001)
     }
 
     // OFF food in ounces: 3.5 oz = 3.5 * 28.3495 = 99.22325 g;
     // 99.22325/100 = 0.9922325 listed servings (NOT /100 again).
-    func testScaleMassBranchOffFoodOunces() {
-        let scale = scaleForAmount(
+    func testScaleMassBranchOffFoodOunces() throws {
+        let scale = try XCTUnwrap(scaleForAmount(
             amount: 3.5, selectedUnit: "oz", serving: 100, servingUnit: "g",
-            servingWeightGrams: 100, gramsPerUnit: gramsPerUnit["oz"])
+            servingWeightGrams: 100, gramsPerUnit: gramsPerUnit["oz"]))
         XCTAssertEqual(scale, 0.9922325, accuracy: 0.0000001)
     }
 
     // 1 lb = 453.592 g; 453.592/100 = 4.53592 listed servings.
-    func testScaleMassBranchPounds() {
-        let scale = scaleForAmount(
+    func testScaleMassBranchPounds() throws {
+        let scale = try XCTUnwrap(scaleForAmount(
             amount: 1, selectedUnit: "lb", serving: 100, servingUnit: "g",
-            servingWeightGrams: 100, gramsPerUnit: gramsPerUnit["lb"])
+            servingWeightGrams: 100, gramsPerUnit: gramsPerUnit["lb"]))
         XCTAssertEqual(scale, 4.53592, accuracy: 0.000001)
     }
 
@@ -94,27 +94,27 @@ final class CriticalConversionsTests: XCTestCase {
     // MARK: Volume branch
 
     // 1 cup of a food whose listed serving is 1 cup: 1.0.
-    func testScaleVolumeBranchOneCupServing() {
-        let scale = scaleForAmount(
+    func testScaleVolumeBranchOneCupServing() throws {
+        let scale = try XCTUnwrap(scaleForAmount(
             amount: 1, selectedUnit: "cup", serving: 1, servingUnit: "cup",
-            servingWeightGrams: nil, gramsPerUnit: nil)
+            servingWeightGrams: nil, gramsPerUnit: nil))
         XCTAssertEqual(scale, 1.0, accuracy: 0.000001)
     }
 
     // 1 cup of a 2-cup listed serving: half a serving.
     // (1 * 236.588 / 236.588) / 2 = 0.5.
-    func testScaleVolumeBranchHalfOfTwoCupServing() {
-        let scale = scaleForAmount(
+    func testScaleVolumeBranchHalfOfTwoCupServing() throws {
+        let scale = try XCTUnwrap(scaleForAmount(
             amount: 1, selectedUnit: "cup", serving: 2, servingUnit: "cup",
-            servingWeightGrams: nil, gramsPerUnit: nil)
+            servingWeightGrams: nil, gramsPerUnit: nil))
         XCTAssertEqual(scale, 0.5, accuracy: 0.000001)
     }
 
     // 500 ml of a 250 ml listed serving: 2.0.
-    func testScaleVolumeBranchMillilitres() {
-        let scale = scaleForAmount(
+    func testScaleVolumeBranchMillilitres() throws {
+        let scale = try XCTUnwrap(scaleForAmount(
             amount: 500, selectedUnit: "ml", serving: 250, servingUnit: "ml",
-            servingWeightGrams: nil, gramsPerUnit: nil)
+            servingWeightGrams: nil, gramsPerUnit: nil))
         XCTAssertEqual(scale, 2.0, accuracy: 0.000001)
     }
 
