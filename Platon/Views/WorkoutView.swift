@@ -574,7 +574,7 @@ func deloadSetCount(programSets: Int, setsPct: Double) -> Int {
 /// as completed here even though finish() may drop its exercise.
 /// File scope (not private) so tests pin the rule.
 func finishNeedsEmptyConfirmation(exercises: [LoggedExercise], confirmedEmptyFinish: Bool) -> Bool {
-    !confirmedEmptyFinish && !exercises.flatMap(\.sets).contains(\.isComplete)
+    !confirmedEmptyFinish && !exercises.flatMap(\.sets).contains(where: \.isComplete)
 }
 
 /// Largest-remainder rounding for share percentages: floor every

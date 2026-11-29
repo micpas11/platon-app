@@ -184,7 +184,7 @@ struct ProgressView: View {
     private var checkInMissed: Bool {
         guard let profile, !checkInDue else { return false }
         let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
-        guard !checkIns.contains({ $0.weekStartDate.isSameDay(as: weekStart) }) else { return false }
+        guard !checkIns.contains(where: { $0.weekStartDate.isSameDay(as: weekStart) }) else { return false }
         let firstWeekday = profile.weekStart == .sunday ? 1 : 2
         let offset = (profile.checkInWeekday - firstWeekday + 7) % 7
         guard let checkInDate = Calendar.current.date(byAdding: .day, value: offset, to: weekStart) else { return false }
