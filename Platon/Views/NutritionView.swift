@@ -46,8 +46,8 @@ struct NutritionView: View {
     @State private var searchMeal: Meal?
     @State private var entryToCopy: FoodEntry?
     /// Entry awaiting swipe-Delete confirmation (one tap on
-    /// Delete must not destroy it outright; see the alert in
-    /// `mealCard`).
+    /// Delete must not destroy it outright; see the single
+    /// alert hoisted to the NavigationStack level in `body`).
     @State private var entryPendingDelete: FoodEntry?
     @State private var copyFromMeal: Meal = .breakfast
     @State private var copyToMeal: Meal = .lunch
@@ -118,101 +118,9 @@ struct NutritionView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     dayPager
-
-                    // Calorie hero.
-                    PlatonCard {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("Calories")
-                                    .font(.system(size: PlatonType.title3, weight: .semibold))
-                                Spacer()
-                                if let over = overBadge {
-                                    // Over-range chip uses the amber token
-                                    // (Design.swift: amber is for over-range
-                                    // only), never hard-coded .orange.
-                                    PlatonChip(text: "+\(over)", color: PlatonColor.amber)
-                                }
-                                Picker("View", selection: $showConsumed) {
-                                    Text("Consumed").tag(true)
-                                    Text("Remaining").tag(false)
-                                }
-                                .pickerStyle(.segmented)
-                                .frame(width: 190)
-                            }
-                            if showConsumed {
-                                Text("\(calories.cleanNumber) cal")
-                                    .font(.system(size: PlatonType.hero, weight: .bold))
-                            } else if let top = heroCalorieTop {
-                                Text(remainingText(consumed: calories, top: top, unit: "calories"))
-                                    .font(.system(size: PlatonType.title2, weight: .semibold))
-                            } else if calorieRangeTop != nil {
-                                // A target exists but is not positive:
-                                // honest about it instead of showing
-                                // remaining/over text against it.
-                                Text("Calorie target unavailable — check your targets.")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                Text("Set up your profile to see a calorie target.")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
-                            }
-                            if let top = heroCalorieTop {
-                                // Only the calorie bar turns amber out of
-                                // range (Design.swift); otherwise it keeps
-                                // the calorie colour.
-                                PlatonBar(
-                                    value: calories,
-                                    topOfRange: top,
-                                    fillColor: overBadge != nil ? PlatonColor.amber : PlatonColor.calories
-                                )
-                                if showConsumed {
-                                    // Remaining/over text under the hero
-                                    // bar in Consumed mode; Remaining mode
-                                    // already shows it as the headline.
-                                    Text(remainingText(consumed: calories, top: top, unit: "calories"))
-                                        .font(.system(size: PlatonType.sub))
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            Button("Full Breakdown") { path.append(.breakdown) }
-                                .font(.system(size: PlatonType.sub))
-                        }
-                    }
-
-                    // Macros side by side in 3 columns. A
-                    // non-positive macro top is treated as no target
-                    // (see positiveTargetTop), never "of -12g".
-                    HStack(spacing: PlatonLayout.gap) {
-                        MacroColumn(title: "Protein", value: protein, top: positiveTargetTop(macroTop?.protein), color: PlatonColor.protein)
-                        MacroColumn(title: "Carbs", value: carbs, top: positiveTargetTop(macroTop?.carbs), color: PlatonColor.carbs)
-                        MacroColumn(title: "Fat", value: fat, top: positiveTargetTop(macroTop?.fat), color: PlatonColor.fat)
-                    }
-
-                    // Meals card header: chips toggle + copy / save actions.
-                    PlatonCard {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("Meals")
-                                    .font(.system(size: PlatonType.title3, weight: .semibold))
-                                Spacer()
-                                Button { path.append(.displaySettings) } label: {
-                                    Image(systemName: "gearshape")
-                                }
-                                .accessibilityLabel("Display settings")
-                                Button { showCopyPopover = true } label: {
-                                    Image(systemName: "square.on.square")
-                                }
-                                .accessibilityLabel("Copy meals or save meal")
-                            }
-                            if dayEntries.isEmpty {
-                                PlatonEmptyState(message: "No logged foods yet.", systemImage: "fork.knife")
-                            }
-                            ForEach(Meal.allCases, id: \.self) { meal in
-                                mealCard(meal)
-                            }
-                        }
-                    }
+                    calorieHeroCard
+                    macroColumnsRow
+                    mealsCard
                 }
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
@@ -277,6 +185,7 @@ struct NutritionView: View {
                         meal: $saveMealMeal,
                         name: $saveMealName,
                         mealCounts: Meal.allCases.map { ($0, entries(for: $0).count) },
+                        existingNames: savedMeals.map(\.name),
                         onSave: { saveMealAsSavedMeal(meal: saveMealMeal, name: saveMealName) }
                     )
                     .platonPageTitle("Save Meal")
@@ -289,10 +198,14 @@ struct NutritionView: View {
                     .platonPageTitle("Saved meals")
                 case .renameMeal(let id):
                     if let meal = savedMeals.first(where: { $0.persistentModelID == id }) {
-                        RenameSavedMealPage(meal: meal, onRename: { name in
-                            renameSavedMeal(meal, to: name)
-                            if !path.isEmpty { path.removeLast() }
-                        })
+                        RenameSavedMealPage(
+                            meal: meal,
+                            otherNames: savedMeals.filter { $0.persistentModelID != meal.persistentModelID }.map(\.name),
+                            onRename: { name in
+                                renameSavedMeal(meal, to: name)
+                                if !path.isEmpty { path.removeLast() }
+                            }
+                        )
                         .platonPageTitle("Rename saved meal")
                     } else {
                         PlatonEmptyState(message: "This saved meal no longer exists.", systemImage: "tray")
@@ -314,7 +227,9 @@ struct NutritionView: View {
                         .platonSecondary()
                 }
                 .padding(PlatonLayout.margin)
-                .frame(width: 280)
+                // Adaptive width (UN-2l): a max-width, not a fixed
+                // 280pt — on iPhone a popover presents as a sheet.
+                .frame(maxWidth: 280)
             }
             .alert("Copy to meal", isPresented: Binding(
                 get: { entryToCopy != nil },
@@ -325,13 +240,154 @@ struct NutritionView: View {
                 }
                 Button("Cancel", role: .cancel) { entryToCopy = nil }
             }
+            // UM-6: ONE delete-confirmation alert at the
+            // NavigationStack level (as the Copy-to-meal alert
+            // above), not one per meal card: all four cards
+            // shared one binding, so which alert SwiftUI
+            // presented was undefined.
+            .alert(
+                "Delete this entry?",
+                isPresented: Binding(
+                    get: { entryPendingDelete != nil },
+                    set: { if !$0 { entryPendingDelete = nil } }
+                ),
+                presenting: entryPendingDelete
+            ) { entry in
+                Button("Delete", role: .destructive) {
+                    modelContext.delete(entry)
+                    try? modelContext.save()
+                    entryPendingDelete = nil
+                }
+                Button("Cancel", role: .cancel) { entryPendingDelete = nil }
+            } message: { entry in
+                Text("“\(entry.foodName)” will be removed from \(entry.meal.label). This can't be undone.")
+            }
+        }
+    }
+
+    // MARK: - Body sections (SH-5, Patch 31)
+    //
+    // Extracted from `body` exactly as the Patch 27 DEXA
+    // extraction was done: wording, gating, and state reads are
+    // identical; only the expression is split so the compiler
+    // type-checks each section separately.
+
+    /// Calorie hero card.
+    private var calorieHeroCard: some View {
+        PlatonCard {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Calories")
+                        .font(.system(size: PlatonType.title3, weight: .semibold))
+                    Spacer()
+                    if let over = overBadge {
+                        // Over-range chip uses the amber token
+                        // (Design.swift: amber is for over-range
+                        // only), never hard-coded .orange.
+                        PlatonChip(text: "+\(over)", color: PlatonColor.amber)
+                    }
+                }
+                // Segmented picker on its own row (UM-8,
+                // assistant-chosen): sharing the title row
+                // with a fixed 190pt picker squeezed the
+                // title/over badge on narrow screens.
+                Picker("View", selection: $showConsumed) {
+                    Text("Consumed").tag(true)
+                    Text("Remaining").tag(false)
+                }
+                .pickerStyle(.segmented)
+                if showConsumed {
+                    Text("\(calories.cleanNumber) cal")
+                        .font(.system(size: PlatonType.hero, weight: .bold))
+                } else if let top = heroCalorieTop {
+                    // Remaining headline at hero (34pt) scale,
+                    // matching Consumed mode (UM-8).
+                    Text(remainingText(consumed: calories, top: top, unit: "calories"))
+                        .font(.system(size: PlatonType.hero, weight: .bold))
+                } else if calorieRangeTop != nil {
+                    // A target exists but is not positive:
+                    // honest about it instead of showing
+                    // remaining/over text against it.
+                    Text("Calorie target unavailable — check your targets.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Set up your profile to see a calorie target.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                }
+                if let top = heroCalorieTop {
+                    // Only the calorie bar turns amber out of
+                    // range (Design.swift); otherwise it keeps
+                    // the calorie colour.
+                    PlatonBar(
+                        value: calories,
+                        topOfRange: top,
+                        fillColor: overBadge != nil ? PlatonColor.amber : PlatonColor.calories
+                    )
+                    if showConsumed {
+                        // Remaining/over text under the hero
+                        // bar in Consumed mode; Remaining mode
+                        // already shows it as the headline.
+                        Text(remainingText(consumed: calories, top: top, unit: "calories"))
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Button("Full Breakdown") { path.append(.breakdown) }
+                    .font(.system(size: PlatonType.sub))
+            }
+        }
+    }
+
+    /// Macros side by side in 3 columns. A non-positive macro
+    /// top is treated as no target (see positiveTargetTop),
+    /// never "of -12g". Equal widths (UM-10): each column
+    /// takes a third of the row so bars + remaining text are
+    /// never squeezed unevenly; the remaining line wraps
+    /// deliberately inside MacroColumn.
+    private var macroColumnsRow: some View {
+        HStack(spacing: PlatonLayout.gap) {
+            MacroColumn(title: "Protein", value: protein, top: positiveTargetTop(macroTop?.protein), color: PlatonColor.protein)
+                .frame(maxWidth: .infinity)
+            MacroColumn(title: "Carbs", value: carbs, top: positiveTargetTop(macroTop?.carbs), color: PlatonColor.carbs)
+                .frame(maxWidth: .infinity)
+            MacroColumn(title: "Fat", value: fat, top: positiveTargetTop(macroTop?.fat), color: PlatonColor.fat)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// Meals card header: chips toggle + copy / save actions.
+    private var mealsCard: some View {
+        PlatonCard {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Meals")
+                        .font(.system(size: PlatonType.title3, weight: .semibold))
+                    Spacer()
+                    Button { path.append(.displaySettings) } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("Display settings")
+                    Button { showCopyPopover = true } label: {
+                        Image(systemName: "square.on.square")
+                    }
+                    .accessibilityLabel("Copy meals or save meal")
+                }
+                if dayEntries.isEmpty {
+                    PlatonEmptyState(message: "No logged foods yet.", systemImage: "fork.knife")
+                }
+                ForEach(Meal.allCases, id: \.self) { meal in
+                    mealCard(meal)
+                }
+            }
         }
     }
 
     private var dayPager: some View {
         HStack {
             Button { moveDay(by: -1) } label: {
-                Image(systemName: "chevron.left").font(.system(size: 18, weight: .semibold))
+                Image(systemName: "chevron.left").font(.system(size: PlatonType.title3, weight: .semibold))
             }
             Spacer()
             Text(selectedDate, style: .date)
@@ -342,7 +398,7 @@ struct NutritionView: View {
             }
             Spacer()
             Button { moveDay(by: 1) } label: {
-                Image(systemName: "chevron.right").font(.system(size: 18, weight: .semibold))
+                Image(systemName: "chevron.right").font(.system(size: PlatonType.title3, weight: .semibold))
             }
         }
     }
@@ -396,7 +452,7 @@ struct NutritionView: View {
                     searchMeal = meal
                 } label: {
                     Image(systemName: "plus.circle.fill")
-                        .font(.system(size: 20))
+                        .font(.system(size: PlatonType.title2))
                         .foregroundStyle(PlatonColor.accent)
                 }
                 .buttonStyle(.plain)
@@ -426,23 +482,6 @@ struct NutritionView: View {
             }
         }
         .padding(.vertical, 4)
-        .alert(
-            "Delete this entry?",
-            isPresented: Binding(
-                get: { entryPendingDelete != nil },
-                set: { if !$0 { entryPendingDelete = nil } }
-            ),
-            presenting: entryPendingDelete
-        ) { entry in
-            Button("Delete", role: .destructive) {
-                modelContext.delete(entry)
-                try? modelContext.save()
-                entryPendingDelete = nil
-            }
-            Button("Cancel", role: .cancel) { entryPendingDelete = nil }
-        } message: { entry in
-            Text("“\(entry.foodName)” will be removed from \(entry.meal.label). This can't be undone.")
-        }
     }
 
     /// Meals a copied entry may go to: every meal except the one
@@ -496,6 +535,10 @@ struct NutritionView: View {
     private func saveMealAsSavedMeal(meal: Meal, name: String) {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return }
+        // Duplicate names are rejected (SN-3c): the page shows
+        // the alert; this guard keeps a duplicate from ever
+        // being inserted if the check is bypassed.
+        guard !isDuplicateSavedMealName(trimmedName, existingNames: savedMeals.map(\.name)) else { return }
         let items = entries(for: meal).map {
             SavedMealItem(
                 name: $0.foodName, calories: $0.calories, protein: $0.protein,
@@ -519,10 +562,13 @@ struct NutritionView: View {
     }
 
     /// Renames a saved meal. A trimmed-empty name is rejected by the
-    /// rename sheet and never reaches this function.
+    /// rename sheet and never reaches this function, as is a name
+    /// already used by another saved meal (SN-3c).
     private func renameSavedMeal(_ meal: SavedMeal, to name: String) {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return }
+        let otherNames = savedMeals.filter { $0.persistentModelID != meal.persistentModelID }.map(\.name)
+        guard !isDuplicateSavedMealName(trimmedName, existingNames: otherNames) else { return }
         meal.name = trimmedName
         try? modelContext.save()
     }
@@ -543,81 +589,97 @@ private struct CopyMealsPage: View {
     }
 
     var body: some View {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    Text("Copy a meal's foods into another meal on this day.")
-                        .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
-                    HStack {
-                        Text("From")
-                            .font(.system(size: PlatonType.body))
-                        Spacer()
-                        Picker("From", selection: $fromMeal) {
-                            ForEach(Meal.allCases, id: \.self) { Text("\($0.label) (\(count(for: $0)))").tag($0) }
-                        }
-                        .labelsHidden()
-                        .tint(PlatonColor.accent)
-                    }
-                    HStack {
-                        Text("To")
-                            .font(.system(size: PlatonType.body))
-                        Spacer()
-                        Picker("To", selection: $toMeal) {
-                            ForEach(Meal.allCases, id: \.self) { Text($0.label).tag($0) }
-                        }
-                        .labelsHidden()
-                        .tint(PlatonColor.accent)
-                    }
-                    Button("Copy") { onCopy(); dismiss() }
-                        .platonPrimary()
-                        .disabled(fromMeal == toMeal || count(for: fromMeal) == 0)
+        // Pushed-page chrome: shared `platonPushedPage()` (UH-1/UH-9)
+        // (ScrollView + margin + 96pt clearance over the glass field).
+        // No Cancel toolbar item (UM-22): this page is pushed,
+        // so the system back chevron is the exit; the Copy
+        // button below is the action. Back discards without
+        // copying (no draft is kept).
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                Text("Copy a meal's foods into another meal on this day.")
+                    .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
+                HStack {
+                    Text("From")
+                        .font(.system(size: PlatonType.body))
                     Spacer()
-                }
-                .padding(PlatonLayout.margin)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
+                    Picker("From", selection: $fromMeal) {
+                        ForEach(Meal.allCases, id: \.self) { Text("\($0.label) (\(count(for: $0)))").tag($0) }
                     }
+                    .labelsHidden()
+                    .tint(PlatonColor.accent)
                 }
+                HStack {
+                    Text("To")
+                        .font(.system(size: PlatonType.body))
+                    Spacer()
+                    Picker("To", selection: $toMeal) {
+                        ForEach(Meal.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                    .labelsHidden()
+                    .tint(PlatonColor.accent)
+                }
+                Button("Copy") { onCopy(); dismiss() }
+                    .platonPrimary()
+                    .disabled(fromMeal == toMeal || count(for: fromMeal) == 0)
+            }
+        .platonPushedPage()
     }
 }
 
 /// Save Meal page (pushed): pick one meal and name it; only that meal's
-/// foods are saved.
+/// foods are saved. A name already used by another saved meal is
+/// rejected with an alert (SN-3c): same-named templates are
+/// indistinguishable in the relog list.
 private struct SaveMealPage: View {
     @Binding var meal: Meal
     @Binding var name: String
     var mealCounts: [(Meal, Int)]
+    /// Names of the saved meals already stored, for the
+    /// duplicate-name check.
+    var existingNames: [String]
     var onSave: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var showDuplicateNameAlert = false
 
     private func count(for meal: Meal) -> Int {
         mealCounts.first { $0.0 == meal }?.1 ?? 0
     }
 
     var body: some View {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    HStack {
-                        Text("Meal")
-                            .font(.system(size: PlatonType.body))
-                        Spacer()
-                        Picker("Meal", selection: $meal) {
-                            ForEach(Meal.allCases, id: \.self) { Text("\($0.label) (\(count(for: $0)))").tag($0) }
-                        }
-                        .labelsHidden()
-                        .tint(PlatonColor.accent)
-                    }
-                    TextField("Saved meal name", text: $name)
-                        .textFieldStyle(.roundedBorder)
-                    Button("Save meal") { onSave(); dismiss() }
-                        .platonPrimary()
-                        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || count(for: meal) == 0)
+        // Pushed-page chrome: shared `platonPushedPage()` (UH-1/UH-9)
+        // (ScrollView + margin + 96pt clearance over the glass field).
+        // No Cancel toolbar item (UM-22): pushed pages use the
+        // back chevron; the Save button below is the action.
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                HStack {
+                    Text("Meal")
+                        .font(.system(size: PlatonType.body))
                     Spacer()
+                    Picker("Meal", selection: $meal) {
+                        ForEach(Meal.allCases, id: \.self) { Text("\($0.label) (\(count(for: $0)))").tag($0) }
+                    }
+                    .labelsHidden()
+                    .tint(PlatonColor.accent)
                 }
-                .padding(PlatonLayout.margin)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
+                TextField("Saved meal name", text: $name)
+                    .platonField()
+                Button("Save meal") {
+                    if isDuplicateSavedMealName(name, existingNames: existingNames) {
+                        showDuplicateNameAlert = true
+                    } else {
+                        onSave()
+                        dismiss()
                     }
                 }
+                .platonPrimary()
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || count(for: meal) == 0)
+            }
+        .platonPushedPage()
+        .alert("A saved meal with that name already exists", isPresented: $showDuplicateNameAlert) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text("Choose a different name so saved meals stay distinguishable in the relog list.")
+        }
     }
 }
 
@@ -631,11 +693,19 @@ private struct SavedMealsManagePage: View {
     @State private var mealPendingDelete: SavedMeal?
 
     var body: some View {
-                Group {
-                    if savedMeals.isEmpty {
-                        PlatonEmptyState(message: "No saved meals yet.", systemImage: "tray")
-                    } else {
-                        List(savedMeals) { meal in
+        // Pushed-page chrome: shared `platonPushedPage()` (UH-1/UH-9)
+        // (ScrollView + margin + 96pt clearance over the glass field),
+        // whether the list is empty or not.
+            VStack(spacing: PlatonLayout.gap) {
+                if savedMeals.isEmpty {
+                    PlatonEmptyState(message: "No saved meals yet.", systemImage: "tray")
+                } else {
+                    // PATCH28: card rows (the one card-row style
+                    // used across Nutrition/food search) instead
+                    // of a plain List. Rename/Delete behaviour
+                    // and the delete confirmation are unchanged.
+                    ForEach(savedMeals) { meal in
+                        PlatonCard {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(meal.name).font(.system(size: PlatonType.body, weight: .medium))
@@ -644,15 +714,16 @@ private struct SavedMealsManagePage: View {
                                 }
                                 Spacer()
                                 Button("Rename") { onRenameRequest(meal) }
-                                .font(.system(size: PlatonType.sub))
+                                    .font(.system(size: PlatonType.sub))
                                 Button("Delete", role: .destructive) { mealPendingDelete = meal }
                                     .font(.system(size: PlatonType.sub))
                             }
                         }
-                        .listStyle(.plain)
                     }
                 }
-                .alert(
+            }
+        .platonPushedPage()
+        .alert(
                     "Delete this saved meal?",
                     isPresented: Binding(
                         get: { mealPendingDelete != nil },
@@ -674,34 +745,51 @@ private struct SavedMealsManagePage: View {
 /// Rename form for a saved meal, pushed from
 /// SavedMealsManagePage in the same stack (was a sheet stacked
 /// over the manage sheet). Back discards; Rename calls onRename
-/// and the caller saves and pops.
+/// and the caller saves and pops. A name already used by another
+/// saved meal is rejected with an alert (SN-3c).
 private struct RenameSavedMealPage: View {
     var meal: SavedMeal
+    /// Names of the OTHER saved meals, for the duplicate check.
+    var otherNames: [String]
     var onRename: (String) -> Void
 
     @State private var renameText: String
+    @State private var showDuplicateNameAlert = false
 
-    init(meal: SavedMeal, onRename: @escaping (String) -> Void) {
+    init(meal: SavedMeal, otherNames: [String], onRename: @escaping (String) -> Void) {
         self.meal = meal
+        self.otherNames = otherNames
         self.onRename = onRename
         _renameText = State(initialValue: meal.name)
     }
 
     var body: some View {
-        VStack(spacing: PlatonLayout.gap) {
-            TextField("Saved meal name", text: $renameText)
-                .textFieldStyle(.roundedBorder)
-            if renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text("Enter a name.")
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(PlatonColor.danger)
-            }
-            Button("Rename") { onRename(renameText) }
+        // Pushed-page chrome: shared `platonPushedPage()` (UH-1/UH-9)
+        // (ScrollView + margin + 96pt clearance over the glass field).
+            VStack(spacing: PlatonLayout.gap) {
+                TextField("Saved meal name", text: $renameText)
+                    .platonField()
+                if renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("Enter a name.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(PlatonColor.danger)
+                }
+                Button("Rename") {
+                    if isDuplicateSavedMealName(renameText, existingNames: otherNames) {
+                        showDuplicateNameAlert = true
+                    } else {
+                        onRename(renameText)
+                    }
+                }
                 .platonPrimary()
                 .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            Spacer()
+            }
+        .platonPushedPage()
+        .alert("A saved meal with that name already exists", isPresented: $showDuplicateNameAlert) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text("Choose a different name so saved meals stay distinguishable in the relog list.")
         }
-        .padding(PlatonLayout.margin)
     }
 }
 
@@ -724,9 +812,13 @@ private struct MacroColumn: View {
                         .foregroundStyle(.secondary)
                     // Remaining/over text for the macro bar, using the
                     // same generic helper as the calorie hero.
+                    // Deliberate wrap (UM-10): the remaining line may
+                    // wrap to two lines in a narrow column; it must
+                    // never truncate.
                     Text(remainingText(consumed: value, top: top, unit: "g"))
                         .font(.system(size: PlatonType.caption))
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("No target yet")
                         .font(.system(size: PlatonType.caption))
@@ -769,6 +861,12 @@ private struct FoodRow: View {
     var onDelete: () -> Void
 
     var body: some View {
+        // UH-2 (verified against the Patch 31 SwipeableRow
+        // rewrite in Design.swift): the shared row keeps the
+        // content unmoved and slides the actions OVER its
+        // trailing area. This content ends in a Spacer, so no
+        // readable text is ever covered; the call signature
+        // is unchanged, so no consumer change was needed.
         SwipeableRow(onTap: onTap, actionsWidth: 152) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
@@ -781,17 +879,24 @@ private struct FoodRow: View {
             .padding(.vertical, 4)
         } actions: {
             HStack(spacing: 0) {
+                // Swipe ink is token-only (UN-2a/UM-32,
+                // assistant-chosen): the action fills are the
+                // accent/danger tokens and both labels use the
+                // theme-aware button ink, which reads white on
+                // the Light fills and dark navy on the Dark
+                // fills. The previous hard-coded dark-brown Copy
+                // ink and `Color.red` Delete fill are gone.
                 Button("Copy", action: onCopy)
                     .frame(width: 76)
                     .frame(maxHeight: .infinity)
                     .background(PlatonColor.accent)
-                    .foregroundStyle(Color(red: 0.20, green: 0.15, blue: 0.07))
+                    .foregroundStyle(PlatonColor.buttonInk)
                     .font(.system(size: PlatonType.body, weight: .semibold))
                 Button("Delete", action: onDelete)
                     .frame(width: 76)
                     .frame(maxHeight: .infinity)
-                    .background(Color.red)
-                    .foregroundStyle(.white)
+                    .background(PlatonColor.danger)
+                    .foregroundStyle(PlatonColor.buttonInk)
                     .font(.system(size: PlatonType.body, weight: .semibold))
             }
         }
@@ -803,32 +908,29 @@ private struct DisplaySettingsPage: View {
     @Binding var showProtein: Bool
     @Binding var showCarbs: Bool
     @Binding var showFat: Bool
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-                ScrollView {
+        // Pushed-page chrome: shared `platonPushedPage()` (UH-1/UH-9)
+        // (ScrollView + margin + 96pt clearance over the glass field).
+        // No Done toolbar item (UM-22): this page is pushed and
+        // its toggles save on change, so the back chevron is
+        // the only exit needed.
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                PlatonCard {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        PlatonCard {
-                            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                                Text("Meal header chips")
-                                    .font(.system(size: PlatonType.title3, weight: .semibold))
-                                Toggle("Calories", isOn: $showCalories)
-                                Toggle("Protein", isOn: $showProtein)
-                                Toggle("Carbs", isOn: $showCarbs)
-                                Toggle("Fat", isOn: $showFat)
-                            }
-                        }
-                        Text("These control the chips on each meal header only. The calorie hero and macro columns always show.")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(PlatonLayout.margin)
-                }
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
+                        Text("Meal header chips")
+                            .font(.system(size: PlatonType.title3, weight: .semibold))
+                        Toggle("Calories", isOn: $showCalories)
+                        Toggle("Protein", isOn: $showProtein)
+                        Toggle("Carbs", isOn: $showCarbs)
+                        Toggle("Fat", isOn: $showFat)
                     }
                 }
+                Text("These control the chips on each meal header only. The calorie hero and macro columns always show.")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
+            }
+        .platonPushedPage()
     }
 }
 
@@ -843,72 +945,75 @@ private struct DisplaySettingsPage: View {
 /// flagged for the user and is not made here.
 private struct FullBreakdownPage: View {
     var entries: [FoodEntry]
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        PlatonCard {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Calories Eaten").font(.system(size: PlatonType.title3, weight: .semibold))
-                                Text("\(entries.reduce(0) { $0 + $1.calories }.cleanNumber) cal")
-                                    .font(.system(size: PlatonType.title2, weight: .bold))
-                                if !entries.isEmpty {
-                                    Text("Totals may be partial: foods that do not list a nutrient count as 0 here.")
-                                        .font(.system(size: PlatonType.caption))
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        PlatonCard {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Macronutrients").font(.system(size: PlatonType.title3, weight: .semibold))
-                                breakdownRow("Protein", entries.reduce(0) { $0 + $1.protein }, "g")
-                                breakdownRow("Carbs", entries.reduce(0) { $0 + $1.carbs }, "g")
-                                breakdownRow("Fat", entries.reduce(0) { $0 + $1.fat }, "g")
-                                if !entries.isEmpty {
-                                    Text("Totals may be partial: foods that do not list a nutrient count as 0 here.")
-                                        .font(.system(size: PlatonType.caption))
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        PlatonCard {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Other Nutrients").font(.system(size: PlatonType.title3, weight: .semibold))
-                                // Partial sums are labelled partial: the sum
-                                // covers only the entries that list the
-                                // nutrient. When no entry lists it, the row
-                                // reads "not listed" — never zero.
-                                optionalRow("Fiber", entries.compactMap(\.fiber).reduce(0, +), listedCount: entries.filter { $0.fiber != nil }.count, totalCount: entries.count, unit: "g")
-                                optionalRow("Sugar", entries.compactMap(\.sugar).reduce(0, +), listedCount: entries.filter { $0.sugar != nil }.count, totalCount: entries.count, unit: "g")
-                                optionalRow("Sodium", entries.compactMap(\.sodium).reduce(0, +), listedCount: entries.filter { $0.sodium != nil }.count, totalCount: entries.count, unit: "mg")
-                            }
-                        }
-                        PlatonCard {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Vitamins").font(.system(size: PlatonType.title3, weight: .semibold))
-                                // Honest empty state: FoodEntry/FoodItem
-                                // carry no vitamin fields at all (only
-                                // fiber/sugar/sodium optionals), so there
-                                // is no vitamin data to show for any day.
-                                Text("Vitamin data is not tracked for logged foods.")
-                                    .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
-                            }
-                        }
-                        if entries.isEmpty {
-                            PlatonEmptyState(message: "No logged foods yet.", systemImage: "fork.knife")
+        // Pushed-page chrome: shared `platonPushedPage()` (UH-1/UH-9)
+        // (ScrollView + margin + 96pt clearance over the glass field).
+        // No Done toolbar item (UM-22): read-only pushed page;
+        // the back chevron is the exit. On a fully empty day
+        // (UN-2j, assistant-chosen) the totals cards are
+        // suppressed and only the honest empty state (plus the
+        // day-independent Vitamins note) shows, instead of
+        // zero totals above an empty state.
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                if entries.isEmpty {
+                    PlatonEmptyState(message: "No logged foods yet.", systemImage: "fork.knife")
+                    vitaminsCard
+                } else {
+                    PlatonCard {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Calories Eaten").font(.system(size: PlatonType.title3, weight: .semibold))
+                            Text("\(entries.reduce(0) { $0 + $1.calories }.cleanNumber) cal")
+                                .font(.system(size: PlatonType.title2, weight: .bold))
+                            Text("Totals may be partial: foods that do not list a nutrient count as 0 here.")
+                                .font(.system(size: PlatonType.caption))
+                                .foregroundStyle(.secondary)
                         }
                     }
-                    .padding(PlatonLayout.margin)
-                }
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
+                    PlatonCard {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Macronutrients").font(.system(size: PlatonType.title3, weight: .semibold))
+                            breakdownRow("Protein", entries.reduce(0) { $0 + $1.protein }, "g")
+                            breakdownRow("Carbs", entries.reduce(0) { $0 + $1.carbs }, "g")
+                            breakdownRow("Fat", entries.reduce(0) { $0 + $1.fat }, "g")
+                            Text("Totals may be partial: foods that do not list a nutrient count as 0 here.")
+                                .font(.system(size: PlatonType.caption))
+                                .foregroundStyle(.secondary)
+                        }
                     }
+                    PlatonCard {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Other Nutrients").font(.system(size: PlatonType.title3, weight: .semibold))
+                            // Partial sums are labelled partial: the sum
+                            // covers only the entries that list the
+                            // nutrient. When no entry lists it, the row
+                            // reads "not listed" — never zero.
+                            optionalRow("Fiber", entries.compactMap(\.fiber).reduce(0, +), listedCount: entries.filter { $0.fiber != nil }.count, totalCount: entries.count, unit: "g")
+                            optionalRow("Sugar", entries.compactMap(\.sugar).reduce(0, +), listedCount: entries.filter { $0.sugar != nil }.count, totalCount: entries.count, unit: "g")
+                            optionalRow("Sodium", entries.compactMap(\.sodium).reduce(0, +), listedCount: entries.filter { $0.sodium != nil }.count, totalCount: entries.count, unit: "mg")
+                        }
+                    }
+                    vitaminsCard
                 }
             }
+        .platonPushedPage()
+    }
+
+    /// Vitamins note: no vitamin data exists for any day (see the
+    /// card copy), so it renders in both branches above.
+    private var vitaminsCard: some View {
+        PlatonCard {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Vitamins").font(.system(size: PlatonType.title3, weight: .semibold))
+                // Honest empty state: FoodEntry/FoodItem
+                // carry no vitamin fields at all (only
+                // fiber/sugar/sodium optionals), so there
+                // is no vitamin data to show for any day.
+                Text("Vitamin data is not tracked for logged foods.")
+                    .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
+            }
         }
+    }
 
     private func breakdownRow(_ label: String, _ value: Double, _ unit: String) -> some View {
         HStack {
@@ -936,6 +1041,7 @@ private struct FullBreakdownPage: View {
             }
         }
     }
+}
 
 // Meal is a local data-layer enum; Identifiable lets sheets present by meal.
 extension Meal: Identifiable {
@@ -970,6 +1076,21 @@ func groupCardioCaloriesByDay(activities: [(date: Date, kind: ActivityKind, calo
 func nutrientCoverageCaption(listedCount: Int, totalCount: Int, label: String) -> String? {
     guard listedCount > 0, listedCount < totalCount else { return nil }
     return "Partial total — \(listedCount) of \(totalCount) foods list \(label.lowercased())"
+}
+
+/// Whether `name` duplicates an existing saved-meal name,
+/// comparing trimmed and case-insensitively (SN-3c). A blank
+/// name is never a duplicate (it fails the non-empty check
+/// separately). Callers pass the names to compare against —
+/// all stored names when saving, the other meals' names when
+/// renaming — so the meal being renamed never collides with
+/// itself.
+func isDuplicateSavedMealName(_ name: String, existingNames: [String]) -> Bool {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard !trimmed.isEmpty else { return false }
+    return existingNames.contains {
+        $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == trimmed
+    }
 }
 
 /// A target top safe to display a bar against: the top itself when

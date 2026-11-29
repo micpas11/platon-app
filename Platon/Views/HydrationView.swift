@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit
 
 /// One entry of `beverages.json`, the single source for the drink
 /// catalogue. The JSON shape (verified read-only) is an array of
@@ -57,6 +58,10 @@ private let fallbackBundledDrinks: [(name: String, amountOz: Double)] = [
     ("Milk", 8),
     ("Juice", 8),
 ]
+
+/// Millilitres-per-fluid-ounce lives in the single shared token
+/// `PlatonConversion.mlPerFluidOunce` (Design.swift, UN-3) — no
+/// local copy, so the ml factor cannot drift between files.
 
 /// Bundled generic drinks (not the user's personal plan drinks),
 /// loaded from `beverages.json` with the fallback above.
@@ -154,7 +159,7 @@ struct HydrationView: View {
                                     .font(.system(size: PlatonType.body, weight: .semibold))
                                     .foregroundStyle(PlatonColor.aqua)
                                 Spacer()
-                                Button("Edit goal") { path.append(.goal) }
+                                Button("Goal · Edit") { path.append(.goal) }
                                     .font(.system(size: PlatonType.sub, weight: .semibold))
                                     .foregroundStyle(PlatonColor.accent)
                             }
@@ -215,6 +220,13 @@ struct HydrationView: View {
             .background(PlatonField())
             .navigationTitle("Hydration")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                // Collapsed by default whenever the tab is opened
+                // (same reset the Workout and Nutrition roots use):
+                // returning from a pushed page re-collapses the
+                // Drinks log instead of leaving it expanded.
+                drinksExpanded = false
+            }
             .navigationDestination(for: HydrationPage.self) { page in
                 switch page {
                 case .beverages(let date):
@@ -251,7 +263,7 @@ struct HydrationView: View {
     private var dayPager: some View {
         HStack {
             Button { moveDay(by: -1) } label: {
-                Image(systemName: "chevron.left").font(.system(size: 18, weight: .semibold))
+                Image(systemName: "chevron.left").font(.system(size: PlatonType.title3, weight: .semibold))
             }
             Spacer()
             Text(selectedDate, style: .date)
@@ -262,7 +274,7 @@ struct HydrationView: View {
             }
             Spacer()
             Button { moveDay(by: 1) } label: {
-                Image(systemName: "chevron.right").font(.system(size: 18, weight: .semibold))
+                Image(systemName: "chevron.right").font(.system(size: PlatonType.title3, weight: .semibold))
             }
         }
     }
@@ -280,16 +292,59 @@ struct HydrationView: View {
     }
 }
 
+/// One logged-drink row: drink name + logged time on the left,
+/// amount on the right, swipe left to reveal Delete.
+///
+/// This row deliberately does NOT use the shared `SwipeableRow`
+/// (Design.swift): that component offsets its content left by the
+/// actions width inside a clipped stack, so when the row is swiped
+/// open the leading name/time block is pushed outside the visible
+/// bounds and only the amount remains — the blank-gradient row in
+/// the Nov 29 screenshot (the gradient is `PlatonField`, painted
+/// as the row background). Design.swift is outside this patch's
+/// scope, so the row is implemented here.
+///
+/// Geometry (UM-12): the Delete slot is RESERVED — a constant
+/// 76pt at the trailing edge whether Delete is open or closed —
+/// so the content width is always the row width minus 76pt and
+/// the name, time, and amount never reflow, wrap, or shift as
+/// Delete reveals; the amount sits at the content edge, 76pt
+/// from the row edge, open or closed. The Delete button fills
+/// the slot from the trailing edge, clipped to it. The name is
+/// single-line (truncating tail) so a long custom name can never
+/// wrap and jump the row height mid-gesture. The row sits on the
+/// card glass with no field-gradient background of its own.
+///
+/// Delete is confirmed (UM-13): tapping Delete asks first,
+/// consistent with the custom-drink two-tap pattern; Cancel
+/// leaves the row open. Tap-when-open closes: tapping the row
+/// (or the reserved slot) while Delete is open closes Delete
+/// instead of opening the editor — the only way to reach the
+/// editor is tapping a closed row.
 private struct HydrationRow: View {
     @Environment(\.modelContext) private var modelContext
     var entry: HydrationEntry
     var onTap: () -> Void
 
+    @State private var isDeleteOpen = false
+    @State private var showDeleteConfirmation = false
+    @GestureState private var dragTranslation: CGFloat = 0
+
+    private let deleteWidth: CGFloat = 76
+
+    /// Width of the revealed Delete button: the open/closed state,
+    /// blended with the live drag so the button tracks the finger.
+    /// Never negative, never wider than the button itself.
+    private var revealedDeleteWidth: CGFloat {
+        let base = isDeleteOpen ? deleteWidth : 0
+        return min(deleteWidth, max(0, base - dragTranslation))
+    }
+
     var body: some View {
-        SwipeableRow(onTap: onTap, actionsWidth: 76) {
+        HStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.drinkName).font(.system(size: PlatonType.body))
+                    Text(entry.drinkName).font(.system(size: PlatonType.body)).lineLimit(1)
                     Text(entry.date, style: .time)
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(.secondary)
@@ -299,16 +354,122 @@ private struct HydrationRow: View {
                     .font(.system(size: PlatonType.body, weight: .semibold))
             }
             .padding(.vertical, 4)
-        } actions: {
-            Button("Delete") {
+            .frame(maxWidth: .infinity)
+            .onTapGesture {
+                if isDeleteOpen {
+                    withAnimation(.easeOut(duration: 0.2)) { isDeleteOpen = false }
+                } else {
+                    onTap()
+                }
+            }
+
+            // Reserved Delete slot (UM-12): constant width, so
+            // the content beside it never reflows.
+            Color.clear
+                .frame(width: deleteWidth)
+                .overlay(alignment: .trailing) {
+                    Button("Delete") { showDeleteConfirmation = true }
+                        .frame(width: revealedDeleteWidth)
+                        .frame(maxHeight: .infinity)
+                        .background(PlatonColor.danger)
+                        // Theme-aware danger ink (UN-3): white
+                        // text on the Dark danger salmon would
+                        // be low-contrast; `buttonInk` reads
+                        // white on the Light danger red and dark
+                        // navy on the Dark danger salmon.
+                        .foregroundStyle(PlatonColor.buttonInk)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .clipped()
+                        .disabled(!isDeleteOpen)
+                }
+                .onTapGesture {
+                    // Tap-when-open closes (see header comment).
+                    if isDeleteOpen {
+                        withAnimation(.easeOut(duration: 0.2)) { isDeleteOpen = false }
+                    }
+                }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .animation(.easeOut(duration: 0.2), value: isDeleteOpen)
+        .gesture(
+            DragGesture(minimumDistance: 12)
+                .updating($dragTranslation) { value, state, _ in
+                    state = value.translation.width
+                }
+                .onEnded { value in
+                    let drag = value.translation.width
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        if isDeleteOpen {
+                            // Dragged right past halfway: close.
+                            if drag > deleteWidth / 2 { isDeleteOpen = false }
+                        } else {
+                            // Dragged left past halfway: stay open.
+                            if drag < -deleteWidth / 2 { isDeleteOpen = true }
+                        }
+                    }
+                }
+        )
+        .alert(
+            "Delete this drink entry?",
+            isPresented: $showDeleteConfirmation
+        ) {
+            Button("Delete", role: .destructive) {
                 modelContext.delete(entry)
                 try? modelContext.save()
             }
-            .frame(width: 76)
-            .frame(maxHeight: .infinity)
-            .background(PlatonColor.danger)
-            .foregroundStyle(.white)
-            .font(.system(size: PlatonType.body, weight: .semibold))
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("“\(entry.drinkName)” (\(entry.amountOz.cleanNumber) oz) will be removed. This can't be undone.")
+        }
+    }
+}
+
+/// Amount + unit picker row shared by the logged-entry editor
+/// and the custom-drink form (UM-16): at accessibility text
+/// sizes the picker drops to its own row instead of squeezing
+/// the amount field (assistant-chosen threshold:
+/// `isAccessibilitySize`); at default sizes the field and
+/// picker share one row, with the field flexible at a minimum
+/// width so the picker never crushes it.
+private struct HydrationAmountUnitRow: View {
+    @Binding var amountText: String
+    @Binding var unit: String
+    var amountPlaceholder: String
+    var units: [String]
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                TextField(amountPlaceholder, text: $amountText)
+                    .keyboardType(.decimalPad)
+                    .platonField()
+                HStack {
+                    Text("Unit")
+                        .font(.system(size: PlatonType.body))
+                    Spacer()
+                    Picker("Unit", selection: $unit) {
+                        ForEach(units, id: \.self) { Text($0).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                }
+            }
+        } else {
+            HStack(spacing: PlatonLayout.gap) {
+                TextField(amountPlaceholder, text: $amountText)
+                    .keyboardType(.decimalPad)
+                    .platonField()
+                    .frame(minWidth: 80)
+                    .layoutPriority(1)
+                // Visible "Unit" label beside the unit picker.
+                Text("Unit")
+                    .font(.system(size: PlatonType.body))
+                Picker("Unit", selection: $unit) {
+                    ForEach(units, id: \.self) { Text($0).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
         }
     }
 }
@@ -327,53 +488,98 @@ private struct HydrationEditPage: View {
 
     @State private var amountText = ""
     @State private var unit = "oz"
+    /// Discard confirmation (UM-18): set when Back is tapped
+    /// with unsaved changes.
+    @State private var showDiscardAlert = false
 
     private let units = ["oz", "ml", "cups"]
+
+    /// Whether the editor holds changes Back would discard
+    /// (UM-18): the typed amount, converted from its unit,
+    /// differs from the stored ounces (see
+    /// `hydrationEditHasUnsavedChanges`).
+    private var hasUnsavedChanges: Bool {
+        hydrationEditHasUnsavedChanges(amountText: amountText, unit: unit, storedAmountOz: entry.amountOz)
+    }
 
     /// The typed amount is a finite positive number, or the Save
     /// button stays disabled (pasted "inf" / overflow never saves).
     private var isEditAmountValid: Bool {
         guard let amount = Double(amountText), amount.isFinite, amount > 0 else { return false }
-        let converted = amountInOz(amount, unit: unit)
+        let converted = hydrationAmountInOz(amount, unit: unit)
         return converted.isFinite && converted > 0
     }
 
     var body: some View {
-        VStack(spacing: PlatonLayout.gap) {
-            HStack(spacing: PlatonLayout.gap) {
-                TextField("Amount", text: $amountText)
-                    .keyboardType(.decimalPad)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: PlatonType.body))
-                // Visible "Unit" label beside the unit picker.
-                Text("Unit")
-                    .font(.system(size: PlatonType.body))
-                Picker("Unit", selection: $unit) {
-                    ForEach(units, id: \.self) { Text($0).tag($0) }
+        // Pushed-page chrome, identical to the other pushed detail
+        // pages: glass field background, card-wrapped controls, page
+        // title from `.platonPageTitle` at the destination, bottom
+        // clearance. Only the container changed: the amount field,
+        // Unit picker, and Save behaviour below are untouched.
+        ScrollView {
+            VStack(spacing: PlatonLayout.gap) {
+                PlatonCard {
+                    HydrationAmountUnitRow(amountText: $amountText, unit: $unit, amountPlaceholder: "Amount", units: units)
                 }
-                .pickerStyle(.segmented)
+                Button("Save") {
+                    // Save must not dismiss when invalid: the
+                    // button is disabled at <= 0 or non-finite,
+                    // and this guard is the second line of
+                    // defence.
+                    guard let amount = Double(amountText), amount.isFinite, amount > 0 else { return }
+                    // The entry stores amountOz only: the unit
+                    // picked here is a conversion aid and is NOT
+                    // preserved — reopening this editor always
+                    // shows ounces (see onAppear).
+                    let converted = hydrationAmountInOz(amount, unit: unit)
+                    guard converted.isFinite, converted > 0 else { return }
+                    entry.amountOz = converted
+                    try? modelContext.save()
+                    dismiss()
+                }
+                .platonPrimary()
+                .disabled(!isEditAmountValid)
             }
-            Button("Save") {
-                // Save must not dismiss when invalid: the
-                // button is disabled at <= 0 or non-finite,
-                // and this guard is the second line of
-                // defence.
-                guard let amount = Double(amountText), amount.isFinite, amount > 0 else { return }
-                // The entry stores amountOz only: the unit
-                // picked here is a conversion aid and is NOT
-                // preserved — reopening this editor always
-                // shows ounces (see onAppear).
-                let converted = amountInOz(amount, unit: unit)
-                guard converted.isFinite, converted > 0 else { return }
-                entry.amountOz = converted
-                try? modelContext.save()
-                dismiss()
-            }
-            .platonPrimary()
-            .disabled(!isEditAmountValid)
-            Spacer()
+            .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .padding(PlatonLayout.margin)
+        .background(PlatonField())
+        .scrollDismissesKeyboard(.interactively)
+        // Custom back chevron (UM-18): the system chevron cannot
+        // ask first, so Back with unsaved changes shows the
+        // discard confirmation instead of popping silently.
+        // Edge swipe-back still bypasses this guard — SwiftUI
+        // offers no interception for it; that limit is flagged
+        // in the report, not hidden.
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                Button {
+                    if hasUnsavedChanges {
+                        showDiscardAlert = true
+                    } else {
+                        dismiss()
+                    }
+                } label: {
+                    HStack(spacing: 2) {
+                        Image(systemName: "chevron.left")
+                        Text("Back")
+                    }
+                }
+            }
+            // Keyboard Done toolbar (UM-15, ProfileSetup pattern):
+            // the decimal pad has no return key.
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { dismissKeyboard() }
+            }
+        }
+        .alert("Discard changes?", isPresented: $showDiscardAlert) {
+            Button("Discard", role: .destructive) { dismiss() }
+            Button("Keep editing", role: .cancel) { }
+        } message: {
+            Text("Your amount change hasn't been saved.")
+        }
         .onAppear {
             // cleanNumber, not full-Double precision: a stored
             // 16.899999… oz must not reopen as a long decimal.
@@ -386,12 +592,8 @@ private struct HydrationEditPage: View {
         }
     }
 
-    private func amountInOz(_ amount: Double, unit: String) -> Double {
-        switch unit {
-        case "ml": return amount / 29.5735
-        case "cups": return amount * 8
-        default: return amount
-        }
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 }
 
@@ -527,7 +729,12 @@ private struct BeverageSearchView: View {
                     .platonSecondary()
             }
             .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
         }
+        // Pushed-page chrome: the glass field background, matching
+        // the Hydration root and the other pushed pages (previously
+        // this page rendered on the plain system background).
+        .background(PlatonField())
         .alert(
             "Delete this custom drink?",
             isPresented: Binding(
@@ -628,6 +835,16 @@ private struct HydrationGoalPage: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @State private var goalText: String = ""
+    /// Discard confirmation (UM-18): set when Back is tapped
+    /// with an unsaved goal edit.
+    @State private var showDiscardAlert = false
+
+    /// Whether the editor holds changes Back would discard:
+    /// the typed goal differs from the stored goal (see
+    /// `hydrationGoalHasUnsavedChanges`).
+    private var hasUnsavedChanges: Bool {
+        hydrationGoalHasUnsavedChanges(goalText: goalText, storedGoalOz: profile.hydrationGoalOz)
+    }
 
     /// Assistant-chosen bound: a daily goal above 256 oz is not
     /// a sane target and was previously saveable without comment.
@@ -638,38 +855,80 @@ private struct HydrationGoalPage: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            Text("Daily goal")
-                .font(.system(size: PlatonType.title3, weight: .semibold))
-            Text("How much you aim to drink each day.")
-                .font(.system(size: PlatonType.sub))
-                .foregroundStyle(.secondary)
-            HStack {
-                TextField("Ounces", text: $goalText)
-                    .keyboardType(.decimalPad)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: PlatonType.body))
-                Text("oz")
-                    .foregroundStyle(.secondary)
-            }
-            if !goalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, goalValue == nil {
-                Text("Enter a goal between 1 and 256 oz.")
+        // Pushed-page chrome, identical to the other pushed detail
+        // pages: glass field background, card-wrapped field, bottom
+        // clearance. The page title comes from `.platonPageTitle`
+        // at the destination ("Daily goal"), so no in-body title
+        // repeats it. Save behaviour is untouched.
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                Text("How much you aim to drink each day.")
                     .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(PlatonColor.danger)
+                    .foregroundStyle(.secondary)
+                PlatonCard {
+                    HStack {
+                        TextField("Ounces", text: $goalText)
+                            .keyboardType(.decimalPad)
+                            .platonField()
+                        Text("oz")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if !goalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, goalValue == nil {
+                    Text("Enter a goal between 1 and 256 oz.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(PlatonColor.danger)
+                }
+                Button("Save goal") {
+                    if let value = goalValue {
+                        profile.hydrationGoalOz = value
+                        try? modelContext.save()
+                        dismiss()
+                    }
+                }
+                .platonPrimary()
+                .disabled(goalValue == nil)
             }
-            Button("Save goal") {
-                if let value = goalValue {
-                    profile.hydrationGoalOz = value
-                    try? modelContext.save()
-                    dismiss()
+            .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        .background(PlatonField())
+        .scrollDismissesKeyboard(.interactively)
+        // Custom back chevron (UM-18) + keyboard Done toolbar
+        // (UM-15, ProfileSetup pattern). Edge swipe-back still
+        // bypasses the discard guard; see HydrationEditPage.
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                Button {
+                    if hasUnsavedChanges {
+                        showDiscardAlert = true
+                    } else {
+                        dismiss()
+                    }
+                } label: {
+                    HStack(spacing: 2) {
+                        Image(systemName: "chevron.left")
+                        Text("Back")
+                    }
                 }
             }
-            .platonPrimary()
-            .disabled(goalValue == nil)
-            Spacer()
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { dismissKeyboard() }
+            }
         }
-        .padding(PlatonLayout.margin)
+        .alert("Discard changes?", isPresented: $showDiscardAlert) {
+            Button("Discard", role: .destructive) { dismiss() }
+            Button("Keep editing", role: .cancel) { }
+        } message: {
+            Text("Your goal change hasn't been saved.")
+        }
         .onAppear { goalText = profile.hydrationGoalOz.cleanNumber }
+    }
+
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 }
 
@@ -684,8 +943,22 @@ private struct NewDrinkPage: View {
     @State private var newDrinkName = ""
     @State private var newDrinkAmount = ""
     @State private var newDrinkUnit = "oz"
+    /// Validation errors show only after the first edit
+    /// attempt (UM-14): never on first render, when every
+    /// field is still empty. Set by any field change and by
+    /// a Save tap.
+    @State private var didAttemptSave = false
+    /// Discard confirmation (UM-18): set when Back is tapped
+    /// with a draft typed.
+    @State private var showDiscardAlert = false
 
     private let units = ["oz", "ml", "cups"]
+
+    /// Whether the form holds a draft Back would discard: any
+    /// field typed, or a non-default unit picked.
+    private var hasUnsavedChanges: Bool {
+        newDrinkHasUnsavedChanges(name: newDrinkName, amountText: newDrinkAmount, unit: newDrinkUnit)
+    }
 
     /// Validation message for the custom-drink form, or nil when
     /// the form is valid. Name is trimmed, the default amount must be
@@ -703,43 +976,79 @@ private struct NewDrinkPage: View {
     }
 
     var body: some View {
-        VStack(spacing: PlatonLayout.gap) {
-            TextField("Drink name", text: $newDrinkName)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: PlatonType.body))
-            HStack(spacing: PlatonLayout.gap) {
-                TextField("Default amount", text: $newDrinkAmount)
-                    .keyboardType(.decimalPad)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: PlatonType.body))
-                // Same unit picker as the edit editor (oz/ml/cups):
-                // creation was oz-only, so a user had to convert
-                // mentally. The stored default is always ounces.
-                Text("Unit")
-                    .font(.system(size: PlatonType.body))
-                Picker("Unit", selection: $newDrinkUnit) {
-                    ForEach(units, id: \.self) { Text($0).tag($0) }
+        // Pushed-page chrome, identical to the other pushed detail
+        // pages: glass field background, card-wrapped fields, bottom
+        // clearance. Validation and save behaviour are untouched.
+        ScrollView {
+            VStack(spacing: PlatonLayout.gap) {
+                PlatonCard {
+                    VStack(spacing: PlatonLayout.gap) {
+                        TextField("Drink name", text: $newDrinkName)
+                            .platonField()
+                            .onChange(of: newDrinkName) { _, _ in didAttemptSave = true }
+                        HydrationAmountUnitRow(amountText: $newDrinkAmount, unit: $newDrinkUnit, amountPlaceholder: "Default amount", units: units)
+                            .onChange(of: newDrinkAmount) { _, _ in didAttemptSave = true }
+                            .onChange(of: newDrinkUnit) { _, _ in didAttemptSave = true }
+                    }
                 }
-                .pickerStyle(.segmented)
+                // Gated on the first edit attempt (UM-14): the
+                // empty form opens with no red error showing.
+                if didAttemptSave, let message = newDrinkErrorMessage {
+                    Text(message)
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(PlatonColor.danger)
+                }
+                Button("Save drink") {
+                    didAttemptSave = true
+                    guard newDrinkErrorMessage == nil,
+                          let amountOz = hydrationLogOunces(typedAmountText: newDrinkAmount, defaultOz: 0, unit: newDrinkUnit) else { return }
+                    let trimmedName = newDrinkName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    modelContext.insert(CustomDrink(name: trimmedName, defaultAmountOz: amountOz))
+                    try? modelContext.save()
+                    dismiss()
+                }
+                .platonPrimary()
+                .disabled(newDrinkErrorMessage != nil)
             }
-            if let message = newDrinkErrorMessage {
-                Text(message)
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(PlatonColor.danger)
-            }
-            Button("Save drink") {
-                guard newDrinkErrorMessage == nil,
-                      let amountOz = hydrationLogOunces(typedAmountText: newDrinkAmount, defaultOz: 0, unit: newDrinkUnit) else { return }
-                let trimmedName = newDrinkName.trimmingCharacters(in: .whitespacesAndNewlines)
-                modelContext.insert(CustomDrink(name: trimmedName, defaultAmountOz: amountOz))
-                try? modelContext.save()
-                dismiss()
-            }
-            .platonPrimary()
-            .disabled(newDrinkErrorMessage != nil)
-            Spacer()
+            .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .padding(PlatonLayout.margin)
+        .background(PlatonField())
+        .scrollDismissesKeyboard(.interactively)
+        // Custom back chevron (UM-18) + keyboard Done toolbar
+        // (UM-15, ProfileSetup pattern). Edge swipe-back still
+        // bypasses the discard guard; see HydrationEditPage.
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                Button {
+                    if hasUnsavedChanges {
+                        showDiscardAlert = true
+                    } else {
+                        dismiss()
+                    }
+                } label: {
+                    HStack(spacing: 2) {
+                        Image(systemName: "chevron.left")
+                        Text("Back")
+                    }
+                }
+            }
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { dismissKeyboard() }
+            }
+        }
+        .alert("Discard changes?", isPresented: $showDiscardAlert) {
+            Button("Discard", role: .destructive) { dismiss() }
+            Button("Keep editing", role: .cancel) { }
+        } message: {
+            Text("Your custom drink hasn't been saved.")
+        }
+    }
+
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 }
 
@@ -756,17 +1065,61 @@ func hydrationLogOunces(typedAmountText: String?, defaultOz: Double, unit: Strin
     if let typedAmountText {
         let text = typedAmountText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let amount = Double(text), amount.isFinite, amount > 0 else { return nil }
-        let converted: Double
-        switch unit {
-        case "ml": converted = amount / 29.5735
-        case "cups": converted = amount * 8
-        default: converted = amount
-        }
+        let converted = hydrationAmountInOz(amount, unit: unit)
         guard converted.isFinite, converted > 0 else { return nil }
         return converted
     }
     guard defaultOz.isFinite, defaultOz > 0 else { return nil }
     return defaultOz
+}
+
+/// Converts one amount in `unit` (oz/ml/cups) to ounces, using
+/// the shared `PlatonConversion.mlPerFluidOunce` token (UN-3). The
+/// logged-entry editor and `hydrationLogOunces` both route
+/// through this helper, so the ml factor cannot drift between
+/// them.
+func hydrationAmountInOz(_ amount: Double, unit: String) -> Double {
+    switch unit {
+    case "ml": return amount / PlatonConversion.mlPerFluidOunce
+    case "cups": return amount * 8
+    default: return amount
+    }
+}
+
+/// Whether the logged-entry editor holds unsaved changes
+/// (UM-18): the typed amount, converted from its unit,
+/// differs from the stored ounces by more than the display
+/// rounding (cleanNumber shows one decimal, so a stored
+/// 16.8999… oz reopens as "16.9" and must not count as
+/// changed), or the text is non-empty but unparseable (a
+/// typed-but-invalid draft is still worth guarding). A unit
+/// change alone counts when it changes the converted value.
+/// `unit` is the picker's current value; the editor always
+/// reopens at "oz".
+func hydrationEditHasUnsavedChanges(amountText: String, unit: String, storedAmountOz: Double) -> Bool {
+    let trimmed = amountText.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed == storedAmountOz.cleanNumber && unit == "oz" { return false }
+    guard let amount = Double(trimmed), amount.isFinite, amount > 0 else { return !trimmed.isEmpty }
+    return abs(hydrationAmountInOz(amount, unit: unit) - storedAmountOz) > 0.0005
+}
+
+/// Whether the goal editor holds unsaved changes (UM-18): the
+/// typed goal differs from the stored goal beyond display
+/// rounding, or the text is non-empty but unparseable.
+func hydrationGoalHasUnsavedChanges(goalText: String, storedGoalOz: Double) -> Bool {
+    let trimmed = goalText.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed == storedGoalOz.cleanNumber { return false }
+    guard let value = Double(trimmed), value.isFinite else { return !trimmed.isEmpty }
+    return abs(value - storedGoalOz) > 0.0005
+}
+
+/// Whether the custom-drink form holds a draft Back would
+/// discard (UM-18): any field typed, or a non-default unit
+/// picked.
+func newDrinkHasUnsavedChanges(name: String, amountText: String, unit: String) -> Bool {
+    !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        || !amountText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        || unit != "oz"
 }
 
 /// Whether `name` duplicates an existing custom-drink name,

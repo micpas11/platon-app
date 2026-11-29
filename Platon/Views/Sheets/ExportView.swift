@@ -11,7 +11,6 @@ import UIKit
 /// `.sheet` below): UIActivityViewController has no push
 /// equivalent and is a share action, not a menu.
 struct ExportView: View {
-    @Environment(\.dismiss) private var dismiss
     @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
     @Query(sort: \FoodEntry.date) private var foodEntries: [FoodEntry]
     @Query(sort: \WorkoutSession.date) private var sessions: [WorkoutSession]
@@ -33,6 +32,10 @@ struct ExportView: View {
     @State private var showExportError = false
     @State private var showPartialExportError = false
     @State private var failedFilenames: [String] = []
+    /// Patch 31 (UN-3f): true while CSV files are being written
+    /// off the main thread; the button is disabled and a progress
+    /// indicator shows instead of a frozen tap.
+    @State private var isExporting = false
 
     var body: some View {
         ScrollView {
@@ -58,6 +61,7 @@ struct ExportView: View {
 
                 Button("Export CSV files") { prepareShare() }
                     .platonPrimary()
+                    .disabled(isExporting)
                     .alert("Some files could not be written", isPresented: $showPartialExportError) {
                         Button("Share the files that were written") {
                             isSharePresented = true
@@ -66,19 +70,25 @@ struct ExportView: View {
                     } message: {
                         Text("These sections failed to write and will not be in the shared export: \(failedFilenames.joined(separator: ", ")). Share the rest, or cancel and try again.")
                     }
+                if isExporting {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Preparing export…")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .navigationTitle("Export your data")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
-            }
-        }
+        // Patch 31 (UH-1/UH-9): the field background (the ScrollView
+        // already carried margin + clearance) and the shared page
+        // title; the Done toolbar item is removed (UM-22) — this is
+        // a pushed page, so the back chevron is the exit.
+        .background(PlatonField())
+        .platonPageTitle("Export your data")
         .sheet(isPresented: $isSharePresented) {
             ActivityView(activityItems: shareURLs)
         }
@@ -149,7 +159,16 @@ struct ExportView: View {
         savedMeals.reduce(0) { $0 + max(1, $1.snapshotEntries.count) }
     }
 
+    /// Builds the CSV strings on the main actor (the strings are
+    /// read from the `@Query` models), then writes the files off
+    /// the main thread (Patch 31, UN-3f) with a progress state.
+    /// Only plain `(filename, csv)` pairs cross into the detached
+    /// task, so no SwiftData model is touched off the main actor.
+    /// The UI outcome (share sheet / partial / total failure) is
+    /// applied back on the main actor, exactly as before.
     private func prepareShare() {
+        guard !isExporting else { return }
+        isExporting = true
         let files = CSVExportService.exportFiles(
             weighIns: weighIns,
             foodEntries: foodEntries,
@@ -167,39 +186,46 @@ struct ExportView: View {
             customDrinks: customDrinks,
             recipes: recipes
         )
-        let directory = FileManager.default.temporaryDirectory
-        var urls: [URL] = []
-        var failed: [String] = []
-        for file in files {
-            let url = directory.appendingPathComponent(file.filename)
-            // Only share files that actually wrote: a failed write
-            // must not hand the share sheet a missing file.
-            do {
-                try file.csv.write(to: url, atomically: true, encoding: .utf8)
-                urls.append(url)
-            } catch {
-                failed.append(file.filename)
-                continue
+        let fileData = files.map { ($0.filename, $0.csv) }
+        Task.detached {
+            let directory = FileManager.default.temporaryDirectory
+            var urls: [URL] = []
+            var failed: [String] = []
+            for file in fileData {
+                let url = directory.appendingPathComponent(file.0)
+                // Only share files that actually wrote: a failed
+                // write must not hand the share sheet a missing file.
+                do {
+                    try file.1.write(to: url, atomically: true, encoding: .utf8)
+                    urls.append(url)
+                } catch {
+                    failed.append(file.0)
+                    continue
+                }
+            }
+            await MainActor.run {
+                isExporting = false
+                // If every write failed, show an error instead of
+                // presenting an empty share sheet.
+                guard !urls.isEmpty else {
+                    showExportError = true
+                    return
+                }
+                shareURLs = urls
+                // A partial failure is surfaced, never silent: the
+                // user chooses whether to share the subset that
+                // wrote, knowing exactly which sections are
+                // missing. (The service itself never throws — it
+                // returns the CSV strings; failures happen at
+                // these writes, and are collected here.)
+                if !failed.isEmpty {
+                    failedFilenames = failed
+                    showPartialExportError = true
+                    return
+                }
+                isSharePresented = true
             }
         }
-        // If every write failed, show an error instead of presenting
-        // an empty share sheet.
-        guard !urls.isEmpty else {
-            showExportError = true
-            return
-        }
-        shareURLs = urls
-        // A partial failure is surfaced, never silent: the user
-        // chooses whether to share the subset that wrote, knowing
-        // exactly which sections are missing. (The service itself
-        // never throws — it returns the CSV strings; failures
-        // happen at these writes, and are collected here.)
-        if !failed.isEmpty {
-            failedFilenames = failed
-            showPartialExportError = true
-            return
-        }
-        isSharePresented = true
     }
 }
 

@@ -237,6 +237,16 @@ final class Profile {
     /// ("extend deload"). Optional so existing on-device stores
     /// migrate without a custom migration plan; nil means 0.
     var mesocycleDeloadExtensionWeeks: Int?
+    /// Peloton sync (Patch 29). All optional / defaulted so
+    /// existing on-device stores migrate without a custom
+    /// migration plan. `pelotonEnabled` is the Settings toggle
+    /// (off by default); the account email and last-sync date
+    /// are set by the Peloton detail page on sign-in / sync.
+    /// Tokens themselves are never stored here: they live in
+    /// the Keychain via PelotonKeychain.
+    var pelotonEnabled: Bool = false
+    var pelotonAccountEmail: String? = nil
+    var pelotonLastSyncAt: Date? = nil
 
     init(firstName: String = "", sex: Sex? = nil, ageYears: Int? = nil,
          heightInches: Double? = nil, weightLbs: Double? = nil,
@@ -256,7 +266,9 @@ final class Profile {
          cycleDiscreetMode: Bool = false, hydrationGoalOz: Double = 128,
          createdAt: Date = Date(), customCalorieCenter: Double? = nil,
          customProteinTop: Double? = nil, customCarbsTop: Double? = nil,
-         customFatTop: Double? = nil, mesocycleDeloadExtensionWeeks: Int? = nil) {
+         customFatTop: Double? = nil, mesocycleDeloadExtensionWeeks: Int? = nil,
+         pelotonEnabled: Bool = false, pelotonAccountEmail: String? = nil,
+         pelotonLastSyncAt: Date? = nil) {
         self.firstName = firstName
         self.sex = sex
         self.ageYears = ageYears
@@ -288,6 +300,9 @@ final class Profile {
         self.customCarbsTop = customCarbsTop
         self.customFatTop = customFatTop
         self.mesocycleDeloadExtensionWeeks = mesocycleDeloadExtensionWeeks
+        self.pelotonEnabled = pelotonEnabled
+        self.pelotonAccountEmail = pelotonAccountEmail
+        self.pelotonLastSyncAt = pelotonLastSyncAt
     }
 }
 
@@ -493,12 +508,42 @@ final class ActivityLog {
     var incline: Double?
     var avgHR: Double?
     var note: String?
+    /// Peloton provenance (Patch 29). All optional with nil
+    /// defaults so existing on-device stores migrate without a
+    /// custom migration plan. `source` is e.g. "Peloton" for
+    /// imported rides; `pelotonWorkoutId` is the Peloton workout
+    /// id used to skip rides already imported. The remaining
+    /// fields carry the Peloton summary extremes the manual
+    /// log does not capture. `resistance` mirrors
+    /// `avgResistance`: the Peloton detail page passes a single
+    /// `resistance:` value, and the init below keeps the two in
+    /// sync when only one is supplied.
+    var source: String? = nil
+    var pelotonWorkoutId: String? = nil
+    var maxWatts: Double? = nil
+    /// Average cadence, as Peloton reports it. Added by the
+    /// Patch 29 coordinator reconciliation: PelotonImportedRide
+    /// carries avgCadence, and ActivityLog previously had only
+    /// maxCadence, so the average would have been dropped on
+    /// import. Nil means not reported.
+    var avgCadence: Double? = nil
+    var maxCadence: Double? = nil
+    var maxHR: Double? = nil
+    var avgResistance: Double? = nil
+    var resistance: Double? = nil
+    var maxResistance: Double? = nil
+    var totalWorkKJ: Double? = nil
 
     init(date: Date = Date(), kind: ActivityKind, customText: String? = nil,
          durationMinutes: Double? = nil, calories: Double? = nil,
          distance: Double? = nil, distanceUnit: String = "mi",
          avgWatts: Double? = nil, avgSpeed: Double? = nil,
-         incline: Double? = nil, avgHR: Double? = nil, note: String? = nil) {
+         incline: Double? = nil, avgHR: Double? = nil, note: String? = nil,
+         source: String? = nil, pelotonWorkoutId: String? = nil,
+         maxWatts: Double? = nil, avgCadence: Double? = nil, maxCadence: Double? = nil,
+         maxHR: Double? = nil, avgResistance: Double? = nil,
+         resistance: Double? = nil, maxResistance: Double? = nil,
+         totalWorkKJ: Double? = nil) {
         self.date = date
         self.kind = kind
         self.customText = customText
@@ -511,13 +556,72 @@ final class ActivityLog {
         self.incline = incline
         self.avgHR = avgHR
         self.note = note
+        self.source = source
+        self.pelotonWorkoutId = pelotonWorkoutId
+        self.maxWatts = maxWatts
+        self.avgCadence = avgCadence
+        self.maxCadence = maxCadence
+        self.maxHR = maxHR
+        // Keep the two resistance spellings in sync: whichever
+        // one the caller supplied fills both.
+        self.avgResistance = avgResistance ?? resistance
+        self.resistance = resistance ?? avgResistance
+        self.maxResistance = maxResistance
+        self.totalWorkKJ = totalWorkKJ
     }
 
     var displayLabel: String {
+        // Peloton imports (SH-3): a bike or other-cardio log
+        // from Peloton shows its class title/instructor plus
+        // its stored metrics, so two rides are
+        // distinguishable on the Workout tab. The "Peloton
+        // ride" fallback lives here, at display time only:
+        // a blank title is stored as nil, never as an
+        // invented label (SN-2c).
+        if source == "Peloton", (kind == .bike || kind == .otherCardio) {
+            let trimmed = customText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let base = trimmed.isEmpty ? "Peloton ride" : trimmed
+            if let metrics = pelotonMetricsSummary, !metrics.isEmpty {
+                return "\(base) (\(metrics))"
+            }
+            return base
+        }
         if kind == .otherCardio, let customText, !customText.isEmpty {
             return customText
         }
         return kind.label
+    }
+
+    /// The stored Peloton metrics as one compact summary, or
+    /// nil when this is not a Peloton log or no Peloton
+    /// metric was reported. Averages are preferred; a maximum
+    /// stands in only when its average was not reported.
+    /// Speed, distance, duration, and calories are not
+    /// repeated here — the label carries watts, cadence,
+    /// heart rate, and total work only.
+    var pelotonMetricsSummary: String? {
+        guard source == "Peloton" else { return nil }
+        var parts: [String] = []
+        if let watts = avgWatts ?? maxWatts {
+            parts.append("\(Self.formatMetricValue(watts)) W \(avgWatts != nil ? "avg" : "max")")
+        }
+        if let cadence = avgCadence ?? maxCadence {
+            parts.append("\(Self.formatMetricValue(cadence)) rpm \(avgCadence != nil ? "avg" : "max")")
+        }
+        if let heartRate = avgHR ?? maxHR {
+            parts.append("\(Self.formatMetricValue(heartRate)) bpm \(avgHR != nil ? "avg" : "max")")
+        }
+        if let totalWork = totalWorkKJ {
+            parts.append("\(Self.formatMetricValue(totalWork)) kJ")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
+    private static func formatMetricValue(_ value: Double) -> String {
+        if value.truncatingRemainder(dividingBy: 1) == 0 {
+            return String(Int(value))
+        }
+        return String(format: "%.1f", value)
     }
 }
 

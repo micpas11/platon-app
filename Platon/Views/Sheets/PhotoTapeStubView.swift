@@ -86,17 +86,14 @@ struct PhotoTapeStubView: View {
                     Text("Tape measurements")
                         .font(.system(size: PlatonType.title3, weight: .semibold))
                     TextField("Site (for example: waist)", text: $tapeSite)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: PlatonType.body))
+                        .platonField()
                     HStack(spacing: PlatonLayout.gap) {
                         TextField("First", text: $tapeFirst)
                             .keyboardType(.decimalPad)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: PlatonType.body))
+                            .platonField()
                         TextField("Second", text: $tapeSecond)
                             .keyboardType(.decimalPad)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: PlatonType.body))
+                            .platonField()
                         Picker("Unit", selection: $tapeUnit) {
                             Text("in").tag("in")
                             Text("cm").tag("cm")
@@ -160,8 +157,7 @@ struct PhotoTapeStubView: View {
                 .font(.system(size: PlatonType.body))
 
             TextField("Note", text: $note, axis: .vertical)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: PlatonType.body))
+                .platonField()
 
             Button("Save entry") {
                 // No camera capture exists in this build, so
@@ -216,15 +212,11 @@ struct PhotoTapeStubView: View {
         .padding(PlatonLayout.margin)
         .padding(.bottom, PlatonLayout.bottomClearance)
     }
-    .navigationTitle("Progress Photos")
-    .navigationBarTitleDisplayMode(.inline)
-    .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-    .toolbarBackground(.visible, for: .navigationBar)
-    .toolbar {
-        ToolbarItem(placement: .confirmationAction) {
-            Button("Done") { dismiss() }
-        }
-    }
+    // Patch 31 (UH-1): the field background (the ScrollView already
+    // carried margin + clearance); the Done toolbar item is removed
+    // (UM-22) — this is a pushed page, so the back chevron is the exit.
+    .background(PlatonField())
+    .platonPageTitle("Progress Photos")
     .alert(
         "Delete this entry?",
         isPresented: Binding(

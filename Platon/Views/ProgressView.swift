@@ -66,8 +66,18 @@ struct ProgressView: View {
         cycleStates.first?.periodStarts ?? []
     }
 
+    /// Days with any logged activity under the uniform
+    /// active-day rule (SM-5, Patch 31): a day counts as active
+    /// if it has a WeighIn, a FoodEntry, a WorkoutSession, OR
+    /// an ActivityLog of any kind. See
+    /// `uniformActiveDayStarts` below.
     private var loggedDays: Set<Date> {
-        Set(weighIns.map(\.date.dayStart) + foodEntries.map(\.date.dayStart) + sessions.map(\.date.dayStart))
+        uniformActiveDayStarts(
+            weighInDates: weighIns.map(\.date),
+            foodEntryDates: foodEntries.map(\.date),
+            sessionDates: sessions.map(\.date),
+            activityDates: activities.map(\.date)
+        )
     }
 
     private var streak: Int {
@@ -353,6 +363,17 @@ struct ProgressView: View {
                 .padding(.bottom, PlatonLayout.bottomClearance)
             }
             .background(PlatonField())
+            .onAppear {
+                // Collapsed-by-default on return (P-05): the three
+                // sections start collapsed whenever the tab is
+                // opened, and re-collapse when returning to it.
+                // Assistant-chosen scope, flagged: onAppear also
+                // fires when returning from a pushed page inside
+                // this tab, so a section collapses then too.
+                weightExpanded = false
+                nutritionExpanded = false
+                workoutsExpanded = false
+            }
             .navigationTitle("Progress")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: ProgressPage.self) { page in
@@ -499,22 +520,24 @@ struct ProgressView: View {
                     showStreakPopover = true
                 }
                 .popover(isPresented: $showStreakPopover) {
-                    // Wording matches the streak definition in
-                    // Streaks.currentStreak: the streak counts
-                    // through today when today is logged, and
-                    // through yesterday when today is not logged
-                    // yet — "ending today" alone was wrong on an
-                    // unlogged today. The definition itself is
-                    // unchanged (ActivityLog-only days still do
-                    // not count; flagged as a decision, not
-                    // implemented here).
-                    popoverText("Streak counts consecutive days with at least one logged weigh-in, meal, or workout. It counts through today when today is logged; when today is not logged yet, a streak through yesterday is still alive.")
+                    // Wording states the uniform active-day rule
+                    // (SM-5): weigh-in, meal, workout, OR any
+                    // activity counts. The definition itself is
+                    // `uniformActiveDayStarts` (ActivityLog days
+                    // count since Patch 31).
+                    popoverText(
+                        "Streak counts consecutive days with at least one logged weigh-in, meal, workout, or activity of any kind. It counts through today when today is logged; when today is not logged yet, a streak through yesterday is still alive.",
+                        onDone: { showStreakPopover = false }
+                    )
                 }
                 tile(title: "Avg Calories", value: averageCalories.map { "\($0.cleanNumber) cal" } ?? "—") {
                     showAvgCalPopover = true
                 }
                 .popover(isPresented: $showAvgCalPopover) {
-                    popoverText("Average calories per day across days with logged foods only. Days with no logged foods are not counted.")
+                    popoverText(
+                        "Average calories per day across days with logged foods only. Days with no logged foods are not counted.",
+                        onDone: { showAvgCalPopover = false }
+                    )
                 }
                 tile(title: "Est. TDEE", value: estimatedTDEE.map { "\($0.cleanNumber) cal" } ?? "—") {
                     showTDEEPopover = true
@@ -642,7 +665,7 @@ struct ProgressView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(consistencyText)
                         .font(.system(size: PlatonType.body))
-                    Text("Counts finished workouts logged in the last 28 days. No planned total is tracked, so this is completed sessions only — not a percentage of a plan.")
+                    Text("Counts active days in the last 28 days under the uniform active-day rule: a day with a weigh-in, logged food, finished workout, or activity of any kind. No planned total is tracked, so this is active days only — not a percentage of a plan.")
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(.secondary)
                 }
@@ -665,6 +688,14 @@ struct ProgressView: View {
                 }
                 Text("Personal records")
                     .font(.system(size: PlatonType.title3, weight: .semibold))
+                // PR semantics, stated explicitly (SM-3,
+                // assistant-chosen wording): Progress PRs are
+                // global bests; wrap-up PRs compare only the
+                // previous session of the same workout, so the
+                // two lists cannot be confused.
+                Text("Progress PRs are the best estimated 1RM for each exercise across ALL sessions, whatever workout they were in. Wrap-up PRs are different: they compare only the previous session of the SAME workout.")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
                 let prs = personalRecords
                 if prs.isEmpty {
                     Text("No personal records yet.")
@@ -675,12 +706,37 @@ struct ProgressView: View {
                             .font(.system(size: PlatonType.body))
                     }
                 }
+                Text("Volume trend")
+                    .font(.system(size: PlatonType.title3, weight: .semibold))
+                Text("Working volume counts completed working and drop sets only — warmup and deload sets are excluded. Each workout is compared only with its own previous session.")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
+                ForEach(volumeTrend, id: \.workoutName) { row in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.workoutName)
+                            .font(.system(size: PlatonType.body, weight: .medium))
+                        Text("Latest · \(row.latestDate, style: .date): \(row.latestVolume.cleanNumber) lb·reps")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                        if let previousDate = row.previousDate, let previousVolume = row.previousVolume {
+                            let change = row.latestVolume - previousVolume
+                            Text("Previous · \(previousDate, style: .date): \(previousVolume.cleanNumber) lb·reps · \(volumeChangeText(change))")
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("First logged session for this workout — no previous volume to compare.")
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
         }
     }
 
-    /// Consistency as a real rate over a stated window: finished
-    /// workouts in the last 28 days, as a per-week average. No
+    /// Consistency as a real rate over a stated window:
+    /// distinct ACTIVE days in the last 28 days, as a per-week
+    /// average, under the uniform active-day rule (SM-5). No
     /// planned-workout total exists in the data, so no
     /// planned-vs-done percentage is claimed.
     private var consistencyText: String {
@@ -692,9 +748,25 @@ struct ProgressView: View {
             // labelling a lifetime total as a 4-week rate.
             return "Consistency (last 4 weeks): not available."
         }
-        let recent = sessions.filter { $0.date.dayStart >= start && $0.date.dayStart <= end }.count
-        let perWeek = Double(recent) / 4
-        return "Consistency (last 4 weeks): \(recent) finished workouts · \(perWeek.cleanNumber) per week on average."
+        let active = uniformActiveDayStarts(
+            weighInDates: weighIns.map(\.date),
+            foodEntryDates: foodEntries.map(\.date),
+            sessionDates: sessions.map(\.date),
+            activityDates: activities.map(\.date)
+        ).filter { $0 >= start && $0 <= end }
+        let perWeek = Double(active.count) / 4
+        return "Consistency (last 4 weeks): \(active.count) active days · \(perWeek.cleanNumber) per week on average."
+    }
+
+    /// Per-workout working-volume trend (SM-3), rendered from
+    /// persisted sessions: latest vs previous session per
+    /// workout name, newest workout first. Volumes come from
+    /// `WorkoutSession.workingVolume` (see
+    /// `workoutVolumeTrend`); nothing new is persisted.
+    private var volumeTrend: [(workoutName: String, latestDate: Date, latestVolume: Double, previousDate: Date?, previousVolume: Double?)] {
+        workoutVolumeTrend(sessions: sessions.map {
+            (date: $0.date, workoutName: $0.workoutName, volume: $0.workingVolume)
+        })
     }
 
     private var personalRecords: [String] {
@@ -811,9 +883,14 @@ struct ProgressView: View {
                 Text("Set up your profile (sex, age, height, weight) to see an estimated TDEE.")
                     .font(.system(size: PlatonType.sub))
             }
+            // Done/close affordance (UM-23, assistant-chosen):
+            // every tile popover carries one.
+            Button("Done") { showTDEEPopover = false }
+                .platonSecondary()
         }
         .padding()
-        .frame(width: 300)
+        // Adaptive sizing (UM-23): max-width, not a fixed 300pt.
+        .frame(maxWidth: 340)
     }
 
     private func activityLevelLabel(_ level: ActivityLevel) -> String {
@@ -834,12 +911,87 @@ struct ProgressView: View {
         }
     }
 
-    private func popoverText(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: PlatonType.sub))
-            .padding()
-            .frame(width: 280)
+    /// Tile popover body (UM-23): adaptive max-width, not a
+    /// fixed 280pt, with a Done/close affordance. No custom
+    /// presentation adaptation is set, so on iPhone these
+    /// present as sheets (the system default for popovers),
+    /// dismissible via Done, drag, or tap-outside — verify on
+    /// device (D-40).
+    private func popoverText(_ text: String, onDone: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            Text(text)
+                .font(.system(size: PlatonType.sub))
+            Button("Done", action: onDone)
+                .platonSecondary()
+        }
+        .padding()
+        .frame(maxWidth: 340)
     }
+}
+
+/// Day-starts with any logged activity under the uniform
+/// active-day rule (SM-5, Patch 31, assistant-decided uniform
+/// rule, identical in all Patch 31 workers' briefs): a day
+/// counts as active if it has a WeighIn, a FoodEntry, a
+/// WorkoutSession, OR an ActivityLog of any kind. Drives the
+/// streak, the streak popover wording, and consistency
+/// counting in Progress. TDEE blending is unchanged (the
+/// delegated model, untouched).
+func uniformActiveDayStarts(
+    weighInDates: [Date],
+    foodEntryDates: [Date],
+    sessionDates: [Date],
+    activityDates: [Date]
+) -> Set<Date> {
+    Set(
+        weighInDates.map(\.dayStart)
+            + foodEntryDates.map(\.dayStart)
+            + sessionDates.map(\.dayStart)
+            + activityDates.map(\.dayStart)
+    )
+}
+
+/// Per-workout working-volume trend from persisted sessions
+/// (SM-3, Patch 31): for each workout name, the latest
+/// session's volume and the previous session's, newest
+/// workout first. Scoping matches `previousSets` in
+/// WorkoutView: same workout name only — a session never
+/// becomes the "previous" for a different workout. Callers
+/// pass volumes already computed by
+/// `WorkoutSession.workingVolume` (completed working + drop
+/// sets only; warmup/deload excluded); the filter is defined
+/// there and is NOT redefined here. Nothing is persisted by
+/// this function.
+func workoutVolumeTrend(
+    sessions: [(date: Date, workoutName: String, volume: Double)]
+) -> [(workoutName: String, latestDate: Date, latestVolume: Double, previousDate: Date?, previousVolume: Double?)] {
+    var grouped: [String: [(date: Date, volume: Double)]] = [:]
+    for session in sessions {
+        grouped[session.workoutName, default: []].append((date: session.date, volume: session.volume))
+    }
+    var result: [(workoutName: String, latestDate: Date, latestVolume: Double, previousDate: Date?, previousVolume: Double?)] = []
+    for (name, entries) in grouped {
+        let sorted = entries.sorted { $0.date < $1.date }
+        guard let latest = sorted.last else { continue }
+        let previous = sorted.dropLast().last
+        result.append((
+            workoutName: name,
+            latestDate: latest.date,
+            latestVolume: latest.volume,
+            previousDate: previous?.date,
+            previousVolume: previous?.volume
+        ))
+    }
+    return result.sorted { $0.latestDate > $1.latestDate }
+}
+
+/// Signed change wording for one volume comparison: "+123
+/// lb·reps vs previous", "-123 lb·reps vs previous", or "No
+/// change vs previous" at exactly zero.
+func volumeChangeText(_ change: Double) -> String {
+    if change == 0 { return "No change vs previous" }
+    let signed = change > 0 ? "+\(change.cleanNumber)" : change.cleanNumber
+    return "\(signed) lb·reps vs previous"
 }
 
 /// One row of the merged, chronological Progress Entries list.
@@ -901,7 +1053,12 @@ private struct GoalPickerPage: View {
     private var paceOverCap: Bool { (paceValue ?? 0) > 2.0 }
 
     var body: some View {
-                VStack(spacing: PlatonLayout.gap) {
+        // Pushed-page chrome: shared `platonPushedPage()` (UH-1/UM-31)
+        // (ScrollView + margin + 96pt clearance over the glass field).
+        // No Cancel toolbar item (UM-22): pushed page, back
+        // chevron is the exit; Save below is the draft-commit
+        // action and stays.
+            VStack(spacing: PlatonLayout.gap) {
                     ForEach([Goal.loseFat, Goal.maintain, Goal.leanBulk], id: \.self) { option in
                         Button(option.label) {
                             goal = option
@@ -925,7 +1082,7 @@ private struct GoalPickerPage: View {
                             Spacer()
                             TextField("0.5", text: $pace)
                                 .keyboardType(.decimalPad)
-                                .textFieldStyle(.roundedBorder)
+                                .platonField()
                                 .frame(width: 90)
                         }
                         if paceOverCap {
@@ -949,19 +1106,13 @@ private struct GoalPickerPage: View {
                     }
                     .platonPrimary()
                     .disabled(goal != .maintain && (paceValue ?? 0) <= 0)
-                    Spacer()
                 }
-                .padding(PlatonLayout.margin)
-                .onAppear {
+            .platonPushedPage()
+            .onAppear {
                     goal = profile.goal
                     // A stored pace of 0 means Maintain cleared it:
                     // start blank instead of resurrecting it.
                     pace = profile.paceLbsPerWeek == 0 ? "" : String(profile.paceLbsPerWeek)
-                }
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
-                    }
                 }
     }
 }
@@ -971,13 +1122,16 @@ private struct GoalPickerPage: View {
 /// @AppStorage-backed binding).
 private struct MicroSettingsPage: View {
     @Binding var selected: Set<String>
-    @Environment(\.dismiss) private var dismiss
     @State private var capMessageShown = false
 
     private let allMicros = ["Fiber", "Sodium", "Sugar", "Calcium", "Iron", "Potassium", "Vitamin C", "Vitamin D"]
 
     var body: some View {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+        // Pushed-page chrome: shared `platonPushedPage()` (UH-1/UM-31)
+        // (ScrollView + margin + 96pt clearance over the glass field).
+        // No Done toolbar item (UM-22): pushed page whose
+        // toggles save on change; back chevron is the exit.
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     Text("Pick up to 4")
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(.secondary)
@@ -1011,14 +1165,8 @@ private struct MicroSettingsPage: View {
                             }
                         ))
                     }
-                    Spacer()
                 }
-                .padding(PlatonLayout.margin)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
-                    }
-                }
+            .platonPushedPage()
     }
 }
 
@@ -1133,7 +1281,13 @@ private struct CheckInPage: View {
     }
 
     var body: some View {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+        // Pushed-page chrome (UH-1/UM-31): ScrollView + glass
+        // field background + margin + 96pt bottom clearance, so
+        // tall content (evidence text) scrolls at large Dynamic
+        // Type. No Cancel toolbar item (UM-22): pushed page,
+        // back chevron is the exit; Save check-in below is the
+        // action (draft-commit, kept).
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     if hasGapWeek {
                         Text("No weigh-ins last week — rate cannot be computed.")
                             .font(.system(size: PlatonType.title3, weight: .semibold))
@@ -1163,10 +1317,19 @@ private struct CheckInPage: View {
                         Text("Two weeks of weigh-ins are needed for a check-in verdict.")
                             .font(.system(size: PlatonType.body))
                     }
+                    // No-verdict check-ins CAN be recorded (UM-20):
+                    // when no verdict is computable the guard text
+                    // above is the evidence, and saving stores
+                    // the existing "No verdict yet" fallback
+                    // instead of dead-ending "enter late".
+                    if verdictText == nil {
+                        Text("No verdict can be computed from the evidence above. Saving records this check-in as “No verdict yet” — advisory only, nothing changes automatically.")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                    }
                     TextField("Suggested calorie change (optional)", text: $suggestedChangeText)
                         .keyboardType(.numbersAndPunctuation)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: PlatonType.body))
+                        .platonField()
                     if !isSuggestionValid {
                         Text("Enter a whole number (for example 150 or -150), or leave it blank. Decimals and units are not accepted.")
                             .font(.system(size: PlatonType.sub))
@@ -1189,14 +1352,12 @@ private struct CheckInPage: View {
                         dismiss()
                     }
                     .platonPrimary()
-                    .disabled(verdictText == nil || !isSuggestionValid)
-                    Spacer()
+                    // Save stays enabled with no verdict (UM-20):
+                    // only an invalid suggestion or a missing
+                    // profile disables it. The stored verdict is
+                    // "No verdict yet" when none is computable.
+                    .disabled(!isSuggestionValid || profile == nil)
                 }
-                .padding(PlatonLayout.margin)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
-                    }
-                }
+            .platonPushedPage()
     }
 }

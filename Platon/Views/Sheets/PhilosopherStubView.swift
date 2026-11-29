@@ -7,7 +7,6 @@ import SwiftUI
 /// Pushed page (PATCH24-MENU): no own NavigationStack — the caller
 /// presents this inside its flow's single NavigationStack.
 struct PhilosopherStubView: View {
-    @Environment(\.dismiss) private var dismiss
     @State private var question = ""
     @State private var answer: String?
 
@@ -53,20 +52,18 @@ struct PhilosopherStubView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(Self.topicChips, id: \.label) { chip in
-                    Button(chip.label) { question = chip.question }
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(PlatonColor.accent.opacity(0.18))
-                        .foregroundStyle(PlatonColor.accent)
-                        .clipShape(Capsule())
+                    // Patch 31 (UM-32): the shared chip, not a
+                    // hand-rolled capsule.
+                    Button { question = chip.question } label: {
+                        PlatonChip(text: chip.label)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
 
         TextField("Ask a question", text: $question, axis: .vertical)
-            .textFieldStyle(.roundedBorder)
-            .font(.system(size: PlatonType.body))
+            .platonField()
 
         Button("Ask") { answerQuestion() }
             .platonPrimary()
@@ -84,16 +81,15 @@ struct PhilosopherStubView: View {
         }
             }
             .padding(PlatonLayout.margin)
+            // Patch 31 (UH-9): the bottom clearance was missing —
+            // the last row sat under the floating tab bar.
+            .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .navigationTitle("Ask the philosopher")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
-            }
-        }
+        // Patch 31 (UH-1): the field background; the Done toolbar
+        // item is removed (UM-22) — this is a pushed page, so the
+        // back chevron is the exit.
+        .background(PlatonField())
+        .platonPageTitle("Ask the philosopher")
     }
 
     private func answerQuestion() {

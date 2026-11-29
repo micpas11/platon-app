@@ -21,6 +21,13 @@ struct OptimizationRow: Identifiable {
     /// Info rows (still building data) show no Confirm/Keep buttons.
     var showsDecisionButtons: Bool = true
 
+    /// Stable decision identity (Patch 31, UM-30): exercise +
+    /// suggestion + change — never the fresh UUID, so a re-render
+    /// cannot resurrect Confirm/Keep buttons after a decision.
+    var decisionKey: String {
+        "\(exerciseId)|\(suggestion)|\(String(describing: change))"
+    }
+
     init(exerciseId: String, exerciseName: String, suggestion: String, change: OptimizationChange? = nil, showsDecisionButtons: Bool = true) {
         self.exerciseId = exerciseId
         self.exerciseName = exerciseName
@@ -48,8 +55,7 @@ struct QuickOptimizationsView: View {
     var hasSavedProgram: Bool = true
     var onDecision: (OptimizationRow, Bool) -> Void
 
-    @Environment(\.dismiss) private var dismiss
-    @State private var decided: Set<UUID> = []
+    @State private var decided: Set<String> = []
 
     var body: some View {
         ScrollView {
@@ -77,26 +83,28 @@ struct QuickOptimizationsView: View {
                                 .font(.system(size: PlatonType.title3, weight: .semibold))
                             Text(row.suggestion)
                                 .font(.system(size: PlatonType.body))
-                            if decided.contains(row.id) {
+                            if decided.contains(row.decisionKey) {
                                 Text("Decision recorded.")
                                     .font(.system(size: PlatonType.sub))
                                     .foregroundStyle(.secondary)
                             } else if row.showsDecisionButtons {
                                 HStack(spacing: PlatonLayout.gap) {
                                     // PATCH24-MENU: one button hierarchy — the
-                                    // shared primary/secondary styles (same
-                                    // rendering as the direct ButtonStyle
-                                    // calls before; one call pattern only).
+                                    // shared compact styles (Patch 31, UM-32:
+                                    // the compact style is adopted here, in
+                                    // place of the full-width styles, so the
+                                    // paired in-row buttons size to their
+                                    // labels instead of fighting for width).
                                     Button("Confirm") {
                                         onDecision(row, true)
-                                        decided.insert(row.id)
+                                        decided.insert(row.decisionKey)
                                     }
-                                    .platonPrimary()
+                                    .platonCompactPrimary()
                                     Button("Keep as is") {
                                         onDecision(row, false)
-                                        decided.insert(row.id)
+                                        decided.insert(row.decisionKey)
                                     }
-                                    .platonSecondary()
+                                    .platonCompactSecondary()
                                 }
                             }
                         }
@@ -108,15 +116,12 @@ struct QuickOptimizationsView: View {
         .padding(PlatonLayout.margin)
         .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .navigationTitle("Quick optimizations")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
-            }
-        }
+        // Patch 31 (UH-1): the field background (the ScrollView
+        // already carried margin + clearance); the Done toolbar
+        // item is removed (UM-22) — this is a pushed page, so the
+        // back chevron is the exit.
+        .background(PlatonField())
+        .platonPageTitle("Quick optimizations")
     }
 }
 

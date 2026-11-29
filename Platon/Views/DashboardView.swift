@@ -50,21 +50,32 @@ struct DashboardView: View {
         return "Good \(period)"
     }
 
+    /// Uniform active-day rule (Patch 31, SM-5, assistant-decided
+    /// and identical in every worker's brief): a day counts as
+    /// active if it has a WeighIn, a FoodEntry, a WorkoutSession,
+    /// OR an ActivityLog of any kind. The predicate lives here, at
+    /// the day-set construction — Streaks.swift only counts
+    /// consecutive days in a set it is given, so it is untouched.
+    /// The TDEE blend is unchanged: cardioCaloriesByDay below
+    /// still counts cardio kinds only, per the delegated model.
     private var streak: Int {
-        let loggedDays = Set(weighIns.map(\.date.dayStart) + foodEntries.map(\.date.dayStart) + sessions.map(\.date.dayStart))
+        let loggedDays = Set(weighIns.map(\.date.dayStart) + foodEntries.map(\.date.dayStart) + sessions.map(\.date.dayStart) + activities.map(\.date.dayStart))
         return currentStreak(loggedDays: loggedDays, today: Date())
     }
 
-    private var weighedInToday: Bool {
+    private var weighedInSelectedDay: Bool {
         weighIns.contains { $0.date.isSameDay(as: selectedDay) }
     }
 
+    /// Any ActivityLog satisfies the Workout checklist item — a
+    /// .bike Peloton ride included (SM-5 uniform rule). The
+    /// subline wording is unchanged ("Completed").
     private var workoutDoneSelectedDay: Bool {
         sessions.contains { $0.date.isSameDay(as: selectedDay) }
-            || activities.contains { $0.date.isSameDay(as: selectedDay) && ($0.kind == .fullWorkout || $0.kind == .accessory) }
+            || activities.contains { $0.date.isSameDay(as: selectedDay) }
     }
 
-    private var todaysCalories: Double {
+    private var selectedDayCalories: Double {
         foodEntries.filter { $0.date.isSameDay(as: selectedDay) }.reduce(0) { $0 + $1.calories }
     }
 
@@ -97,11 +108,17 @@ struct DashboardView: View {
         return byDay
     }
 
+    /// Check-in rows follow the selected day like everything
+    /// else in the checklist card (Patch 31, UN-1i,
+    /// assistant-chosen, flagged): due/missed are evaluated for
+    /// the selected day's week, not for today. The onAppear reset
+    /// (UM-1) makes the selected day today on every tab return,
+    /// so the default view is unchanged.
     private var checkInDue: Bool {
         guard let profile else { return false }
-        let weekday = Calendar.current.component(.weekday, from: Date())
+        let weekday = Calendar.current.component(.weekday, from: selectedDay)
         guard weekday == profile.checkInWeekday else { return false }
-        let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
+        let weekStart = Calendar.current.startOfWeek(for: selectedDay, weekStart: profile.weekStart)
         return !checkIns.contains { $0.weekStartDate.isSameDay(as: weekStart) }
     }
 
@@ -113,12 +130,12 @@ struct DashboardView: View {
     /// `checkInDue` (today is the check-in weekday).
     private var checkInMissed: Bool {
         guard let profile, !checkInDue else { return false }
-        let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
+        let weekStart = Calendar.current.startOfWeek(for: selectedDay, weekStart: profile.weekStart)
         guard !checkIns.contains(where: { $0.weekStartDate.isSameDay(as: weekStart) }) else { return false }
         let firstWeekday = profile.weekStart == .sunday ? 1 : 2
         let offset = (profile.checkInWeekday - firstWeekday + 7) % 7
         guard let checkInDate = Calendar.current.date(byAdding: .day, value: offset, to: weekStart) else { return false }
-        return checkInDate.dayStart < Date().dayStart
+        return checkInDate.dayStart < selectedDay.dayStart
     }
 
     private var enteredWeightLbs: Double? {
@@ -198,13 +215,13 @@ struct DashboardView: View {
                     if days == 0 {
                         Text("Today")
                             .font(.system(size: PlatonType.hero, weight: .bold))
-                        Text("Dexa is today")
+                        Text("DEXA is today")
                             .font(.system(size: PlatonType.sub))
                             .foregroundStyle(.secondary)
                     } else {
                         Text("\(days)")
                             .font(.system(size: PlatonType.hero, weight: .bold))
-                        Text(days == 1 ? "day to next Dexa" : "days to next Dexa")
+                        Text(days == 1 ? "day to next DEXA" : "days to next DEXA")
                             .font(.system(size: PlatonType.sub))
                             .foregroundStyle(.secondary)
                     }
@@ -212,202 +229,240 @@ struct DashboardView: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(days == 0 ? "Dexa is today — open Settings" : "\(days) days to next Dexa — open Settings")
+        .accessibilityLabel(days == 0 ? "DEXA is today — open Settings" : "\(days) days to next DEXA — open Settings")
     }
 
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    HStack {
-                        Text(greeting)
-                            .font(.system(size: PlatonType.title, weight: .bold))
-                        Spacer()
-                        // Pushed (one pattern): PhilosopherStubView is a
-                        // pushed page (Worker E converted it in Patch 24).
-                        NavigationLink(destination: PhilosopherStubView()) {
-                            // The philosopher's FACE, cropped to the face
-                            // like the test build (zoomed, focus near
-                            // the top of the portrait) — not a scroll.
-                            Group {
-                                if let uiImage = UIImage(named: "philosopher") ?? UIImage(named: "PlatonAvatar") {
-                                    Image(uiImage: uiImage)
-                                        .resizable()
-                                        .scaledToFill()
-                                        .frame(width: 40, height: 40)
-                                        .scaleEffect(2.2, anchor: UnitPoint(x: 0.5, y: 0.25))
-                                        .clipShape(Circle())
-                                } else {
-                                    Image(systemName: "scroll.fill")
-                                        .font(.system(size: 20))
-                                        .foregroundStyle(PlatonColor.accent)
-                                }
-                            }
+    // Patch 31 (SH-4): body sections extracted into @ViewBuilder
+    // helpers exactly as the Patch 27 DEXA extraction was done —
+    // wording, gating, and tap targets identical. The DEXA helpers
+    // above stay intact and are referenced from streakAndDexaRow.
+    @ViewBuilder
+    private var headerRow: some View {
+        HStack {
+            Text(greeting)
+                .font(.system(size: PlatonType.title, weight: .bold))
+            Spacer()
+            // Pushed (one pattern): PhilosopherStubView is a
+            // pushed page (Worker E converted it in Patch 24).
+            NavigationLink(destination: PhilosopherStubView()) {
+                // The philosopher's FACE, cropped to the face
+                // like the test build (zoomed, focus near
+                // the top of the portrait) — not a scroll.
+                Group {
+                    if let uiImage = UIImage(named: "philosopher") ?? UIImage(named: "PlatonAvatar") {
+                        Image(uiImage: uiImage)
+                            .resizable()
+                            .scaledToFill()
                             .frame(width: 40, height: 40)
-                        }
-                        .accessibilityLabel("Ask the philosopher")
-                        NavigationLink(destination: SettingsView()) {
-                            Image(systemName: "gearshape.fill")
-                                .font(.system(size: 20))
-                        }
-                        .accessibilityLabel("Settings")
-                    }
-
-                    // Streak + DEXA countdown, side by side.
-                    HStack(spacing: PlatonLayout.gap) {
-                        PlatonCard {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(streak)")
-                                    .font(.system(size: PlatonType.hero, weight: .bold))
-                                Text("day streak")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        dexaCountdownTile
-                    }
-
-                    // Cycle phase pill: gated, see CyclePhasePill.
-                    if let profile, let cycleState {
-                        NavigationLink(destination: CycleTrackingView()) {
-                            CyclePhasePill(profile: profile, cycleState: cycleState)
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    // First-log entry point: cycle tracking is on
-                    // and sex is Female, but no CycleState exists
-                    // yet (or it holds no starts). Without this,
-                    // there is no way to reach the Cycle page
-                    // from the Dashboard: the only CycleState
-                    // insert in the app is inside CycleLogSheet,
-                    // reached only from that page. The push
-                    // already exists here
-                    // (pushed CycleTrackingView), so no seam is
-                    // needed. In discreet mode the entry shows no
-                    // phase detail — only the neutral "Cycle"
-                    // label — matching discreet semantics (phase
-                    // details hidden, tracking itself not hidden).
-                    if let profile, profile.sex == .female, profile.cycleTrackingEnabled,
-                       cycleState?.periodStarts.isEmpty ?? true {
-                        NavigationLink(destination: CycleTrackingView()) {
-                            PlatonCard {
-                                HStack {
-                                    Image(systemName: "calendar.badge.clock")
-                                        .foregroundStyle(PlatonColor.accent)
-                                        .font(.system(size: 20))
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("Cycle")
-                                            .font(.system(size: PlatonType.body, weight: .semibold))
-                                        Text(profile.cycleDiscreetMode ? "Open cycle tracking" : "No period logged yet — log your first period")
-                                            .font(.system(size: PlatonType.sub))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: PlatonType.sub))
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Cycle — log a period start")
-                    }
-
-                    // Week view: 7 day circles, no text under them.
-                    PlatonCard {
-                        VStack(spacing: 8) {
-                            HStack(spacing: 6) {
-                                ForEach(weekDays, id: \.self) { day in
-                                    DayCircle(
-                                        day: day,
-                                        isSelected: day.isSameDay(as: selectedDay),
-                                        isToday: day.isSameDay(as: Date())
-                                    )
-                                    .onTapGesture { selectedDay = day }
-                                }
-                            }
-                            if !selectedDay.isSameDay(as: Date()) {
-                                Button("Back to today") { selectedDay = Date() }
-                                    .font(.system(size: PlatonType.sub))
-                            }
-                        }
-                    }
-
-                    // Checklist: exactly Weight, Workout, Nutrition
-                    // (+ Weekly check-in when due). No Cardio row.
-                    // The check-in row is intended design (Patch 20
-                    // verification: Settings has a Check-in row and
-                    // Progress has the check-in sheet; the row
-                    // appears only on the check-in weekday when no
-                    // check-in is recorded that week), not a
-                    // checklist-rule violation.
-                    PlatonCard {
-                        VStack(spacing: PlatonLayout.gap) {
-                            ChecklistRow(
-                                title: "Weight",
-                                subline: weighedInToday
-                                    ? "Logged for \(selectedDay.formatted(date: .abbreviated, time: .omitted))"
-                                    : "Not logged yet",
-                                isDone: weighedInToday
-                            ) {
-                                // A future week-view day can never
-                                // receive a future-dated weigh-in:
-                                // snap the selection back to today
-                                // before opening the alert (the
-                                // insert below also clamps to today
-                                // as defence in depth). Assistant-
-                                // chosen: snap, not block — the
-                                // alert always logs for today.
-                                if selectedDay.dayStart > Date().dayStart {
-                                    selectedDay = Date()
-                                }
-                                showWeighIn = true
-                            }
-                            Divider()
-                            ChecklistRow(
-                                title: "Workout",
-                                subline: workoutDoneSelectedDay
-                                    ? "Completed"
-                                    : "See the Workout tab",
-                                isDone: workoutDoneSelectedDay
-                            ) { tabSelection.wrappedValue = 3 }
-                            Divider()
-                            ChecklistRow(
-                                title: "Nutrition",
-                                subline: calorieTarget.map {
-                                    "\(todaysCalories.cleanNumber) / \($0.cleanNumber) cal"
-                                } ?? "\(todaysCalories.cleanNumber) cal logged",
-                                isDone: calorieTarget.map { todaysCalories >= $0 } ?? false
-                            ) { tabSelection.wrappedValue = 1 }
-                            if checkInDue {
-                                Divider()
-                                ChecklistRow(
-                                    title: "Weekly check-in",
-                                    subline: "Due today",
-                                    isDone: false
-                                ) { tabSelection.wrappedValue = 4 }
-                            } else if checkInMissed {
-                                Divider()
-                                ChecklistRow(
-                                    title: "Weekly check-in",
-                                    subline: "Missed this week — enter it late",
-                                    isDone: false
-                                ) { tabSelection.wrappedValue = 4 }
-                            }
-                        }
-                    }
-
-                    if weighIns.isEmpty && foodEntries.isEmpty && sessions.isEmpty && activities.isEmpty && hydrationEntries.isEmpty {
-                        PlatonEmptyState(message: "No activity logged yet. Start with a weigh-in, a meal, or a workout.", systemImage: "sparkles")
+                            .scaleEffect(2.2, anchor: UnitPoint(x: 0.5, y: 0.25))
+                            .clipShape(Circle())
+                    } else {
+                        Image(systemName: "scroll.fill")
+                            .font(.system(size: PlatonType.title2))
+                            .foregroundStyle(PlatonColor.accent)
                     }
                 }
-                .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.bottomClearance)
+                .frame(width: 40, height: 40)
             }
-            .background(PlatonField())
-            .navigationTitle("Dashboard")
-            .navigationBarTitleDisplayMode(.inline)
+            .accessibilityLabel("Ask the philosopher")
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            NavigationLink(destination: SettingsView()) {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: PlatonType.title2))
+            }
+            .accessibilityLabel("Settings")
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+    }
+
+    @ViewBuilder
+    private var streakAndDexaRow: some View {
+        // Streak + DEXA countdown, side by side.
+        HStack(spacing: PlatonLayout.gap) {
+            PlatonCard {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(streak)")
+                        .font(.system(size: PlatonType.hero, weight: .bold))
+                    Text("day streak")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            dexaCountdownTile
+        }
+    }
+
+    @ViewBuilder
+    private var cycleSection: some View {
+        // Pill and first-log entry are mutually exclusive (UM-3):
+        // a CycleState with logged starts shows the pill branch
+        // only; an empty or absent state shows the entry branch
+        // only. The pill gates itself internally — CyclePhasePill
+        // (CycleViews.swift) renders only for Female + tracking
+        // enabled + discreet off + a logged start — so this call
+        // site adds no second gate (UM-2); the non-empty check
+        // here only enforces exclusivity with the entry branch.
+        if let profile, let cycleState, !cycleState.periodStarts.isEmpty {
+            NavigationLink(destination: CycleTrackingView()) {
+                CyclePhasePill(profile: profile, cycleState: cycleState)
+            }
+            .buttonStyle(.plain)
+        } else if let profile, profile.sex == .female, profile.cycleTrackingEnabled,
+                  cycleState?.periodStarts.isEmpty ?? true {
+            // First-log entry point: cycle tracking is on
+            // and sex is Female, but no CycleState exists
+            // yet (or it holds no starts). Without this,
+            // there is no way to reach the Cycle page
+            // from the Dashboard: the only CycleState
+            // insert in the app is inside CycleLogSheet,
+            // reached only from that page. The push
+            // already exists here
+            // (pushed CycleTrackingView), so no seam is
+            // needed. In discreet mode the entry shows no
+            // phase detail — only the neutral "Cycle"
+            // label — matching discreet semantics (phase
+            // details hidden, tracking itself not hidden).
+            NavigationLink(destination: CycleTrackingView()) {
+                PlatonCard {
+                    HStack {
+                        Image(systemName: "calendar.badge.clock")
+                            .foregroundStyle(PlatonColor.accent)
+                            .font(.system(size: PlatonType.title2))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Cycle")
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                            Text(profile.cycleDiscreetMode ? "Open cycle tracking" : "No period logged yet — log your first period")
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cycle — log a period start")
+        }
+    }
+
+    @ViewBuilder
+    private var weekViewCard: some View {
+        // Week view: 7 day circles, no text under them.
+        PlatonCard {
+            VStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    ForEach(weekDays, id: \.self) { day in
+                        DayCircle(
+                            day: day,
+                            isSelected: day.isSameDay(as: selectedDay),
+                            isToday: day.isSameDay(as: Date())
+                        )
+                        .onTapGesture { selectedDay = day }
+                    }
+                }
+                if !selectedDay.isSameDay(as: Date()) {
+                    Button("Back to today") { selectedDay = Date() }
+                        .font(.system(size: PlatonType.sub))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var checklistCard: some View {
+        // Checklist: exactly Weight, Workout, Nutrition
+        // (+ Weekly check-in when due). No Cardio row.
+        // The check-in row is intended design (Patch 20
+        // verification: Settings has a Check-in row and
+        // Progress has the check-in sheet; the row
+        // appears only on the check-in weekday when no
+        // check-in is recorded that week), not a
+        // checklist-rule violation.
+        PlatonCard {
+            VStack(spacing: PlatonLayout.gap) {
+                ChecklistRow(
+                    title: "Weight",
+                    subline: weighedInSelectedDay
+                        ? "Logged for \(selectedDay.formatted(date: .abbreviated, time: .omitted))"
+                        : "Not logged yet",
+                    isDone: weighedInSelectedDay
+                ) {
+                    // A future week-view day can never
+                    // receive a future-dated weigh-in:
+                    // snap the selection back to today
+                    // before opening the alert (the
+                    // insert below also clamps to today
+                    // as defence in depth). Assistant-
+                    // chosen: snap, not block — the
+                    // alert always logs for today.
+                    if selectedDay.dayStart > Date().dayStart {
+                        selectedDay = Date()
+                    }
+                    showWeighIn = true
+                }
+                Divider()
+                ChecklistRow(
+                    title: "Workout",
+                    subline: workoutDoneSelectedDay
+                        ? "Completed"
+                        : "See the Workout tab",
+                    isDone: workoutDoneSelectedDay
+                ) { tabSelection.wrappedValue = 3 }
+                Divider()
+                ChecklistRow(
+                    title: "Nutrition",
+                    subline: calorieTarget.map {
+                        "\(selectedDayCalories.cleanNumber) / \($0.cleanNumber) cal"
+                    } ?? "\(selectedDayCalories.cleanNumber) cal logged",
+                    isDone: calorieTarget.map { selectedDayCalories >= $0 } ?? false
+                ) { tabSelection.wrappedValue = 1 }
+                if checkInDue {
+                    Divider()
+                    ChecklistRow(
+                        title: "Weekly check-in",
+                        subline: selectedDay.isSameDay(as: Date()) ? "Due today" : "Due \(selectedDay.formatted(date: .abbreviated, time: .omitted))",
+                        isDone: false
+                    ) { tabSelection.wrappedValue = 4 }
+                } else if checkInMissed {
+                    Divider()
+                    ChecklistRow(
+                        title: "Weekly check-in",
+                        subline: "Missed this week — enter it late",
+                        isDone: false
+                    ) { tabSelection.wrappedValue = 4 }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var dashboardContent: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            headerRow
+            streakAndDexaRow
+            cycleSection
+            weekViewCard
+            checklistCard
+            if weighIns.isEmpty && foodEntries.isEmpty && sessions.isEmpty && activities.isEmpty && hydrationEntries.isEmpty {
+                PlatonEmptyState(message: "No activity logged yet. Start with a weigh-in, a meal, or a workout.", systemImage: "sparkles")
+            }
+        }
+    }
+
+    /// Sheet/alert/onAppear/onChange wiring for the Dashboard
+    /// root (SH-4): the same modifiers the body used to carry,
+    /// applied to the ScrollView content so the body stays a
+    /// short expression. Includes the UM-1 reset: selectedDay
+    /// returns to today on every onAppear (every tab return),
+    /// matching the Progress/Workout/Hydration resets.
+    private func dashboardOverlays<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content()
             .sheet(isPresented: $showProfileSetup) {
                 if let profile { ProfileSetupView(profile: profile, isFirstRun: true) }
             }
@@ -440,6 +495,10 @@ struct DashboardView: View {
                 Button("Cancel", role: .cancel) { weighInText = "" }
             }
             .onAppear {
+                // UM-1: reset the week-view selection to today on
+                // every return to the Dashboard tab, so a stale
+                // selected day never survives a tab switch.
+                selectedDay = Date()
                 // First run with no profile data: offer setup once.
                 if !setupOffered,
                    let profile, profile.sex == nil, profile.firstName.isEmpty {
@@ -453,6 +512,26 @@ struct DashboardView: View {
             .onChange(of: firstRunNeedsProgram) { _, _ in updateFirstRunWizard() }
             .onChange(of: showProfileSetup) { _, _ in updateFirstRunWizard() }
             .onChange(of: programs.count) { _, _ in updateFirstRunWizard() }
+    }
+
+    var body: some View {
+        NavigationStack {
+            dashboardOverlays {
+                ScrollView {
+                    dashboardContent
+                        .padding(PlatonLayout.margin)
+                        .padding(.bottom, PlatonLayout.bottomClearance)
+                }
+                .background(PlatonField())
+                // Tab-root toolbar (UM-5): no opaque toolbar
+                // background — the other four tab roots use the
+                // same translucent bar; the opaque sheetBg
+                // toolbar belongs to pushed pages via
+                // platonPageTitle. Do not apply the pushed-page
+                // helper here.
+                .navigationTitle("Dashboard")
+                .navigationBarTitleDisplayMode(.inline)
+            }
         }
     }
 }
@@ -466,21 +545,39 @@ private struct DayCircle: View {
         VStack {
             Text(day, format: .dateTime.weekday(.abbreviated))
                 .font(.system(size: PlatonType.caption))
-                .foregroundStyle(.secondary)
-            ZStack {
-                Circle()
-                    .fill(isSelected ? PlatonColor.accent : Color.primary.opacity(0.08))
-                    .frame(width: 38, height: 38)
-                Text(day, format: .dateTime.day())
-                    .font(.system(size: PlatonType.body, weight: isToday ? .bold : .regular))
-                    // Ink on the blue (accent) selected circle uses
-                    // the button-ink token (white in Light, dark
-                    // ink in Dark), not a hard-coded literal.
-                    // Contrast is device-only to confirm, and the
-                    // test-build selected-day styling is a parity
-                    // check.
-                    .foregroundStyle(isSelected ? PlatonColor.buttonInk : .primary)
+                // Selected-day weekday label adopts selected
+                // styling (UN-1h): accent when selected, not
+                // .secondary for every day.
+                .foregroundStyle(isSelected ? PlatonColor.accent : .secondary)
+            // UH-3: the circle is sized from the column width
+            // available (flexible frame, max 38pt) instead of a
+            // fixed 38pt, so 7 circles + spacing fit at 360pt
+            // and at larger Dynamic Type. At 375pt the column
+            // is ~38.1pt wide, so the 38pt appearance is kept.
+            // Arithmetic: margins 20x2 + card padding 16x2 +
+            // spacing 6x6 = 108pt of chrome; at 375pt the 7
+            // columns share 267pt (38.1pt each, capped at 38);
+            // at 360pt they share 252pt (36pt each, circles
+            // shrink to 36pt instead of overflowing by 14pt).
+            GeometryReader { geometry in
+                let diameter = min(38, geometry.size.width)
+                ZStack {
+                    Circle()
+                        .fill(isSelected ? PlatonColor.accent : Color.primary.opacity(0.08))
+                        .frame(width: diameter, height: diameter)
+                    Text(day, format: .dateTime.day())
+                        .font(.system(size: PlatonType.body, weight: isToday ? .bold : .regular))
+                        // Ink on the blue (accent) selected circle uses
+                        // the button-ink token (white in Light, dark
+                        // ink in Dark), not a hard-coded literal.
+                        // Contrast is device-only to confirm, and the
+                        // test-build selected-day styling is a parity
+                        // check.
+                        .foregroundStyle(isSelected ? PlatonColor.buttonInk : .primary)
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height)
             }
+            .frame(height: 38)
         }
         .frame(maxWidth: .infinity)
     }
@@ -497,7 +594,7 @@ private struct ChecklistRow: View {
             HStack {
                 Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(isDone ? PlatonColor.accent : .secondary)
-                    .font(.system(size: 20))
+                    .font(.system(size: PlatonType.title2))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.system(size: PlatonType.body, weight: .semibold))
                     Text(subline).font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)

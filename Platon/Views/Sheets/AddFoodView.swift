@@ -178,7 +178,7 @@ struct AddFoodView: View {
                     TextField("Amount", text: $amountText)
                         .keyboardType(.decimalPad)
                         .focused($amountFocused)
-                        .textFieldStyle(.roundedBorder)
+                        .platonField()
                     Picker("Unit", selection: $selectedUnit) {
                         ForEach(units, id: \.self) { unit in
                             Text(unit).tag(unit)
@@ -212,14 +212,18 @@ struct AddFoodView: View {
             .padding(PlatonLayout.margin)
         }
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("Add food")
+        // PATCH28: the pushed edit flow names this screen
+        // "Edit food" (the same title NutritionView uses for
+        // the edit entry point); a fresh add stays "Add food".
+        .navigationTitle(existingEntry == nil ? "Add food" : "Edit food")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
-            }
+            // No Cancel toolbar item (UM-22): this page is
+            // always pushed (inside the search sheet's stack or
+            // the Nutrition stack), so the back chevron is the
+            // exit; the Add/Save button below is the action.
             // The amount field uses the decimal pad, which
             // has no return key: without this the keyboard
             // can only be dismissed by scrolling or tapping
@@ -256,7 +260,7 @@ struct AddFoodView: View {
     }
 
     private var foodKey: String {
-        food.barcode ?? "\(food.source):\(food.name)"
+        addFoodFavoriteKey(barcode: food.barcode, source: food.source, name: food.name)
     }
 
     /// The favorites key for this sheet: the stored key when editing
@@ -367,6 +371,18 @@ struct AddFoodView: View {
 }
 
 // MARK: - Pure helpers (unit-tested in NutritionHydrationTests.swift)
+
+/// The favorites key for a food (UN-2i): a non-empty barcode
+/// when present, else "source:name" — exactly
+/// `FoodItem.foodKey`. An EMPTY barcode counts as absent, the
+/// edge the previous `??` formula missed (an empty string is
+/// non-nil, so it became the key and never matched the stored
+/// favorite). Whitespace-only barcodes are not trimmed here,
+/// matching `FoodItem.foodKey` verbatim.
+func addFoodFavoriteKey(barcode: String?, source: String, name: String) -> String {
+    if let barcode, !barcode.isEmpty { return barcode }
+    return "\(source):\(name)"
+}
 
 /// Grams in one unit of a mass unit, or nil for any other unit.
 /// The single source for mass-unit weights: Add Food scaling,

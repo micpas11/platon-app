@@ -55,6 +55,17 @@ struct PlatonApp: App {
     /// running on the in-memory fallback for this launch.
     private var isInMemoryOnly: Bool { modelStore.isInMemoryOnly }
 
+    /// Test-only: the `-platon-force-appearance-dark` launch argument
+    /// forces dark appearance for the CI screenshot job. Inert for
+    /// real users — with no such argument this is identical to the
+    /// stored appearance mapping. Used only by the CI screenshot job.
+    private var effectiveColorScheme: ColorScheme? {
+        if CommandLine.arguments.contains("-platon-force-appearance-dark") {
+            return .dark
+        }
+        return PlatonAppearance(rawValue: appearanceRaw)?.colorScheme
+    }
+
     var body: some Scene {
         WindowGroup {
             VStack(spacing: 0) {
@@ -75,9 +86,7 @@ struct PlatonApp: App {
 
                 ZStack {
                     MainTabView()
-                        .preferredColorScheme(
-                            PlatonAppearance(rawValue: appearanceRaw)?.colorScheme
-                        )
+                        .preferredColorScheme(effectiveColorScheme)
 
                     if showingLaunch {
                         LaunchScreenView()
@@ -89,6 +98,11 @@ struct PlatonApp: App {
                                     showingLaunch = false
                                 }
                             }
+                            // Patch 31 (UN-1d): tap-to-skip carries
+                            // an accessibility label and button role
+                            // (the 64pt "P" literal is left as-is).
+                            .accessibilityLabel("Skip launch screen")
+                            .accessibilityAddTraits(.isButton)
                     }
                 }
             }

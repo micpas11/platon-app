@@ -1,0 +1,142 @@
+# Simulator screenshot checks — NON-BLOCKING BY DESIGN.
+#
+# A SEPARATE workflow from ios-build.yml: it has no `needs:` on the
+# IPA job, and the IPA job does not depend on it, so it can never
+# fail the build or gate anything. The whole job carries
+# `continue-on-error: true`, and the test step itself is also
+# non-blocking, so a red test run still proceeds to the screenshot
+# export and upload steps below instead of hiding the screenshots.
+#
+# No signing is needed: the tests run on a simulator only, so the
+# step passes CODE_SIGNING_ALLOWED=NO and this file contains no
+# signing, no IPA Package step, and no PlistBuddy injections.
+#
+# Test execution stays non-blocking until one fully green run has
+# been observed AND the user has explicitly approved making it a
+# gate. Do not remove `continue-on-error` before both conditions
+# hold. Simulator availability and scheme inclusion of the UI test
+# target are unproven from this tree (no generated project is
+# checked in, no CI log is checked in), so the diagnostics step
+# resolves the destination at runtime and the test step skips
+# cleanly (exit 0) when no simulator resolves.
+
+name: Simulator screenshot checks
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  screenshot-checks:
+    name: Simulator screenshot checks
+    runs-on: macos-26
+    # Job-level: this workflow can NEVER fail the build or gate
+    # anything. See the header comment.
+    continue-on-error: true
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Pin Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "latest-stable"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        # `bash` (not ./generate.sh) so the step works even if the file
+        # lost its executable bit through a zip/web upload.
+        run: bash ./generate.sh
+
+      # Runtime-resolved simulator destination, reusing the Patch 22
+      # diagnostics pattern from ios-build.yml: print every available
+      # simulator and the scheme's destinations, then resolve the
+      # first available iPhone simulator name into
+      # PLATON_SIM_DEVICE_NAME. No device or OS name is hard-coded
+      # anywhere in this workflow. If none resolves, log a clear
+      # warning and exit 0 — never hard-fail.
+      - name: List simulator destinations (diagnostics)
+        run: |
+          set +e
+          echo "--- simctl devices available ---"
+          xcrun simctl list devices available || true
+          echo "--- xcodebuild destinations ---"
+          xcodebuild -showdestinations -project Platon.xcodeproj -scheme Platon || true
+          DEVICE_NAME="$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -n 1 | sed -E 's/^ +//; s/ \([0-9A-Fa-f-]+\) .*$//')"
+          echo "PLATON_SIM_DEVICE_NAME=${DEVICE_NAME}" >> "$GITHUB_ENV"
+          if [ -z "${DEVICE_NAME}" ]; then
+            echo "WARNING: no available iPhone simulator device name was resolved; the screenshot test step will skip (exit 0) and no screenshots will be recovered on this run."
+          else
+            echo "Resolved simulator device name: '${DEVICE_NAME}'"
+          fi
+          exit 0
+
+      # Screenshot tests ONLY (-only-testing:PlatonUITests), on the
+      # runtime-resolved simulator. Non-blocking: the script records
+      # the xcodebuild exit code, logs it, and always exits 0, and
+      # the step also carries continue-on-error, so a red test run
+      # still proceeds to the export/upload steps below.
+      - name: Run screenshot tests on simulator (non-blocking)
+        continue-on-error: true
+        run: |
+          if [ -z "${PLATON_SIM_DEVICE_NAME:-}" ]; then
+            echo "WARNING: no available simulator device name was resolved by the diagnostics step; skipping screenshot tests (non-blocking)."
+            exit 0
+          fi
+          echo "Running screenshot tests on simulator device: ${PLATON_SIM_DEVICE_NAME}"
+          xcodebuild test \
+            -project Platon.xcodeproj \
+            -scheme Platon \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,name=${PLATON_SIM_DEVICE_NAME}" \
+            -derivedDataPath build/DerivedData \
+            -resultBundlePath build/screenshots.xcresult \
+            -only-testing:PlatonUITests \
+            CODE_SIGNING_ALLOWED=NO
+          TEST_EXIT=$?
+          echo "Screenshot test run exit code: ${TEST_EXIT} (non-blocking; continuing to screenshot export regardless)"
+          exit 0
+
+      # Extract the .keepAlways screenshot attachments from the result
+      # bundle into screenshots/. Attempt 1 uses xcresulttool's
+      # attachment export (only retained/.keepAlways attachments are
+      # present in the bundle to export). Attempt 2 is the documented
+      # fallback: PNGs left under DerivedData/Logs/Test. Every
+      # attempt is guarded with `|| true` and logged, and this step
+      # exits 0 even if zero screenshots were recovered — in that
+      # case it logs "NO SCREENSHOTS RECOVERED" loudly.
+      - name: Export screenshots from result bundle
+        if: always()
+        run: |
+          mkdir -p screenshots
+          echo "--- Attempt 1: xcresulttool export attachments ---"
+          if [ -d "build/screenshots.xcresult" ]; then
+            xcrun xcresulttool export attachments --path build/screenshots.xcresult --output-path screenshots/xcresult-attachments || true
+            find screenshots/xcresult-attachments -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \) -exec cp {} screenshots/ \; || true
+            rm -rf screenshots/xcresult-attachments || true
+          else
+            echo "No result bundle at build/screenshots.xcresult; skipping xcresulttool export."
+          fi
+          echo "--- Attempt 2 (fallback): find PNGs under DerivedData/Logs/Test ---"
+          find build/DerivedData/Logs/Test -type f -iname '*.png' -exec cp {} screenshots/ \; || true
+          echo "--- screenshots/ contents ---"
+          find screenshots -type f || true
+          SCREENSHOT_COUNT="$(find screenshots -type f | wc -l | tr -d ' ')"
+          if [ "${SCREENSHOT_COUNT}" = "0" ]; then
+            echo "NO SCREENSHOTS RECOVERED: no screenshot files were found by either export attempt on this run."
+          else
+            echo "Recovered ${SCREENSHOT_COUNT} file(s) into screenshots/."
+          fi
+          exit 0
+
+      - name: Upload simulator screenshots
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: platon-simulator-screenshots
+          path: screenshots/
+          if-no-files-found: warn
+          retention-days: 30

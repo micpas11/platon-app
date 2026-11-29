@@ -11,14 +11,19 @@ import UIKit
 /// (Mesocycle, DEXA, cycle tracking) hide their detail controls
 /// until turned on. Alerts/confirmation dialogs stay dialogs.
 ///
+/// The root list reserves `PlatonLayout.bottomClearance` below the
+/// last row (Patch 28): the Dashboard tab bar is a floating overlay,
+/// and without that clearance the rows below Apple Health — Export,
+/// and the whole Legal section — scroll under it, as the Nov 29
+/// screenshot showed. Every other tab root already reserved the
+/// same clearance; Settings was the one that did not.
+///
 /// Detail pages are registered with `.navigationDestination` here.
 /// Export and Legal are pushed pages (Worker E converted them in
 /// Patch 24, so they carry no own NavigationStack). Profile is
-/// the one exception: ProfileSetupView (Worker A) still
-/// hard-codes its own PlatonSheet + NavigationStack chrome, so
-/// pushing it nests a NavigationStack inside this stack until
-/// that file exposes navigation-agnostic content. That residue
-/// is flagged in the Patch 24 report; the nested SHEETS are gone.
+/// pushed with `isPushed: true`, so ProfileSetupView renders its
+/// step content directly in this stack instead of nesting its own
+/// PlatonSheet + NavigationStack (fixed in Patch 28).
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -62,7 +67,20 @@ struct SettingsView: View {
                             : "Off — advanced training blocks",
                         toggle: Binding(
                             get: { profile.mesocycleEnabled },
-                            set: { profile.mesocycleEnabled = $0; try? modelContext.save() }
+                            set: {
+                                profile.mesocycleEnabled = $0
+                                // Patch 31 (SM-1, assistant-decided):
+                                // enabling from the row with no start
+                                // date stored sets the start to today
+                                // (start-of-day), so the Workout tab
+                                // no longer reads "On" with no cycle
+                                // started. The detail Done remains
+                                // the full editor for the date.
+                                if $0, profile.mesocycleStartDate == nil {
+                                    profile.mesocycleStartDate = Date().dayStart
+                                }
+                                try? modelContext.save()
+                            }
                         )
                     ) { path.append(.mesocycle) }
 
@@ -115,6 +133,22 @@ struct SettingsView: View {
                         )
                     ) { path.append(.health) }
 
+                    // Peloton sync is never automatic: turning the
+                    // toggle off stops syncing, and turning it on
+                    // starts nothing — sync runs only from the
+                    // Peloton detail page's Connect / Sync now
+                    // actions (see PelotonDetailView). The detail
+                    // page is reachable only via this row.
+                    settingsRow(
+                        icon: "bicycle",
+                        title: "Peloton",
+                        subtitle: pelotonSubtitle(profile),
+                        toggle: Binding(
+                            get: { profile.pelotonEnabled },
+                            set: { profile.pelotonEnabled = $0; try? modelContext.save() }
+                        )
+                    ) { path.append(.peloton) }
+
                     // Cycle tracking: only visible when sex == female.
                     if profile.sex == .female {
                         settingsRow(
@@ -160,13 +194,16 @@ struct SettingsView: View {
                     .padding(.top, 8)
             }
             .padding(PlatonLayout.margin)
+            // Bottom clearance for the floating tab bar (see the
+            // file header): without it the last rows — Export and
+            // Legal — scroll under the tab bar and cannot be fully
+            // seen. Same token every other tab root uses.
+            .padding(.bottom, PlatonLayout.bottomClearance)
         }
+        // Patch 31 (UH-1): the pushed Settings root renders on the
+        // glass field, like every other tab root / pushed page.
+        .background(PlatonField())
         .platonPageTitle("Settings")
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
-            }
-        }
         .navigationDestination(for: SettingsDetail.self) { detail in
             if let profile {
                 detailDestination(detail, profile: profile)
@@ -215,10 +252,11 @@ struct SettingsView: View {
     private func detailDestination(_ detail: SettingsDetail, profile: Profile) -> some View {
         switch detail {
         case .profile:
-            // Owned by Worker A (ProfileSetupView): pushed as-is.
-            // Its own NavigationStack nests inside this stack —
-            // flagged, not fixable from this file.
-            ProfileSetupView(profile: profile)
+            // Pushed with isPushed: true, so ProfileSetupView
+            // renders its step content directly in this stack
+            // (no nested NavigationStack, no nested sheet). Its
+            // per-step inline titles + opaque toolbar are its own.
+            ProfileSetupView(profile: profile, isPushed: true)
         case .export:
             // Owned by Worker E (ExportView): a pushed page, no
             // own NavigationStack (converted in Patch 24).
@@ -231,16 +269,18 @@ struct SettingsView: View {
             CycleTrackingView()
                 .platonPageTitle("Cycle")
         case .mesocycle:
-            ScrollView {
-                MesocycleDetailView(profile: profile, onDone: { popDetail() })
-                    .padding(PlatonLayout.margin)
-            }
-            .platonPageTitle("Mesocycle")
+            // MesocycleDetailView owns its own ScrollView + margin
+            // + clearance + field background (Patch 31, UM-17), so
+            // this branch pushes it bare — the same view the
+            // Workout tab pushes. Its Done commits the draft.
+            MesocycleDetailView(profile: profile, onDone: { popDetail() }, onBack: { popDetail() })
         case .nutrition:
             ScrollView {
                 detailContent(detail, profile: profile)
                     .padding(PlatonLayout.margin)
+                    .padding(.bottom, PlatonLayout.bottomClearance)
             }
+            .background(PlatonField())
             .platonPageTitle(detail.title)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -263,11 +303,25 @@ struct SettingsView: View {
                 Text("Your nutrition override edits have not been saved.")
             }
             .onDisappear { nutritionOverrideDirty = false }
-        default:
+        case .peloton:
+            ScrollView {
+                PelotonDetailView(profile: profile)
+                    .padding(PlatonLayout.margin)
+                    .padding(.bottom, PlatonLayout.bottomClearance)
+            }
+            .background(PlatonField())
+            .platonPageTitle(detail.title)
+        case .appearance, .dexa, .checkin, .preferences, .health, .cycle:
+            // Patch 31 (SM-12): every SettingsDetail case is
+            // enumerated explicitly — no `default:` arm. These six
+            // save-on-change pages share the generic pushed chrome:
+            // ScrollView + margin + clearance + field background.
             ScrollView {
                 detailContent(detail, profile: profile)
                     .padding(PlatonLayout.margin)
+                    .padding(.bottom, PlatonLayout.bottomClearance)
             }
+            .background(PlatonField())
             .platonPageTitle(detail.title)
         }
     }
@@ -285,8 +339,9 @@ struct SettingsView: View {
         case .appearance:
             PlatonCard {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    Text("Appearance")
-                        .font(.system(size: PlatonType.body))
+                    // Patch 31 (UN-3c): no duplicate in-card
+                    // "Appearance" heading — the page title already
+                    // says it.
                     Picker("Appearance", selection: Binding(
                         get: { appearance },
                         set: { appearanceRaw = $0.rawValue }
@@ -302,11 +357,6 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-        case .mesocycle:
-            // Unreachable: .mesocycle has its own destination
-            // branch (the shared MesocycleDetailView). Kept so
-            // this switch stays exhaustive over SettingsDetail.
-            MesocycleDetailView(profile: profile, onDone: { popDetail() })
         case .dexa:
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 PlatonCard {
@@ -333,55 +383,75 @@ struct SettingsView: View {
                     }
                 }
                 if !profile.dexaEnabled {
-                    Text("Turn the countdown on to set your next Dexa date. It will appear beside your streak on the Dashboard.")
+                    Text("Turn the countdown on to set your next DEXA date. It will appear beside your streak on the Dashboard.")
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(.secondary)
                 }
             }
         case .checkin:
             PlatonCard {
-                pickerRow(label: "Check-in day", selection: Binding(
-                    get: { profile.checkInWeekday },
-                    set: { profile.checkInWeekday = $0; try? modelContext.save() }
-                )) {
-                    ForEach(1...7, id: \.self) { weekday in
-                        Text(weekdayName(weekday)).tag(weekday)
+                PlatonLabeledRow(label: "Check-in day") {
+                    Picker("Check-in day", selection: Binding(
+                        get: { profile.checkInWeekday },
+                        set: { profile.checkInWeekday = $0; try? modelContext.save() }
+                    )) {
+                        ForEach(1...7, id: \.self) { weekday in
+                            Text(weekdayName(weekday)).tag(weekday)
+                        }
                     }
+                    .labelsHidden()
+                    .tint(PlatonColor.accent)
                 }
             }
         case .preferences:
             PlatonCard {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    pickerRow(label: "Weight", selection: Binding(
-                        get: { profile.unitsWeight },
-                        set: { profile.unitsWeight = $0; try? modelContext.save() }
-                    )) {
-                        Text("Pounds (lb)").tag(UnitPreference.pounds)
-                        Text("Kilograms (kg)").tag(UnitPreference.kilograms)
+                    PlatonLabeledRow(label: "Weight") {
+                        Picker("Weight", selection: Binding(
+                            get: { profile.unitsWeight },
+                            set: { profile.unitsWeight = $0; try? modelContext.save() }
+                        )) {
+                            Text("Pounds (lb)").tag(UnitPreference.pounds)
+                            Text("Kilograms (kg)").tag(UnitPreference.kilograms)
+                        }
+                        .labelsHidden()
+                        .tint(PlatonColor.accent)
                     }
                     Divider()
-                    pickerRow(label: "Length", selection: Binding(
-                        get: { profile.unitsLength },
-                        set: { profile.unitsLength = $0; try? modelContext.save() }
-                    )) {
-                        Text("Inches").tag(UnitPreference.inches)
-                        Text("Centimeters").tag(UnitPreference.centimeters)
+                    PlatonLabeledRow(label: "Length") {
+                        Picker("Length", selection: Binding(
+                            get: { profile.unitsLength },
+                            set: { profile.unitsLength = $0; try? modelContext.save() }
+                        )) {
+                            Text("Inches").tag(UnitPreference.inches)
+                            Text("Centimeters").tag(UnitPreference.centimeters)
+                        }
+                        .labelsHidden()
+                        .tint(PlatonColor.accent)
                     }
                     Divider()
-                    pickerRow(label: "Distance", selection: Binding(
-                        get: { profile.unitsDistance },
-                        set: { profile.unitsDistance = $0; try? modelContext.save() }
-                    )) {
-                        Text("Miles").tag(UnitPreference.miles)
-                        Text("Kilometers").tag(UnitPreference.kilometers)
+                    PlatonLabeledRow(label: "Distance") {
+                        Picker("Distance", selection: Binding(
+                            get: { profile.unitsDistance },
+                            set: { profile.unitsDistance = $0; try? modelContext.save() }
+                        )) {
+                            Text("Miles").tag(UnitPreference.miles)
+                            Text("Kilometers").tag(UnitPreference.kilometers)
+                        }
+                        .labelsHidden()
+                        .tint(PlatonColor.accent)
                     }
                     Divider()
-                    pickerRow(label: "Week starts on", selection: Binding(
-                        get: { profile.weekStart },
-                        set: { profile.weekStart = $0; try? modelContext.save() }
-                    )) {
-                        Text("Sunday").tag(WeekStart.sunday)
-                        Text("Monday").tag(WeekStart.monday)
+                    PlatonLabeledRow(label: "Week starts on") {
+                        Picker("Week starts on", selection: Binding(
+                            get: { profile.weekStart },
+                            set: { profile.weekStart = $0; try? modelContext.save() }
+                        )) {
+                            Text("Sunday").tag(WeekStart.sunday)
+                            Text("Monday").tag(WeekStart.monday)
+                        }
+                        .labelsHidden()
+                        .tint(PlatonColor.accent)
                     }
                 }
             }
@@ -410,11 +480,16 @@ struct SettingsView: View {
                 if showHealthNote {
                     switch healthStatus {
                     case .notConnected:
+                        // Patch 31 (UN-3c): bare status Texts are
+                        // now styled like the surrounding body text.
                         Text("Not connected.")
+                            .font(.system(size: PlatonType.body))
                     case .unavailable(let reason):
                         Text(reason)
+                            .font(.system(size: PlatonType.body))
                     case .connected:
                         Text("Connected.")
+                            .font(.system(size: PlatonType.body))
                     }
                 }
             }
@@ -468,27 +543,11 @@ struct SettingsView: View {
             // each control change immediately, so back is safe
             // there with no warning.
             NutritionTargetsDetailView(profile: profile, dirty: $nutritionOverrideDirty)
-        case .profile, .export, .legal, .cycleLog:
-            // Handled by their own detailDestination branches.
+        case .profile, .export, .legal, .cycleLog, .peloton, .mesocycle:
+            // Handled by their own detailDestination branches
+            // (.mesocycle renders the shared detail view there;
+            // this arm only keeps this switch exhaustive).
             EmptyView()
-        }
-    }
-
-    /// One labeled row: the name on the left, the picker's current
-    /// value on the right. A bare picker with no label reads as
-    /// floating blue text; a row never does.
-    private func pickerRow<Selection: Hashable, Content: View>(
-        label: String,
-        selection: Binding<Selection>,
-        @ViewBuilder options: () -> Content
-    ) -> some View {
-        HStack {
-            Text(label)
-                .font(.system(size: PlatonType.body))
-            Spacer()
-            Picker(label, selection: selection, content: options)
-                .labelsHidden()
-                .tint(PlatonColor.accent)
         }
     }
 
@@ -559,6 +618,22 @@ struct SettingsView: View {
         }
     }
 
+    /// Peloton row subtitle: the toggle state first, then the
+    /// stored account email when one is set (sign-in stores it,
+    /// sign-out clears it, so a stored email means connected in
+    /// practice). A stored email with expired tokens would still
+    /// read as connected until the next sign-in attempt: the
+    /// detail page's status card is the honest connection state.
+    private func pelotonSubtitle(_ profile: Profile) -> String {
+        guard profile.pelotonEnabled else {
+            return "Off — Peloton sync is off"
+        }
+        if let email = profile.pelotonAccountEmail, !email.isEmpty {
+            return "On · \(email)"
+        }
+        return "On — not connected yet"
+    }
+
     private func dexaDateText(_ profile: Profile) -> String {
         guard let date = profile.dexaDate else { return "No date set" }
         return date.formatted(date: .abbreviated, time: .omitted)
@@ -585,7 +660,7 @@ struct SettingsView: View {
 }
 
 private enum SettingsDetail: Identifiable, Hashable {
-    case profile, appearance, mesocycle, dexa, checkin, preferences, health, cycle, nutrition, export, cycleLog
+    case profile, appearance, mesocycle, dexa, checkin, preferences, health, peloton, cycle, nutrition, export, cycleLog
     case legal(LegalView.Document)
 
     var id: Self { self }
@@ -599,6 +674,7 @@ private enum SettingsDetail: Identifiable, Hashable {
         case .checkin: return "Check-in"
         case .preferences: return "Preferences"
         case .health: return "Apple Health"
+        case .peloton: return "Peloton"
         case .cycle: return "Cycle tracking"
         case .nutrition: return "Nutrition targets"
         case .export: return "Export your data"
@@ -625,9 +701,13 @@ private enum SettingsDetail: Identifiable, Hashable {
 ///   opens). Nothing is written while editing: the profile is
 ///   touched only by `commit()`.
 /// - Done commits the draft and exits (via `onDone`, or the
-///   environment dismiss when no callback is given). Back /
-///   swipe-back discards the draft with no write. There is no
-///   Cancel button on a pushed page: the back chevron is Cancel.
+///   environment dismiss when no callback is given). Back with
+///   unsaved draft changes shows a discard confirmation (Patch 31,
+///   UM-18); Back with no changes, and the edge swipe-back gesture,
+///   discard the draft with no write. There is no Cancel button on
+///   a pushed page: the back chevron is Cancel.
+/// - The ScrollView + margin + clearance + field background live
+///   inside this view (Patch 31, UM-17): callers push it bare.
 /// - The toggle gates the Cycle and Deload sections: they show
 ///   only while the draft is on, with the explainer text when
 ///   off. The Templates section and the toggle always show.
@@ -650,6 +730,12 @@ struct MesocycleDetailView: View {
     /// environment dismiss is used (pops a push / dismisses a
     /// sheet). Callers that own a navigation path pass a pop.
     var onDone: (() -> Void)? = nil
+    /// Called when Back is tapped with no unsaved draft (or after
+    /// discarding). When nil, the environment dismiss is used.
+    /// Callers that own a navigation path pass the same pop they
+    /// pass for `onDone`. Patch 31 (UM-18): Back needs its own
+    /// exit path so the discard guard can run before leaving.
+    var onBack: (() -> Void)? = nil
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -661,25 +747,79 @@ struct MesocycleDetailView: View {
     @State private var deloadRepsPct: Double
     @State private var deloadSetsPct: Double
     @State private var selectedTemplate: MesocycleTemplate?
+    @State private var showDiscardAlert = false
+    @State private var didSyncLiveEnabled = false
 
-    init(profile: Profile, onDone: (() -> Void)? = nil) {
+    /// Draft snapshot taken at init, for the discard guard: the
+    /// draft is dirty when any draft value differs from what the
+    /// page opened with.
+    private let initialEnabled: Bool
+    private let initialHardWeeks: Int
+    private let initialStartDate: Date
+    private let initialDeloadWeightPct: Double
+    private let initialDeloadRepsPct: Double
+    private let initialDeloadSetsPct: Double
+
+    init(profile: Profile, onDone: (() -> Void)? = nil, onBack: (() -> Void)? = nil) {
         self.profile = profile
         self.onDone = onDone
+        self.onBack = onBack
+        let initialStart = profile.mesocycleStartDate ?? Date()
+        initialEnabled = profile.mesocycleEnabled
+        initialHardWeeks = profile.mesocycleHardWeeks
+        initialStartDate = initialStart
+        initialDeloadWeightPct = profile.mesocycleDeloadWeightPct
+        initialDeloadRepsPct = profile.mesocycleDeloadRepsPct
+        initialDeloadSetsPct = profile.mesocycleDeloadSetsPct
         _enabled = State(initialValue: profile.mesocycleEnabled)
         _hardWeeks = State(initialValue: profile.mesocycleHardWeeks)
-        _startDate = State(initialValue: profile.mesocycleStartDate ?? Date())
+        _startDate = State(initialValue: initialStart)
         _deloadWeightPct = State(initialValue: profile.mesocycleDeloadWeightPct)
         _deloadRepsPct = State(initialValue: profile.mesocycleDeloadRepsPct)
         _deloadSetsPct = State(initialValue: profile.mesocycleDeloadSetsPct)
     }
 
+    /// True when the draft differs from the values the page opened
+    /// with (the discard guard's trigger).
+    private var isDirty: Bool {
+        enabled != initialEnabled
+            || hardWeeks != initialHardWeeks
+            || startDate != initialStartDate
+            || deloadWeightPct != initialDeloadWeightPct
+            || deloadRepsPct != initialDeloadRepsPct
+            || deloadSetsPct != initialDeloadSetsPct
+    }
+
+    private func backTapped() {
+        if isDirty {
+            showDiscardAlert = true
+        } else {
+            exitWithoutSaving()
+        }
+    }
+
+    private func exitWithoutSaving() {
+        if let onBack {
+            onBack()
+        } else {
+            dismiss()
+        }
+    }
+
     var body: some View {
+        ScrollView {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             Text("Templates")
                 .font(.system(size: PlatonType.title3, weight: .semibold))
             PlatonCard {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    HStack(spacing: PlatonLayout.gap) {
+                    // Patch 31 (UM-17): chip rows wrap via an
+                    // adaptive grid instead of one crowded HStack,
+                    // so large Dynamic Type cannot crowd them.
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 104), spacing: PlatonLayout.gap)],
+                        spacing: PlatonLayout.gap
+                    ) {
                         ForEach(MesocycleTemplate.allCases, id: \.self) { template in
                             Button(template.label) {
                                 let preset = mesocyclePreset(for: template)
@@ -689,7 +829,7 @@ struct MesocycleDetailView: View {
                                 deloadSetsPct = preset.deloadSetsPct
                                 selectedTemplate = template
                             }
-                            .buttonStyle(PlatonButtonStyle(isPrimary: selectedTemplate == template))
+                            .buttonStyle(PlatonCompactButtonStyle(isPrimary: selectedTemplate == template))
                         }
                     }
                     Text("Templates set the cycle and deload values below.")
@@ -733,10 +873,15 @@ struct MesocycleDetailView: View {
                         Divider()
                         Text("Deload reps: \(Int(deloadRepsPct * 100))%")
                             .font(.system(size: PlatonType.body))
-                        HStack(spacing: PlatonLayout.gap) {
+                        // Patch 31 (UM-17): wraps like the template
+                        // chips above — no single crowded row.
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 80), spacing: PlatonLayout.gap)],
+                            spacing: PlatonLayout.gap
+                        ) {
                             ForEach(mesocycleDeloadRepChipOptions, id: \.self) { option in
                                 Button("\(Int(option * 100))%") { deloadRepsPct = option }
-                                    .buttonStyle(PlatonButtonStyle(isPrimary: deloadRepsPct == option))
+                                    .buttonStyle(PlatonCompactButtonStyle(isPrimary: deloadRepsPct == option))
                             }
                         }
                         Divider()
@@ -750,7 +895,25 @@ struct MesocycleDetailView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .padding(PlatonLayout.margin)
+        .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        // Patch 31 (UM-17): the ScrollView + margin + clearance +
+        // field background live INSIDE this shared view (single
+        // owner), so the Settings push and the Workout-tab push
+        // carry identical chrome. Callers push this view bare.
+        .background(PlatonField())
+        .navigationBarBackButtonHidden(true)
         .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                Button(action: backTapped) {
+                    HStack(spacing: 2) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: PlatonType.title3, weight: .semibold))
+                        Text("Back")
+                    }
+                }
+            }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done") {
                     commit()
@@ -762,6 +925,35 @@ struct MesocycleDetailView: View {
                 }
             }
         }
+        // Patch 31 (UM-18, assistant-chosen): Back with unsaved
+        // draft changes asks before discarding. Done stays: it
+        // commits the draft, so it is not sheet chrome. The edge
+        // swipe-back gesture cannot be intercepted in SwiftUI and
+        // still discards without asking — device-only to confirm
+        // (D-06); the Back button is the guarded path.
+        .alert("Discard unsaved changes?", isPresented: $showDiscardAlert) {
+            Button("Discard changes", role: .destructive) {
+                exitWithoutSaving()
+            }
+            Button("Keep editing", role: .cancel) {}
+        } message: {
+            Text("Your mesocycle edits have not been saved.")
+        }
+        .onAppear {
+            // Patch 31 (SM-1): the detail reads the LIVE enabled
+            // value at presentation, not a stale snapshot — the
+            // row toggle may have changed it since this view was
+            // last created. Draft edits after this sync are the
+            // user's; only the first appear re-syncs.
+            if !didSyncLiveEnabled {
+                enabled = profile.mesocycleEnabled
+                didSyncLiveEnabled = true
+            }
+        }
+        // Owned by this shared view, not by each call site: the
+        // Settings push and the Workout-tab push then carry the
+        // same inline title + opaque toolbar (one pattern, P-03).
+        .platonPageTitle("Mesocycle")
     }
 
     private func commit() {
@@ -815,6 +1007,11 @@ struct NutritionTargetsDetailView: View {
     @State private var isHolding = false
     @State private var savedMessage: String?
     @State private var loaded = false
+    @State private var showSaveConfirmation = false
+
+    /// Patch 31 (SN-5c): the saved message has ONE source — the two
+    /// `save()` success sites below both use it.
+    private static let savedMessageText = "Saved — your override is now used on the Nutrition tab."
 
     private var hasOverride: Bool {
         profile.customCalorieCenter != nil
@@ -992,20 +1189,35 @@ struct NutritionTargetsDetailView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Button(action: {}) {
+            Button(action: {
+                // Patch 31 (UM-19, assistant-chosen): the tap
+                // alternative to hold-to-save. A single tap does
+                // NOT save directly — it shows a confirmation, so
+                // an accidental tap still cannot change targets.
+                // Press-and-hold still saves directly, as before.
+                if canSave {
+                    showSaveConfirmation = true
+                }
+            }) {
                 Text(isHolding ? "Keep holding…" : "Save Changes (Hold)")
                     .frame(maxWidth: .infinity)
             }
             .platonPrimary()
-            .accessibilityLabel("Save changes, press and hold")
-            .accessibilityHint("Press and hold for 0.8 seconds to save your nutrition override. A single tap does nothing, so an accidental tap cannot change your targets.")
+            .accessibilityLabel("Save changes")
+            .accessibilityHint("Press and hold for 0.8 seconds to save directly, or tap once and confirm in the dialog that follows.")
             .disabled(!canSave)
             .onLongPressGesture(minimumDuration: 0.8, pressing: { pressing in
                 isHolding = pressing
             }) {
                 save()
             }
-            Text("Press and hold to save, so an accidental tap cannot change your targets.")
+            .alert("Save this override?", isPresented: $showSaveConfirmation) {
+                Button("Save") { save() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Your nutrition targets on the Nutrition tab will use these values.")
+            }
+            Text("Press and hold to save directly, or tap and confirm, so an accidental tap cannot change your targets.")
                 .font(.system(size: PlatonType.sub))
                 .foregroundStyle(.secondary)
 
@@ -1043,7 +1255,9 @@ struct NutritionTargetsDetailView: View {
             HStack {
                 TextField(placeholder, text: text)
                     .keyboardType(.decimalPad)
-                    .font(.system(size: PlatonType.body))
+                    // Patch 31 (UM-19/UM-32): the shared field style,
+                    // matching the other fields in the app.
+                    .platonField()
                 Text(unit)
                     .font(.system(size: PlatonType.sub))
                     .foregroundStyle(.secondary)
@@ -1072,7 +1286,7 @@ struct NutritionTargetsDetailView: View {
             proteinText = protein.cleanNumber
             carbsText = carbs.cleanNumber
             fatText = fat.cleanNumber
-            savedMessage = "Saved — your override is now used on the Nutrition tab."
+            savedMessage = Self.savedMessageText
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             return
         }
@@ -1094,7 +1308,7 @@ struct NutritionTargetsDetailView: View {
         proteinText = (profile.customProteinTop ?? 0).cleanNumber
         carbsText = (profile.customCarbsTop ?? 0).cleanNumber
         fatText = (profile.customFatTop ?? 0).cleanNumber
-        savedMessage = "Saved — your override is now used on the Nutrition tab."
+        savedMessage = Self.savedMessageText
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 

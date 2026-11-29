@@ -7,13 +7,20 @@ import UIKit
 /// single NavigationStack: steps advance in place (step state) with a
 /// toolbar back chevron, and nothing inside setup presents a nested
 /// sheet, full-screen cover, or popover.
+/// Two presentations share one step-content view (`setupContent`):
+/// the first-run SHEET from DashboardView (own PlatonSheet +
+/// NavigationStack chrome), and the PUSHED Settings detail
+/// (`isPushed: true`), which renders the same content directly in
+/// the host stack with no nested stack — a nested NavigationStack
+/// would hide the host back chevron and double the nav bar.
 /// Step 1: sex (Female/Male only, required), age, height, current weight.
 /// Step 2: goal + pace + activity level (the TDEE picker).
 /// Step 3: macro recommendation — confirm it, or pick your own.
 /// First run has NO skip: there is no "Set up later" / Cancel button
 /// and swipe-to-dismiss is disabled until the macros step is
 /// confirmed. This supersedes the earlier "Set up later leaves the
-/// app fully usable" rule. Settings-initiated editing keeps Cancel.
+/// app fully usable" rule. Settings-initiated editing keeps Cancel
+/// (sheet mode) or the host back chevron (pushed mode).
 /// First-run setup never prefills from a stored profile: drafts start
 /// blank and the onAppear prefill runs in edit mode only. The step-3
 /// recommendation is computed from the entered drafts only, picker-only
@@ -26,6 +33,17 @@ struct ProfileSetupView: View {
     /// True when opened as first-run setup: no dismiss until the
     /// macros step is confirmed, and no prefill from a stored profile.
     var isFirstRun: Bool = false
+    /// True when pushed inside a host NavigationStack (the Settings
+    /// detail path): render `setupContent` directly, with no
+    /// PlatonSheet / NavigationStack of its own. False (default)
+    /// keeps the sheet chrome for the first-run sheet presentation
+    /// from DashboardView. Never true together with `isFirstRun`:
+    /// the pushed path is always edit mode.
+    var isPushed: Bool = false
+    /// Edit-mode prefill runs once, on first appear: a second
+    /// onAppear (e.g. returning to a pushed page) must not reload
+    /// stored values over in-progress drafts.
+    @State private var didLoadFromProfile = false
 
     /// First-run handoff flag (contract with the program wizard):
     /// set to true when first-run setup is confirmed on the macros
@@ -60,107 +78,133 @@ struct ProfileSetupView: View {
     @State private var customProteinText: String = ""
     @State private var customCarbsText: String = ""
     @State private var customFatText: String = ""
-    @State private var customSeeded = false
+    /// Patch 31 (SM-2): the fingerprint of the draft inputs the
+    /// custom fields were last seeded from, and whether the user
+    /// has hand-edited a custom field since (focus into a field
+    /// marks it — seeding never focuses a field, so seeding
+    /// itself cannot set the flag). Re-seeding happens on step-3
+    /// entry only when the fingerprint changed and the user has
+    /// not hand-edited.
+    @State private var seededFingerprint: String?
+    @State private var customEditedAfterSeed = false
+    /// Patch 31 (UM-18/UH-5): step-3 discard guard state.
+    @State private var showStepThreeDiscardAlert = false
 
     private var useMetricLength: Bool { profile.unitsLength == .centimeters }
 
     var body: some View {
-        PlatonSheet {
-            NavigationStack {
-                // ScrollView (not a plain VStack): when the keyboard
-                // opens, the form scrolls instead of sliding up under the
-                // large title and hiding Continue behind the keyboard.
-                ScrollView {
-                    VStack(spacing: PlatonLayout.gap) {
-                        if step == 1 {
-                            stepOne
-                        } else if step == 2 {
-                            stepTwo
-                        } else {
-                            stepThree
-                        }
+        Group {
+            if isPushed {
+                setupContent
+            } else {
+                PlatonSheet {
+                    NavigationStack {
+                        setupContent
                     }
-                    .padding(PlatonLayout.margin)
-                }
-                .scrollDismissesKeyboard(.interactively)
-                .navigationTitle(step == 1 ? (isFirstRun ? "Set up your profile" : "Your profile") : step == 2 ? "Your goal" : "Your macros")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbar {
-                    // Back chevron on steps 2–3 (the web back arrow);
-                    // Cancel only on step 1 in edit mode. First run
-                    // has no leading dismiss control at any step.
-                    if step > 1 {
-                        ToolbarItem(placement: .navigationBarLeading) {
-                            Button {
-                                step -= 1
-                            } label: {
-                                HStack(spacing: 2) {
-                                    Image(systemName: "chevron.left")
-                                    Text("Back")
-                                }
-                            }
-                        }
-                    } else if !isFirstRun {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel") { dismiss() }
-                        }
-                    }
-                    ToolbarItemGroup(placement: .keyboard) {
-                        Spacer()
-                        Button("Done") { dismissKeyboard() }
-                    }
+                    // First run cannot be swipe-dismissed; edit mode can.
+                    .interactiveDismissDisabled(isFirstRun)
                 }
             }
-            // First run cannot be swipe-dismissed; edit mode can.
-            .interactiveDismissDisabled(isFirstRun)
         }
         .onAppear {
-            // Prefill runs in edit mode ONLY. First-run drafts stay
-            // at their blank @State initial values even when a stored
-            // profile already holds values.
-            if !isFirstRun { loadFromProfile() }
+            // Prefill runs in edit mode ONLY, and once. First-run
+            // drafts stay at their blank @State initial values even
+            // when a stored profile already holds values.
+            guard !isFirstRun, !didLoadFromProfile else { return }
+            didLoadFromProfile = true
+            loadFromProfile()
+        }
+    }
+
+    /// The step content, shared by both presentations. In pushed
+    /// mode the host NavigationStack supplies the back chevron, so
+    /// the custom Back toolbar item replaces it on steps 2–3
+    /// (the system chevron would pop the whole page instead of
+    /// stepping back) and step 1 relies on the host chevron alone
+    /// (no separate Cancel). In sheet mode there is no host
+    /// chevron, so the custom Back is the only back affordance and
+    /// step 1 in edit mode keeps Cancel.
+    /// The step title, shared by sheet and pushed chrome.
+    private var stepTitle: String {
+        step == 1 ? (isFirstRun ? "Set up your profile" : "Your profile") : step == 2 ? "Your goal" : "Your macros"
+    }
+
+    private var setupContent: some View {
+        // ScrollView (not a plain VStack): when the keyboard
+        // opens, the form scrolls instead of sliding up under the
+        // large title and hiding Continue behind the keyboard.
+        ScrollView {
+            VStack(spacing: PlatonLayout.gap) {
+                if step == 1 {
+                    stepOne
+                } else if step == 2 {
+                    stepTwo
+                } else {
+                    stepThree
+                }
+            }
+            .padding(PlatonLayout.margin)
+            // Bottom clearance for the floating tab bar when pushed
+            // (the tab bar overlays pushed pages too); harmless
+            // extra scroll room in sheet mode.
+            .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        // Patch 31 (UH-1): ONE background for both presentations —
+        // the glass field, owned by this shared content, in sheet
+        // AND pushed mode. The sheet's opaque `sheetBg` stays
+        // behind it as a fallback and is fully covered here, so
+        // the two modes never render two different backgrounds.
+        .background(PlatonField())
+        .scrollDismissesKeyboard(.interactively)
+        .platonPageTitle(stepTitle)
+        .navigationBarBackButtonHidden(isPushed && step > 1)
+        .toolbar {
+            // Back chevron on steps 2–3 (the web back arrow);
+            // Cancel only on step 1 in edit mode, sheet
+            // presentation. First run has no leading dismiss
+            // control at any step.
+            if step > 1 {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button {
+                        // Patch 31 (UM-18/UH-5): leaving step 3
+                        // with unsaved drafts asks first. Steps
+                        // 1–2 save nothing until finishTargets(),
+                        // so Back there discards nothing written.
+                        if step == 3, stepThreeHasUnsavedChanges {
+                            showStepThreeDiscardAlert = true
+                        } else {
+                            step -= 1
+                        }
+                    } label: {
+                        HStack(spacing: 2) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: PlatonType.title3, weight: .semibold))
+                            Text("Back")
+                        }
+                    }
+                }
+            } else if !isFirstRun && !isPushed {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { dismissKeyboard() }
+            }
+        }
+        .alert("Discard macro changes?", isPresented: $showStepThreeDiscardAlert) {
+            Button("Discard changes", role: .destructive) {
+                step = 2
+            }
+            Button("Keep editing", role: .cancel) {}
+        } message: {
+            Text("Your profile and macro edits have not been saved yet. Going back discards the step 3 choice; your step 1 and 2 entries stay in the form.")
         }
     }
 
     private func dismissKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-    }
-
-    /// Small unit pill shown to the right of a row field
-    /// ("years", "ft", "in", "cm", "lb"/"kg").
-    private func unitPill(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: PlatonType.sub, weight: .semibold))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(PlatonColor.surfaceSecondary)
-            .clipShape(Capsule())
-    }
-
-    /// One selectable option row (goal / activity level): label left,
-    /// checkmark when selected, tinted fill when selected.
-    private func optionRow(_ label: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack {
-                Text(label)
-                    .font(.system(size: PlatonType.body))
-                Spacer()
-                if isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                        .foregroundStyle(PlatonColor.accent)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 10)
-            .background(isSelected ? PlatonColor.accent.opacity(0.12) : PlatonColor.surfaceSecondary)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.primary)
     }
 
     private var stepOne: some View {
@@ -187,7 +231,7 @@ struct ProfileSetupView: View {
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                         Spacer()
                         TextField("", text: $firstName)
-                            .textFieldStyle(.roundedBorder)
+                            .platonField()
                             .font(.system(size: PlatonType.body))
                             .frame(width: 160)
                     }
@@ -227,11 +271,11 @@ struct ProfileSetupView: View {
                             Spacer()
                             TextField("", text: $ageText)
                                 .keyboardType(.numberPad)
-                                .textFieldStyle(.roundedBorder)
+                                .platonField()
                                 .font(.system(size: PlatonType.body))
                                 .multilineTextAlignment(.trailing)
                                 .frame(width: 72)
-                            unitPill("years")
+                            PlatonUnitPill(text: "years")
                         }
                         if let ageError {
                             Text(ageError)
@@ -250,26 +294,26 @@ struct ProfileSetupView: View {
                             if useMetricLength {
                                 TextField("", text: $heightCmText)
                                     .keyboardType(.decimalPad)
-                                    .textFieldStyle(.roundedBorder)
+                                    .platonField()
                                     .font(.system(size: PlatonType.body))
                                     .multilineTextAlignment(.trailing)
                                     .frame(width: 90)
-                                unitPill("cm")
+                                PlatonUnitPill(text: "cm")
                             } else {
                                 TextField("", text: $feetText)
                                     .keyboardType(.numberPad)
-                                    .textFieldStyle(.roundedBorder)
+                                    .platonField()
                                     .font(.system(size: PlatonType.body))
                                     .multilineTextAlignment(.trailing)
                                     .frame(width: 52)
-                                unitPill("ft")
+                                PlatonUnitPill(text: "ft")
                                 TextField("", text: $inchesText)
                                     .keyboardType(.decimalPad)
-                                    .textFieldStyle(.roundedBorder)
+                                    .platonField()
                                     .font(.system(size: PlatonType.body))
                                     .multilineTextAlignment(.trailing)
                                     .frame(width: 52)
-                                unitPill("in")
+                                PlatonUnitPill(text: "in")
                             }
                         }
                         if let heightError {
@@ -288,11 +332,11 @@ struct ProfileSetupView: View {
                             Spacer()
                             TextField("", text: $weightText)
                                 .keyboardType(.decimalPad)
-                                .textFieldStyle(.roundedBorder)
+                                .platonField()
                                 .font(.system(size: PlatonType.body))
                                 .multilineTextAlignment(.trailing)
                                 .frame(width: 90)
-                            unitPill(profile.unitsWeight.label)
+                            PlatonUnitPill(text: profile.unitsWeight.label)
                         }
                         if let weightError {
                             Text(weightError)
@@ -330,7 +374,7 @@ struct ProfileSetupView: View {
                     Text("Goal")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                     ForEach([Goal.loseFat, Goal.maintain, Goal.leanBulk], id: \.self) { option in
-                        optionRow(option.label, isSelected: goal == option) {
+                        PlatonOptionRow(label: option.label, isSelected: goal == option) {
                             goal = option
                             if option == .maintain {
                                 // Clear the in-sheet pace too, so a
@@ -366,7 +410,7 @@ struct ProfileSetupView: View {
                             Spacer()
                             TextField("0.5", text: $paceText)
                                 .keyboardType(.decimalPad)
-                                .textFieldStyle(.roundedBorder)
+                                .platonField()
                                 .font(.system(size: PlatonType.body))
                                 .frame(width: 90)
                         }
@@ -391,7 +435,7 @@ struct ProfileSetupView: View {
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(.secondary)
                     ForEach(ActivityLevel.allCases, id: \.self) { option in
-                        optionRow(option.label, isSelected: activityLevel == option) {
+                        PlatonOptionRow(label: option.label, isSelected: activityLevel == option) {
                             activityLevel = option
                             activityError = nil
                         }
@@ -405,7 +449,10 @@ struct ProfileSetupView: View {
             }
             Button("Continue") {
                 guard validateStepTwo() else { return }
-                saveProfileFields()
+                // Patch 31 (UH-5): NO save here. Steps 1–2 are
+                // drafts until finishTargets() on step 3 — the
+                // single save point — so Back/Cancel before then
+                // discards everything, as the affordances imply.
                 step = 3
             }
             .platonPrimary()
@@ -470,20 +517,35 @@ struct ProfileSetupView: View {
                     Text("Estimated daily burn is picker-only — before any logged cardio activity.")
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(.secondary)
-                    recommendedRow(label: "Estimated daily burn (TDEE)", value: "\(Int(rec.tdee.rounded())) cal")
-                    recommendedRow(label: "Daily calories", value: "\(Int(rec.center.rounded())) cal (\(Int(rec.center.rounded()) - 50)–\(Int(rec.center.rounded()) + 50))")
-                    recommendedRow(label: "Protein", value: "\(rec.ranges.protein.lowerBound)–\(rec.ranges.protein.upperBound) g")
-                    recommendedRow(label: "Carbs", value: "\(rec.ranges.carbs.lowerBound)–\(rec.ranges.carbs.upperBound) g")
-                    recommendedRow(label: "Fat", value: "\(rec.ranges.fat.lowerBound)–\(rec.ranges.fat.upperBound) g")
+                    PlatonLabeledRow(label: "Estimated daily burn (TDEE)") {
+                        Text("\(Int(rec.tdee.rounded())) cal")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                    }
+                    PlatonLabeledRow(label: "Daily calories") {
+                        Text("\(Int(rec.center.rounded())) cal (\(Int(rec.center.rounded()) - 50)–\(Int(rec.center.rounded()) + 50))")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                    }
+                    PlatonLabeledRow(label: "Protein") {
+                        Text("\(rec.ranges.protein.lowerBound)–\(rec.ranges.protein.upperBound) g")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                    }
+                    PlatonLabeledRow(label: "Carbs") {
+                        Text("\(rec.ranges.carbs.lowerBound)–\(rec.ranges.carbs.upperBound) g")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                    }
+                    PlatonLabeledRow(label: "Fat") {
+                        Text("\(rec.ranges.fat.lowerBound)–\(rec.ranges.fat.upperBound) g")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                    }
                     Text("Protein 0.7–1.0 g and fat 0.3–0.45 g per lb of body weight; carbs fill the remaining calories.")
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(.secondary)
 
                     if useCustomMacros {
-                        customMacroField(label: "Calories", text: $customCaloriesText, unit: "cal")
-                        customMacroField(label: "Protein", text: $customProteinText, unit: "g")
-                        customMacroField(label: "Carbs", text: $customCarbsText, unit: "g")
-                        customMacroField(label: "Fat", text: $customFatText, unit: "g")
+                        customMacroRow(label: "Calories", text: $customCaloriesText, unit: "cal")
+                        customMacroRow(label: "Protein", text: $customProteinText, unit: "g")
+                        customMacroRow(label: "Carbs", text: $customCarbsText, unit: "g")
+                        customMacroRow(label: "Fat", text: $customFatText, unit: "g")
                     }
                 }
                 .onAppear {
@@ -534,46 +596,125 @@ struct ProfileSetupView: View {
         }
     }
 
-    private func recommendedRow(label: String, value: String) -> some View {
-        HStack {
-            Text(label)
-                .font(.system(size: PlatonType.body))
-            Spacer()
-            Text(value)
-                .font(.system(size: PlatonType.body, weight: .semibold))
-        }
-    }
-
-    private func customMacroField(label: String, text: Binding<String>, unit: String) -> some View {
-        HStack {
-            Text(label)
-                .font(.system(size: PlatonType.body))
-            Spacer()
-            TextField("", text: text)
+    /// One custom-macro field row, on the shared labeled row
+    /// (Patch 31, UM-32). Focusing a field marks the custom fields
+    /// hand-edited (SM-2): seeding never focuses a field, so only
+    /// the user's own editing sets the flag.
+    private func customMacroRow(label: String, text: Binding<String>, unit: String) -> some View {
+        PlatonLabeledRow(label: label) {
+            HStack {
+                TextField("", text: text, onEditingChanged: { editing in
+                    if editing { customEditedAfterSeed = true }
+                })
                 .keyboardType(.decimalPad)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: PlatonType.body))
+                .platonField()
                 .frame(width: 90)
-            Text(unit)
-                .font(.system(size: PlatonType.sub))
-                .foregroundStyle(.secondary)
+                Text(unit)
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
     private var customMacrosValid: Bool {
+        // Patch 31 (UN-3h): finite check, mirroring `parsed()` in
+        // SettingsView — "inf" must not count as a valid macro.
         [customCaloriesText, customProteinText, customCarbsText, customFatText]
-            .allSatisfy { Double($0) ?? 0 > 0 }
+            .allSatisfy { text in
+                guard let value = Double(text) else { return false }
+                return value.isFinite && value > 0
+            }
     }
 
-    /// Prefills the custom fields from the recommendation the first
-    /// time the user picks "Pick my own" (or from saved custom
-    /// values when editing). Never overwrites the user's own edits.
-    /// First-run setup never seeds from stored custom values: the
-    /// fields come from the recommendation just computed.
+    /// Fingerprint of the current draft inputs (Patch 31, SM-2):
+    /// the hash the re-seed decision keys on. Raw draft texts, so
+    /// a changed weight re-seeds even before it resolves.
+    private var draftFingerprint: String {
+        setupDraftFingerprint(
+            sex: sex,
+            ageText: ageText,
+            feetText: feetText,
+            inchesText: inchesText,
+            heightCmText: heightCmText,
+            weightText: weightText,
+            goal: goal,
+            paceText: paceText,
+            activityLevel: activityLevel
+        )
+    }
+
+    /// True when leaving step 3 would discard unsaved work: any
+    /// draft input differs from the stored profile, or the macro
+    /// choice differs from the stored customs. Used only by the
+    /// step-3 Back discard guard (UM-18/UH-5).
+    private var stepThreeHasUnsavedChanges: Bool {
+        guard let inputs = SetupRecommendation.resolve(
+            sex: sex,
+            ageText: ageText,
+            feetText: feetText,
+            inchesText: inchesText,
+            heightCmText: heightCmText,
+            weightText: weightText,
+            goal: goal,
+            paceText: paceText,
+            activityLevel: activityLevel,
+            useMetricLength: useMetricLength,
+            unitsWeight: profile.unitsWeight
+        ) else {
+            // Validation gates step-3 entry, so unresolved drafts
+            // here mean the form was edited into an invalid state;
+            // any typed draft counts as unsaved work.
+            return !(firstName.trimmingCharacters(in: .whitespaces).isEmpty
+                && ageText.trimmingCharacters(in: .whitespaces).isEmpty
+                && weightText.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+        let profileDiffers = profile.firstName != firstName.trimmingCharacters(in: .whitespaces)
+            || profile.sex != inputs.sex
+            || profile.ageYears != inputs.ageYears
+            || abs((profile.heightInches ?? 0) - inputs.heightInches) > 0.001
+            || abs((profile.weightLbs ?? 0) - inputs.weightLbs) > 0.001
+            || profile.goal != inputs.goal
+            || abs(profile.paceLbsPerWeek - inputs.paceLbsPerWeek) > 0.001
+            || profile.activityLevel != inputs.activityLevel
+        let storedHasCustoms = profile.customCalorieCenter != nil
+            && profile.customProteinTop != nil
+            && profile.customCarbsTop != nil
+            && profile.customFatTop != nil
+        let macroDiffers: Bool
+        if useCustomMacros {
+            if storedHasCustoms {
+                let parsed: [Double?] = [Double(customCaloriesText), Double(customProteinText), Double(customCarbsText), Double(customFatText)]
+                let stored: [Double?] = [profile.customCalorieCenter, profile.customProteinTop, profile.customCarbsTop, profile.customFatTop]
+                macroDiffers = zip(parsed, stored).contains { pair in
+                    guard let value = pair.0, value.isFinite, let saved = pair.1 else { return true }
+                    return abs(value - saved) > 0.001
+                }
+            } else {
+                macroDiffers = [customCaloriesText, customProteinText, customCarbsText, customFatText]
+                    .contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            }
+        } else {
+            // Confirming the recommendation would clear stored customs.
+            macroDiffers = storedHasCustoms
+        }
+        return profileDiffers || macroDiffers
+    }
+
+    /// Prefills the custom fields from the recommendation (or from
+    /// saved custom values on the FIRST seed when editing).
+    /// Patch 31 (SM-2): re-seeds on step-3 entry when the draft
+    /// inputs changed (fingerprint), unless the user hand-edited
+    /// a field — hand edits are never overwritten. First-run setup
+    /// never seeds from stored custom values: the fields come from
+    /// the recommendation just computed. On a re-seed after a
+    /// draft change, the CURRENT recommendation wins over stored
+    /// customs, which are stale for the new drafts.
     private func seedCustomFields(center: Double, ranges: (protein: ClosedRange<Int>, fat: ClosedRange<Int>, carbs: ClosedRange<Int>)) {
-        guard !customSeeded else { return }
-        customSeeded = true
-        if !isFirstRun,
+        let fingerprint = draftFingerprint
+        guard fingerprint != seededFingerprint, !customEditedAfterSeed else { return }
+        let isFirstSeed = seededFingerprint == nil
+        seededFingerprint = fingerprint
+        if !isFirstRun, isFirstSeed,
            let custom = profile.customCalorieCenter,
            let protein = profile.customProteinTop,
            let carbs = profile.customCarbsTop,
@@ -603,12 +744,20 @@ struct ProfileSetupView: View {
     /// targets; custom saves the entered numbers. In first-run mode
     /// the wizard handoff flag is set, then the sheet closes.
     /// Setup itself never presents the wizard.
+    ///
+    /// Patch 31 (UH-5): THE single save point. This is the only
+    /// place that writes the profile: it first applies the step
+    /// 1–2 drafts (`saveProfileFields`, which saves nothing
+    /// itself), then the step-3 macro choice, then ONE save.
+    /// Nothing is written when advancing between steps, so
+    /// Cancel/back before this point discards everything.
     private func finishTargets() {
+        saveProfileFields()
         if useCustomMacros,
-           let calories = Double(customCaloriesText),
-           let protein = Double(customProteinText),
-           let carbs = Double(customCarbsText),
-           let fat = Double(customFatText) {
+           let calories = Double(customCaloriesText), calories.isFinite,
+           let protein = Double(customProteinText), protein.isFinite,
+           let carbs = Double(customCarbsText), carbs.isFinite,
+           let fat = Double(customFatText), fat.isFinite {
             profile.customCalorieCenter = calories
             profile.customProteinTop = protein
             profile.customCarbsTop = carbs
@@ -658,7 +807,8 @@ struct ProfileSetupView: View {
             && profile.customProteinTop != nil
             && profile.customCarbsTop != nil
             && profile.customFatTop != nil
-        customSeeded = false
+        seededFingerprint = nil
+        customEditedAfterSeed = false
     }
 
     // MARK: - Validation (assistant-chosen bounds)
@@ -793,11 +943,12 @@ struct ProfileSetupView: View {
         return valid
     }
 
-    /// Writes the step 1 + 2 fields to the profile and saves, WITHOUT
-    /// dismissing: step 3 (the macro recommendation) still follows.
-    /// Step 3 computes from the entered drafts, not from these saved
-    /// values; saving here persists the profile so a later edit
-    /// starts from what was entered.
+    /// Applies the step 1 + 2 draft fields to the profile WITHOUT
+    /// saving and WITHOUT dismissing. Patch 31 (UH-5): the single
+    /// save point is `finishTargets()` — this function only stages
+    /// the values in memory, so nothing is persisted if the user
+    /// backs out before confirming step 3. Step 3 computes from
+    /// the entered drafts, not from these staged values.
     private func saveProfileFields() {
         // Trimmed: a spaces-only first name is blank, not a name.
         profile.firstName = firstName.trimmingCharacters(in: .whitespaces)
@@ -854,8 +1005,39 @@ struct ProfileSetupView: View {
         if let activityLevel {
             profile.activityLevel = activityLevel
         }
-        try? modelContext.save()
+        // No save here (UH-5): finishTargets() saves once, after
+        // the step-3 macro choice is applied.
     }
+}
+
+/// Fingerprint of the step 1–2 draft inputs (Patch 31, SM-2):
+/// the re-seed decision keys on this string. Raw draft texts are
+/// joined (trimmed), so any changed input — including one that
+/// does not yet resolve — produces a different fingerprint.
+/// Kept at file scope (internal, not private) so unit tests can
+/// pin the change-detection without constructing SwiftUI views.
+func setupDraftFingerprint(
+    sex: Sex?,
+    ageText: String,
+    feetText: String,
+    inchesText: String,
+    heightCmText: String,
+    weightText: String,
+    goal: Goal,
+    paceText: String,
+    activityLevel: ActivityLevel?
+) -> String {
+    [
+        sex?.rawValue ?? "nil",
+        ageText.trimmingCharacters(in: .whitespaces),
+        feetText.trimmingCharacters(in: .whitespaces),
+        inchesText.trimmingCharacters(in: .whitespaces),
+        heightCmText.trimmingCharacters(in: .whitespaces),
+        weightText.trimmingCharacters(in: .whitespaces),
+        goal.rawValue,
+        paceText.trimmingCharacters(in: .whitespaces),
+        activityLevel?.rawValue ?? "nil",
+    ].joined(separator: "|")
 }
 
 /// The step-3 recommendation inputs, resolved ONLY from the values

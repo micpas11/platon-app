@@ -32,7 +32,7 @@ import SwiftData
 /// the Dashboard presents this wizard while the flag is set and
 /// no program exists. The wizard clears it on finishing via that
 /// same key, so the contract has exactly one spelling.
-
+///
 struct ProgramSetupWizardView: View {
     var onFinished: (TrainingProgram) -> Void
     /// True when this wizard is the mandatory first-run step: no
@@ -101,7 +101,11 @@ struct ProgramSetupWizardView: View {
             // never silently become "No" at generation time.
             guard let injuryAnswer else { return false }
             return injuryAnswer == false || !answers.injuries.isEmpty
-        default:
+        case .prioritize, .emphasis, .workoutType, .summary:
+            // No gate on these steps: any selection (or none, for
+            // the summary) continues. Stated explicitly per case
+            // (SM-12) so a future Step case cannot slip through a
+            // default arm continuable by accident.
             return true
         }
     }
@@ -114,8 +118,10 @@ struct ProgramSetupWizardView: View {
         if isPushed {
             // Host NavigationStack provides the chrome: no nested
             // stack, so the system back arrow works and there is
-            // exactly one NavigationStack in the flow.
-            PlatonSheet { wizardContent }
+            // exactly one NavigationStack in the flow. The glass
+            // field background is the pushed-page chrome (UH-1);
+            // sheet mode keeps the opaque sheet background.
+            PlatonSheet { wizardContent.background(PlatonField()) }
         } else {
             PlatonSheet {
                 NavigationStack { wizardContent }
@@ -129,9 +135,11 @@ struct ProgramSetupWizardView: View {
 
     /// The wizard flow itself, shared by the sheet and pushed
     /// presentations: one ScrollView, inline title, and a Cancel
-    /// toolbar item that exists ONLY outside first-run mode. No
-    /// other dismiss path exists in this view: Back only moves
-    /// between steps, and finishing dismisses via `saveProgram`.
+    /// toolbar item that exists ONLY outside first-run mode AND
+    /// only in sheet mode (UM-22: pushed pages use the back
+    /// chevron). No other dismiss path exists in this view: Back
+    /// only moves between steps, and finishing dismisses via
+    /// `saveProgram`.
     private var wizardContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
@@ -172,7 +180,7 @@ struct ProgramSetupWizardView: View {
         .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
-            if !isFirstRun {
+            if !isFirstRun && !isPushed {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
@@ -367,6 +375,23 @@ struct ProgramSetupWizardView: View {
     /// editing ANY tick switches the gym type to Custom with
     /// exactly the ticked tags. Generation is therefore always
     /// constrained to exactly what is ticked.
+    ///
+    /// Geometry (Patch 28): the preset rows go through
+    /// `optionButton` and therefore the shared `PlatonButtonStyle`
+    /// (which now insets the label 20pt inside the capsule) — the
+    /// flush-label overflow is fixed for them the same way as every
+    /// other wizard step. The equipment `Toggle` rows below were
+    /// measured on the Nov 29 gym screenshot, not assumed: the
+    /// switches span 359–421pt on a 440pt screen, i.e. their right
+    /// edge sits at the 20pt page margin, so the toggles do NOT
+    /// overflow horizontally and no toggle geometry change is
+    /// made. The scrollbar and the cut-off third toggle in that
+    /// screenshot are the ordinary mid-scroll viewport: presets +
+    /// all 15 toggle rows + footnotes + Back/Continue all live in
+    /// the wizard's one ScrollView with the 96pt bottom clearance
+    /// in `wizardContent`, so the whole step is reachable by
+    /// scrolling. Device CHECK remains: confirm the full scroll
+    /// (last group + footnotes + Back/Continue) on the phone.
     private var gymStep: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(ProgramGymType.allCases, id: \.self) { option in
@@ -478,7 +503,7 @@ struct ProgramSetupWizardView: View {
     private var summaryStep: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             TextField("Program name", text: $programName)
-                .textFieldStyle(.roundedBorder)
+                .platonField()
             if let generation {
                 ForEach(generation.notes, id: \.self) { note in
                     Text(note)
@@ -500,10 +525,10 @@ struct ProgramSetupWizardView: View {
                     .foregroundStyle(.secondary)
             }
             Button("Start This Program") { saveProgram(start: true) }
-                .platonPrimary()
+                .buttonStyle(PlatonButtonStyle(isPrimary: true))
                 .disabled(programName.trimmingCharacters(in: .whitespaces).isEmpty)
             Button("Save to Library") { saveProgram(start: false) }
-                .platonSecondary()
+                .buttonStyle(PlatonButtonStyle(isPrimary: false))
                 .disabled(programName.trimmingCharacters(in: .whitespaces).isEmpty)
         }
     }
@@ -560,12 +585,26 @@ struct ProgramsView: View {
                             programCard(active)
                         }
 
-                        Text("My Programs")
-                            .font(.system(size: PlatonType.title3, weight: .semibold))
+                        // UM-25: the header renders only when
+                        // the list below it is non-empty — with
+                        // exactly one active program it sat over
+                        // zero rows.
+                        if !programs.filter({ !$0.isActive }).isEmpty {
+                            Text("My Programs")
+                                .font(.system(size: PlatonType.title3, weight: .semibold))
+                        }
                         if programs.isEmpty {
                             PlatonEmptyState(message: "No programs yet. Build your first one below.", systemImage: "dumbbell")
                         }
-                        ForEach(programs) { program in
+                        // Patch 28: the active program is NOT listed
+                        // again here. It already has its own card
+                        // under "Active Program" above; listing
+                        // `programs` unfiltered rendered the active
+                        // card twice (sweep §6 / §14, confirmed
+                        // outstanding). With no active program the
+                        // filter is the identity, so every program
+                        // still appears exactly once.
+                        ForEach(programs.filter { !$0.isActive }) { program in
                             programCard(program)
                         }
 
@@ -711,7 +750,7 @@ struct ProgramWeekEditorView: View {
                         if showRename {
                             HStack {
                                 TextField("Program name", text: $name)
-                                    .textFieldStyle(.roundedBorder)
+                                    .platonField()
                                 Button("Save") {
                                     program.name = name.trimmingCharacters(in: .whitespaces).isEmpty ? program.name : name.trimmingCharacters(in: .whitespaces)
                                     try? modelContext.save()
@@ -755,15 +794,14 @@ struct ProgramWeekEditorView: View {
                     .padding(PlatonLayout.margin)
                     .padding(.bottom, PlatonLayout.bottomClearance)
                 }
+                .background(PlatonField())
                 .navigationTitle("View program")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
                 .toolbarBackground(.visible, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
-                    }
-                }
+                // Pushed page (UM-22): back chevron is the exit;
+                // no Done toolbar item. The Programs list behind
+                // it keeps the sheet's Done.
                 // Patch 24: the day editor PUSHES (no nested
                 // sheet). It renders without its own stack when
                 // pushed (`isPushed`), so the back arrow works.
@@ -809,7 +847,10 @@ struct ProgramDayEditorView: View {
 
     var body: some View {
         if isPushed {
-            PlatonSheet { dayEditorContent }
+            // Glass field background is the pushed-page chrome
+            // (UH-1); sheet mode keeps the opaque sheet
+            // background.
+            PlatonSheet { dayEditorContent.background(PlatonField()) }
         } else {
             PlatonSheet {
                 NavigationStack { dayEditorContent }
@@ -825,7 +866,7 @@ struct ProgramDayEditorView: View {
                 Toggle("Rest day", isOn: $isRest)
                 if !isRest {
                     TextField("Workout name (e.g. Push)", text: $workoutName)
-                        .textFieldStyle(.roundedBorder)
+                        .platonField()
                     ForEach(exercises.indices, id: \.self) { index in
                         exerciseRow(index: index)
                     }
@@ -844,8 +885,13 @@ struct ProgramDayEditorView: View {
         .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
+            // Cancel only in sheet mode (UM-22): pushed pages
+            // use the back chevron. Save day is an in-body
+            // commit and stays in both modes.
+            if !isPushed {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
             }
         }
         .onAppear {
@@ -893,19 +939,24 @@ struct ProgramDayEditorView: View {
                     set: { exercises[index].sets = $0 }
                 ), in: 1...8)
                 .font(.system(size: PlatonType.sub))
-                HStack(spacing: PlatonLayout.gap) {
+                // Vertical full-width stepper rows (UM-26):
+                // side-by-side steppers truncated each other's
+                // labels/buttons at larger Dynamic Type.
+                VStack(spacing: 4) {
                     Stepper("From: \(exercise.repRangeLower)", value: Binding(
                         get: { exercises[index].repRangeLower },
                         set: {
                             exercises[index].repRangeLower = min($0, exercises[index].repRangeUpper)
                         }
                     ), in: 1...30)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     Stepper("To: \(exercise.repRangeUpper)", value: Binding(
                         get: { exercises[index].repRangeUpper },
                         set: {
                             exercises[index].repRangeUpper = max($0, exercises[index].repRangeLower)
                         }
                     ), in: 1...30)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .font(.system(size: PlatonType.sub))
             }
@@ -968,7 +1019,7 @@ struct ProgramExercisePickerView: View {
         PlatonSheet {
             VStack(spacing: 0) {
                     TextField("Search exercises", text: $query)
-                        .textFieldStyle(.roundedBorder)
+                        .platonField()
                         .padding(PlatonLayout.margin)
                     List {
                         ForEach(entries, id: \.id) { entry in
@@ -983,7 +1034,7 @@ struct ProgramExercisePickerView: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(entry.name)
                                             .font(.system(size: PlatonType.body))
-                                        Text(entry.group)
+                                        Text("\(entry.group) · \(entry.equipment)")
                                             .font(.system(size: PlatonType.sub))
                                             .foregroundStyle(.secondary)
                                     }
@@ -1006,15 +1057,14 @@ struct ProgramExercisePickerView: View {
                     .disabled(selected.isEmpty)
                     .padding(PlatonLayout.margin)
                 }
+                .background(PlatonField())
                 .navigationTitle("Add exercise")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
                 .toolbarBackground(.visible, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
-                    }
-                }
+                // Pushed page (UM-22): back chevron is the exit;
+                // no Cancel toolbar item. The in-body Add button
+                // is the commit and stays.
         }
     }
 }
@@ -1031,6 +1081,26 @@ struct ProgramExercisePickerView: View {
 /// QuickOptimizationsView.swift) leaves Ready Now and appears
 /// under Reviewed, where it can be reopened read-only but never
 /// re-confirmed.
+/// The ONE progress-dot row in this file (UM-32): no shared
+/// dots component exists in Design.swift, so this single local
+/// helper serves every dot site in ProgramViews (currently one:
+/// the Coming Up list). Filled dots use the accent; the
+/// remainder use the neutral remainder token.
+private struct ReviewProgressDots: View {
+    var filled: Int
+    var total: Int
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<total, id: \.self) { dot in
+                Circle()
+                    .fill(dot < filled ? PlatonColor.accent : PlatonColor.remainder)
+                    .frame(width: 10, height: 10)
+            }
+        }
+    }
+}
+
 struct ProgressReviewsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -1038,6 +1108,14 @@ struct ProgressReviewsView: View {
     @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
 
     @State private var reviewingWorkout: String?
+    /// Review rows cached by block key (UM-30, caller-side
+    /// hoist): the exact rows rendered on first appear are
+    /// reused, so a parent re-render cannot mint fresh row
+    /// UUIDs and resurrect decided Confirm/Keep buttons. The
+    /// stable-identity keying inside QuickOptimizationsView
+    /// itself is that file's fix; this cache is what this file
+    /// can do without touching it.
+    @State private var cachedReviewRows: [String: [OptimizationRow]] = [:]
 
     // No active program = no program: never fall back to the
     // first library-only program. With no active program the
@@ -1141,22 +1219,22 @@ struct ProgressReviewsView: View {
                             }
                         }
 
-                        Text("Coming Up")
-                            .font(.system(size: PlatonType.title3, weight: .semibold))
-                        ForEach(comingUp, id: \.name) { item in
-                            PlatonCard {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(item.name)
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
-                                    HStack(spacing: 6) {
-                                        ForEach(0..<4, id: \.self) { dot in
-                                            Circle()
-                                                .fill(dot < (item.count % 4) ? PlatonColor.accent : PlatonColor.remainder)
-                                                .frame(width: 10, height: 10)
+                        // UM-25: the header renders only when
+                        // the list below it is non-empty.
+                        if !comingUp.isEmpty {
+                            Text("Coming Up")
+                                .font(.system(size: PlatonType.title3, weight: .semibold))
+                            ForEach(comingUp, id: \.name) { item in
+                                PlatonCard {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text(item.name)
+                                            .font(.system(size: PlatonType.body, weight: .semibold))
+                                        HStack(spacing: 6) {
+                                            ReviewProgressDots(filled: item.count % 4, total: 4)
+                                            Text("\(item.count % 4) of 4")
+                                                .font(.system(size: PlatonType.sub))
+                                                .foregroundStyle(.secondary)
                                         }
-                                        Text("\(item.count % 4) of 4")
-                                            .font(.system(size: PlatonType.sub))
-                                            .foregroundStyle(.secondary)
                                     }
                                 }
                             }
@@ -1178,11 +1256,15 @@ struct ProgressReviewsView: View {
                     }
                 }
                 // Patch 24: the review PUSHES (no nested sheet).
-                // QuickOptimizationsView still provides its own
-                // NavigationStack (it lives in another file and is
-                // also sheet-presented from the live workout), so
-                // the true single-stack finish for this screen is
-                // flagged to the coordinator — see the report.
+                // CORRECTION (Patch 28): the Patch 24 comment here
+                // claimed QuickOptimizationsView still carried its
+                // own NavigationStack. Its header in the current
+                // tree states it has none — the caller presents it
+                // inside the flow's single NavigationStack — and a
+                // grep of that file finds no NavigationStack, so
+                // this push IS single-stack as written. No change
+                // needed; the stale claim is corrected, not the
+                // navigation.
                 .navigationDestination(isPresented: Binding(
                     get: { reviewingWorkout != nil },
                     set: { if !$0 { reviewingWorkout = nil } }
@@ -1227,8 +1309,9 @@ struct ProgressReviewsView: View {
         }
         let blockKey = reviewBlockKey(workoutName: name, count: count)
         let alreadyConsumed = isReviewConsumed(workoutName: name, count: count)
+        let cacheKey = blockKey + (alreadyConsumed ? "#consumed" : "#ready")
         let review = plateauReviewRows(workoutName: name, priorSessions: prior, currentExercises: [], program: activeProgram, weekday: reviewWeekday)
-        let rows: [OptimizationRow] = alreadyConsumed
+        let freshRows: [OptimizationRow] = alreadyConsumed
             ? review.rows.map {
                 OptimizationRow(
                     exerciseId: $0.exerciseId, exerciseName: $0.exerciseName,
@@ -1236,6 +1319,7 @@ struct ProgressReviewsView: View {
                 )
             }
             : review.rows
+        let rows = cachedReviewRows[cacheKey] ?? freshRows
         let summary: String? = alreadyConsumed
             ? "Review applied." + (review.summary.map { " \($0)" } ?? "")
             : review.summary
@@ -1251,6 +1335,14 @@ struct ProgressReviewsView: View {
             }
         }
         .id(blockKey)
+        .onAppear {
+            // Hoist row identity (UM-30): cache the exact rows
+            // rendered on first appear, so later re-renders reuse
+            // their UUIDs instead of minting fresh ones.
+            if cachedReviewRows[cacheKey] == nil {
+                cachedReviewRows[cacheKey] = freshRows
+            }
+        }
     }
 }
 
@@ -1514,7 +1606,7 @@ struct AccessoryRoutineEditorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     TextField("Routine name (e.g. Arms)", text: $name)
-                            .textFieldStyle(.roundedBorder)
+                            .platonField()
                         ForEach(exercises.indices, id: \.self) { index in
                             exerciseRow(index: index)
                         }
@@ -1531,15 +1623,14 @@ struct AccessoryRoutineEditorView: View {
                     .padding(PlatonLayout.margin)
                     .padding(.bottom, PlatonLayout.bottomClearance)
                 }
+                .background(PlatonField())
                 .navigationTitle("Accessory workout")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
                 .toolbarBackground(.visible, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
-                    }
-                }
+                // Always pushed (UM-22): back chevron is the
+                // exit; no Cancel toolbar item. Save routine is
+                // an in-body commit and stays.
                 .onAppear {
                     guard !loaded else { return }
                     loaded = true
@@ -1588,19 +1679,24 @@ struct AccessoryRoutineEditorView: View {
                     set: { exercises[index].sets = $0 }
                 ), in: 1...8)
                 .font(.system(size: PlatonType.sub))
-                HStack(spacing: PlatonLayout.gap) {
+                // Vertical full-width stepper rows (UM-26):
+                // side-by-side steppers truncated each other's
+                // labels/buttons at larger Dynamic Type.
+                VStack(spacing: 4) {
                     Stepper("From: \(exercise.repRangeLower)", value: Binding(
                         get: { exercises[index].repRangeLower },
                         set: {
                             exercises[index].repRangeLower = min($0, exercises[index].repRangeUpper)
                         }
                     ), in: 1...30)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     Stepper("To: \(exercise.repRangeUpper)", value: Binding(
                         get: { exercises[index].repRangeUpper },
                         set: {
                             exercises[index].repRangeUpper = max($0, exercises[index].repRangeLower)
                         }
                     ), in: 1...30)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .font(.system(size: PlatonType.sub))
             }

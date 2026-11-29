@@ -10,7 +10,6 @@ enum PlatonType {
     static let title3: CGFloat = 18
     static let body: CGFloat = 16
     static let sub: CGFloat = 14
-    static let footnote: CGFloat = 12
     static let caption: CGFloat = 11
     static let micro: CGFloat = 10
 }
@@ -110,11 +109,6 @@ enum PlatonColor {
         light: UIColor(red: 0.843, green: 0.914, blue: 0.980, alpha: 1),
         dark: UIColor(red: 0.051, green: 0.122, blue: 0.212, alpha: 1)
     )
-    /// Opaque centred-dialog background.
-    static let dialogBg = dynamic(
-        light: UIColor(red: 0.910, green: 0.949, blue: 0.988, alpha: 1),
-        dark: UIColor(red: 0.149, green: 0.216, blue: 0.302, alpha: 1)
-    )
     /// Secondary button fill.
     static let surfaceSecondary = dynamic(
         light: UIColor(white: 1.0, alpha: 0.58),
@@ -126,12 +120,28 @@ enum PlatonColor {
         light: UIColor(white: 1.0, alpha: 1),
         dark: UIColor(red: 0.031, green: 0.102, blue: 0.180, alpha: 1)
     )
-    /// Muted grey for secondary chips/labels where a `Color` value
-    /// is required (e.g. `PlatonChip` takes a `Color`, so the
-    /// `.secondary` foreground style cannot be used there). System
-    /// grey, so it adapts to the colour scheme. Added in Patch 22;
-    /// no call site was migrated onto it.
-    static let muted = Color(.systemGray)
+}
+
+/// The ONE primary-button gradient (Patch 31, UM-32): previously
+/// the same raw `Color(red:)` literal was duplicated in
+/// `PlatonButtonStyle` and `PlatonCompactButtonStyle`. Both styles
+/// now use this token, so a gradient change lands in both.
+enum PlatonGradient {
+    static let primaryButton = LinearGradient(
+        colors: [Color(red: 0.290, green: 0.639, blue: 0.910),
+                 Color(red: 0.169, green: 0.486, blue: 0.827)],
+        startPoint: UnitPoint(x: 0, y: 0.2),
+        endPoint: UnitPoint(x: 1, y: 0.8)
+    )
+}
+
+/// Shared unit-conversion constants (Patch 31, UN-3): the single
+/// source for constants other files previously re-implemented as
+/// literals. HydrationView uses this token too (coordinator
+/// reconciliation); new code uses this token.
+enum PlatonConversion {
+    /// Millilitres in one US fluid ounce (1 fl oz = 29.5735 ml).
+    static let mlPerFluidOunce: Double = 29.5735
 }
 
 // MARK: - Appearance
@@ -274,17 +284,27 @@ struct PlatonButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: PlatonType.body, weight: .semibold))
+            // Patch 28: the label inset lives INSIDE the capsule.
+            // This horizontal padding MUST stay before `.frame` /
+            // `.background` / `.clipShape`: it insets the label
+            // within the full-width capsule (20pt each side, the
+            // page-margin token). Before this fix there was no
+            // horizontal padding at all, so a leading label and a
+            // trailing checkmark sat at the capsule's very edge
+            // and were clipped by its curved ends, even though
+            // the capsule itself sat inside the page margins.
+            // Padding added AFTER `.frame(maxWidth: .infinity)`
+            // would instead widen the button past the margins.
+            // Callers must not add a second horizontal inset on
+            // top of this style (e.g. a local option-row style
+            // wrapping `PlatonButtonStyle` adds none of its own).
+            .padding(.horizontal, 20)
             .frame(maxWidth: .infinity, minHeight: 52)
             .padding(.vertical, 12)
             .background(
                 Group {
                     if isPrimary {
-                        LinearGradient(
-                            colors: [Color(red: 0.290, green: 0.639, blue: 0.910),
-                                     Color(red: 0.169, green: 0.486, blue: 0.827)],
-                            startPoint: UnitPoint(x: 0, y: 0.2),
-                            endPoint: UnitPoint(x: 1, y: 0.8)
-                        )
+                        PlatonGradient.primaryButton
                     } else {
                         PlatonColor.surfaceSecondary
                     }
@@ -323,12 +343,7 @@ struct PlatonCompactButtonStyle: ButtonStyle {
             .background(
                 Group {
                     if isPrimary {
-                        LinearGradient(
-                            colors: [Color(red: 0.290, green: 0.639, blue: 0.910),
-                                     Color(red: 0.169, green: 0.486, blue: 0.827)],
-                            startPoint: UnitPoint(x: 0, y: 0.2),
-                            endPoint: UnitPoint(x: 1, y: 0.8)
-                        )
+                        PlatonGradient.primaryButton
                     } else {
                         PlatonColor.surfaceSecondary
                     }
@@ -499,6 +514,107 @@ extension View {
             .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
     }
+
+    /// The ONE shared pushed-page chrome (Patch 31, UH-1/UH-9):
+    /// the Patch 28 Hydration pattern — a `ScrollView` whose content
+    /// carries the page margin + 96pt bottom clearance, over the
+    /// glass field background. Apply it to the page's bare content
+    /// (the `VStack` of cards), NOT to a view that already is a
+    /// `ScrollView`: pages that already own a `ScrollView` use the
+    /// identical inline pattern instead (`.background(PlatonField())`
+    /// on the `ScrollView`, margin + clearance inside it), so no
+    /// page ever nests two `ScrollView`s. Apply
+    /// `.platonPageTitle(_)` OUTSIDE this modifier (on the result),
+    /// and keep sheet chrome (Cancel/Done) out of pushed pages.
+    /// Other workers adopt this helper for their pushed pages;
+    /// this patch applies it (or the inline pattern) to every
+    /// pushed page in the Patch 31 chrome scope.
+    func platonPushedPage() -> some View {
+        ScrollView {
+            self
+                .padding(PlatonLayout.margin)
+                .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        .background(PlatonField())
+    }
+}
+
+/// One shared selectable option row (Patch 31, UM-32): label left,
+/// checkmark when selected, tinted fill when selected. Previously
+/// a local helper in ProfileSetupView; now the shared component so
+/// option rows cannot drift between pages.
+struct PlatonOptionRow: View {
+    var label: String
+    var isSelected: Bool
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Text(label)
+                    .font(.system(size: PlatonType.body))
+                Spacer()
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.accent)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 10)
+            .background(isSelected ? PlatonColor.accent.opacity(0.12) : PlatonColor.surfaceSecondary)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+    }
+}
+
+/// One shared label/value row (Patch 31, UM-32): the label on the
+/// left, caller-supplied trailing content on the right. Replaces
+/// the local `recommendedRow` / `customMacroField` / `pickerRow`
+/// helpers in ProfileSetup/Settings, which differed only in their
+/// trailing content.
+struct PlatonLabeledRow<Trailing: View>: View {
+    var label: String
+    var labelWeight: Font.Weight
+    let trailing: Trailing
+
+    init(
+        label: String,
+        labelWeight: Font.Weight = .regular,
+        @ViewBuilder trailing: () -> Trailing
+    ) {
+        self.label = label
+        self.labelWeight = labelWeight
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        HStack {
+            Text(label)
+                .font(.system(size: PlatonType.body, weight: labelWeight))
+            Spacer()
+            trailing
+        }
+    }
+}
+
+/// One shared unit pill (Patch 31, UM-32): the small capsule shown
+/// beside a field ("years", "ft", "in", "cm", "lb"/"kg").
+/// Previously a local helper in ProfileSetupView.
+struct PlatonUnitPill: View {
+    var text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: PlatonType.sub, weight: .semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(PlatonColor.surfaceSecondary)
+            .clipShape(Capsule())
+    }
 }
 
 /// The ONE search field (Patch 24): a pill with a magnifier, as on
@@ -510,6 +626,8 @@ extension View {
 struct PlatonSearchField: View {
     var placeholder: String
     @Binding var text: String
+
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         HStack(spacing: 8) {
@@ -534,8 +652,19 @@ struct PlatonSearchField: View {
         .clipShape(Capsule())
         .overlay(
             Capsule()
-                .stroke(Color.white.opacity(0.65), lineWidth: 1)
+                // Patch 31 (UN-1f, assistant-chosen): the stroke was
+                // hard-coded white in both schemes and read heavier
+                // in Dark. Light keeps the white stroke; Dark uses
+                // the secondary stroke, which stays visible over the
+                // deep-blue field without the white halo.
+                .stroke(searchStroke, lineWidth: 1)
         )
+    }
+
+    private var searchStroke: Color {
+        colorScheme == .dark
+            ? Color.secondary.opacity(0.5)
+            : Color.white.opacity(0.65)
     }
 }
 
@@ -585,10 +714,12 @@ struct PlatonCardRow<Trailing: View>: View {
                 if let isStarred, let onStar {
                     Button(action: onStar) {
                         Image(systemName: isStarred ? "star.fill" : "star")
-                            .font(.system(size: 20))
+                            .font(.system(size: PlatonType.title2))
                             .foregroundStyle(isStarred ? PlatonColor.amber : .secondary)
                     }
                     .buttonStyle(.plain)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
                     .accessibilityLabel(isStarred ? "Unstar \(title)" : "Star \(title)")
                 }
                 if let systemImage {
@@ -597,7 +728,7 @@ struct PlatonCardRow<Trailing: View>: View {
                             .fill(PlatonColor.accent.opacity(0.12))
                             .frame(width: 44, height: 44)
                         Image(systemName: systemImage)
-                            .font(.system(size: 20))
+                            .font(.system(size: PlatonType.title2))
                             .foregroundStyle(PlatonColor.accent)
                     }
                 }
@@ -609,12 +740,19 @@ struct PlatonCardRow<Trailing: View>: View {
                         Text(subtitle)
                             .font(.system(size: PlatonType.sub))
                             .foregroundStyle(.secondary)
+                            // Long subtitles grow cleanly: wrap
+                            // without a line limit, and never let
+                            // the trailing control/chevron compress
+                            // the text column (UN-3d).
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 trailing
                 if showChevron {
                     Image(systemName: "chevron.right")
+                        .font(.system(size: PlatonType.title3))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -624,19 +762,43 @@ struct PlatonCardRow<Trailing: View>: View {
     }
 }
 
+/// Width of the actions revealed by a swipe, for `SwipeableRow`:
+/// the open/closed rest state blended with the live drag, clamped
+/// to `[0, actionsWidth]`. A left drag is negative, so it increases
+/// the revealed width; a right drag decreases it. Pure helper, kept
+/// at file scope so tests can pin the clamping without views.
+func swipeableRevealedWidth(isOpen: Bool, dragTranslation: CGFloat, actionsWidth: CGFloat) -> CGFloat {
+    let base = isOpen ? actionsWidth : 0
+    return min(actionsWidth, max(0, base - dragTranslation))
+}
+
 /// Swipe-left-to-reveal row actions. SwiftUI's `.swipeActions` only
 /// works inside a `List`; these rows live in a ScrollView, so the
 /// stock modifier compiled fine and silently did nothing. This
 /// component reproduces the behavior with a drag gesture: drag left
 /// to reveal the actions, release past halfway to stay open, tap the
 /// row to close it, tap it while closed to run `onTap`.
+///
+/// Geometry (Patch 31, UH-2 — rewritten): the content NEVER moves.
+/// The actions slide in from the trailing edge OVER the content's
+/// trailing area (clipped to the row bounds), tracking the finger
+/// via `swipeableRevealedWidth`. The previous implementation offset
+/// the content left by up to `actionsWidth` inside the clipped
+/// stack, pushing the leading name/serving text off-screen when
+/// open. With the content full-width and untranslated, its leading
+/// text stays visible at every reveal amount; the actions cover
+/// only trailing space (the Nutrition consumer's content ends in
+/// a `Spacer`, so nothing readable is covered there). Actions are
+/// tappable only when fully open, matching the Hydration local row.
+/// No per-row field gradient is painted here (UN-1g): the row sits
+/// on its parent's background, so no gradient seam can appear.
 struct SwipeableRow<Content: View, Actions: View>: View {
     var onTap: () -> Void
     var actionsWidth: CGFloat
     var content: Content
     var actions: Actions
 
-    @State private var restOffset: CGFloat = 0
+    @State private var isOpen = false
     @GestureState private var dragTranslation: CGFloat = 0
 
     init(
@@ -651,41 +813,48 @@ struct SwipeableRow<Content: View, Actions: View>: View {
         self.actions = actions()
     }
 
-    private var offset: CGFloat {
-        min(0, max(-actionsWidth, restOffset + dragTranslation))
+    private var revealedWidth: CGFloat {
+        swipeableRevealedWidth(isOpen: isOpen, dragTranslation: dragTranslation, actionsWidth: actionsWidth)
     }
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            actions
-                .frame(width: actionsWidth)
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(PlatonField())
-                .offset(x: offset)
-                .gesture(
-                    DragGesture(minimumDistance: 12)
-                        .updating($dragTranslation) { value, state, _ in
-                            state = value.translation.width
-                        }
-                        .onEnded { value in
-                            let total = restOffset + value.translation.width
-                            withAnimation(.easeOut(duration: 0.2)) {
-                                restOffset = total < -actionsWidth / 2 ? -actionsWidth : 0
-                            }
-                        }
-                )
                 .onTapGesture {
-                    if restOffset != 0 {
+                    if isOpen {
                         withAnimation(.easeOut(duration: 0.2)) {
-                            restOffset = 0
+                            isOpen = false
                         }
                     } else {
                         onTap()
                     }
                 }
+            actions
+                .frame(width: actionsWidth)
+                // Revealed 0: offset by the full actions width, so
+                // the actions sit entirely outside the clipped row.
+                // Revealed == actionsWidth: offset 0, fully in.
+                .offset(x: actionsWidth - revealedWidth)
+                .disabled(revealedWidth < actionsWidth)
         }
         .clipShape(RoundedRectangle(cornerRadius: 10))
+        .gesture(
+            DragGesture(minimumDistance: 12)
+                .updating($dragTranslation) { value, state, _ in
+                    state = value.translation.width
+                }
+                .onEnded { value in
+                    let revealed = swipeableRevealedWidth(
+                        isOpen: isOpen,
+                        dragTranslation: value.translation.width,
+                        actionsWidth: actionsWidth
+                    )
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        isOpen = revealed > actionsWidth / 2
+                    }
+                }
+        )
     }
 }
 
@@ -696,7 +865,10 @@ struct PlatonEmptyState: View {
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: systemImage)
-                .font(.system(size: 22))
+                // Patch 31 (UN-1e): the 22pt literal is now the
+                // `title2` token (20pt) — assistant-chosen nearest
+                // token; no 22pt token exists.
+                .font(.system(size: PlatonType.title2))
                 .foregroundStyle(.secondary)
             Text(message)
                 .font(.system(size: PlatonType.sub))
@@ -734,8 +906,6 @@ struct PlatonBar: View {
 // MARK: - Date helpers shared by the views
 
 extension Calendar {
-    static var platon: Calendar { Calendar.current }
-
     func startOfWeek(for date: Date, weekStart: WeekStart) -> Date {
         var calendar = self
         calendar.firstWeekday = (weekStart == .sunday) ? 1 : 2

@@ -95,19 +95,22 @@ struct WrapUpView: View {
                 }
             }
 
+            Button("Done") {
+                dismiss()
+            }
+            .platonPrimary()
         }
         .padding(PlatonLayout.margin)
         .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .navigationTitle(workoutName)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
-            }
-        }
+        // Patch 31 (UH-1): the field background (the ScrollView
+        // already carried margin + clearance). Done is an in-body
+        // primary button (coordinator reconciliation, UH-7/UM-22):
+        // the wrap-up's completion action, not sheet chrome — it
+        // calls dismiss(), and the caller's explicit onChange path
+        // drives QO-or-dismiss. The back chevron pops the same way.
+        .background(PlatonField())
+        .platonPageTitle(workoutName)
     }
 }
 
@@ -120,9 +123,21 @@ private struct TrendBars: View {
             // Indices as identity: two sessions can share a date.
             ForEach(Array(points.suffix(12).enumerated()), id: \.offset) { _, point in
                 VStack {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(PlatonColor.accent)
-                        .frame(width: 22, height: max(6, 90 * CGFloat(point.volume / max(maxVolume, 1))))
+                    // Bar rule (Patch 28, P-06/D-15): every bar is
+                    // a fill plus ONE neutral remainder segment.
+                    // The remainder is the full-height track behind
+                    // the fill, so a small volume reads as a short
+                    // fill in a full track — not as a floating bar.
+                    // Height scale and the 6pt minimum are
+                    // unchanged from before.
+                    ZStack(alignment: .bottom) {
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(PlatonColor.remainder)
+                            .frame(width: 22, height: 90)
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(PlatonColor.accent)
+                            .frame(width: 22, height: max(6, 90 * CGFloat(point.volume / max(maxVolume, 1))))
+                    }
                     Text(point.date, format: .dateTime.month(.abbreviated).day())
                         .font(.system(size: PlatonType.micro))
                         .foregroundStyle(.secondary)

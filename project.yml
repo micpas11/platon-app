@@ -106,3 +106,17 @@ targets:
         SWIFT_VERSION: "5.0"
         CODE_SIGN_STYLE: Manual
         DEVELOPMENT_TEAM: ""
+
+  PlatonUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: PlatonUITests
+    dependencies:
+      - target: Platon
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.platon.app.uitests
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Manual
+        DEVELOPMENT_TEAM: ""

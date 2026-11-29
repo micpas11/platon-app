@@ -215,6 +215,7 @@ struct FoodSearchView: View {
         case .barcode:
             BarcodePage(
                 meal: meal,
+                date: date,
                 onSelect: { openFoodDetailReplacingCurrent($0) },
                 onAddCustom: { navPath = foodSearchPathReplacingTop(navPath, .customFood(initialName: "")) }
             )
@@ -310,7 +311,13 @@ struct FoodSearchView: View {
 
                     if tab == .food {
                         searchTiles
-                        Patch24PillSearchField(query: $query, placeholder: "Search foods", onSearch: runSearch)
+                        // The ONE search field (PlatonSearchField in
+                        // Design.swift) — the local pill-field helper
+                        // that duplicated it was removed in Patch 28.
+                        // Typing still searches debounced via the
+                        // onChange below; Return also runs it.
+                        PlatonSearchField(placeholder: "Search foods", text: $query)
+                            .onSubmit(runSearch)
                             .onChange(of: query) { _, _ in
                                 justLoggedMessage = nil
                                 scheduleSearch()
@@ -339,7 +346,13 @@ struct FoodSearchView: View {
                             // and found nothing) offers the
                             // existing custom-food entry point,
                             // prefilled with the searched name.
-                            if liveLookupStatus == .notFound {
+                            // The same button shows when live lookup
+                            // was unavailable (UM-11 / P-20
+                            // DEVIATION, assistant-decided): an
+                            // offline search for an absent food must
+                            // not dead-end — the toolbar Custom
+                            // Food path loses the query/prefill.
+                            if liveLookupStatus == .notFound || liveLookupStatus == .unavailable {
                                 Button("Add \"\(trimmedQuery)\" as a custom food") {
                                     pushDestination(.customFood(initialName: trimmedQuery))
                                 }
@@ -405,47 +418,36 @@ struct FoodSearchView: View {
         }
     }
 
+    /// Toggles the favorite state for one searchable food: the
+    /// star button on a search/Describe row (see
+    /// `SearchResultRow`). The favorite key is the food's own
+    /// `foodKey`, so favouriting here lifts the same food in
+    /// every ranked list.
+    private func toggleFavorite(for item: FoodItem) {
+        let key = item.foodKey
+        if let record = favorites.first(where: { $0.foodKey == key }) {
+            modelContext.delete(record)
+        } else {
+            modelContext.insert(FavoriteFood(foodKey: key))
+        }
+        try? modelContext.save()
+    }
+
     /// One result row: tap the food to open Add Food (confirm
     /// screen whenever the amount/unit is not already known);
     /// a "Log" button appears only when a last-used amount exists
-    /// for the food and converts exactly. A star marks favorites,
-    /// so the favorites-first ranking is visible in the list.
+    /// for the food and converts exactly. The row itself is the
+    /// shared `SearchResultRow` helper (UM-32), also used by
+    /// Describe rows, so the two lists cannot drift.
     private func foodRow(_ item: FoodItem) -> some View {
-        // PATCH24-MENU: one card-row style — the shared white-glass
-        // card (star, name, brand/serving subtitle, calories value),
-        // like the web rows. The row tap still opens Add Food; the
-        // text "Log" button is unchanged (not a pill: the web row
-        // itself is the log action, and the pill was the native
-        // deviation in the Beverages evidence).
-        PlatonCard {
-            HStack {
-                Button {
-                    openFoodDetail(item)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 4) {
-                            Text(item.name).font(.system(size: PlatonType.body, weight: .medium))
-                            if favoriteKeys.contains(item.foodKey) {
-                                Image(systemName: "star.fill")
-                                    .font(.system(size: PlatonType.caption))
-                                    .foregroundStyle(PlatonColor.accent)
-                                    .accessibilityLabel("Favorite")
-                            }
-                        }
-                        Text("\(item.brand ?? item.source) · \(item.serving.cleanNumber) \(item.servingUnit) · \(item.calories.cleanNumber) cal")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .buttonStyle(.plain)
-                Spacer()
-                if let serving = quickLogServing(for: item) {
-                    Button("Log") { quickLog(item, serving: serving) }
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
-                        .accessibilityLabel("Log \(item.name), \(serving.amount.cleanNumber) \(serving.unit)")
-                }
-            }
-        }
+        SearchResultRow(
+            item: item,
+            isFavorite: favoriteKeys.contains(item.foodKey),
+            onTap: { openFoodDetail(item) },
+            onToggleFavorite: { toggleFavorite(for: item) },
+            quickLogServing: quickLogServing(for: item),
+            onQuickLog: { serving in quickLog(item, serving: serving) }
+        )
     }
 
     private var recentsList: some View {
@@ -477,22 +479,23 @@ struct FoodSearchView: View {
                 ScrollView {
                     LazyVStack(spacing: PlatonLayout.gap) {
                         ForEach(savedMeals) { meal in
-                            PlatonCard {
-                                Button {
-                                    // Confirmation first (alert in the body):
-                                    // relogging inserts every snapshot item
-                                    // with its saved amounts, restoring brand,
+                            // Shared `PlatonCardRow` (UM-7,
+                            // assistant-chosen): the whole row is
+                            // the tap zone — tapping the
+                            // middle/right opens the relog
+                            // confirmation, not just the text.
+                            PlatonCardRow(
+                                title: meal.name,
+                                subtitle: "\(meal.snapshotEntries.count) items",
+                                onTap: {
+                                    // Confirmation first (alert in the
+                                    // body): relogging inserts every
+                                    // snapshot item with its saved
+                                    // amounts, restoring brand,
                                     // foodKey, micros and serving weight.
                                     mealPendingRelog = meal
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(meal.name).font(.system(size: PlatonType.body, weight: .medium))
-                                        Text("\(meal.snapshotEntries.count) items")
-                                            .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
-                                    }
                                 }
-                                .buttonStyle(.plain)
-                            }
+                            ) { }
                         }
                     }
                 }
@@ -523,8 +526,9 @@ struct FoodSearchView: View {
         // are findable again instead of write-only. Their position
         // comes from the ranking order below, not from being merged
         // in front: custom foods must not outrank favorites.
-        // Duplicate custom records with the same name/brand derive
-        // the same id and are merged once, keeping the first.
+        // Exact-duplicate custom records merge once; distinct
+        // records sharing a name/brand are all kept (see
+        // `mergeCustomFoods`).
         if !searched.isEmpty {
             let q = searched.lowercased()
             let customs = customFoods
@@ -577,6 +581,68 @@ struct FoodSearchView: View {
     }
 }
 
+/// One search/Describe result row: the ONE shared row helper
+/// for this file (UM-32, Patch 31), used by both `foodRow` and
+/// the Describe rows, so the two lists cannot drift apart.
+///
+/// Tap precedence (UH-4): the star is a real Button and a
+/// SIBLING of the row-tap Button, never nested inside it, with
+/// a 44pt hit area (`.contentShape(Rectangle())` + frame). A
+/// star tap toggles the favorite and never opens Add Food; a
+/// tap anywhere else on the row opens Add Food and never
+/// toggles the star. The optional Log button is a third
+/// sibling control with the same precedence. The star is
+/// always shown (outline when not a favorite, filled amber
+/// when it is — the one star color, `PlatonColor.amber`,
+/// matching `PlatonCardRow`); previously it appeared only on
+/// favorites and was not tappable. Device confirmation of the
+/// precedence remains outstanding.
+/// Full-width tap zone (UM-7): the row-tap label fills the
+/// card width, so tapping the middle/right of a row opens Add
+/// Food; only the star and Log controls keep their own taps.
+private struct SearchResultRow: View {
+    var item: FoodItem
+    var isFavorite: Bool
+    var onTap: () -> Void
+    var onToggleFavorite: () -> Void
+    /// Last-used serving for the one-tap Log button, or nil
+    /// when no Log button applies (Describe rows).
+    var quickLogServing: LastUsedServing? = nil
+    var onQuickLog: ((LastUsedServing) -> Void)? = nil
+
+    var body: some View {
+        PlatonCard {
+            HStack(spacing: 8) {
+                Button(action: onToggleFavorite) {
+                    Image(systemName: isFavorite ? "star.fill" : "star")
+                        .font(.system(size: PlatonType.caption))
+                        .foregroundStyle(isFavorite ? PlatonColor.amber : .secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isFavorite ? "Unstar \(item.name)" : "Star \(item.name)")
+                Button(action: onTap) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.name).font(.system(size: PlatonType.body, weight: .medium))
+                        Text("\(item.brand ?? item.source) · \(item.serving.cleanNumber) \(item.servingUnit) · \(item.calories.cleanNumber) cal")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if let quickLogServing, let onQuickLog {
+                    Button("Log") { onQuickLog(quickLogServing) }
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .accessibilityLabel("Log \(item.name), \(quickLogServing.amount.cleanNumber) \(quickLogServing.unit)")
+                }
+            }
+        }
+    }
+}
+
 private struct SearchTile: View {
     let title: String
     let systemImage: String
@@ -584,66 +650,45 @@ private struct SearchTile: View {
     let action: () -> Void
 
     var body: some View {
+        // Shared tile styling (UM-32): the shared `PlatonCard`
+        // instead of a local one-off background, with token text
+        // sizes throughout. Every tile reserves the subtitle
+        // line (blank when there is no subtitle) so the AI Scan
+        // tile is no longer taller than the others.
         Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: systemImage).font(.system(size: 20))
-                Text(title).font(.system(size: PlatonType.caption, weight: .semibold))
-                if let subtitle {
-                    Text(subtitle)
+            PlatonCard {
+                VStack(spacing: 6) {
+                    Image(systemName: systemImage).font(.system(size: PlatonType.title2))
+                    Text(title).font(.system(size: PlatonType.caption, weight: .semibold))
+                    Text(subtitle ?? " ")
                         .font(.system(size: PlatonType.micro))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .background(Color.primary.opacity(0.06))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
     }
 }
 
-// PATCH24-MENU: unify into shared helper — the ONE search-field
-// style (web pill field with magnifier). No second search-field
-// style may be introduced in this file; the coordinator unifies
-// this local helper into Design.swift. Used by food search and by
-// Describe (same file, same search affordance).
-private struct Patch24PillSearchField: View {
-    @Binding var query: String
-    var placeholder: String
-    var onSearch: () -> Void
-
-    var body: some View {
-        HStack {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(placeholder, text: $query)
-                .font(.system(size: PlatonType.body))
-                .onSubmit(onSearch)
-            if !query.isEmpty {
-                Button("Clear") { query = ""; onSearch() }
-                    .font(.system(size: PlatonType.sub))
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(PlatonColor.surfaceSecondary)
-        .clipShape(Capsule())
-    }
-}
+// PATCH28: the local pill search field that duplicated
+// `PlatonSearchField` (Design.swift) is deleted. Both search
+// affordances in this file (food search, Describe) use the
+// shared field directly; no second search-field style exists
+// in this file.
 
 // MARK: - Barcode
 
 private struct BarcodePage: View {
     var meal: Meal
+    var date: Date
     var onSelect: (FoodItem) -> Void
     /// Opens the custom-food page in the parent (for a barcode
     /// the live lookup genuinely did not find), replacing this
     /// page on the stack. Nil when the parent offers no such path.
     var onAddCustom: (() -> Void)? = nil
 
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var modelContext
     @State private var barcode = ""
     @State private var message: String?
     @State private var found: FoodItem?
@@ -651,89 +696,111 @@ private struct BarcodePage: View {
     @State private var scanning = true
     @State private var scanSession = 0
     @State private var cameraDenied = false
+    /// Live-lookup in progress (UN-2g): the Look up button is
+    /// disabled and a progress indicator shows while the
+    /// network lookup runs, and a second tap cannot fire a
+    /// duplicate lookup.
+    @State private var isLookingUp = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            if scanning && !cameraDenied {
-                BarcodeScannerView(
-                    onCode: { code in
-                        barcode = code
-                        scanning = false
-                        lookUp()
-                    },
-                    onDenied: {
-                        cameraDenied = true
-                        message = "Camera access is off. Allow camera access in Settings to scan, or enter the barcode below."
+        // Scroll container (UN-2m): the 260pt scanner plus the
+        // fields must work at the largest accessibility size.
+        // No field background: this page is pushed inside the
+        // sheet flow, whose opaque sheet background governs.
+        // No Cancel toolbar item (UM-22): pushed page, back
+        // chevron is the exit.
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                // Target meal/date restated (UN-2k), as Add Food
+                // does: this page logs into the meal/day the
+                // search was opened for.
+                Text("Logging to \(meal.label) · \(date, style: .date)")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
+                if scanning && !cameraDenied {
+                    BarcodeScannerView(
+                        onCode: { code in
+                            barcode = code
+                            scanning = false
+                            lookUp()
+                        },
+                        onDenied: {
+                            cameraDenied = true
+                            message = "Camera access is off. Allow camera access in Settings to scan, or enter the barcode below."
+                        }
+                    )
+                    .id(scanSession)
+                    .frame(height: 260)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16)
+                            .stroke(PlatonColor.accent, lineWidth: 2)
+                    )
+                    Text("Point the camera at the barcode.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                } else if !cameraDenied {
+                    Button("Scan again") {
+                        found = nil
+                        message = nil
+                        barcodeNotFound = false
+                        scanSession += 1
+                        scanning = true
                     }
-                )
-                .id(scanSession)
-                .frame(height: 260)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(PlatonColor.accent, lineWidth: 2)
-                )
-                Text("Point the camera at the barcode.")
+                    .platonSecondary()
+                }
+                Text("Or enter a barcode manually to look it up in the built-in database, with a live lookup as a fallback.")
                     .font(.system(size: PlatonType.sub))
                     .foregroundStyle(.secondary)
-            } else if !cameraDenied {
-                Button("Scan again") {
-                    found = nil
-                    message = nil
-                    barcodeNotFound = false
-                    scanSession += 1
-                    scanning = true
+                TextField("Barcode", text: $barcode)
+                    // Code39 barcodes carry letters, so the
+                    // keyboard must accept letters, not digits
+                    // only; no autocapitalisation/correction.
+                    .keyboardType(.default)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .platonField()
+                Button("Look up") { lookUp() }
+                    .platonPrimary()
+                    .disabled(barcode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLookingUp)
+                if isLookingUp {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Looking up…")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                .platonSecondary()
-            }
-            Text("Or enter a barcode manually to look it up in the built-in database, with a live lookup as a fallback.")
-                .font(.system(size: PlatonType.sub))
-                .foregroundStyle(.secondary)
-            TextField("Barcode", text: $barcode)
-                // Code39 barcodes carry letters, so the
-                // keyboard must accept letters, not digits
-                // only; no autocapitalisation/correction.
-                .keyboardType(.default)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .textFieldStyle(.roundedBorder)
-            Button("Look up") { lookUp() }
-                .platonPrimary()
-                .disabled(barcode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            if let message {
-                Text(message)
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
-            }
-            if let found {
-                // No dismiss here: the parent replaces this page
-                // with Add Food on the stack, so Back from Add Food
-                // returns to search, not here.
-                Button("Add \(found.name)") {
-                    onSelect(found)
+                if let message {
+                    Text(message)
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
                 }
-                .platonSecondary()
-            }
-            if barcodeNotFound, let onAddCustom {
-                // No dismiss here: the parent replaces this page
-                // with the custom-food page on the stack.
-                Button("Add as a custom food") {
-                    onAddCustom()
+                if let found {
+                    // No dismiss here: the parent replaces this page
+                    // with Add Food on the stack, so Back from Add Food
+                    // returns to search, not here.
+                    Button("Add \(found.name)") {
+                        onSelect(found)
+                    }
+                    .platonSecondary()
                 }
-                .platonSecondary()
+                if barcodeNotFound, let onAddCustom {
+                    // No dismiss here: the parent replaces this page
+                    // with the custom-food page on the stack.
+                    Button("Add as a custom food") {
+                        onAddCustom()
+                    }
+                    .platonSecondary()
+                }
             }
-            Spacer()
+            .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .padding(PlatonLayout.margin)
         .navigationTitle("Barcode")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
-            }
-        }
     }
 
     private func lookUp() {
@@ -743,6 +810,9 @@ private struct BarcodePage: View {
         // database inline. The live fallback receives the trimmed
         // code, and the service now distinguishes "not found"
         // from "unavailable", so each gets its own message.
+        // Double-tap safe (UN-2g): a lookup already running
+        // cannot be started again.
+        guard !isLookingUp else { return }
         let code = barcode.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !code.isEmpty else { return }
         if let bundled = FoodDatabase.lookupBarcode(code) {
@@ -751,6 +821,7 @@ private struct BarcodePage: View {
             barcodeNotFound = false
             return
         }
+        isLookingUp = true
         Task {
             let result = await OpenFoodFactsService.lookupBarcode(code)
             switch result {
@@ -767,6 +838,7 @@ private struct BarcodePage: View {
                 barcodeNotFound = false
                 message = "Live lookup unavailable — showing the built-in database only. No match in the built-in database for this barcode."
             }
+            isLookingUp = false
         }
     }
 }
@@ -899,8 +971,6 @@ private final class ScannerPreviewView: UIView {
 // MARK: - AI Scan (honest stub) and Describe
 
 private struct AIScanPage: View {
-    @Environment(\.dismiss) private var dismiss
-
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             Text("AI Scan is not yet available — on-device only.")
@@ -914,32 +984,51 @@ private struct AIScanPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Close") { dismiss() }
-            }
-        }
+        // No Close toolbar item (UM-22): pushed page, back
+        // chevron returns to search.
     }
 }
 
 private struct DescribePage: View {
     var onSelect: (FoodItem) -> Void
 
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
     @Query private var favorites: [FavoriteFood]
     @Query private var customFoods: [CustomFood]
     @State private var description = ""
     @State private var results: [FoodItem] = []
     @State private var didSearch = false
 
+    /// Star toggle for a Describe row, mirroring
+    /// `FoodSearchView.toggleFavorite(for:)` (this page is a
+    /// separate struct with its own context/query).
+    private func toggleFavorite(for item: FoodItem) {
+        let key = item.foodKey
+        if let record = favorites.first(where: { $0.foodKey == key }) {
+            modelContext.delete(record)
+        } else {
+            modelContext.insert(FavoriteFood(foodKey: key))
+        }
+        try? modelContext.save()
+    }
+
     var body: some View {
         VStack(spacing: PlatonLayout.gap) {
             Text("Describe the food in words. Results match all the words you type, in any order, from the built-in database and your custom foods.")
                 .font(.system(size: PlatonType.sub))
                 .foregroundStyle(.secondary)
-            // PATCH24-MENU: the one pill search field, shared with
-            // food search (see Patch24PillSearchField).
-            Patch24PillSearchField(query: $description, placeholder: "For example: grilled chicken sandwich", onSearch: search)
+            // The ONE search field, shared with food search
+            // (PlatonSearchField in Design.swift). Clearing the
+            // text also clears stale results, as the old local
+            // field's Clear action did by re-running search.
+            PlatonSearchField(placeholder: "For example: grilled chicken sandwich", text: $description)
+                .onSubmit(search)
+                .onChange(of: description) { _, newValue in
+                    if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        results = []
+                        didSearch = false
+                    }
+                }
             Button("Search") {
                 search()
             }
@@ -949,35 +1038,28 @@ private struct DescribePage: View {
                     .font(.system(size: PlatonType.sub))
                     .foregroundStyle(.secondary)
             }
-            // PATCH24-MENU (PARTIAL): these rows keep the plain List
-            // style — the card-row style lives in FoodSearchView's
-            // `foodRow`, which this page cannot reuse (different
-            // struct, own favoriteKeys). Unifying needs the shared
-            // card-row helper in Design.swift (coordinator TODO);
-            // ranking and row content are unchanged.
-            List(results, id: \.id) { item in
-                Button {
-                    // No dismiss here: the parent replaces this page
-                    // with Add Food on the stack.
-                    onSelect(item)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 4) {
-                            Text(item.name).font(.system(size: PlatonType.body, weight: .medium))
-                            if favoriteKeys.contains(item.foodKey) {
-                                Image(systemName: "star.fill")
-                                    .font(.system(size: PlatonType.caption))
-                                    .foregroundStyle(PlatonColor.accent)
-                                    .accessibilityLabel("Favorite")
-                            }
-                        }
-                        Text("\(item.brand ?? item.source) · \(item.serving.cleanNumber) \(item.servingUnit) · \(item.calories.cleanNumber) cal")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
+            // Shared `SearchResultRow` (UM-32): the same row
+            // helper the main search list uses — star, name,
+            // brand/serving subtitle — with the same tap
+            // precedence (UH-4) and full-width tap zone (UM-7).
+            // There is no quick-Log button here (rows open Add
+            // Food). Ranking and row content are unchanged.
+            ScrollView {
+                LazyVStack(spacing: PlatonLayout.gap) {
+                    ForEach(results, id: \.id) { item in
+                        SearchResultRow(
+                            item: item,
+                            isFavorite: favoriteKeys.contains(item.foodKey),
+                            onTap: {
+                                // No dismiss here: the parent replaces
+                                // this page with Add Food on the stack.
+                                onSelect(item)
+                            },
+                            onToggleFavorite: { toggleFavorite(for: item) }
+                        )
                     }
                 }
             }
-            .listStyle(.plain)
             Spacer()
         }
         .padding(PlatonLayout.margin)
@@ -985,11 +1067,8 @@ private struct DescribePage: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
-            }
-        }
+        // No Cancel toolbar item (UM-22): pushed page, back
+        // chevron returns to search.
     }
 
     private var favoriteKeys: Set<String> {
@@ -1040,6 +1119,9 @@ private struct QuickLogPage: View {
     @State private var proteinText = ""
     @State private var carbsText = ""
     @State private var fatText = ""
+    /// Focus for the Add Food keyboard pattern (UM-9): the
+    /// keyboard Done button resigns whichever field is focused.
+    @FocusState private var fieldFocused: Bool
 
     /// Validation message, or nil when the form is valid: the name
     /// must be non-empty after trimming, calories must parse to
@@ -1056,73 +1138,94 @@ private struct QuickLogPage: View {
     }
 
     var body: some View {
-        VStack(spacing: PlatonLayout.gap) {
-            TextField("Food name", text: $name)
-                .textFieldStyle(.roundedBorder)
-            TextField("Calories (required)", text: $caloriesText)
-                .keyboardType(.decimalPad)
-                .textFieldStyle(.roundedBorder)
-            TextField("Protein (g)", text: $proteinText)
-                .keyboardType(.decimalPad)
-                .textFieldStyle(.roundedBorder)
-            TextField("Carbs (g)", text: $carbsText)
-                .keyboardType(.decimalPad)
-                .textFieldStyle(.roundedBorder)
-            TextField("Fat (g)", text: $fatText)
-                .keyboardType(.decimalPad)
-                .textFieldStyle(.roundedBorder)
-            if let message = quickLogErrorMessage {
-                Text(message)
+        // ScrollView (UM-9): Quick Log previously could not
+        // scroll, so the keyboard could cover the Log button
+        // and lower fields. Keyboard Done toolbar + interactive
+        // dismissal copied from Add Food. No field background:
+        // pushed inside the sheet flow. No Cancel toolbar item
+        // (UM-22): pushed page, back chevron is the exit.
+        ScrollView {
+            VStack(spacing: PlatonLayout.gap) {
+                // Target meal/date restated (UN-2k), as Add Food
+                // does.
+                Text("Logging to \(meal.label) · \(date, style: .date)")
                     .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(PlatonColor.danger)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                TextField("Food name", text: $name)
+                    .focused($fieldFocused)
+                    .platonField()
+                TextField("Calories (required)", text: $caloriesText)
+                    .keyboardType(.decimalPad)
+                    .focused($fieldFocused)
+                    .platonField()
+                TextField("Protein (g)", text: $proteinText)
+                    .keyboardType(.decimalPad)
+                    .focused($fieldFocused)
+                    .platonField()
+                TextField("Carbs (g)", text: $carbsText)
+                    .keyboardType(.decimalPad)
+                    .focused($fieldFocused)
+                    .platonField()
+                TextField("Fat (g)", text: $fatText)
+                    .keyboardType(.decimalPad)
+                    .focused($fieldFocused)
+                    .platonField()
+                if let message = quickLogErrorMessage {
+                    Text(message)
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(PlatonColor.danger)
+                }
+                Button("Log") {
+                    guard quickLogErrorMessage == nil,
+                          let calories = Double(caloriesText.trimmingCharacters(in: .whitespacesAndNewlines)),
+                          calories > 0,
+                          let protein = nonNegativeMacroValue(proteinText),
+                          let carbs = nonNegativeMacroValue(carbsText),
+                          let fat = nonNegativeMacroValue(fatText) else { return }
+                    // Blank macros stay 0 in storage: FoodEntry's
+                    // protein/carbs/fat are non-optional Doubles
+                    // (Models.swift), so there is no nil/"not
+                    // listed" value to store. The 0 is never
+                    // presented as listed data: no per-entry
+                    // macro display in this app shows it, and
+                    // day totals sum it as nothing.
+                    // Making the macro fields optional is a model
+                    // change owned by another worker (see the
+                    // SEAM note at the end of this file).
+                    // foodKey stays nil here: a Quick Log entry
+                    // has no searchable counterpart, so no
+                    // stable favorite key exists for it (see N7).
+                    // Inventing one would fragment favorites.
+                    let entry = FoodEntry(
+                        date: date, meal: meal,
+                        foodName: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                        calories: calories,
+                        protein: protein,
+                        carbs: carbs,
+                        fat: fat,
+                        servingAmount: 1, servingUnit: "serving",
+                        isCustom: true
+                    )
+                    modelContext.insert(entry)
+                    try? modelContext.save()
+                    dismiss()
+                }
+                .platonPrimary()
+                .disabled(quickLogErrorMessage != nil)
             }
-            Button("Log") {
-                guard quickLogErrorMessage == nil,
-                      let calories = Double(caloriesText.trimmingCharacters(in: .whitespacesAndNewlines)),
-                      calories > 0,
-                      let protein = nonNegativeMacroValue(proteinText),
-                      let carbs = nonNegativeMacroValue(carbsText),
-                      let fat = nonNegativeMacroValue(fatText) else { return }
-                // Blank macros stay 0 in storage: FoodEntry's
-                // protein/carbs/fat are non-optional Doubles
-                // (Models.swift), so there is no nil/"not
-                // listed" value to store. The 0 is never
-                // presented as listed data: no per-entry
-                // macro display in this app shows it, and
-                // day totals sum it as nothing.
-                // Making the macro fields optional is a model
-                // change owned by another worker (see the
-                // SEAM note at the end of this file).
-                // foodKey stays nil here: a Quick Log entry
-                // has no searchable counterpart, so no
-                // stable favorite key exists for it (see N7).
-                // Inventing one would fragment favorites.
-                let entry = FoodEntry(
-                    date: date, meal: meal,
-                    foodName: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                    calories: calories,
-                    protein: protein,
-                    carbs: carbs,
-                    fat: fat,
-                    servingAmount: 1, servingUnit: "serving",
-                    isCustom: true
-                )
-                modelContext.insert(entry)
-                try? modelContext.save()
-                dismiss()
-            }
-            .platonPrimary()
-            .disabled(quickLogErrorMessage != nil)
-            Spacer()
+            .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .padding(PlatonLayout.margin)
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Quick Log")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { fieldFocused = false }
             }
         }
     }
@@ -1150,6 +1253,8 @@ private struct CustomFoodPage: View {
     @State private var fiber = ""
     @State private var sugar = ""
     @State private var sodium = ""
+    /// Focus for the Add Food keyboard pattern (UM-9).
+    @FocusState private var fieldFocused: Bool
 
     /// The unit picker uses the same unit set Add Food offers
     /// (the serving unit first, then the mass/volume units), so
@@ -1197,10 +1302,15 @@ private struct CustomFoodPage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: PlatonLayout.gap) {
-                TextField("Name", text: $name).textFieldStyle(.roundedBorder)
-                TextField("Brand", text: $brand).textFieldStyle(.roundedBorder)
+                // Target meal/date restated (UN-2k), as Add Food does.
+                Text("Logging to \(meal.label) · \(date, style: .date)")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                TextField("Name", text: $name).focused($fieldFocused).platonField()
+                TextField("Brand", text: $brand).focused($fieldFocused).platonField()
                 TextField("Serving size", text: $servingAmount)
-                    .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
+                    .keyboardType(.decimalPad).focused($fieldFocused).platonField()
                 HStack {
                     Text("Serving unit")
                         .font(.system(size: PlatonType.body))
@@ -1215,23 +1325,23 @@ private struct CustomFoodPage: View {
                     .tint(PlatonColor.accent)
                 }
                 TextField("Serving weight in grams (leave blank if not listed)", text: $servingWeight)
-                    .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
+                    .keyboardType(.decimalPad).focused($fieldFocused).platonField()
                 Text("Serving weight is never guessed. Leave it blank when it is not listed.")
                     .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
                 TextField("Calories", text: $calories)
-                    .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
+                    .keyboardType(.decimalPad).focused($fieldFocused).platonField()
                 TextField("Protein (g)", text: $protein)
-                    .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
+                    .keyboardType(.decimalPad).focused($fieldFocused).platonField()
                 TextField("Carbs (g)", text: $carbs)
-                    .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
+                    .keyboardType(.decimalPad).focused($fieldFocused).platonField()
                 TextField("Fat (g)", text: $fat)
-                    .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
+                    .keyboardType(.decimalPad).focused($fieldFocused).platonField()
                 TextField("Fiber (g)", text: $fiber)
-                    .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
+                    .keyboardType(.decimalPad).focused($fieldFocused).platonField()
                 TextField("Sugar (g)", text: $sugar)
-                    .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
+                    .keyboardType(.decimalPad).focused($fieldFocused).platonField()
                 TextField("Sodium (mg)", text: $sodium)
-                    .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
+                    .keyboardType(.decimalPad).focused($fieldFocused).platonField()
                 if isDuplicateCustomFood {
                     Text("A custom food with this name and brand already exists. Find it in search instead of creating a duplicate.")
                         .font(.system(size: PlatonType.sub))
@@ -1254,14 +1364,20 @@ private struct CustomFoodPage: View {
                     .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood)
             }
             .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Custom food")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
+            // Keyboard Done toolbar copied from Add Food (UM-9);
+            // no Cancel item (UM-22): pushed page, back chevron
+            // is the exit.
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { fieldFocused = false }
             }
         }
         .onAppear {
@@ -1442,14 +1558,28 @@ private func barcodeOrNil(_ barcode: String?) -> String? {
     return trimmed.isEmpty ? nil : trimmed
 }
 
-/// Custom foods not already present in `existing`, deduped among
-/// themselves by id (two records with the same name/brand derive
-/// the same id), keeping the first occurrence.
+/// Custom foods not already present in `existing`, deduped
+/// among themselves ONLY when every stored field matches
+/// (SN-3a): `FoodItem.id` is derived from barcode or
+/// "name|brand", so two distinct barcode-less custom foods
+/// sharing a name and brand derive the same id and used to
+/// collapse to the first. The merge key here is the whole
+/// `FoodItem` value (all fields, via `Hashable`), so distinct
+/// records differing in any field — serving, calories,
+/// brand, barcode — are all kept, and only exact duplicates
+/// merge. A custom whose id already appears in `existing`
+/// (bundled) is still excluded. True record identity would
+/// need a stored id on `CustomFood` (a Models.swift change,
+/// out of scope here); two records identical in every field
+/// are indistinguishable rows in any case.
 func mergeCustomFoods(_ customs: [FoodItem], into existing: [FoodItem]) -> [FoodItem] {
-    var seen = Set(existing.map(\.id))
+    let existingIDs = Set(existing.map(\.id))
+    var seen: Set<FoodItem> = []
     var kept: [FoodItem] = []
-    for item in customs where seen.insert(item.id).inserted {
-        kept.append(item)
+    for item in customs where !existingIDs.contains(item.id) {
+        if seen.insert(item).inserted {
+            kept.append(item)
+        }
     }
     return kept
 }

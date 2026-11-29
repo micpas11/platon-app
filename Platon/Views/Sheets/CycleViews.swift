@@ -2,45 +2,41 @@ import SwiftUI
 import SwiftData
 
 /// Cycle tracking: opt-in, off by default, visible only when the
-/// profile's sex is female (enforced by the callers in Dashboard and
-/// Settings — this view adds no second gate, so it cannot break the
-/// Dashboard entry point). Discreet mode hides phase detail
-/// everywhere: the phase/prediction cards and the logged-starts
-/// list (start dates are phase history) are hidden, while the
-/// "Log period start" action stays — logging a start reveals no
-/// phase, and hiding the action would strand the user. The first
-/// CycleState is created inside CycleLogSheet's Save, so this
-/// view can log a first period with no state yet; reaching it the
-/// first time needs a Dashboard entry point (see the H-13 seam
-/// note in the Patch 20 report).
+/// profile's sex is female. The sex gate is enforced BOTH by the
+/// callers (Dashboard and Settings) AND defensively inside
+/// `CycleTrackingView` itself (Patch 31, UM-28): a future caller
+/// that forgets the gate can never expose cycle UI to the wrong
+/// profile. Discreet mode hides phase detail everywhere: the
+/// phase/prediction cards and the logged-starts list (start dates
+/// are phase history) are hidden, while the "Log period start"
+/// action stays — logging a start reveals no phase, and hiding
+/// the action would strand the user. The first CycleState is
+/// created inside CycleLogSheet's Save, so this view can log a
+/// first period with no state yet; reaching it the first time
+/// needs a Dashboard entry point (see the H-13 seam note in the
+/// Patch 20 report).
 ///
 /// Patch 24 (one pattern): the tracking content is
 /// `CycleTrackingView` — plain content with no sheet and no
 /// NavigationStack, pushed inside the caller's single stack
-/// (Dashboard / Settings). `CycleViews` below is only the sheet
-/// wrapper (via `PlatonSheetScaffold`, the one sheet root) for
-/// callers that still present it modally.
-struct CycleViews: View {
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        PlatonSheetScaffold(
-            title: "Cycle",
-            onDismiss: { dismiss() },
-            cancelLabel: nil,
-            doneLabel: "Done",
-            onDone: { dismiss() }
-        ) {
-            CycleTrackingView()
-        }
-    }
+/// (Dashboard / Settings). Patch 31 deleted the `CycleViews`
+/// sheet scaffold wrapper: it had zero call sites (UN-4b,
+/// re-verified at the Patch 31 finish).
+///
+/// Whether cycle tracking may render for a profile. Pure helper,
+/// kept at file scope so tests can pin the gate without views.
+func cycleTrackingVisible(sex: Sex?) -> Bool {
+    sex == .female
 }
 
 /// The cycle-tracking page content: pushed, never sheeted. Title
 /// and exit chrome come from the caller (push destination title +
-/// back chevron, or the `CycleViews` sheet wrapper). The log form
-/// (`CycleLogSheet`) stays a sheet: it is the one genuinely modal
-/// form in this flow, presented from the pushed page.
+/// back chevron). The log form (`CycleLogSheet`) stays a sheet: it
+/// is the one genuinely modal form in this flow, presented from
+/// the pushed page. The page background is the pushed-page field
+/// background, independent of entry point (Patch 31, UH-1,
+/// assistant-chosen): Dashboard and Settings pushes render
+/// identically, with no sheet background in either.
 struct CycleTrackingView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var cycleStates: [CycleState]
@@ -54,6 +50,28 @@ struct CycleTrackingView: View {
     private var cycleState: CycleState? { cycleStates.first }
 
     var body: some View {
+        // Patch 31 (UM-28): defensive gate INSIDE this view — when
+        // the profile sex is not Female (or no profile exists yet),
+        // no cycle UI renders at all, whatever the caller did.
+        if cycleTrackingVisible(sex: profile?.sex) {
+            trackingBody
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    PlatonEmptyState(
+                        message: "Cycle tracking is available when the profile sex is Female.",
+                        systemImage: "calendar"
+                    )
+                }
+                .padding(PlatonLayout.margin)
+                .padding(.bottom, PlatonLayout.bottomClearance)
+            }
+            .background(PlatonField())
+            .platonPageTitle("Cycle")
+        }
+    }
+
+    private var trackingBody: some View {
         ScrollView {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         if profile?.cycleDiscreetMode == true {
@@ -88,6 +106,15 @@ struct CycleTrackingView: View {
                     // remain (Logic setter rule); deleting down to
                     // one start leaves the previous average in
                     // place — flagged, not fixed here.
+                    //
+                    // Discreet mode: Edit/Delete are INTENTIONALLY
+                    // ABSENT here (UM-28, carried open). No
+                    // correction path exists in discreet mode
+                    // pending a user decision; a discreet user
+                    // must leave discreet mode to correct a start.
+                    // This absence is deliberate — no hidden path
+                    // is invented here. NOT FIXED for the
+                    // correction path; logged as such.
                     if profile?.cycleDiscreetMode != true,
                        let starts = cycleState?.periodStarts, !starts.isEmpty {
                         PlatonCard {
@@ -118,7 +145,12 @@ struct CycleTrackingView: View {
                     }
                 }
                 .padding(PlatonLayout.margin)
+                .padding(.bottom, PlatonLayout.bottomClearance)
             }
+            // Patch 31 (UH-1): the pushed-page field background,
+            // owned by this page (entry-point independent).
+            .background(PlatonField())
+            .platonPageTitle("Cycle")
             .sheet(isPresented: $showLogSheet) {
                 CycleLogSheet(initialDate: editingStart ?? Date(), replacingDate: editingStart)
             }

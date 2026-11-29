@@ -170,9 +170,12 @@ enum CSVExportService {
     /// Cardio and other activities logged via Add Activity
     /// (ActivityLog): every stored field, blanks for values that
     /// were not recorded ("not listed" is a UI phrase; CSV uses
-    /// an empty field for a missing value).
+    /// an empty field for a missing value). The trailing
+    /// Peloton columns (Patch 31) carry the import provenance
+    /// and the Peloton summary metrics; they are empty for
+    /// activities that did not come from Peloton.
     static func activitiesCSV(_ activities: [ActivityLog]) -> String {
-        var rows = ["date,kind,custom_text,duration_minutes,calories,distance,distance_unit,avg_watts,avg_speed,incline,avg_hr,note"]
+        var rows = ["date,kind,custom_text,duration_minutes,calories,distance,distance_unit,avg_watts,avg_speed,incline,avg_hr,note,source,peloton_workout_id,max_watts,avg_cadence,max_cadence,max_hr,avg_resistance,resistance,max_resistance,total_work_kj"]
         for activity in activities.sorted(by: { $0.date < $1.date }) {
             rows.append([
                 isoDate(activity.date),
@@ -187,6 +190,16 @@ enum CSVExportService {
                 optionalNumber(activity.incline),
                 optionalNumber(activity.avgHR),
                 activity.note ?? "",
+                activity.source ?? "",
+                activity.pelotonWorkoutId ?? "",
+                optionalNumber(activity.maxWatts),
+                optionalNumber(activity.avgCadence),
+                optionalNumber(activity.maxCadence),
+                optionalNumber(activity.maxHR),
+                optionalNumber(activity.avgResistance),
+                optionalNumber(activity.resistance),
+                optionalNumber(activity.maxResistance),
+                optionalNumber(activity.totalWorkKJ),
             ].map(escape).joined(separator: ","))
         }
         return rows.joined(separator: "\n")
