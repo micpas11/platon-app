@@ -934,6 +934,8 @@ private struct FullBreakdownPage: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+            }
+        }
     }
 }
 
