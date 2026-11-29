@@ -91,8 +91,19 @@ jobs:
       # destination"). build-for-testing instead proves the test target
       # COMPILES — including the `@testable import Platon` module import
       # that likely failed silently in run #9. Non-blocking: the IPA
-      # ships regardless; the 63 logic cases are also covered by the
+      # ships regardless; the logic cases are also covered by the
       # Node harness in the repo's history.
+      # DELIBERATE GATE DECISION (Patch 20): `continue-on-error: true`
+      # below stays in place because no test in this target has ever
+      # been executed — revisit and make tests blocking only once a
+      # CI run executes them green. Count: 151 `func test` methods
+      # in PlatonTests/ as counted on 2026-11-29 after all Patch 20
+      # test files landed (LogicTests 73, CriticalConversionsTests
+      # 24, NutritionHydrationTests 21, ProgramProgressTests 14,
+      # WorkoutCorrectnessTests 19, TargetsSettingsTests 0 runnable
+      # tests). The tests have never been executed on this Linux box
+      # (no Swift toolchain here), so the count is a static count
+      # only, not evidence the tests pass.
       - name: Compile unit tests (no simulator on runner, non-blocking)
         continue-on-error: true
         run: |

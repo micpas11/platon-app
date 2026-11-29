@@ -44,7 +44,11 @@ private func mesocycleDaysBetween(_ from: Date, _ to: Date) -> Int {
 /// hardWeeks - 1 are build weeks, the last hard week is the peak week,
 /// the following week is the deload week, and any day after the cycle
 /// (or before `startDate`, or when hardWeeks is below 1) is .off.
-public func phase(startDate: Date, today: Date, hardWeeks: Int) -> CyclePhase {
+///
+/// `extraDeloadWeeks` extends the deload: each fatigue check-in that
+/// applies "extend deload" adds one week to the deload span, so the
+/// cycle's deload runs for 1 + extraDeloadWeeks weeks before .off.
+public func phase(startDate: Date, today: Date, hardWeeks: Int, extraDeloadWeeks: Int = 0) -> CyclePhase {
     guard hardWeeks >= 1 else { return .off }
     let offset = mesocycleDaysBetween(startDate, today)
     guard offset >= 0 else { return .off }
@@ -55,7 +59,7 @@ public func phase(startDate: Date, today: Date, hardWeeks: Int) -> CyclePhase {
     if weekIndex == hardWeeks - 1 {
         return .peak
     }
-    if weekIndex == hardWeeks {
+    if weekIndex <= hardWeeks + max(0, extraDeloadWeeks) {
         return .deload
     }
     return .off

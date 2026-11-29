@@ -99,6 +99,11 @@ enum PlatonColor {
         light: UIColor(red: 0.812, green: 0.271, blue: 0.149, alpha: 1),
         dark: UIColor(red: 0.941, green: 0.463, blue: 0.361, alpha: 1)
     )
+    /// Cycle pink: period markers and cycle UI.
+    static let cycle = dynamic(
+        light: UIColor(red: 0.839, green: 0.271, blue: 0.412, alpha: 1),
+        dark: UIColor(red: 0.937, green: 0.510, blue: 0.588, alpha: 1)
+    )
     /// Opaque sheet background (full-screen sheets are solid, never
     /// translucent).
     static let sheetBg = dynamic(
@@ -477,7 +482,16 @@ extension Date {
 
 extension Double {
     var cleanNumber: String {
-        if self == self.rounded() { return String(Int(self)) }
+        // Non-finite values must never reach Int(...) (which traps
+        // on infinity) or format as "nan"/"inf": show the "—"
+        // placeholder callers already use for missing values. All
+        // call sites interpolate the result into display text or
+        // an editable field, where "—" is inert (it parses to nil
+        // wherever a field is parsed back). Non-finite stored
+        // values cannot arise from UI-validated input in practice;
+        // this guard is defence against the trap, not a data path.
+        guard isFinite else { return "—" }
+        if let whole = Int(exactly: self) { return String(whole) }
         return String(format: "%.1f", self)
     }
 }
@@ -548,6 +562,32 @@ enum PlatonTargets {
             return (protein: protein, carbs: carbs, fat: fat)
         }
         guard let center = calorieCenter(profile: profile, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay),
+              let weight = profile.weightLbs else { return nil }
+        let ranges = Platon.macroTargets(calorieCenter: Int(center.rounded()), weightLbs: weight)
+        return (
+            protein: Double(ranges.protein.upperBound),
+            carbs: Double(ranges.carbs.upperBound),
+            fat: Double(ranges.fat.upperBound)
+        )
+    }
+
+    /// Picker-only recommendation helpers: the computed values from
+    /// the profile alone, bypassing the `custom*` override fields
+    /// entirely — the same direct computation profile setup uses
+    /// (TDEE via Mifflin-St Jeor x activity picker, then
+    /// `calorieTargetCenter`, then macro ranges). They return nil
+    /// when the profile inputs are incomplete, exactly like that
+    /// computation. `calorieCenter`/`macroTargets` above
+    /// intentionally keep returning the user's customs first when
+    /// all four are set; do not change that behaviour — callers
+    /// that need the true recommendation use these helpers.
+    static func recommendationCalorieCenter(profile: Profile) -> Double? {
+        guard let tdee = tdee(profile: profile) else { return nil }
+        return Double(calorieTargetCenter(tdee: tdee, goal: profile.goal, paceLbsPerWeek: profile.paceLbsPerWeek))
+    }
+
+    static func recommendationMacroTargets(profile: Profile) -> (protein: Double, carbs: Double, fat: Double)? {
+        guard let center = recommendationCalorieCenter(profile: profile),
               let weight = profile.weightLbs else { return nil }
         let ranges = Platon.macroTargets(calorieCenter: Int(center.rounded()), weightLbs: weight)
         return (

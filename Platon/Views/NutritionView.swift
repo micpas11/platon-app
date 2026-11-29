@@ -7,17 +7,19 @@ struct NutritionView: View {
     @Query(sort: \FoodEntry.date) private var allEntries: [FoodEntry]
     @Query private var favorites: [FavoriteFood]
     @Query private var savedMeals: [SavedMeal]
+    @Query(sort: \ActivityLog.date) private var activities: [ActivityLog]
 
     @State private var selectedDate = Date()
     @State private var showConsumed = true
     @State private var expandedMeal: Meal?
     @State private var showDisplaySettings = false
     /// Per-macro meal-header chip visibility (Display Settings sheet).
-    /// Defaults all ON; the hero macros always show.
-    @State private var showCalChip = true
-    @State private var showProteinChip = true
-    @State private var showCarbsChip = true
-    @State private var showFatChip = true
+    /// Persisted with @AppStorage so a change survives relaunch;
+    /// defaults all ON; the hero macros always show.
+    @AppStorage("nutrition.display.showCalChip") private var showCalChip = true
+    @AppStorage("nutrition.display.showProteinChip") private var showProteinChip = true
+    @AppStorage("nutrition.display.showCarbsChip") private var showCarbsChip = true
+    @AppStorage("nutrition.display.showFatChip") private var showFatChip = true
     @State private var showCopyPopover = false
     @State private var searchMeal: Meal?
     /// The meal the detail sheet logs into. Kept separate from
@@ -32,6 +34,7 @@ struct NutritionView: View {
     @State private var showBreakdown = false
     @State private var showSaveMeal = false
     @State private var showCopyMeals = false
+    @State private var showSavedMealsManage = false
     @State private var copyFromMeal: Meal = .breakfast
     @State private var copyToMeal: Meal = .lunch
     @State private var saveMealMeal: Meal = .breakfast
@@ -52,7 +55,23 @@ struct NutritionView: View {
     private var carbs: Double { dayEntries.reduce(0) { $0 + $1.carbs } }
     private var fat: Double { dayEntries.reduce(0) { $0 + $1.fat } }
 
-    private var calorieTop: Double? { profile.flatMap { PlatonTargets.calorieCenter(profile: $0) } }
+    /// Logged cardio calories by day, built locally from the app's
+    /// own ActivityLog records (see `groupCardioCaloriesByDay` for
+    /// the cardio-kind rule). Steps are always passed as [:]: this
+    /// build has no step source and must never fake step counts or
+    /// call HealthKit. When an all-set nutrition override is active,
+    /// PlatonTargets returns the override regardless of this dict.
+    private var cardioCaloriesByDay: [Date: Double] {
+        groupCardioCaloriesByDay(activities: activities.map {
+            (date: $0.date, kind: $0.kind, calories: $0.calories)
+        })
+    }
+
+    private var calorieTop: Double? {
+        profile.flatMap {
+            PlatonTargets.calorieCenter(profile: $0, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
+        }
+    }
 
     /// Top of the calorie target RANGE (centre +/- 50 kcal, the UI
     /// presentation rule documented in Logic). The hero bar, the over
@@ -60,7 +79,9 @@ struct NutritionView: View {
     /// 100% fill is the top of the range — not the centre.
     private var calorieRangeTop: Double? { calorieTop.map { $0 + 50 } }
     private var macroTop: (protein: Double, carbs: Double, fat: Double)? {
-        profile.flatMap { PlatonTargets.macroTargets(profile: $0) }
+        profile.flatMap {
+            PlatonTargets.macroTargets(profile: $0, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
+        }
     }
 
     private var overBadge: Int? {
@@ -82,7 +103,10 @@ struct NutritionView: View {
                                     .font(.system(size: PlatonType.title3, weight: .semibold))
                                 Spacer()
                                 if let over = overBadge {
-                                    PlatonChip(text: "+\(over)", color: .orange)
+                                    // Over-range chip uses the amber token
+                                    // (Design.swift: amber is for over-range
+                                    // only), never hard-coded .orange.
+                                    PlatonChip(text: "+\(over)", color: PlatonColor.amber)
                                 }
                                 Picker("View", selection: $showConsumed) {
                                     Text("Consumed").tag(true)
@@ -103,7 +127,22 @@ struct NutritionView: View {
                                     .foregroundStyle(.secondary)
                             }
                             if let top = calorieRangeTop {
-                                PlatonBar(value: calories, topOfRange: top, fillColor: PlatonColor.calories)
+                                // Only the calorie bar turns amber out of
+                                // range (Design.swift); otherwise it keeps
+                                // the calorie colour.
+                                PlatonBar(
+                                    value: calories,
+                                    topOfRange: top,
+                                    fillColor: overBadge != nil ? PlatonColor.amber : PlatonColor.calories
+                                )
+                                if showConsumed {
+                                    // Remaining/over text under the hero
+                                    // bar in Consumed mode; Remaining mode
+                                    // already shows it as the headline.
+                                    Text(remainingText(consumed: calories, top: top, unit: "calories"))
+                                        .font(.system(size: PlatonType.sub))
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                             Button("Full Breakdown") { showBreakdown = true }
                                 .font(.system(size: PlatonType.sub))
@@ -199,14 +238,16 @@ struct NutritionView: View {
                 FullBreakdownView(entries: dayEntries)
             }
             .popover(isPresented: $showCopyPopover) {
-                // The copy icon opens a menu with exactly two
-                // choices, as in the prototype: Copy Meals (copy one
-                // meal's foods into another meal on this day) and
-                // Save Meal (save one meal as a reusable meal).
+                // The copy icon opens a menu: Copy Meals (copy one
+                // meal's foods into another meal on this day), Save
+                // Meal (save one meal as a reusable meal), and Saved
+                // meals (delete/rename saved meal templates).
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     Button("Copy Meals") { showCopyMeals = true; showCopyPopover = false }
                         .platonSecondary()
                     Button("Save Meal") { showSaveMeal = true; showCopyPopover = false }
+                        .platonSecondary()
+                    Button("Saved meals") { showSavedMealsManage = true; showCopyPopover = false }
                         .platonSecondary()
                 }
                 .padding(PlatonLayout.margin)
@@ -226,6 +267,13 @@ struct NutritionView: View {
                     name: $saveMealName,
                     mealCounts: Meal.allCases.map { ($0, entries(for: $0).count) },
                     onSave: { saveMealAsSavedMeal(meal: saveMealMeal, name: saveMealName) }
+                )
+            }
+            .sheet(isPresented: $showSavedMealsManage) {
+                SavedMealsManageSheet(
+                    savedMeals: savedMeals,
+                    onDelete: { deleteSavedMeal($0) },
+                    onRename: { meal, name in renameSavedMeal(meal, to: name) }
                 )
             }
             .alert("Copy to meal", isPresented: Binding(
@@ -259,6 +307,12 @@ struct NutritionView: View {
         }
     }
 
+    /// Day pager: chevron arrows + a "Today" button only. Swipe day
+    /// navigation is optional in the standing design, not required,
+    /// so none is added (a drag gesture here would fight the vertical
+    /// scroll). Future days stay reachable: nothing is invented for
+    /// them — past and future days are honestly empty when nothing
+    /// was logged — and "today" wording is used only for today.
     private func moveDay(by offset: Int) {
         if let moved = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) {
             selectedDate = moved
@@ -334,12 +388,16 @@ struct NutritionView: View {
 
     private func copyEntryToMeal(_ meal: Meal) {
         guard let entry = entryToCopy else { return }
+        // The copy preserves the source entry's foodKey (nil stays
+        // nil — never fabricated) and its micronutrients, so the
+        // copy keeps the same favorite link and the same micros.
         let copy = FoodEntry(
             date: entry.date, meal: meal, foodName: entry.foodName, brand: entry.brand,
             calories: entry.calories, protein: entry.protein, carbs: entry.carbs,
             fat: entry.fat, fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
             servingAmount: entry.servingAmount, servingUnit: entry.servingUnit,
-            servingWeightGrams: entry.servingWeightGrams, isCustom: entry.isCustom
+            servingWeightGrams: entry.servingWeightGrams, isCustom: entry.isCustom,
+            foodKey: entry.foodKey
         )
         modelContext.insert(copy)
         try? modelContext.save()
@@ -347,7 +405,9 @@ struct NutritionView: View {
     }
 
     /// Copies every food in one meal into another meal on the
-    /// same day (the Copy Meals action).
+    /// same day (the Copy Meals action). Each copy preserves the
+    /// source entry's foodKey and micronutrients, as in
+    /// `copyEntryToMeal`.
     private func copyMeal(from source: Meal, to destination: Meal) {
         guard source != destination else { return }
         for entry in entries(for: source) {
@@ -356,7 +416,8 @@ struct NutritionView: View {
                 calories: entry.calories, protein: entry.protein, carbs: entry.carbs,
                 fat: entry.fat, fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
                 servingAmount: entry.servingAmount, servingUnit: entry.servingUnit,
-                servingWeightGrams: entry.servingWeightGrams, isCustom: entry.isCustom
+                servingWeightGrams: entry.servingWeightGrams, isCustom: entry.isCustom,
+                foodKey: entry.foodKey
             ))
         }
         try? modelContext.save()
@@ -364,17 +425,53 @@ struct NutritionView: View {
 
     /// Saves one meal's foods as a reusable saved meal, snapshotting
     /// the values as they are now.
+    ///
+    /// SEAM (Models.swift is owned by another worker): `SavedMealItem`
+    /// has only name/calories/protein/carbs/fat/servingAmount/
+    /// servingUnit — no brand, foodKey, fiber/sugar/sodium, or
+    /// servingWeightGrams — so a snapshot cannot preserve those, and
+    /// relogging a saved meal (FoodSearchView) cannot restore them.
+    /// To preserve them, add to `SavedMealItem` (all optional except
+    /// as noted, so existing snapshots still decode):
+    /// `brand: String?`, `foodKey: String?`, `fiber: Double?`,
+    /// `sugar: Double?`, `sodium: Double?`,
+    /// `servingWeightGrams: Double?`. Then, in this function, pass
+    /// each source entry's values into the `SavedMealItem` init, and
+    /// in FoodSearchView's saved-meal relog loop pass them back into
+    /// the `FoodEntry` init (foodKey included, nil stays nil). The
+    /// `SavedMealItem` init gains defaulted parameters so the
+    /// existing call site keeps compiling.
     private func saveMealAsSavedMeal(meal: Meal, name: String) {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else { return }
         let items = entries(for: meal).map {
             SavedMealItem(
                 name: $0.foodName, calories: $0.calories, protein: $0.protein,
                 carbs: $0.carbs, fat: $0.fat,
-                servingAmount: $0.servingAmount, servingUnit: $0.servingUnit
+                servingAmount: $0.servingAmount, servingUnit: $0.servingUnit,
+                fiber: $0.fiber, sugar: $0.sugar, sodium: $0.sodium,
+                brand: $0.brand, foodKey: $0.foodKey
             )
         }
-        modelContext.insert(SavedMeal(name: name, snapshotEntries: items))
+        modelContext.insert(SavedMeal(name: trimmedName, snapshotEntries: items))
         try? modelContext.save()
         saveMealName = ""
+    }
+
+    /// Deletes a saved meal template. Entries already logged from it
+    /// are separate FoodEntry rows and are kept.
+    private func deleteSavedMeal(_ meal: SavedMeal) {
+        modelContext.delete(meal)
+        try? modelContext.save()
+    }
+
+    /// Renames a saved meal. A trimmed-empty name is rejected by the
+    /// rename sheet and never reaches this function.
+    private func renameSavedMeal(_ meal: SavedMeal, to name: String) {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else { return }
+        meal.name = trimmedName
+        try? modelContext.save()
     }
 }
 
@@ -398,11 +495,25 @@ private struct CopyMealsSheet: View {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     Text("Copy a meal's foods into another meal on this day.")
                         .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
-                    Picker("From", selection: $fromMeal) {
-                        ForEach(Meal.allCases, id: \.self) { Text("\($0.label) (\(count(for: $0)))").tag($0) }
+                    HStack {
+                        Text("From")
+                            .font(.system(size: PlatonType.body))
+                        Spacer()
+                        Picker("From", selection: $fromMeal) {
+                            ForEach(Meal.allCases, id: \.self) { Text("\($0.label) (\(count(for: $0)))").tag($0) }
+                        }
+                        .labelsHidden()
+                        .tint(PlatonColor.accent)
                     }
-                    Picker("To", selection: $toMeal) {
-                        ForEach(Meal.allCases, id: \.self) { Text($0.label).tag($0) }
+                    HStack {
+                        Text("To")
+                            .font(.system(size: PlatonType.body))
+                        Spacer()
+                        Picker("To", selection: $toMeal) {
+                            ForEach(Meal.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }
+                        .labelsHidden()
+                        .tint(PlatonColor.accent)
                     }
                     Button("Copy") { onCopy(); dismiss() }
                         .platonPrimary()
@@ -412,6 +523,8 @@ private struct CopyMealsSheet: View {
                 .padding(PlatonLayout.margin)
                 .navigationTitle("Copy Meals")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
@@ -439,22 +552,137 @@ private struct SaveMealSheet: View {
         PlatonSheet {
             NavigationStack {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    Picker("Meal", selection: $meal) {
-                        ForEach(Meal.allCases, id: \.self) { Text("\($0.label) (\(count(for: $0)))").tag($0) }
+                    HStack {
+                        Text("Meal")
+                            .font(.system(size: PlatonType.body))
+                        Spacer()
+                        Picker("Meal", selection: $meal) {
+                            ForEach(Meal.allCases, id: \.self) { Text("\($0.label) (\(count(for: $0)))").tag($0) }
+                        }
+                        .labelsHidden()
+                        .tint(PlatonColor.accent)
                     }
                     TextField("Saved meal name", text: $name)
                         .textFieldStyle(.roundedBorder)
                     Button("Save meal") { onSave(); dismiss() }
                         .platonPrimary()
-                        .disabled(name.isEmpty || count(for: meal) == 0)
+                        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || count(for: meal) == 0)
                     Spacer()
                 }
                 .padding(PlatonLayout.margin)
                 .navigationTitle("Save Meal")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Saved-meals management: delete (with confirmation) and rename
+/// (trimmed, non-empty name required) saved meal templates. Deleting
+/// a template never deletes entries already logged from it.
+private struct SavedMealsManageSheet: View {
+    var savedMeals: [SavedMeal]
+    var onDelete: (SavedMeal) -> Void
+    var onRename: (SavedMeal, String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var mealPendingDelete: SavedMeal?
+    @State private var mealToRename: SavedMeal?
+    @State private var renameText = ""
+
+    var body: some View {
+        PlatonSheet {
+            NavigationStack {
+                Group {
+                    if savedMeals.isEmpty {
+                        PlatonEmptyState(message: "No saved meals yet.", systemImage: "tray")
+                    } else {
+                        List(savedMeals) { meal in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(meal.name).font(.system(size: PlatonType.body, weight: .medium))
+                                    Text("\(meal.snapshotEntries.count) items")
+                                        .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("Rename") {
+                                    renameText = meal.name
+                                    mealToRename = meal
+                                }
+                                .font(.system(size: PlatonType.sub))
+                                Button("Delete", role: .destructive) { mealPendingDelete = meal }
+                                    .font(.system(size: PlatonType.sub))
+                            }
+                        }
+                        .listStyle(.plain)
+                    }
+                }
+                .navigationTitle("Saved meals")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
+                .alert(
+                    "Delete this saved meal?",
+                    isPresented: Binding(
+                        get: { mealPendingDelete != nil },
+                        set: { if !$0 { mealPendingDelete = nil } }
+                    ),
+                    presenting: mealPendingDelete
+                ) { meal in
+                    Button("Delete", role: .destructive) {
+                        onDelete(meal)
+                        mealPendingDelete = nil
+                    }
+                    Button("Cancel", role: .cancel) { mealPendingDelete = nil }
+                } message: { meal in
+                    Text("“\(meal.name)” will be removed. Foods already logged from it are kept.")
+                }
+                .sheet(isPresented: Binding(
+                    get: { mealToRename != nil },
+                    set: { if !$0 { mealToRename = nil } }
+                )) {
+                    if let meal = mealToRename {
+                        PlatonSheet {
+                            NavigationStack {
+                                VStack(spacing: PlatonLayout.gap) {
+                                    TextField("Saved meal name", text: $renameText)
+                                        .textFieldStyle(.roundedBorder)
+                                    if renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                        Text("Enter a name.")
+                                            .font(.system(size: PlatonType.sub))
+                                            .foregroundStyle(PlatonColor.danger)
+                                    }
+                                    Button("Rename") {
+                                        onRename(meal, renameText)
+                                        mealToRename = nil
+                                    }
+                                    .platonPrimary()
+                                    .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                    Spacer()
+                                }
+                                .padding(PlatonLayout.margin)
+                                .navigationTitle("Rename saved meal")
+                                .navigationBarTitleDisplayMode(.inline)
+                                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                                .toolbarBackground(.visible, for: .navigationBar)
+                                .toolbar {
+                                    ToolbarItem(placement: .cancellationAction) {
+                                        Button("Cancel") { mealToRename = nil }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -477,6 +705,11 @@ private struct MacroColumn: View {
                 if let top {
                     PlatonBar(value: value, topOfRange: top, fillColor: color, height: 8)
                     Text("of \(top.cleanNumber)g")
+                        .font(.system(size: PlatonType.caption))
+                        .foregroundStyle(.secondary)
+                    // Remaining/over text for the macro bar, using the
+                    // same generic helper as the calorie hero.
+                    Text(remainingText(consumed: value, top: top, unit: "g"))
                         .font(.system(size: PlatonType.caption))
                         .foregroundStyle(.secondary)
                 } else {
@@ -562,12 +795,16 @@ private struct DisplaySettingsSheet: View {
             NavigationStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        Text("Meal header chips")
-                            .font(.system(size: PlatonType.title3, weight: .semibold))
-                        Toggle("Calories", isOn: $showCalories)
-                        Toggle("Protein", isOn: $showProtein)
-                        Toggle("Carbs", isOn: $showCarbs)
-                        Toggle("Fat", isOn: $showFat)
+                        PlatonCard {
+                            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                                Text("Meal header chips")
+                                    .font(.system(size: PlatonType.title3, weight: .semibold))
+                                Toggle("Calories", isOn: $showCalories)
+                                Toggle("Protein", isOn: $showProtein)
+                                Toggle("Carbs", isOn: $showCarbs)
+                                Toggle("Fat", isOn: $showFat)
+                            }
+                        }
                         Text("These control the chips on each meal header only. The calorie hero and macro columns always show.")
                             .font(.system(size: PlatonType.sub))
                             .foregroundStyle(.secondary)
@@ -576,6 +813,8 @@ private struct DisplaySettingsSheet: View {
                 }
                 .navigationTitle("Display Settings")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
@@ -615,15 +854,23 @@ private struct FullBreakdownView: View {
                         PlatonCard {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Other Nutrients").font(.system(size: PlatonType.title3, weight: .semibold))
-                                optionalRow("Fiber", entries.compactMap(\.fiber).reduce(0, +), hasData: entries.contains { $0.fiber != nil }, unit: "g")
-                                optionalRow("Sugar", entries.compactMap(\.sugar).reduce(0, +), hasData: entries.contains { $0.sugar != nil }, unit: "g")
-                                optionalRow("Sodium", entries.compactMap(\.sodium).reduce(0, +), hasData: entries.contains { $0.sodium != nil }, unit: "mg")
+                                // Partial sums are labelled partial: the sum
+                                // covers only the entries that list the
+                                // nutrient. When no entry lists it, the row
+                                // reads "not listed" — never zero.
+                                optionalRow("Fiber", entries.compactMap(\.fiber).reduce(0, +), listedCount: entries.filter { $0.fiber != nil }.count, totalCount: entries.count, unit: "g")
+                                optionalRow("Sugar", entries.compactMap(\.sugar).reduce(0, +), listedCount: entries.filter { $0.sugar != nil }.count, totalCount: entries.count, unit: "g")
+                                optionalRow("Sodium", entries.compactMap(\.sodium).reduce(0, +), listedCount: entries.filter { $0.sodium != nil }.count, totalCount: entries.count, unit: "mg")
                             }
                         }
                         PlatonCard {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Vitamins").font(.system(size: PlatonType.title3, weight: .semibold))
-                                Text("Vitamin data is not listed for the foods logged today.")
+                                // Honest empty state: FoodEntry/FoodItem
+                                // carry no vitamin fields at all (only
+                                // fiber/sugar/sodium optionals), so there
+                                // is no vitamin data to show for any day.
+                                Text("Vitamin data is not tracked for logged foods.")
                                     .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
                             }
                         }
@@ -635,6 +882,8 @@ private struct FullBreakdownView: View {
                 }
                 .navigationTitle("Full Breakdown")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
@@ -652,14 +901,21 @@ private struct FullBreakdownView: View {
         }
     }
 
-    private func optionalRow(_ label: String, _ value: Double, hasData: Bool, unit: String) -> some View {
+    private func optionalRow(_ label: String, _ value: Double, listedCount: Int, totalCount: Int, unit: String) -> some View {
         HStack {
             Text(label).font(.system(size: PlatonType.body))
             Spacer()
-            if hasData {
-                Text("\(value.cleanNumber) \(unit)").font(.system(size: PlatonType.body))
-            } else {
+            if listedCount == 0 {
                 Text("not listed").font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("\(value.cleanNumber) \(unit)").font(.system(size: PlatonType.body))
+                    if let caption = nutrientCoverageCaption(listedCount: listedCount, totalCount: totalCount, label: label) {
+                        Text(caption)
+                            .font(.system(size: PlatonType.caption))
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
         }
     }
@@ -668,4 +924,34 @@ private struct FullBreakdownView: View {
 // Meal is a local data-layer enum; Identifiable lets sheets present by meal.
 extension Meal: Identifiable {
     var id: String { rawValue }
+}
+
+// MARK: - Pure helpers (unit-tested in NutritionHydrationTests.swift)
+
+/// Groups logged activity calories by start-of-day, cardio kinds
+/// only: bike, treadmill, soccer, and other cardio. Full-workout and
+/// accessory ActivityLogs are excluded even when they carry a
+/// calorie value, because Add Activity shares one calories field
+/// across kinds and the delegated blended-TDEE rule counts measured
+/// *cardio* activity. Assistant-chosen definition: no other file
+/// names the cardio subset. Records with nil calories contribute
+/// nothing. Steps are never produced here (always [:] at call
+/// sites): no step source exists in this build.
+func groupCardioCaloriesByDay(activities: [(date: Date, kind: ActivityKind, calories: Double?)]) -> [Date: Double] {
+    let cardioKinds: Set<ActivityKind> = [.bike, .treadmill, .soccer, .otherCardio]
+    var byDay: [Date: Double] = [:]
+    for activity in activities where cardioKinds.contains(activity.kind) {
+        if let calories = activity.calories {
+            byDay[activity.date.dayStart, default: 0] += calories
+        }
+    }
+    return byDay
+}
+
+/// Caption labelling a partial nutrient sum, or nil when the sum is
+/// complete (every food lists the nutrient) or absent (no food lists
+/// it — the row itself reads "not listed").
+func nutrientCoverageCaption(listedCount: Int, totalCount: Int, label: String) -> String? {
+    guard listedCount > 0, listedCount < totalCount else { return nil }
+    return "Partial total — \(listedCount) of \(totalCount) foods list \(label.lowercased())"
 }

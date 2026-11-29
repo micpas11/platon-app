@@ -14,8 +14,11 @@ public struct FoodItem: Codable, Identifiable, Hashable {
     public var servingUnit: String
     public var calories: Double
     public var protein: Double
-    public var carbs: Double
-    public var fat: Double
+    /// Optional like fiber/sugar/sodium: 34 bundled entries have
+    /// null carbs/fat (their screenshots did not show them). Nil
+    /// means "not listed", never zero.
+    public var carbs: Double?
+    public var fat: Double?
     public var fiber: Double?
     public var sugar: Double?
     public var sodium: Double?
@@ -31,8 +34,8 @@ public struct FoodItem: Codable, Identifiable, Hashable {
         servingUnit: String,
         calories: Double,
         protein: Double,
-        carbs: Double,
-        fat: Double,
+        carbs: Double?,
+        fat: Double?,
         fiber: Double?,
         sugar: Double?,
         sodium: Double?,
@@ -65,8 +68,8 @@ public struct FoodItem: Codable, Identifiable, Hashable {
         servingUnit: String,
         calories: Double,
         protein: Double,
-        carbs: Double,
-        fat: Double,
+        carbs: Double?,
+        fat: Double?,
         fiber: Double?,
         sugar: Double?,
         sodium: Double?,
@@ -125,8 +128,8 @@ public struct FoodItem: Codable, Identifiable, Hashable {
         let servingUnit = try container.decode(String.self, forKey: .servingUnit)
         let calories = try container.decode(Double.self, forKey: .calories)
         let protein = try container.decode(Double.self, forKey: .protein)
-        let carbs = try container.decode(Double.self, forKey: .carbs)
-        let fat = try container.decode(Double.self, forKey: .fat)
+        let carbs = try container.decodeIfPresent(Double.self, forKey: .carbs)
+        let fat = try container.decodeIfPresent(Double.self, forKey: .fat)
         let fiber = try container.decodeIfPresent(Double.self, forKey: .fiber)
         let sugar = try container.decodeIfPresent(Double.self, forKey: .sugar)
         let sodium = try container.decodeIfPresent(Double.self, forKey: .sodium)
@@ -180,8 +183,8 @@ public struct FoodItem: Codable, Identifiable, Hashable {
         try container.encode(servingUnit, forKey: .servingUnit)
         try container.encode(calories, forKey: .calories)
         try container.encode(protein, forKey: .protein)
-        try container.encode(carbs, forKey: .carbs)
-        try container.encode(fat, forKey: .fat)
+        try container.encodeIfPresent(carbs, forKey: .carbs)
+        try container.encodeIfPresent(fat, forKey: .fat)
         try container.encodeIfPresent(fiber, forKey: .fiber)
         try container.encodeIfPresent(sugar, forKey: .sugar)
         try container.encodeIfPresent(sodium, forKey: .sodium)
@@ -208,13 +211,14 @@ public enum FoodDatabase {
     }()
 
     /// Decodes one array element tolerantly. A single malformed entry
-    /// decodes to nil instead of failing the whole array: 34 bundled
-    /// entries have null carbs/fat (screenshot-derived foods whose
-    /// screenshots did not show them), and a plain `[FoodItem]` decode
-    /// is all-or-nothing, so those 34 entries silently emptied the
-    /// entire 23,216-entry library at runtime and only live lookup
-    /// returned results. Skipped entries are incomplete records; the
-    /// foods remain findable through live lookup.
+    /// decodes to nil instead of failing the whole array (a plain
+    /// `[FoodItem]` decode is all-or-nothing, which once silently
+    /// emptied the entire library at runtime). Carbs/fat are
+    /// optional on `FoodItem`, so the 34 bundled entries with null
+    /// carbs/fat (screenshot-derived foods whose screenshots did not
+    /// show them) now decode with those fields nil instead of being
+    /// skipped. Skipped entries are incomplete records in some other
+    /// required field.
     private struct LenientFoodItem: Decodable {
         let item: FoodItem?
 

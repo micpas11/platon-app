@@ -27,6 +27,11 @@ struct ProfileSetupView: View {
     @State private var paceText: String = "0.5"
     @State private var activityLevel: ActivityLevel = .moderate
     @State private var showSexRequired = false
+    @State private var ageError: String?
+    @State private var heightError: String?
+    @State private var weightError: String?
+    @State private var paceError: String?
+    @State private var paceClampMessage: String?
     @State private var useCustomMacros = false
     @State private var customCaloriesText: String = ""
     @State private var customProteinText: String = ""
@@ -56,6 +61,9 @@ struct ProfileSetupView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .navigationTitle(step == 1 ? "Your profile" : step == 2 ? "Your goal" : "Your macros")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         if isFirstRun {
@@ -112,6 +120,11 @@ struct ProfileSetupView: View {
             TextField("Age", text: $ageText)
                 .keyboardType(.numberPad)
                 .textFieldStyle(.roundedBorder)
+            if let ageError {
+                Text(ageError)
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.red)
+            }
 
             if useMetricLength {
                 TextField("Height (cm)", text: $heightCmText)
@@ -127,16 +140,23 @@ struct ProfileSetupView: View {
                         .textFieldStyle(.roundedBorder)
                 }
             }
+            if let heightError {
+                Text(heightError)
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.red)
+            }
 
             TextField("Current weight (\(profile.unitsWeight.label))", text: $weightText)
                 .keyboardType(.decimalPad)
                 .textFieldStyle(.roundedBorder)
+            if let weightError {
+                Text(weightError)
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.red)
+            }
 
             Button("Continue") {
-                guard sex != nil else {
-                    showSexRequired = true
-                    return
-                }
+                guard validateStepOne() else { return }
                 step = 2
             }
             .platonPrimary()
@@ -162,6 +182,16 @@ struct ProfileSetupView: View {
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 90)
             }
+            if let paceError {
+                Text(paceError)
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.red)
+            }
+            if let paceClampMessage {
+                Text(paceClampMessage)
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(PlatonColor.amber)
+            }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Activity level")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -174,6 +204,7 @@ struct ProfileSetupView: View {
                 }
             }
             Button("Continue") {
+                guard validateStepTwo() else { return }
                 saveProfileFields()
                 step = 3
             }
@@ -199,6 +230,14 @@ struct ProfileSetupView: View {
     /// becomes the Nutrition tab's targets.
     private var stepThree: some View {
         Group {
+            // A clamped pace is announced here too, not only on
+            // step 2: the user advances immediately after the
+            // clamp, so a step-2-only message would never be seen.
+            if let paceClampMessage {
+                Text(paceClampMessage)
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(PlatonColor.amber)
+            }
             if let rec = recommendation {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     Text("Based on your profile, here is what we recommend.")
@@ -357,31 +396,160 @@ struct ProfileSetupView: View {
         customSeeded = false
     }
 
+    // MARK: - Validation (assistant-chosen bounds)
+    //
+    // Bounds: age 1–120; height 24–96 in as stored; weight 50–600 lb
+    // as stored, reusing the Dashboard weigh-in range (50–600 lb)
+    // for consistency. Blank age/height/weight are VALID on edit:
+    // leaving a field blank keeps the stored value (blank age must
+    // never wipe a stored age). A non-blank field that does not
+    // parse, is negative, or is out of range is an error and blocks
+    // advancing. Pace: blank, non-numeric, zero, or negative is an
+    // error; over 2.0 is clamped to 2.0 with a visible message.
+
+    private var trimmedAgeText: String {
+        ageText.trimmingCharacters(in: .whitespaces)
+    }
+
+    private var parsedAgeValue: Int? {
+        trimmedAgeText.isEmpty ? nil : Int(trimmedAgeText)
+    }
+
+    private func validateStepOne() -> Bool {
+        ageError = nil
+        heightError = nil
+        weightError = nil
+        var valid = true
+        guard sex != nil else {
+            showSexRequired = true
+            return false
+        }
+        showSexRequired = false
+        if !trimmedAgeText.isEmpty {
+            if let age = parsedAgeValue {
+                if !(1...120).contains(age) {
+                    ageError = "Enter an age between 1 and 120."
+                    valid = false
+                }
+            } else {
+                ageError = "Enter a whole-number age."
+                valid = false
+            }
+        }
+        if let error = heightValidationError() {
+            heightError = error
+            valid = false
+        }
+        if let error = weightValidationError() {
+            weightError = error
+            valid = false
+        }
+        return valid
+    }
+
+    private func heightValidationError() -> String? {
+        if useMetricLength {
+            let trimmed = heightCmText.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { return nil }
+            guard let cm = Double(trimmed), cm > 0 else {
+                return "Enter a height greater than 0 cm."
+            }
+            guard (24...96).contains(cm / 2.54) else {
+                return "Enter a height between 24 and 96 inches (61–244 cm)."
+            }
+            return nil
+        }
+        let feetTrimmed = feetText.trimmingCharacters(in: .whitespaces)
+        let inchesTrimmed = inchesText.trimmingCharacters(in: .whitespaces)
+        guard !feetTrimmed.isEmpty || !inchesTrimmed.isEmpty else { return nil }
+        guard let feet = Double(feetTrimmed.isEmpty ? "0" : feetTrimmed),
+              let inches = Double(inchesTrimmed.isEmpty ? "0" : inchesTrimmed) else {
+            return "Enter numbers for feet and inches."
+        }
+        guard feet >= 0, inches >= 0 else {
+            return "Height cannot be negative."
+        }
+        guard (24...96).contains(feet * 12 + inches) else {
+            return "Enter a height between 24 and 96 inches."
+        }
+        return nil
+    }
+
+    private func weightValidationError() -> String? {
+        let trimmed = weightText.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return nil }
+        guard let entered = Double(trimmed) else {
+            return "Enter a number for your weight."
+        }
+        let weightLbs = profile.unitsWeight == .kilograms ? kgToLbs(entered) : entered
+        guard (50...600).contains(weightLbs) else {
+            let lower = profile.unitsWeight == .kilograms ? lbsToKg(50) : 50
+            let upper = profile.unitsWeight == .kilograms ? lbsToKg(600) : 600
+            return "Enter a weight between \(lower.cleanNumber) and \(upper.cleanNumber) \(profile.unitsWeight.label)."
+        }
+        return nil
+    }
+
+    private func validateStepTwo() -> Bool {
+        paceError = nil
+        let trimmed = paceText.trimmingCharacters(in: .whitespaces)
+        guard let pace = Double(trimmed), pace > 0 else {
+            paceError = "Enter a pace greater than 0 lb per week."
+            return false
+        }
+        if pace > 2.0 {
+            paceClampMessage = "A pace over 2.0 lb per week was limited to 2.0."
+        } else {
+            paceClampMessage = nil
+        }
+        return true
+    }
+
     /// Writes the step 1 + 2 fields to the profile and saves, WITHOUT
     /// dismissing: step 3 (the macro recommendation) still follows,
     /// and it reads these saved values.
     private func saveProfileFields() {
-        profile.firstName = firstName
+        // Trimmed: a spaces-only first name is blank, not a name.
+        profile.firstName = firstName.trimmingCharacters(in: .whitespaces)
         profile.sex = sex
-        profile.ageYears = Int(ageText)
-        if useMetricLength {
-            if let cm = Double(heightCmText) { profile.heightInches = cm / 2.54 }
-        } else {
-            let feet = Double(feetText) ?? 0
-            let inches = Double(inchesText) ?? 0
-            if feet > 0 || inches > 0 { profile.heightInches = feet * 12 + inches }
+        // Only assign age when a value was entered and parsed: a
+        // blank or non-numeric Age keeps the stored age instead of
+        // wiping it. Validation blocks invalid input before this
+        // runs; the range guard here is defence in depth.
+        if let age = parsedAgeValue, (1...120).contains(age) {
+            profile.ageYears = age
         }
-        if let weight = Double(weightText) {
+        if useMetricLength {
+            let trimmed = heightCmText.trimmingCharacters(in: .whitespaces)
+            if let cm = Double(trimmed), cm > 0 {
+                let inches = cm / 2.54
+                if (24...96).contains(inches) { profile.heightInches = inches }
+            }
+        } else {
+            let feetTrimmed = feetText.trimmingCharacters(in: .whitespaces)
+            let inchesTrimmed = inchesText.trimmingCharacters(in: .whitespaces)
+            if !feetTrimmed.isEmpty || !inchesTrimmed.isEmpty {
+                let feet = Double(feetTrimmed) ?? 0
+                let inches = Double(inchesTrimmed) ?? 0
+                let total = feet * 12 + inches
+                if feet >= 0, inches >= 0, (24...96).contains(total) {
+                    profile.heightInches = total
+                }
+            }
+        }
+        if let weight = Double(weightText.trimmingCharacters(in: .whitespaces)) {
             // Stored unit is pounds; convert with the shared Logic
             // factor (1 lb = 0.45359237 kg), not a rounded literal.
-            profile.weightLbs = profile.unitsWeight == .kilograms ? kgToLbs(weight) : weight
+            let weightLbs = profile.unitsWeight == .kilograms ? kgToLbs(weight) : weight
+            if (50...600).contains(weightLbs) { profile.weightLbs = weightLbs }
         }
         profile.goal = goal
-        if let pace = Double(paceText), pace > 0 {
+        if let pace = Double(paceText.trimmingCharacters(in: .whitespaces)), pace > 0 {
             // Cap at 2 lb/week: beyond that the calorie math can
             // drive the target non-positive, and no healthy plan
             // paces faster. The fixed pace pickers elsewhere are
             // already bounded; this free-text field is the open end.
+            // Clamping is announced by validateStepTwo, never silent.
             profile.paceLbsPerWeek = min(pace, 2.0)
         }
         profile.activityLevel = activityLevel

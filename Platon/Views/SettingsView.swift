@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit
 
 /// Settings is a list of rows. Each row summarizes its current state;
 /// tapping it opens that one detail sheet. Nothing is inline: the
@@ -18,6 +19,8 @@ struct SettingsView: View {
     @State private var detail: SettingsDetail?
     @State private var healthStatus: HealthSyncStatus = .notConnected
     @State private var showHealthNote = false
+    @State private var nutritionOverrideDirty = false
+    @State private var showNutritionDiscardAlert = false
 
     private var profile: Profile? { profiles.first }
     private var appearance: PlatonAppearance { PlatonAppearance(rawValue: appearanceRaw) ?? .light }
@@ -78,9 +81,15 @@ struct SettingsView: View {
                             ) { detail = .preferences }
 
                             settingsRow(
+                                icon: "fork.knife",
+                                title: "Nutrition targets",
+                                subtitle: nutritionSummary(profile)
+                            ) { detail = .nutrition }
+
+                            settingsRow(
                                 icon: "heart.fill",
                                 title: "Apple Health",
-                                subtitle: "Not connected — Apple Health sync needs the iPhone app",
+                                subtitle: healthSubtitle(profile),
                                 toggle: Binding(
                                     get: { profile.healthSyncEnabled },
                                     set: {
@@ -144,6 +153,8 @@ struct SettingsView: View {
                 }
                 .navigationTitle("Settings")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
@@ -174,6 +185,11 @@ struct SettingsView: View {
 
     // MARK: - Rows
 
+    /// The whole row is one Button (icon, text, and card padding
+    /// included), so tapping anywhere on the row opens its detail.
+    /// A row toggle stays a separate control inside the button: taps
+    /// on the switch itself toggle it, taps elsewhere open the
+    /// detail. Toggle separation is device-only to confirm.
     private func settingsRow(
         icon: String,
         title: String,
@@ -181,17 +197,17 @@ struct SettingsView: View {
         toggle: Binding<Bool>? = nil,
         open: @escaping () -> Void
     ) -> some View {
-        PlatonCard {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(PlatonColor.accent.opacity(0.12))
-                        .frame(width: 44, height: 44)
-                    Image(systemName: icon)
-                        .font(.system(size: 20))
-                        .foregroundStyle(PlatonColor.accent)
-                }
-                Button(action: open) {
+        Button(action: open) {
+            PlatonCard {
+                HStack(spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(PlatonColor.accent.opacity(0.12))
+                            .frame(width: 44, height: 44)
+                        Image(systemName: icon)
+                            .font(.system(size: 20))
+                            .foregroundStyle(PlatonColor.accent)
+                    }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title)
                             .font(.system(size: PlatonType.body, weight: .semibold))
@@ -201,17 +217,17 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-                if let toggle {
-                    Toggle("", isOn: toggle)
-                        .labelsHidden()
-                } else {
-                    Image(systemName: "chevron.right")
-                        .foregroundStyle(.secondary)
+                    if let toggle {
+                        Toggle("", isOn: toggle)
+                            .labelsHidden()
+                    } else {
+                        Image(systemName: "chevron.right")
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
         }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Detail sheets (one sheet per row)
@@ -224,122 +240,163 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         switch detail {
                         case .appearance:
-                            Text("Appearance")
-                                .font(.system(size: PlatonType.title3, weight: .semibold))
-                            Picker("Appearance", selection: Binding(
-                                get: { appearance },
-                                set: { appearanceRaw = $0.rawValue }
-                            )) {
-                                ForEach(PlatonAppearance.allCases, id: \.self) { appearance in
-                                    Text(appearance.label).tag(appearance)
+                            PlatonCard {
+                                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                                    // Visible row label, following the
+                                    // pickerRow pattern used elsewhere
+                                    // in this sheet (label on the left,
+                                    // picker on the right); the
+                                    // segmented control needs the full
+                                    // row width, so it sits below.
+                                    Text("Appearance")
+                                        .font(.system(size: PlatonType.body))
+                                    Picker("Appearance", selection: Binding(
+                                        get: { appearance },
+                                        set: { appearanceRaw = $0.rawValue }
+                                    )) {
+                                        ForEach(PlatonAppearance.allCases, id: \.self) { appearance in
+                                            Text(appearance.label).tag(appearance)
+                                        }
+                                    }
+                                    .pickerStyle(.segmented)
+                                    .labelsHidden()
+                                    Text("System follows your phone: light by day, dark at night.")
+                                        .font(.system(size: PlatonType.sub))
+                                        .foregroundStyle(.secondary)
                                 }
                             }
-                            .pickerStyle(.segmented)
-                            Text("System follows your phone: light by day, dark at night.")
-                                .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(.secondary)
                         case .mesocycle:
-                            Text("Mesocycle")
-                                .font(.system(size: PlatonType.title3, weight: .semibold))
-                            Toggle("Mesocycle enabled", isOn: Binding(
-                                get: { profile.mesocycleEnabled },
-                                set: { profile.mesocycleEnabled = $0; try? modelContext.save() }
-                            ))
-                            if profile.mesocycleEnabled {
-                                Stepper("Hard weeks: \(profile.mesocycleHardWeeks)", value: Binding(
-                                    get: { profile.mesocycleHardWeeks },
-                                    set: { profile.mesocycleHardWeeks = $0; try? modelContext.save() }
-                                ), in: 1...12)
-                                DatePicker("Start date", selection: Binding(
-                                    get: { profile.mesocycleStartDate ?? Date() },
-                                    set: { profile.mesocycleStartDate = $0; try? modelContext.save() }
-                                ), displayedComponents: .date)
-                                Text("Deload: \(Int(profile.mesocycleDeloadWeightPct * 100))% weight, \(Int(profile.mesocycleDeloadRepsPct * 100))% reps, \(Int(profile.mesocycleDeloadSetsPct * 100))% sets.")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
-                            } else {
+                            PlatonCard {
+                                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                                    Toggle("Mesocycle enabled", isOn: Binding(
+                                        get: { profile.mesocycleEnabled },
+                                        set: { profile.mesocycleEnabled = $0; try? modelContext.save() }
+                                    ))
+                                    if profile.mesocycleEnabled {
+                                        Stepper("Hard weeks: \(profile.mesocycleHardWeeks)", value: Binding(
+                                            get: { profile.mesocycleHardWeeks },
+                                            set: { profile.mesocycleHardWeeks = $0; try? modelContext.save() }
+                                        ), in: 1...12)
+                                        DatePicker("Start date", selection: Binding(
+                                            get: { profile.mesocycleStartDate ?? Date() },
+                                            set: { profile.mesocycleStartDate = $0; try? modelContext.save() }
+                                        ), displayedComponents: .date)
+                                        // Deload controls bound to the SAME
+                                        // Profile fields the Workout-tab
+                                        // Mesocycle sheet edits, with the
+                                        // same ranges and 5% steps, so
+                                        // there is one source of truth.
+                                        // Settings controls save on
+                                        // change, like every other
+                                        // control in this sheet.
+                                        Stepper("Deload weight: \(Int(profile.mesocycleDeloadWeightPct * 100))%", value: Binding(
+                                            get: { profile.mesocycleDeloadWeightPct },
+                                            set: { profile.mesocycleDeloadWeightPct = $0; try? modelContext.save() }
+                                        ), in: 0.50...1.00, step: 0.05)
+                                        Stepper("Deload reps: \(Int(profile.mesocycleDeloadRepsPct * 100))%", value: Binding(
+                                            get: { profile.mesocycleDeloadRepsPct },
+                                            set: { profile.mesocycleDeloadRepsPct = $0; try? modelContext.save() }
+                                        ), in: 0.40...1.00, step: 0.05)
+                                        Stepper("Deload sets: \(Int(profile.mesocycleDeloadSetsPct * 100))%", value: Binding(
+                                            get: { profile.mesocycleDeloadSetsPct },
+                                            set: { profile.mesocycleDeloadSetsPct = $0; try? modelContext.save() }
+                                        ), in: 0.30...1.00, step: 0.05)
+                                    }
+                                }
+                            }
+                            if !profile.mesocycleEnabled {
                                 Text("Turn Mesocycle on to set up your training blocks, hard weeks, and deload.")
                                     .font(.system(size: PlatonType.sub))
                                     .foregroundStyle(.secondary)
                             }
                         case .dexa:
-                            Text("DEXA")
-                                .font(.system(size: PlatonType.title3, weight: .semibold))
-                            Toggle("DEXA enabled", isOn: Binding(
-                                get: { profile.dexaEnabled },
-                                set: { profile.dexaEnabled = $0; try? modelContext.save() }
-                            ))
-                            if profile.dexaEnabled {
-                                DatePicker("DEXA date", selection: Binding(
-                                    get: { profile.dexaDate ?? Date() },
-                                    set: { profile.dexaDate = $0; try? modelContext.save() }
-                                ), displayedComponents: .date)
-                            } else {
+                            PlatonCard {
+                                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                                    Toggle("DEXA enabled", isOn: Binding(
+                                        get: { profile.dexaEnabled },
+                                        set: { profile.dexaEnabled = $0; try? modelContext.save() }
+                                    ))
+                                    if profile.dexaEnabled {
+                                        DatePicker("DEXA date", selection: Binding(
+                                            get: { profile.dexaDate ?? Date() },
+                                            set: { profile.dexaDate = $0; try? modelContext.save() }
+                                        ), displayedComponents: .date)
+                                    }
+                                }
+                            }
+                            if !profile.dexaEnabled {
                                 Text("Turn the countdown on to set your next Dexa date. It will appear beside your streak on the Dashboard.")
                                     .font(.system(size: PlatonType.sub))
                                     .foregroundStyle(.secondary)
                             }
                         case .checkin:
-                            Text("Check-in")
-                                .font(.system(size: PlatonType.title3, weight: .semibold))
-                            Picker("Check-in day", selection: Binding(
-                                get: { profile.checkInWeekday },
-                                set: { profile.checkInWeekday = $0; try? modelContext.save() }
-                            )) {
-                                ForEach(1...7, id: \.self) { weekday in
-                                    Text(weekdayName(weekday)).tag(weekday)
+                            PlatonCard {
+                                pickerRow(label: "Check-in day", selection: Binding(
+                                    get: { profile.checkInWeekday },
+                                    set: { profile.checkInWeekday = $0; try? modelContext.save() }
+                                )) {
+                                    ForEach(1...7, id: \.self) { weekday in
+                                        Text(weekdayName(weekday)).tag(weekday)
+                                    }
                                 }
                             }
                         case .preferences:
-                            Text("Preferences")
-                                .font(.system(size: PlatonType.title3, weight: .semibold))
-                            Picker("Weight units", selection: Binding(
-                                get: { profile.unitsWeight },
-                                set: { profile.unitsWeight = $0; try? modelContext.save() }
-                            )) {
-                                Text("Pounds (lb)").tag(UnitPreference.pounds)
-                                Text("Kilograms (kg)").tag(UnitPreference.kilograms)
-                            }
-                            Picker("Length units", selection: Binding(
-                                get: { profile.unitsLength },
-                                set: { profile.unitsLength = $0; try? modelContext.save() }
-                            )) {
-                                Text("Inches").tag(UnitPreference.inches)
-                                Text("Centimeters").tag(UnitPreference.centimeters)
-                            }
-                            Picker("Distance units", selection: Binding(
-                                get: { profile.unitsDistance },
-                                set: { profile.unitsDistance = $0; try? modelContext.save() }
-                            )) {
-                                Text("Miles").tag(UnitPreference.miles)
-                                Text("Kilometers").tag(UnitPreference.kilometers)
-                            }
-                            Picker("Week starts on", selection: Binding(
-                                get: { profile.weekStart },
-                                set: { profile.weekStart = $0; try? modelContext.save() }
-                            )) {
-                                Text("Sunday").tag(WeekStart.sunday)
-                                Text("Monday").tag(WeekStart.monday)
-                            }
-                        case .health:
-                            Text("Apple Health")
-                                .font(.system(size: PlatonType.title3, weight: .semibold))
-                            Toggle("Health sync", isOn: Binding(
-                                get: { profile.healthSyncEnabled },
-                                set: {
-                                    profile.healthSyncEnabled = $0
-                                    try? modelContext.save()
-                                    if $0 {
-                                        Task {
-                                            healthStatus = await HealthKitService().requestAuthorization()
-                                            showHealthNote = true
-                                        }
+                            PlatonCard {
+                                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                                    pickerRow(label: "Weight", selection: Binding(
+                                        get: { profile.unitsWeight },
+                                        set: { profile.unitsWeight = $0; try? modelContext.save() }
+                                    )) {
+                                        Text("Pounds (lb)").tag(UnitPreference.pounds)
+                                        Text("Kilograms (kg)").tag(UnitPreference.kilograms)
+                                    }
+                                    Divider()
+                                    pickerRow(label: "Length", selection: Binding(
+                                        get: { profile.unitsLength },
+                                        set: { profile.unitsLength = $0; try? modelContext.save() }
+                                    )) {
+                                        Text("Inches").tag(UnitPreference.inches)
+                                        Text("Centimeters").tag(UnitPreference.centimeters)
+                                    }
+                                    Divider()
+                                    pickerRow(label: "Distance", selection: Binding(
+                                        get: { profile.unitsDistance },
+                                        set: { profile.unitsDistance = $0; try? modelContext.save() }
+                                    )) {
+                                        Text("Miles").tag(UnitPreference.miles)
+                                        Text("Kilometers").tag(UnitPreference.kilometers)
+                                    }
+                                    Divider()
+                                    pickerRow(label: "Week starts on", selection: Binding(
+                                        get: { profile.weekStart },
+                                        set: { profile.weekStart = $0; try? modelContext.save() }
+                                    )) {
+                                        Text("Sunday").tag(WeekStart.sunday)
+                                        Text("Monday").tag(WeekStart.monday)
                                     }
                                 }
-                            ))
-                            Text("Apple Health is not connected in this build. HealthKit requires a paid Developer account and an entitlement this build does not include. See HealthKitService.swift for the exact upgrade steps.")
-                                .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(.secondary)
+                            }
+                        case .health:
+                            PlatonCard {
+                                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                                    Toggle("Health sync", isOn: Binding(
+                                        get: { profile.healthSyncEnabled },
+                                        set: {
+                                            profile.healthSyncEnabled = $0
+                                            try? modelContext.save()
+                                            if $0 {
+                                                Task {
+                                                    healthStatus = await HealthKitService().requestAuthorization()
+                                                    showHealthNote = true
+                                                }
+                                            }
+                                        }
+                                    ))
+                                    Text("Apple Health is not connected in this build. HealthKit requires a paid Developer account and an entitlement this build does not include. See HealthKitService.swift for the exact upgrade steps.")
+                                        .font(.system(size: PlatonType.sub))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
                             if showHealthNote {
                                 switch healthStatus {
                                 case .notConnected:
@@ -351,36 +408,86 @@ struct SettingsView: View {
                                 }
                             }
                         case .cycle:
-                            Text("Cycle tracking")
-                                .font(.system(size: PlatonType.title3, weight: .semibold))
-                            Toggle("Cycle tracking", isOn: Binding(
-                                get: { profile.cycleTrackingEnabled },
-                                set: { profile.cycleTrackingEnabled = $0; try? modelContext.save() }
-                            ))
-                            if profile.cycleTrackingEnabled {
-                                Toggle("Discreet mode", isOn: Binding(
-                                    get: { profile.cycleDiscreetMode },
-                                    set: { profile.cycleDiscreetMode = $0; try? modelContext.save() }
-                                ))
-                                Text("Discreet mode hides phase details on the Dashboard.")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
-                            } else {
+                            PlatonCard {
+                                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                                    Toggle("Cycle tracking", isOn: Binding(
+                                        get: { profile.cycleTrackingEnabled },
+                                        set: { profile.cycleTrackingEnabled = $0; try? modelContext.save() }
+                                    ))
+                                    if profile.cycleTrackingEnabled {
+                                        Toggle("Discreet mode", isOn: Binding(
+                                            get: { profile.cycleDiscreetMode },
+                                            set: { profile.cycleDiscreetMode = $0; try? modelContext.save() }
+                                        ))
+                                        Text("Discreet mode hides phase details on the Dashboard.")
+                                            .font(.system(size: PlatonType.sub))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                            if !profile.cycleTrackingEnabled {
                                 Text("Turn cycle tracking on to log periods and see phase guidance.")
                                     .font(.system(size: PlatonType.sub))
                                     .foregroundStyle(.secondary)
                             }
+                        case .nutrition:
+                            // The Nutrition detail is the only detail
+                            // sheet whose edits are not saved on
+                            // change (hold-to-save), so it alone
+                            // reports unsaved edits for the Done
+                            // discard warning. Every other detail
+                            // sheet saves each control change
+                            // immediately (verified per sheet), so
+                            // Done is safe there with no warning.
+                            NutritionTargetsDetailView(profile: profile, dirty: $nutritionOverrideDirty)
                         }
                     }
                     .padding(PlatonLayout.margin)
                 }
+                .navigationTitle(detail.title)
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { self.detail = nil }
+                        Button("Done") {
+                            if case .nutrition = detail, nutritionOverrideDirty {
+                                showNutritionDiscardAlert = true
+                            } else {
+                                self.detail = nil
+                            }
+                        }
                     }
                 }
+                .alert("Discard unsaved changes?", isPresented: $showNutritionDiscardAlert) {
+                    Button("Discard changes", role: .destructive) {
+                        nutritionOverrideDirty = false
+                        self.detail = nil
+                    }
+                    Button("Keep editing", role: .cancel) {}
+                } message: {
+                    Text("Your nutrition override edits have not been saved.")
+                }
+                .onDisappear { nutritionOverrideDirty = false }
             }
+        }
+    }
+
+    /// One labeled row: the name on the left, the picker's current
+    /// value on the right. A bare picker with no label reads as
+    /// floating blue text; a row never does.
+    private func pickerRow<Selection: Hashable, Content: View>(
+        label: String,
+        selection: Binding<Selection>,
+        @ViewBuilder options: () -> Content
+    ) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: PlatonType.body))
+            Spacer()
+            Picker(label, selection: selection, content: options)
+                .labelsHidden()
+                .tint(PlatonColor.accent)
         }
     }
 
@@ -416,6 +523,41 @@ struct SettingsView: View {
         return "\(weight) · \(length) · \(distance) · Week starts \(week)"
     }
 
+    private func nutritionSummary(_ profile: Profile) -> String {
+        if let custom = profile.customCalorieCenter,
+           profile.customProteinTop != nil,
+           profile.customCarbsTop != nil,
+           profile.customFatTop != nil {
+            return "Overridden · \(Int(custom.rounded())) cal"
+        }
+        if PlatonTargets.calorieCenter(profile: profile) != nil {
+            return "Recommended from your profile"
+        }
+        return "Complete your profile for a recommendation"
+    }
+
+    /// Apple Health row subtitle from the toggle plus the status
+    /// this view actually knows (`healthStatus`, set when the
+    /// toggle is turned on or inside the detail sheet). The toggle
+    /// state is shown honestly when no authorisation has been
+    /// requested this session: "On" does not claim a connection.
+    /// Assistant-chosen wording. In this unentitled build the
+    /// service always reports unavailable, so "Connected" cannot
+    /// appear until HealthKit is entitled.
+    private func healthSubtitle(_ profile: Profile) -> String {
+        guard profile.healthSyncEnabled else {
+            return "Off — Apple Health sync is off"
+        }
+        switch healthStatus {
+        case .connected:
+            return "Connected"
+        case .unavailable(let reason):
+            return "On — \(reason)"
+        case .notConnected:
+            return "On — connection not checked this session; open the Apple Health detail to check"
+        }
+    }
+
     private func dexaDateText(_ profile: Profile) -> String {
         guard let date = profile.dexaDate else { return "No date set" }
         return date.formatted(date: .abbreviated, time: .omitted)
@@ -429,7 +571,341 @@ struct SettingsView: View {
 }
 
 private enum SettingsDetail: Identifiable {
-    case appearance, mesocycle, dexa, checkin, preferences, health, cycle
+    case appearance, mesocycle, dexa, checkin, preferences, health, cycle, nutrition
 
     var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .appearance: return "Appearance"
+        case .mesocycle: return "Mesocycle"
+        case .dexa: return "DEXA"
+        case .checkin: return "Check-in"
+        case .preferences: return "Preferences"
+        case .health: return "Apple Health"
+        case .cycle: return "Cycle tracking"
+        case .nutrition: return "Nutrition targets"
+        }
+    }
+}
+
+// MARK: - Nutrition targets override
+
+/// Override Nutrition Targets, in Settings. The recommendation is
+/// the TRUE picker-only value from
+/// `PlatonTargets.recommendationCalorieCenter` /
+/// `recommendationMacroTargets` (a dependency added by another
+/// Patch 20 worker in Design.swift — see handoff report): it never
+/// echoes the override, even when one is active. The recommendation
+/// card stays picker-only by design, matching profile setup, which
+/// likewise shows the picker-only recommendation; the blended
+/// (logged-cardio) target is used only by the live Dashboard /
+/// Nutrition targets, not here. The override writes the SAME four
+/// Profile fields the "Pick my own" setup step writes, keeping the
+/// all-set-or-nil invariant PlatonTargets relies on: an override
+/// only counts when all four are set. Leaving every field blank
+/// clears the override back to the recommendation. Save is
+/// press-and-hold, so an accidental tap cannot change targets.
+struct NutritionTargetsDetailView: View {
+    var profile: Profile
+    /// True while the field texts differ from the saved override /
+    /// cleared state. Reported to Settings so Done can warn before
+    /// discarding unsaved edits (this is the only detail sheet that
+    /// does not save on change).
+    var dirty: Binding<Bool> = .constant(false)
+
+    @Environment(\.modelContext) private var modelContext
+
+    @State private var calorieText = ""
+    @State private var proteinText = ""
+    @State private var carbsText = ""
+    @State private var fatText = ""
+    @State private var isHolding = false
+    @State private var savedMessage: String?
+    @State private var loaded = false
+
+    private var hasOverride: Bool {
+        profile.customCalorieCenter != nil
+            && profile.customProteinTop != nil
+            && profile.customCarbsTop != nil
+            && profile.customFatTop != nil
+    }
+
+    private var recommendationCenter: Double? {
+        PlatonTargets.recommendationCalorieCenter(profile: profile)
+    }
+
+    private var recommendationMacros: (protein: Double, carbs: Double, fat: Double)? {
+        PlatonTargets.recommendationMacroTargets(profile: profile)
+    }
+
+    private func parsed(_ text: String) -> Double? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, let value = Double(trimmed), value > 0 else { return nil }
+        return value
+    }
+
+    private func isInvalid(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        return !trimmed.isEmpty && parsed(text) == nil
+    }
+
+    private var hasInvalid: Bool {
+        isInvalid(calorieText) || isInvalid(proteinText) || isInvalid(carbsText) || isInvalid(fatText)
+    }
+
+    private var allBlank: Bool {
+        calorieText.trimmingCharacters(in: .whitespaces).isEmpty
+            && proteinText.trimmingCharacters(in: .whitespaces).isEmpty
+            && carbsText.trimmingCharacters(in: .whitespaces).isEmpty
+            && fatText.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// Unsaved edits: a field text differs from the saved override
+    /// value (or from blank when no override is set). Compared as
+    /// text, so a merely reformatted number still prompts; save and
+    /// clear rewrite the fields to their canonical form, which
+    /// clears this again.
+    private var isDirty: Bool {
+        calorieText.trimmingCharacters(in: .whitespaces) != (profile.customCalorieCenter.map { $0.cleanNumber } ?? "")
+            || proteinText.trimmingCharacters(in: .whitespaces) != (profile.customProteinTop.map { $0.cleanNumber } ?? "")
+            || carbsText.trimmingCharacters(in: .whitespaces) != (profile.customCarbsTop.map { $0.cleanNumber } ?? "")
+            || fatText.trimmingCharacters(in: .whitespaces) != (profile.customFatTop.map { $0.cleanNumber } ?? "")
+    }
+
+    /// Macro ranges derived from the final calorie centre, used to
+    /// fill in any macro the user leaves blank. Nil when there is no
+    /// calorie centre or no stored weight to derive from. The
+    /// fallback centre is the TRUE picker-only recommendation
+    /// (`recommendationCenter` above), never the override centre,
+    /// so a blank calorie field never silently re-derives macros
+    /// from the override.
+    private var derivedMacros: (protein: ClosedRange<Int>, fat: ClosedRange<Int>, carbs: ClosedRange<Int>)? {
+        guard let center = parsed(calorieText) ?? recommendationCenter,
+              let weight = profile.weightLbs else { return nil }
+        return Platon.macroTargets(calorieCenter: Int(center.rounded()), weightLbs: weight)
+    }
+
+    /// All four fields entered with valid numbers: saving uses
+    /// those explicit values directly and needs no derivation.
+    private var allFourEntered: Bool {
+        parsed(calorieText) != nil
+            && parsed(proteinText) != nil
+            && parsed(carbsText) != nil
+            && parsed(fatText) != nil
+    }
+
+    private var canSave: Bool {
+        if hasInvalid { return false }
+        if allBlank { return hasOverride }
+        guard parsed(calorieText) ?? recommendationCenter != nil else { return false }
+        // Saving can do nothing only when macros cannot be derived
+        // and were not all entered: with no stored weight, derived
+        // macros are unavailable, so at least one blank macro field
+        // leaves Save with nothing complete to write.
+        return allFourEntered || derivedMacros != nil
+    }
+
+    private var saveHint: String? {
+        if hasInvalid { return "Check the highlighted values — enter numbers greater than zero, or leave a field blank. Decimals are accepted." }
+        if allBlank && !hasOverride {
+            return "No override is set. Enter values above to set one, or complete your profile to see a recommendation."
+        }
+        if !allBlank && derivedMacros == nil && profile.weightLbs == nil && !allFourEntered {
+            return "Enter all four values, or add your weight in Profile so the macros can be worked out from your calories."
+        }
+        if !allBlank && parsed(calorieText) == nil && recommendationCenter == nil {
+            return "Complete your profile (sex, age, height, weight, goal) to get a recommendation to override from."
+        }
+        return nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            // Assistant-chosen wording, matching the actual data
+            // path: live targets can learn from logged cardio
+            // activity only. Steps and Apple Health are not used to
+            // adjust targets in this build (HealthKit is unentitled
+            // and its step fetch returns empty).
+            Text("Your calorie targets can improve in accuracy over time from your logged cardio activity. Steps and Apple Health are not used to adjust targets in this build. Override them here only if you have a specific target in mind.")
+                .font(.system(size: PlatonType.body))
+
+            PlatonCard {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Recommendation")
+                        .font(.system(size: PlatonType.title3, weight: .semibold))
+                    if let center = recommendationCenter, let macros = recommendationMacros {
+                        Text("\(Int(center.rounded())) calories · \(Int(macros.protein.rounded()))g protein · \(Int(macros.carbs.rounded()))g carbs · \(Int(macros.fat.rounded()))g fat")
+                            .font(.system(size: PlatonType.body))
+                    } else {
+                        Text("Complete your profile to see a recommendation.")
+                            .font(.system(size: PlatonType.body))
+                            .foregroundStyle(.secondary)
+                    }
+                    if hasOverride {
+                        Text("An override is currently in use — it replaces the recommendation on the Nutrition tab.")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            PlatonCard {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    overrideField(
+                        label: "Override Target Calorie Intake",
+                        text: $calorieText,
+                        placeholder: recommendationCenter.map { "\(Int($0.rounded()))" } ?? "e.g. 1720",
+                        unit: "calories"
+                    )
+                    Divider()
+                    overrideField(
+                        label: "Protein",
+                        text: $proteinText,
+                        placeholder: recommendationMacros.map { "\(Int($0.protein.rounded()))" } ?? "—",
+                        unit: "g"
+                    )
+                    Divider()
+                    overrideField(
+                        label: "Carbs",
+                        text: $carbsText,
+                        placeholder: recommendationMacros.map { "\(Int($0.carbs.rounded()))" } ?? "—",
+                        unit: "g"
+                    )
+                    Divider()
+                    overrideField(
+                        label: "Fat",
+                        text: $fatText,
+                        placeholder: recommendationMacros.map { "\(Int($0.fat.rounded()))" } ?? "—",
+                        unit: "g"
+                    )
+                    Text("Blank fields use the recommendation (or the value worked out from your calories). Leave every field blank to return to the recommendation.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if let hint = saveHint {
+                Text(hint)
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
+            }
+
+            Button(action: {}) {
+                Text(isHolding ? "Keep holding…" : "Save Changes (Hold)")
+                    .frame(maxWidth: .infinity)
+            }
+            .platonPrimary()
+            .disabled(!canSave)
+            .onLongPressGesture(minimumDuration: 0.8, pressing: { pressing in
+                isHolding = pressing
+            }) {
+                save()
+            }
+            Text("Press and hold to save, so an accidental tap cannot change your targets.")
+                .font(.system(size: PlatonType.sub))
+                .foregroundStyle(.secondary)
+
+            if hasOverride {
+                Button("Use the recommendation instead") {
+                    clearOverride()
+                }
+                .platonSecondary()
+            }
+
+            if let savedMessage {
+                Text(savedMessage)
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(PlatonColor.volt)
+            }
+        }
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            if let value = profile.customCalorieCenter { calorieText = value.cleanNumber }
+            if let value = profile.customProteinTop { proteinText = value.cleanNumber }
+            if let value = profile.customCarbsTop { carbsText = value.cleanNumber }
+            if let value = profile.customFatTop { fatText = value.cleanNumber }
+            dirty.wrappedValue = isDirty
+        }
+        .onChange(of: isDirty) { _, newValue in
+            dirty.wrappedValue = newValue
+        }
+    }
+
+    private func overrideField(label: String, text: Binding<String>, placeholder: String, unit: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.system(size: PlatonType.body, weight: .semibold))
+            HStack {
+                TextField(placeholder, text: text)
+                    .keyboardType(.decimalPad)
+                    .font(.system(size: PlatonType.body))
+                Text(unit)
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func save() {
+        if allBlank {
+            clearOverride()
+            return
+        }
+        // All four values entered explicitly: use them directly.
+        // No derived macros and no stored weight are needed, so
+        // saving succeeds even with no profile/weight.
+        if let center = parsed(calorieText),
+           let protein = parsed(proteinText),
+           let carbs = parsed(carbsText),
+           let fat = parsed(fatText) {
+            profile.customCalorieCenter = center
+            profile.customProteinTop = protein
+            profile.customCarbsTop = carbs
+            profile.customFatTop = fat
+            try? modelContext.save()
+            calorieText = center.cleanNumber
+            proteinText = protein.cleanNumber
+            carbsText = carbs.cleanNumber
+            fatText = fat.cleanNumber
+            savedMessage = "Saved — your override is now used on the Nutrition tab."
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            return
+        }
+        guard let center = parsed(calorieText) ?? recommendationCenter,
+              let derived = derivedMacros else {
+            // Never return silently: the button is disabled in this
+            // state, but a save attempt must still say why it
+            // could not save.
+            savedMessage = "Could not save — enter all four values, or add your weight in Profile so the macros can be worked out from your calories."
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            return
+        }
+        profile.customCalorieCenter = center
+        profile.customProteinTop = parsed(proteinText) ?? Double(derived.protein.upperBound)
+        profile.customCarbsTop = parsed(carbsText) ?? Double(derived.carbs.upperBound)
+        profile.customFatTop = parsed(fatText) ?? Double(derived.fat.upperBound)
+        try? modelContext.save()
+        calorieText = center.cleanNumber
+        proteinText = (profile.customProteinTop ?? 0).cleanNumber
+        carbsText = (profile.customCarbsTop ?? 0).cleanNumber
+        fatText = (profile.customFatTop ?? 0).cleanNumber
+        savedMessage = "Saved — your override is now used on the Nutrition tab."
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    private func clearOverride() {
+        profile.customCalorieCenter = nil
+        profile.customProteinTop = nil
+        profile.customCarbsTop = nil
+        profile.customFatTop = nil
+        calorieText = ""
+        proteinText = ""
+        carbsText = ""
+        fatText = ""
+        try? modelContext.save()
+        savedMessage = "Override cleared — the recommendation is used again."
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
 }

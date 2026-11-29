@@ -19,13 +19,43 @@ struct ProgressView: View {
     @State private var showGoalPicker = false
     @State private var showPhotoTape = false
     @State private var showMicroSettings = false
-    @State private var selectedMicros: Set<String> = ["Fiber", "Sodium", "Sugar"]
+    /// Selected micros, persisted with @AppStorage as a
+    /// comma-joined string (micro names contain no commas), so the
+    /// choice survives relaunch. Defaults: Fiber, Sodium, Sugar.
+    @AppStorage("progress.selectedMicros") private var selectedMicrosRaw: String = "Fiber,Sodium,Sugar"
     @State private var showTDEEPopover = false
     @State private var showStreakPopover = false
     @State private var showAvgCalPopover = false
     @State private var showCheckIn = false
+    @State private var selectedWeightDate: Date?
+
+    /// Decoded micro selection; unknown names in the stored string
+    /// are dropped rather than shown as empty rows.
+    private var selectedMicros: Set<String> {
+        let known: Set<String> = ["Fiber", "Sodium", "Sugar", "Calcium", "Iron", "Potassium", "Vitamin C", "Vitamin D"]
+        let decoded = Set(selectedMicrosRaw.split(separator: ",").map { String($0) }.filter { !$0.isEmpty })
+        return decoded.intersection(known)
+    }
+
+    private var selectedMicrosBinding: Binding<Set<String>> {
+        Binding(
+            get: { selectedMicros },
+            set: { selectedMicrosRaw = $0.sorted().joined(separator: ",") }
+        )
+    }
 
     private var profile: Profile? { profiles.first }
+
+    /// Period markers show only when cycle tracking is on AND the
+    /// profile sex is Female (the same gating as every other cycle
+    /// surface). Logged starts only — predictions never mark the chart.
+    private var showPeriodMarkers: Bool {
+        profile?.cycleTrackingEnabled == true && profile?.sex == .female
+    }
+
+    private var periodStarts: [Date] {
+        cycleStates.first?.periodStarts ?? []
+    }
 
     private var loggedDays: Set<Date> {
         Set(weighIns.map(\.date.dayStart) + foodEntries.map(\.date.dayStart) + sessions.map(\.date.dayStart))
@@ -50,17 +80,15 @@ struct ProgressView: View {
     }
 
     /// Blended TDEE: picker TDEE blended with measured activity from
-    /// logged cardio calories (steps: none in this build, HealthKit
-    /// is not connected). Falls back to picker-only when fewer than
-    /// 7 active days are logged.
+    /// logged cardio calories only (bike, treadmill, soccer, other
+    /// cardio — the same cardio-kind rule Dashboard and Nutrition
+    /// use via `groupCardioCaloriesByDay`). Steps: none in this
+    /// build, HealthKit is not connected. Falls back to picker-only
+    /// when fewer than 7 active days are logged.
     private var cardioCaloriesByDay: [Date: Double] {
-        var cardioByDay: [Date: Double] = [:]
-        for activity in activities {
-            if let calories = activity.calories {
-                cardioByDay[activity.date.dayStart, default: 0] += calories
-            }
-        }
-        return cardioByDay
+        groupCardioCaloriesByDay(activities: activities.map {
+            (date: $0.date, kind: $0.kind, calories: $0.calories)
+        })
     }
 
     private var estimatedTDEE: Double? {
@@ -99,6 +127,25 @@ struct ProgressView: View {
             weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
             weekStart: profile.weekStart
         )
+    }
+
+    /// The same weekly averages, carrying each week's start date so
+    /// the check-in sheet can detect a gap week instead of comparing
+    /// non-adjacent weeks as if they were consecutive.
+    private var datedWeeklyAverages: [(weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)] {
+        guard let profile else { return [] }
+        return Platon.datedWeeklyAverages(
+            weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
+            weekStart: profile.weekStart
+        )
+    }
+
+    /// The weigh-in on the chart-selected day, if any (the latest
+    /// reading that day). A selection between weigh-ins reads out
+    /// nothing rather than inventing a value.
+    private var selectedWeightEntry: WeighIn? {
+        guard let selected = selectedWeightDate else { return nil }
+        return weighIns.filter { $0.date.isSameDay(as: selected) }.max(by: { $0.date < $1.date })
     }
 
     private var weightConfidenceText: String {
@@ -215,7 +262,24 @@ struct ProgressView: View {
                                         .font(.system(size: PlatonType.sub))
                                         .foregroundStyle(.secondary)
                                     if let change = record.appliedCalorieChange {
-                                        Text("Applied calorie change: \(change > 0 ? "+" : "")\(change) cal")
+                                        Text("Suggested calorie change: \(change > 0 ? "+" : "")\(change) cal · not applied automatically")
+                                            .font(.system(size: PlatonType.sub))
+                                    }
+                                }
+                            }
+                        }
+                        // Photo/tape sets are progress entries too:
+                        // previously only check-ins were listed here.
+                        ForEach(photoSets) { set in
+                            PlatonCard {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Photo / tape entry · \(set.date, style: .date)")
+                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                    Text("\(set.photoFilenames.count) photos · \(set.tapeMeasurements.count) tape measurements")
+                                        .font(.system(size: PlatonType.sub))
+                                        .foregroundStyle(.secondary)
+                                    if let note = set.note, !note.isEmpty {
+                                        Text(note)
                                             .font(.system(size: PlatonType.sub))
                                     }
                                 }
@@ -236,10 +300,10 @@ struct ProgressView: View {
                 PhotoTapeStubView()
             }
             .sheet(isPresented: $showMicroSettings) {
-                MicroSettingsSheet(selected: $selectedMicros)
+                MicroSettingsSheet(selected: selectedMicrosBinding)
             }
             .sheet(isPresented: $showCheckIn) {
-                CheckInSheet(profile: profile, weeklyAverages: weeklyAverages)
+                CheckInSheet(profile: profile, datedWeeklyAverages: datedWeeklyAverages)
             }
         }
     }
@@ -279,9 +343,41 @@ struct ProgressView: View {
                         x: .value("Date", entry.date),
                         y: .value("Weight", entry.weightLbs)
                     )
+                    // Period markers: logged period days only (never
+                    // predicted), only when cycle tracking is on for
+                    // a Female profile. The values are never altered
+                    // or dropped — the marker only annotates the day.
+                    if showPeriodMarkers, isPeriodDay(date: entry.date, starts: periodStarts, averageLength: cycleStates.first?.averageCycleLengthDays) {
+                        PointMark(
+                            x: .value("Date", entry.date),
+                            y: .value("Weight", entry.weightLbs)
+                        )
+                        .symbolSize(90)
+                        .foregroundStyle(PlatonColor.cycle)
+                    }
+                    // Scrubbing selection: a rule at the touched
+                    // date, with the selected weigh-in read out
+                    // below the chart. Period markers above keep
+                    // working alongside it.
+                    if let selectedWeightDate {
+                        RuleMark(x: .value("Selected date", selectedWeightDate))
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .frame(height: 160)
+                .chartXSelection(value: $selectedWeightDate)
                 .chartYAxis { AxisMarks(position: .leading) }
+
+                if let selected = selectedWeightEntry {
+                    Text("Selected: \(selected.date, style: .date) · \(selected.weightLbs.cleanNumber) lb")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                }
+
+                if showPeriodMarkers, !periodStarts.isEmpty {
+                    Text("Pink dots mark logged period days. Values are never changed or dropped.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                }
 
                 if let average = rollingAverage {
                     Text("Rolling 7-day average: \(average.cleanNumber) lb")
@@ -451,8 +547,13 @@ struct ProgressView: View {
             if sessions.isEmpty {
                 PlatonEmptyState(message: "No finished workouts yet.", systemImage: "dumbbell")
             } else {
-                Text("Consistency: \(sessions.count) finished workout(s).")
-                    .font(.system(size: PlatonType.body))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(consistencyText)
+                        .font(.system(size: PlatonType.body))
+                    Text("Counts finished workouts logged in the last 28 days. No planned total is tracked, so this is completed sessions only — not a percentage of a plan.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                }
                 Text("Recent Workouts")
                     .font(.system(size: PlatonType.title3, weight: .semibold))
                 ForEach(sessions.prefix(5)) { session in
@@ -486,21 +587,44 @@ struct ProgressView: View {
         }
     }
 
+    /// Consistency as a real rate over a stated window: finished
+    /// workouts in the last 28 days, as a per-week average. No
+    /// planned-workout total exists in the data, so no
+    /// planned-vs-done percentage is claimed.
+    private var consistencyText: String {
+        let calendar = Calendar.current
+        let end = calendar.startOfDay(for: Date())
+        guard let start = calendar.date(byAdding: .day, value: -27, to: end) else {
+            // Date arithmetic cannot fail for a 27-day offset on a
+            // valid date; if it ever did, say so rather than
+            // labelling a lifetime total as a 4-week rate.
+            return "Consistency (last 4 weeks): not available."
+        }
+        let recent = sessions.filter { $0.date.dayStart >= start && $0.date.dayStart <= end }.count
+        let perWeek = Double(recent) / 4
+        return "Consistency (last 4 weeks): \(recent) finished workouts · \(perWeek.cleanNumber) per week on average."
+    }
+
     private var personalRecords: [String] {
-        var best: [String: Double] = [:]
+        // Keyed by exerciseId (sessions carry it): same-named
+        // exercises from different library entries no longer merge
+        // into one record. The displayed name is the name on the
+        // entry that set the best.
+        var best: [String: (name: String, estimate: Double)] = [:]
         for session in sessions {
             for exercise in session.exercises {
-                for set in exercise.sets where set.type == .working || set.type == .drop {
-                    // PRs count working + drop sets only: warmup and
-                    // light-deload sets never set records.
+                for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
+                    // PRs count completed working + drop sets only: warmup and
+                    // light-deload sets never set records, and neither do
+                    // unticked sets (H-9: unticked sets count for nothing).
                     let estimate = estimated1RM(weight: set.weight, reps: set.reps)
-                    if estimate > (best[exercise.exerciseName] ?? 0) {
-                        best[exercise.exerciseName] = estimate
+                    if estimate > (best[exercise.exerciseId]?.estimate ?? 0) {
+                        best[exercise.exerciseId] = (name: exercise.exerciseName, estimate: estimate)
                     }
                 }
             }
         }
-        return best.map { "\($0.key): estimated 1RM \($0.value.cleanNumber) lb" }.sorted()
+        return best.values.map { "\($0.name): estimated 1RM \($0.estimate.cleanNumber) lb" }.sorted()
     }
 
     private var stepsRow: some View {
@@ -641,40 +765,81 @@ private struct GoalPickerSheet: View {
     @State private var goal: Goal = .maintain
     @State private var pace = ""
 
+    /// Preset paces per goal. Maintain has no pace at all.
+    private var presetPaces: [Double] {
+        switch goal {
+        case .loseFat: return [0.5, 1.0, 1.5]
+        case .leanBulk: return [0.25, 0.5, 0.75]
+        case .maintain: return []
+        }
+    }
+
+    private var paceValue: Double? { Double(pace) }
+    private var paceOverCap: Bool { (paceValue ?? 0) > 2.0 }
+
     var body: some View {
         PlatonSheet {
             NavigationStack {
                 VStack(spacing: PlatonLayout.gap) {
                     ForEach([Goal.loseFat, Goal.maintain, Goal.leanBulk], id: \.self) { option in
-                        Button(option.label) { goal = option }
-                            .buttonStyle(PlatonButtonStyle(isPrimary: goal == option))
+                        Button(option.label) {
+                            goal = option
+                            if option == .maintain {
+                                // Clear the in-sheet pace too, so
+                                // switching back does not resurrect it.
+                                pace = ""
+                            }
+                        }
+                        .buttonStyle(PlatonButtonStyle(isPrimary: goal == option))
                     }
-                    HStack {
-                        Text("Pace (lb per week)")
-                        Spacer()
-                        TextField("0.5", text: $pace)
-                            .keyboardType(.decimalPad)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 90)
+                    if goal != .maintain {
+                        HStack(spacing: PlatonLayout.gap) {
+                            ForEach(presetPaces, id: \.self) { preset in
+                                Button("\(preset.cleanNumber) lb/week") { pace = String(preset) }
+                                    .buttonStyle(PlatonButtonStyle(isPrimary: paceValue == preset))
+                            }
+                        }
+                        HStack {
+                            Text("Pace (lb per week)")
+                            Spacer()
+                            TextField("0.5", text: $pace)
+                                .keyboardType(.decimalPad)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 90)
+                        }
+                        if paceOverCap {
+                            Text("Pace is capped at 2.0 lb per week.")
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     Button("Save") {
                         profile.goal = goal
-                        if goal != .maintain, let paceValue = Double(pace), paceValue > 0 {
-                            profile.paceLbsPerWeek = paceValue
+                        if goal == .maintain {
+                            // Clear the stored pace: switching to
+                            // Maintain leaves no stale pace to
+                            // resurrect when switching back.
+                            profile.paceLbsPerWeek = 0
+                        } else if let paceValue, paceValue > 0 {
+                            profile.paceLbsPerWeek = min(paceValue, 2.0)
                         }
                         try? modelContext.save()
                         dismiss()
                     }
                     .platonPrimary()
-                    .disabled(goal != .maintain && (Double(pace) ?? 0) <= 0)
+                    .disabled(goal != .maintain && (paceValue ?? 0) <= 0)
                     Spacer()
                 }
                 .padding(PlatonLayout.margin)
                 .navigationTitle("Goal")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .onAppear {
                     goal = profile.goal
-                    pace = String(profile.paceLbsPerWeek)
+                    // A stored pace of 0 means Maintain cleared it:
+                    // start blank instead of resurrecting it.
+                    pace = profile.paceLbsPerWeek == 0 ? "" : String(profile.paceLbsPerWeek)
                 }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -687,9 +852,12 @@ private struct GoalPickerSheet: View {
 }
 
 /// Micro settings: 8 micros, pick up to 4. Amounts only.
+/// The selection is persisted by the caller (see ProgressView's
+/// @AppStorage-backed binding).
 private struct MicroSettingsSheet: View {
     @Binding var selected: Set<String>
     @Environment(\.dismiss) private var dismiss
+    @State private var capMessageShown = false
 
     private let allMicros = ["Fiber", "Sodium", "Sugar", "Calcium", "Iron", "Potassium", "Vitamin C", "Vitamin D"]
 
@@ -700,6 +868,10 @@ private struct MicroSettingsSheet: View {
                     Text("Pick up to 4")
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(.secondary)
+                    if capMessageShown {
+                        Text("Pick up to 4 — turn one off first.")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                    }
                     Text("Only Fiber, Sodium, and Sugar have data from logged foods in this build. The others will read “not listed”.")
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(.secondary)
@@ -707,10 +879,21 @@ private struct MicroSettingsSheet: View {
                         Toggle(micro, isOn: Binding(
                             get: { selected.contains(micro) },
                             set: { isOn in
-                                if isOn, selected.count < 4 {
-                                    selected.insert(micro)
-                                } else if !isOn {
+                                if isOn {
+                                    if selected.contains(micro) {
+                                        capMessageShown = false
+                                    } else if selected.count < 4 {
+                                        selected.insert(micro)
+                                        capMessageShown = false
+                                    } else {
+                                        // A 5th toggle-on is refused
+                                        // with feedback, never
+                                        // silently ignored.
+                                        capMessageShown = true
+                                    }
+                                } else {
                                     selected.remove(micro)
+                                    capMessageShown = false
                                 }
                             }
                         ))
@@ -720,6 +903,8 @@ private struct MicroSettingsSheet: View {
                 .padding(PlatonLayout.margin)
                 .navigationTitle("Micro Consumption")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
@@ -732,16 +917,27 @@ private struct MicroSettingsSheet: View {
 
 private struct CheckInSheet: View {
     var profile: Profile?
-    var weeklyAverages: [(weekLabel: String, averageLbs: Double, changeVsPrior: Double?)]
+    var datedWeeklyAverages: [(weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)]
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @State private var appliedChange = ""
 
+    /// True when the two most recent weighed weeks are not
+    /// consecutive: a week with no weigh-ins sits between them, so
+    /// their difference is not a one-week rate and no verdict is
+    /// computed from it.
+    private var hasGapWeek: Bool {
+        guard datedWeeklyAverages.count >= 2 else { return false }
+        let last = datedWeeklyAverages[datedWeeklyAverages.count - 1]
+        let prior = datedWeeklyAverages[datedWeeklyAverages.count - 2]
+        return !areAdjacentWeeks(prior.weekStart, last.weekStart)
+    }
+
     private var verdict: CheckInVerdict {
-        guard weeklyAverages.count >= 2, let profile else { return .notEnoughData }
-        let last = weeklyAverages[weeklyAverages.count - 1]
-        let prior = weeklyAverages[weeklyAverages.count - 2]
+        guard !hasGapWeek, datedWeeklyAverages.count >= 2, let profile else { return .notEnoughData }
+        let last = datedWeeklyAverages[datedWeeklyAverages.count - 1]
+        let prior = datedWeeklyAverages[datedWeeklyAverages.count - 2]
         let targetRate: Double
         switch profile.goal {
         case .loseFat: targetRate = -profile.paceLbsPerWeek
@@ -768,16 +964,27 @@ private struct CheckInSheet: View {
         PlatonSheet {
             NavigationStack {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    if let verdictText {
+                    if hasGapWeek {
+                        Text("No weigh-ins last week — rate cannot be computed.")
+                            .font(.system(size: PlatonType.title3, weight: .semibold))
+                        Text("The two most recent weighed weeks are not next to each other, so comparing them would not be a one-week rate. Log weigh-ins for the missing week, then check in again.")
+                            .font(.system(size: PlatonType.body))
+                    } else if let verdictText {
                         Text(verdictText)
                             .font(.system(size: PlatonType.title3, weight: .semibold))
+                        Text("Rates within ±0.2 lb/week of your target count as on track. Advisory only — nothing changes automatically.")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
                     } else {
                         Text("Two weeks of weigh-ins are needed for a check-in verdict.")
                             .font(.system(size: PlatonType.body))
                     }
-                    TextField("Applied calorie change (optional)", text: $appliedChange)
+                    TextField("Suggested calorie change (optional)", text: $appliedChange)
                         .keyboardType(.numbersAndPunctuation)
                         .textFieldStyle(.roundedBorder)
+                    Text("Recording a suggestion does not change your calorie target.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
                     Button("Save check-in") {
                         guard let profile else { return }
                         let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
@@ -797,6 +1004,8 @@ private struct CheckInSheet: View {
                 .padding(PlatonLayout.margin)
                 .navigationTitle("Weekly check-in")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }

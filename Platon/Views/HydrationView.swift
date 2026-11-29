@@ -1,8 +1,51 @@
 import SwiftUI
 import SwiftData
 
-/// Bundled generic drinks (not the user's personal plan drinks).
-private let bundledDrinks: [(name: String, amountOz: Double)] = [
+/// One entry of `beverages.json`, the single source for the drink
+/// catalogue. The JSON shape (verified read-only) is an array of
+/// objects with `name`, `defaultAmountOz`, and `unit` (all "oz" in
+/// the bundled file). No personal-plan drinks are in the file: every
+/// name is a generic drink.
+struct BeverageCatalogEntry: Decodable {
+    var name: String
+    var defaultAmountOz: Double
+    var unit: String
+}
+
+/// Decodes the bundled `beverages.json` catalogue into
+/// (name, amountOz) pairs, keeping only entries whose unit is ounces
+/// with a non-empty name and a positive default amount. Returns []
+/// when the data does not decode, so the caller can fall back.
+func beverageCatalogEntries(from data: Data) -> [(name: String, amountOz: Double)] {
+    guard let decoded = try? JSONDecoder().decode([BeverageCatalogEntry].self, from: data) else {
+        return []
+    }
+    return decoded
+        .filter { $0.unit.lowercased() == "oz" && !$0.name.isEmpty && $0.defaultAmountOz > 0 }
+        .map { (name: $0.name, amountOz: $0.defaultAmountOz) }
+}
+
+private enum BeverageCatalog {
+    /// Loads `beverages.json` from the bundle. Falls back to the
+    /// hard-coded list verbatim (the pre-Patch-20 list) only when the
+    /// resource is missing, undecodable, or yields no usable entries.
+    /// The JSON values are truth when loadable: Water 16 oz (not 8),
+    /// Cola/Diet Cola (not "Soda"), Whole Milk, Orange Juice, and the
+    /// JSON-only drinks (Protein Shake, Almond Milk, Iced Tea, Energy
+    /// Drink, Lemonade) are all taken from the file.
+    static func load() -> [(name: String, amountOz: Double)] {
+        if let url = Bundle.main.url(forResource: "beverages", withExtension: "json"),
+           let data = try? Data(contentsOf: url) {
+            let loaded = beverageCatalogEntries(from: data)
+            if !loaded.isEmpty { return loaded }
+        }
+        return fallbackBundledDrinks
+    }
+}
+
+/// Fallback drink list (the pre-Patch-20 hard-coded list, verbatim),
+/// used only when `beverages.json` cannot be loaded or decoded.
+private let fallbackBundledDrinks: [(name: String, amountOz: Double)] = [
     ("Water", 8),
     ("Water bottle", 16.9),
     ("Coffee", 8),
@@ -14,6 +57,10 @@ private let bundledDrinks: [(name: String, amountOz: Double)] = [
     ("Milk", 8),
     ("Juice", 8),
 ]
+
+/// Bundled generic drinks (not the user's personal plan drinks),
+/// loaded from `beverages.json` with the fallback above.
+private let bundledDrinks: [(name: String, amountOz: Double)] = BeverageCatalog.load()
 
 struct HydrationView: View {
     @Environment(\.modelContext) private var modelContext
@@ -35,6 +82,9 @@ struct HydrationView: View {
 
     private var totalOz: Double { dayEntries.reduce(0) { $0 + $1.amountOz } }
     private var ozToGo: Double { max(0, goalOz - totalOz) }
+
+    /// "Today" wording is used only when the displayed day is today.
+    private var isToday: Bool { selectedDate.isSameDay(as: Date()) }
 
     var body: some View {
         NavigationStack {
@@ -72,14 +122,14 @@ struct HydrationView: View {
                     }
                     .platonPrimary()
 
-                    // Today's Drinks, collapsed by default.
+                    // Drinks log, collapsed by default.
                     PlatonCard {
                         VStack(alignment: .leading, spacing: 8) {
                             Button {
                                 drinksExpanded.toggle()
                             } label: {
                                 HStack {
-                                    Text("Today's Drinks")
+                                    Text(isToday ? "Today's Drinks" : "Drinks")
                                         .font(.system(size: PlatonType.title3, weight: .semibold))
                                     Spacer()
                                     Text("\(dayEntries.count) logged")
@@ -94,7 +144,7 @@ struct HydrationView: View {
 
                             if drinksExpanded {
                                 if dayEntries.isEmpty {
-                                    PlatonEmptyState(message: "No drinks logged yet today.", systemImage: "drop")
+                                    PlatonEmptyState(message: isToday ? "No drinks logged yet today." : "No drinks logged on this day.", systemImage: "drop")
                                 } else {
                                     ForEach(dayEntries) { entry in
                                         HydrationRow(entry: entry) {
@@ -106,7 +156,7 @@ struct HydrationView: View {
                         }
                     }
 
-                    // Today's Drinks is the single log for the day:
+                    // The Drinks log is the single log for the day:
                     // tap-to-edit, swipe delete. (A second "Log"
                     // section listing the same entries was removed:
                     // the prototype has one log, collapsible here.)
@@ -156,6 +206,12 @@ struct HydrationView: View {
         }
     }
 
+    /// Day pager: chevron arrows + a "Today" button only. Swipe day
+    /// navigation is optional in the standing design, not required,
+    /// so none is added (a drag gesture here would fight the vertical
+    /// scroll). Future days stay reachable: nothing is invented for
+    /// them — past and future days are honestly empty when nothing
+    /// was logged.
     private func moveDay(by offset: Int) {
         if let moved = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) {
             selectedDate = moved
@@ -210,22 +266,29 @@ private struct HydrationEditSheet: View {
         PlatonSheet {
             NavigationStack {
                 VStack(spacing: PlatonLayout.gap) {
-                    Text(entry.drinkName)
-                        .font(.system(size: PlatonType.title2, weight: .semibold))
                     HStack(spacing: PlatonLayout.gap) {
                         TextField("Amount", text: $amountText)
                             .keyboardType(.decimalPad)
                             .textFieldStyle(.roundedBorder)
+                        // Visible "Unit" label beside the unit picker.
+                        Text("Unit")
+                            .font(.system(size: PlatonType.body))
                         Picker("Unit", selection: $unit) {
                             ForEach(units, id: \.self) { Text($0).tag($0) }
                         }
                         .pickerStyle(.segmented)
                     }
                     Button("Save") {
-                        if let amount = Double(amountText), amount > 0 {
-                            entry.amountOz = amountInOz(amount, unit: unit)
-                            try? modelContext.save()
-                        }
+                        // Save must not dismiss when invalid: the
+                        // button is disabled at <= 0, and this guard
+                        // is the second line of defence.
+                        guard let amount = Double(amountText), amount > 0 else { return }
+                        // The entry stores amountOz only: the unit
+                        // picked here is a conversion aid and is NOT
+                        // preserved — reopening this sheet always
+                        // shows ounces (see onAppear).
+                        entry.amountOz = amountInOz(amount, unit: unit)
+                        try? modelContext.save()
                         dismiss()
                     }
                     .platonPrimary()
@@ -233,15 +296,21 @@ private struct HydrationEditSheet: View {
                     Spacer()
                 }
                 .padding(PlatonLayout.margin)
-                .navigationTitle("Edit drink")
+                .navigationTitle(entry.drinkName)
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
                     }
                 }
                 .onAppear {
-                    amountText = String(entry.amountOz)
+                    // cleanNumber, not full-Double precision: a stored
+                    // 16.899999… oz must not reopen as a long decimal.
+                    // The original unit is not preserved (amountOz
+                    // only), so the unit picker restarts at ounces.
+                    amountText = entry.amountOz.cleanNumber
                 }
             }
         }
@@ -319,6 +388,8 @@ private struct BeverageSearchView: View {
                 }
                 .navigationTitle("Beverages")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
@@ -350,7 +421,18 @@ private struct BeverageSearchView: View {
     }
 
     private func drinkRow(name: String, defaultOz: Double, isCustom: Bool, drink: CustomDrink?) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        // The amount that Log would insert, or nil when it is not a
+        // positive amount: invalid text never falls back to the
+        // default silently, and 0/negative amounts are never logged.
+        // Only this row's own typed amount counts: the amount field
+        // is shared state, so an amount typed for another drink must
+        // not leak into this one — and neither must its unit.
+        let logOz = hydrationLogOunces(
+            typedAmountText: selectedDrink == name ? amountText : nil,
+            defaultOz: defaultOz,
+            unit: selectedDrink == name ? unit : "oz"
+        )
+        return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(name).font(.system(size: PlatonType.body, weight: .medium))
                 Spacer()
@@ -364,39 +446,48 @@ private struct BeverageSearchView: View {
             }
             HStack(spacing: PlatonLayout.gap) {
                 TextField("Amount", text: Binding(
-                    get: { selectedDrink == name ? amountText : String(defaultOz) },
+                    get: { selectedDrink == name ? amountText : defaultOz.cleanNumber },
                     set: { amountText = $0; selectedDrink = name; selectedAmount = defaultOz }
                 ))
                 .keyboardType(.decimalPad)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 100)
+                // Visible "Unit" label beside the unit picker.
+                Text("Unit")
+                    .font(.system(size: PlatonType.sub))
                 Picker("Unit", selection: $unit) {
                     ForEach(units, id: \.self) { Text($0).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 150)
+                .frame(width: 120)
                 Button("Log") {
-                    // Only this row's own typed amount counts: the
-                    // amount field is shared state, so an amount typed
-                    // for another drink must not leak into this one —
-                    // and neither must its unit: a unit picked for one
-                    // row must not convert another row's default.
-                    let raw = selectedDrink == name ? (Double(amountText) ?? defaultOz) : defaultOz
-                    let effectiveUnit = selectedDrink == name ? unit : "oz"
-                    let oz: Double
-                    switch effectiveUnit {
-                    case "ml": oz = raw / 29.5735
-                    case "cups": oz = raw * 8
-                    default: oz = raw
-                    }
+                    guard let oz = logOz else { return }
                     modelContext.insert(HydrationEntry(date: date, drinkName: name, amountOz: oz, isCustomDrink: isCustom))
                     try? modelContext.save()
                     dismiss()
                 }
                 .platonSecondary()
+                .disabled(logOz == nil)
+            }
+            if logOz == nil {
+                Text("Enter an amount greater than 0.")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(PlatonColor.danger)
             }
         }
         .padding(.vertical, 4)
+    }
+
+    /// Validation message for the custom-drink form, or nil when
+    /// the form is valid. Name is trimmed, the default amount must be
+    /// greater than 0, and duplicate names (case-insensitive,
+    /// trimmed) are rejected.
+    private var newDrinkErrorMessage: String? {
+        customDrinkValidationError(
+            name: newDrinkName,
+            amountText: newDrinkAmount,
+            existingNames: customDrinks.map(\.name)
+        )
     }
 
     private var newDrinkSheet: some View {
@@ -408,21 +499,30 @@ private struct BeverageSearchView: View {
                     TextField("Default amount (oz)", text: $newDrinkAmount)
                         .keyboardType(.decimalPad)
                         .textFieldStyle(.roundedBorder)
+                    if let message = newDrinkErrorMessage {
+                        Text(message)
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(PlatonColor.danger)
+                    }
                     Button("Save drink") {
-                        guard let amount = Double(newDrinkAmount), !newDrinkName.isEmpty else { return }
-                        modelContext.insert(CustomDrink(name: newDrinkName, defaultAmountOz: amount))
+                        guard newDrinkErrorMessage == nil,
+                              let amount = Double(newDrinkAmount), amount > 0 else { return }
+                        let trimmedName = newDrinkName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        modelContext.insert(CustomDrink(name: trimmedName, defaultAmountOz: amount))
                         try? modelContext.save()
                         newDrinkName = ""
                         newDrinkAmount = ""
                         showNewDrink = false
                     }
                     .platonPrimary()
-                    .disabled(newDrinkName.isEmpty || Double(newDrinkAmount) == nil)
+                    .disabled(newDrinkErrorMessage != nil)
                     Spacer()
                 }
                 .padding(PlatonLayout.margin)
                 .navigationTitle("Custom drink")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { showNewDrink = false }
@@ -477,6 +577,8 @@ private struct HydrationGoalSheet: View {
                 .padding(PlatonLayout.margin)
                 .navigationTitle("Daily goal")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
@@ -486,4 +588,54 @@ private struct HydrationGoalSheet: View {
             }
         }
     }
+}
+
+// MARK: - Pure helpers (unit-tested in NutritionHydrationTests.swift)
+
+/// The amount in ounces a drink-row Log would insert, or nil when the
+/// amount is not positive. A typed amount (non-nil text) is parsed
+/// and converted from its unit; invalid, zero, or negative text
+/// never falls back to the default. With no typed amount, the
+/// drink's default is used only when it is itself positive, so a
+/// legacy custom drink with a 0/negative default can never be
+/// logged by tapping Log untouched.
+func hydrationLogOunces(typedAmountText: String?, defaultOz: Double, unit: String) -> Double? {
+    if let typedAmountText {
+        let text = typedAmountText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let amount = Double(text), amount > 0 else { return nil }
+        switch unit {
+        case "ml": return amount / 29.5735
+        case "cups": return amount * 8
+        default: return amount
+        }
+    }
+    guard defaultOz > 0 else { return nil }
+    return defaultOz
+}
+
+/// Whether `name` duplicates an existing custom-drink name,
+/// comparing trimmed and case-insensitively. A blank name is never
+/// a duplicate (it fails the non-empty check separately).
+func isDuplicateCustomDrinkName(_ name: String, existingNames: [String]) -> Bool {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard !trimmed.isEmpty else { return false }
+    return existingNames.contains {
+        $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == trimmed
+    }
+}
+
+/// Validation message for custom-drink creation, or nil when the
+/// form is valid: trimmed non-empty name, no duplicate name, and a
+/// default amount greater than 0.
+func customDrinkValidationError(name: String, amountText: String, existingNames: [String]) -> String? {
+    if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        return "Enter a drink name."
+    }
+    if isDuplicateCustomDrinkName(name, existingNames: existingNames) {
+        return "A custom drink with that name already exists."
+    }
+    guard let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)), amount > 0 else {
+        return "Enter a default amount greater than 0."
+    }
+    return nil
 }

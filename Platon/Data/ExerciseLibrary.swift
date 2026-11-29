@@ -80,23 +80,23 @@ public enum ExerciseLibrary {
 
     /// Case-insensitive search over name, equipment, and primary /
     /// secondary muscles. An empty query returns everything,
-    /// alphabetical by name. Results are alphabetical by name,
-    /// capped at 100.
+    /// alphabetical by name. No result cap: the library is small
+    /// (191 entries) and a cap silently hid exercises with no
+    /// indication that the list was incomplete.
     public static func search(_ query: String) -> [ExerciseEntry] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let sorted = cachedEntries.sorted {
             $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
         guard !trimmed.isEmpty else {
-            return Array(sorted.prefix(100))
+            return sorted
         }
         let q = trimmed.lowercased()
-        let matched = sorted.filter { entry in
+        return sorted.filter { entry in
             entry.name.lowercased().contains(q)
                 || entry.equipment.lowercased().contains(q)
                 || entry.primaryMuscles.contains { $0.lowercased().contains(q) }
                 || entry.secondaryMuscles.contains { $0.lowercased().contains(q) }
         }
-        return Array(matched.prefix(100))
     }
 }

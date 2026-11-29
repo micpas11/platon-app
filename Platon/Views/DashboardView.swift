@@ -64,7 +64,31 @@ struct DashboardView: View {
 
     private var calorieTarget: Double? {
         guard let profile else { return nil }
-        return PlatonTargets.calorieCenter(profile: profile)
+        return PlatonTargets.calorieCenter(profile: profile, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
+    }
+
+    /// Logged cardio calories by day, built locally from the app's
+    /// own ActivityLog records (grouped by startOfDay, calories
+    /// summed) — the same cardio-kind filter Progress and Nutrition
+    /// use. Only cardio kinds
+    /// count (bike, treadmill, soccer, other cardio): ActivityLog
+    /// has a `kind` field, and full/accessory workout records
+    /// carry no calories in the Add Activity UI, so they
+    /// contribute nothing either way. Steps are always [:] here:
+    /// HealthKit is unentitled in this build and
+    /// HealthKitService.fetchSteps returns empty, so steps are
+    /// never faked and the service is never called from UI. The
+    /// blend therefore reflects logged cardio only, falling back
+    /// to picker-only below 7 active days (Logic's rule).
+    private var cardioCaloriesByDay: [Date: Double] {
+        var byDay: [Date: Double] = [:]
+        for activity in activities {
+            guard activity.kind == .bike || activity.kind == .treadmill
+                    || activity.kind == .soccer || activity.kind == .otherCardio,
+                  let calories = activity.calories else { continue }
+            byDay[activity.date.dayStart, default: 0] += calories
+        }
+        return byDay
     }
 
     private var checkInDue: Bool {
@@ -130,13 +154,38 @@ struct DashboardView: View {
                             }
                         }
                         if profile?.dexaEnabled == true, let dexaDate = profile?.dexaDate {
-                            PlatonCard {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("\(daysUntil(from: Date(), to: dexaDate))")
-                                        .font(.system(size: PlatonType.hero, weight: .bold))
-                                    Text("days to next Dexa")
-                                        .font(.system(size: PlatonType.sub))
-                                        .foregroundStyle(.secondary)
+                            // A past DEXA date never renders a
+                            // negative countdown: overdue wording
+                            // with a tap target to Settings, where
+                            // the DEXA date is set. daysUntil itself
+                            // returns negatives by design (DEXALogic)
+                            // and is not changed here. Gating is
+                            // unchanged: tile only when enabled and
+                            // a date exists.
+                            let days = daysUntil(from: Date(), to: dexaDate)
+                            if days < 0 {
+                                Button { showSettings = true } label: {
+                                    PlatonCard {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("DEXA date passed")
+                                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                            Text("Set a new date in Settings")
+                                                .font(.system(size: PlatonType.sub))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("DEXA date passed — set a new date in Settings")
+                            } else {
+                                PlatonCard {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("\(days)")
+                                            .font(.system(size: PlatonType.hero, weight: .bold))
+                                        Text("days to next Dexa")
+                                            .font(.system(size: PlatonType.sub))
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                         }
@@ -146,6 +195,45 @@ struct DashboardView: View {
                     if let profile, let cycleState {
                         CyclePhasePill(profile: profile, cycleState: cycleState)
                             .onTapGesture { showCycle = true }
+                    }
+
+                    // First-log entry point: cycle tracking is on
+                    // and sex is Female, but no CycleState exists
+                    // yet (or it holds no starts). Without this,
+                    // there is no way to reach the Cycle sheet
+                    // from the Dashboard: the only CycleState
+                    // insert in the app is inside CycleLogSheet,
+                    // reached only from that sheet. The sheet
+                    // presentation already exists here
+                    // ($showCycle -> CycleViews), so no seam is
+                    // needed. In discreet mode the entry shows no
+                    // phase detail — only the neutral "Cycle"
+                    // label — matching discreet semantics (phase
+                    // details hidden, tracking itself not hidden).
+                    if let profile, profile.sex == .female, profile.cycleTrackingEnabled,
+                       cycleState?.periodStarts.isEmpty ?? true {
+                        Button { showCycle = true } label: {
+                            PlatonCard {
+                                HStack {
+                                    Image(systemName: "calendar.badge.clock")
+                                        .foregroundStyle(PlatonColor.accent)
+                                        .font(.system(size: 20))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Cycle")
+                                            .font(.system(size: PlatonType.body, weight: .semibold))
+                                        Text(profile.cycleDiscreetMode ? "Open cycle tracking" : "No period logged yet — log your first period")
+                                            .font(.system(size: PlatonType.sub))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: PlatonType.sub))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Cycle — log a period start")
                     }
 
                     // Week view: 7 day circles, no text under them.
@@ -170,6 +258,12 @@ struct DashboardView: View {
 
                     // Checklist: exactly Weight, Workout, Nutrition
                     // (+ Weekly check-in when due). No Cardio row.
+                    // The check-in row is intended design (Patch 20
+                    // verification: Settings has a Check-in row and
+                    // Progress has the check-in sheet; the row
+                    // appears only on the check-in weekday when no
+                    // check-in is recorded that week), not a
+                    // checklist-rule violation.
                     PlatonCard {
                         VStack(spacing: PlatonLayout.gap) {
                             ChecklistRow(
@@ -179,6 +273,17 @@ struct DashboardView: View {
                                     : "Not logged yet",
                                 isDone: weighedInToday
                             ) {
+                                // A future week-view day can never
+                                // receive a future-dated weigh-in:
+                                // snap the selection back to today
+                                // before opening the alert (the
+                                // insert below also clamps to today
+                                // as defence in depth). Assistant-
+                                // chosen: snap, not block — the
+                                // alert always logs for today.
+                                if selectedDay.dayStart > Date().dayStart {
+                                    selectedDay = Date()
+                                }
                                 showWeighIn = true
                             }
                             Divider()
@@ -233,7 +338,11 @@ struct DashboardView: View {
                     .keyboardType(.decimalPad)
                 Button("Save") {
                     if let weightLbs = enteredWeightLbs {
-                        modelContext.insert(WeighIn(date: selectedDay, weightLbs: weightLbs))
+                        // Never insert a future-dated weigh-in: clamp
+                        // to today if the selected day is in the
+                        // future (see the Weight row action above).
+                        let weighInDate = selectedDay.dayStart > Date().dayStart ? Date() : selectedDay
+                        modelContext.insert(WeighIn(date: weighInDate, weightLbs: weightLbs))
                         try? modelContext.save()
                         weighInText = ""
                     }
@@ -269,8 +378,10 @@ private struct DayCircle: View {
                     .frame(width: 38, height: 38)
                 Text(day, format: .dateTime.day())
                     .font(.system(size: PlatonType.body, weight: isToday ? .bold : .regular))
-                    // Dark ink on the gold selected circle, matching
-                    // the shared primary-button text color.
+                    // Dark ink on the blue (accent) selected
+                    // circle. There is no gold token in this app;
+                    // contrast of this hard-coded ink on the accent
+                    // fill is device-only to confirm.
                     .foregroundStyle(isSelected ? Color(red: 0.20, green: 0.15, blue: 0.07) : .primary)
             }
         }

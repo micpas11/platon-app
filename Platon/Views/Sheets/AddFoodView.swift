@@ -2,9 +2,9 @@ import SwiftUI
 import SwiftData
 
 /// Add / edit food detail. Every selection has a measurement-unit
-/// picker. Conversions use the serving weight only when it is set;
-/// otherwise only the food's own serving unit is available and every
-/// other unit honestly reports that conversion is unavailable.
+/// picker. Mass conversions use the serving weight only when it is
+/// set; volume units convert among themselves exactly. Volume <->
+/// mass is honestly unavailable (no density data) and says so.
 struct AddFoodView: View {
     var food: FoodItem
     var meal: Meal
@@ -48,22 +48,47 @@ struct AddFoodView: View {
 
     /// Scale factor from the chosen amount/unit to one listed serving.
     /// Nil means conversion is honestly unavailable for this unit.
+    /// Delegates to the Logic helper `scaleForAmount`, which guards
+    /// every divisor and result: a zero or non-positive serving (one
+    /// bundled food has serving 0.0) yields nil, never an infinite
+    /// scale. Mass units convert through the serving weight (servings
+    /// <-> grams, via the Logic bridge — never guessed). Volume units
+    /// convert to each other exactly through millilitres. Volume <->
+    /// mass is never offered: it needs the food's density, which no
+    /// record carries.
     private var scale: Double? {
-        guard let amount = Double(amountText), amount > 0 else { return nil }
-        if selectedUnit == food.servingUnit {
-            return amount / food.serving
+        guard let amount = Double(amountText) else { return nil }
+        return scaleForAmount(
+            amount: amount,
+            selectedUnit: selectedUnit,
+            serving: food.serving,
+            servingUnit: food.servingUnit,
+            servingWeightGrams: food.servingWeightGrams,
+            gramsPerUnit: Self.weightUnitsInGrams[selectedUnit]
+        )
+    }
+
+    /// The honest reason a conversion is unavailable, naming the
+    /// actual blocker: a volume unit (density) or a missing serving
+    /// weight — not a blanket "serving weight not listed".
+    private var conversionUnavailableText: String? {
+        guard scale == nil else { return nil }
+        if isVolumeUnit(selectedUnit) {
+            return "Volume units can't convert to weight without this food's density, which isn't listed. Choose \(food.servingUnit) to log it."
         }
-        if let gramsPerUnit = Self.weightUnitsInGrams[selectedUnit],
-           let servingWeight = food.servingWeightGrams, servingWeight > 0 {
-            return (amount * gramsPerUnit) / servingWeight
+        if Self.weightUnitsInGrams[selectedUnit] != nil {
+            return "Serving weight is not listed for this food, so weight units can't convert to servings. Choose \(food.servingUnit) to log it."
         }
-        return nil
+        return "This unit can't be converted for this food. Choose \(food.servingUnit) to log it."
     }
 
     private var scaledCalories: Double? { scale.map { $0 * food.calories } }
     private var scaledProtein: Double? { scale.map { $0 * food.protein } }
-    private var scaledCarbs: Double? { scale.map { $0 * food.carbs } }
-    private var scaledFat: Double? { scale.map { $0 * food.fat } }
+    /// Carbs/fat stay nil when the food does not list them (like
+    /// fiber/sugar/sodium): the row shows "not listed" instead of a
+    /// zero the source never stated.
+    private var scaledCarbs: Double? { food.carbs.flatMap { carbs in scale.map { $0 * carbs } } }
+    private var scaledFat: Double? { food.fat.flatMap { fat in scale.map { $0 * fat } } }
 
     var body: some View {
         PlatonSheet {
@@ -104,16 +129,16 @@ struct AddFoodView: View {
                             .pickerStyle(.menu)
                         }
 
-                        if scale == nil {
-                            Text("Conversion unavailable for this unit. Serving weight is not listed for this food, so only its listed serving unit can be converted. Choose \(food.servingUnit) to log it.")
+                        if let unavailableText = conversionUnavailableText {
+                            Text(unavailableText)
                                 .font(.system(size: PlatonType.sub))
                                 .foregroundStyle(.secondary)
                         }
 
                         nutrientRow(label: "Calories", value: scaledCalories, unit: "cal")
                         nutrientRow(label: "Protein", value: scaledProtein, unit: "g")
-                        nutrientRow(label: "Carbs", value: scaledCarbs, unit: "g")
-                        nutrientRow(label: "Fat", value: scaledFat, unit: "g")
+                        nutrientRow(label: "Carbs", value: scaledCarbs, unit: "g", listed: food.carbs != nil)
+                        nutrientRow(label: "Fat", value: scaledFat, unit: "g", listed: food.fat != nil)
                         nutrientRow(label: "Fiber", value: scale.flatMap { $0 * (food.fiber ?? 0) }, unit: "g", listed: food.fiber != nil)
                         nutrientRow(label: "Sugar", value: scale.flatMap { $0 * (food.sugar ?? 0) }, unit: "g", listed: food.sugar != nil)
                         nutrientRow(label: "Sodium", value: scale.flatMap { $0 * (food.sodium ?? 0) }, unit: "mg", listed: food.sodium != nil)
@@ -130,6 +155,8 @@ struct AddFoodView: View {
                 }
                 .navigationTitle("Add food")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
@@ -137,12 +164,16 @@ struct AddFoodView: View {
                 }
                 .onAppear {
                     selectedUnit = food.servingUnit
-                    amountText = food.serving.cleanNumber
+                    // A zero or non-finite serving leaves Amount
+                    // blank for the user to type; the scale guard
+                    // keeps Add disabled for such foods rather than
+                    // showing a placeholder that parses to nothing.
+                    amountText = (food.serving.isFinite && food.serving > 0) ? food.serving.cleanNumber : ""
                     if let existingEntry {
                         amountText = existingEntry.servingAmount.cleanNumber
                         selectedUnit = existingEntry.servingUnit
                     }
-                    isFavorite = favorites.contains { $0.foodKey == foodKey }
+                    isFavorite = favorites.contains { $0.foodKey == effectiveFoodKey }
                 }
             }
         }
@@ -150,6 +181,13 @@ struct AddFoodView: View {
 
     private var foodKey: String {
         food.barcode ?? "\(food.source):\(food.name)"
+    }
+
+    /// The favorites key for this sheet: the stored key when editing
+    /// an entry that has one, so the favorite link survives the edit
+    /// sheet rebuilding the food without its barcode/source.
+    private var effectiveFoodKey: String {
+        existingEntry?.foodKey ?? foodKey
     }
 
     /// "Listed serving: 100 g" — the weight suffix is omitted when the
@@ -181,12 +219,20 @@ struct AddFoodView: View {
     }
 
     private func save() {
+        // Calories/protein are required: FoodItem always carries
+        // them. Carbs/fat may be unlisted: FoodEntry's schema stores
+        // them non-optionally and cannot represent "not listed", so
+        // an unlisted nutrient is stored as 0 in the entry only.
+        // The food record itself keeps nil (see FoodItem), and the
+        // row above shows "not listed" at log time. Making
+        // FoodEntry.carbs/fat optional needs a schema change, which
+        // is out of scope here — flagged as a seam note.
         guard let scale,
               let calories = scaledCalories,
               let protein = scaledProtein,
-              let carbs = scaledCarbs,
-              let fat = scaledFat,
               let amount = Double(amountText) else { return }
+        let carbs = scaledCarbs ?? 0
+        let fat = scaledFat ?? 0
 
         if let existingEntry {
             existingEntry.meal = selectedMeal
@@ -202,6 +248,7 @@ struct AddFoodView: View {
             existingEntry.servingAmount = amount
             existingEntry.servingUnit = selectedUnit
             existingEntry.servingWeightGrams = food.servingWeightGrams
+            existingEntry.foodKey = effectiveFoodKey
         } else {
             let entry = FoodEntry(
                 date: date, meal: selectedMeal, foodName: food.name, brand: food.brand,
@@ -210,12 +257,13 @@ struct AddFoodView: View {
                 sugar: food.sugar.map { $0 * scale },
                 sodium: food.sodium.map { $0 * scale },
                 servingAmount: amount, servingUnit: selectedUnit,
-                servingWeightGrams: food.servingWeightGrams
+                servingWeightGrams: food.servingWeightGrams,
+                foodKey: foodKey
             )
             modelContext.insert(entry)
         }
 
-        let key = foodKey
+        let key = effectiveFoodKey
         let alreadyFavorite = favorites.contains { $0.foodKey == key }
         if isFavorite && !alreadyFavorite {
             modelContext.insert(FavoriteFood(foodKey: key))

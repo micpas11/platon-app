@@ -25,7 +25,7 @@ struct PhotoTapeStubView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Capture only — no body-fat estimate is computed")
                                 .font(.system(size: PlatonType.title3, weight: .semibold))
-                            Text("Photos and tape measurements are stored for your own comparison. This app does not estimate body fat from them.")
+                            Text("Tape measurements and notes are stored for your own comparison. No photo is stored in this build. This app does not estimate body fat from them.")
                                 .font(.system(size: PlatonType.sub))
                                 .foregroundStyle(.secondary)
                         }
@@ -44,7 +44,7 @@ struct PhotoTapeStubView: View {
                                 Label(item, systemImage: "checkmark.circle")
                                     .font(.system(size: PlatonType.sub))
                             }
-                            Text("Photos can be blurred in the gallery. Blurring is a display choice only and does not change the stored photo.")
+                            Text("There is no photo gallery or face-blur control in this build. Nothing here takes, shows, blurs, or stores a photo.")
                                 .font(.system(size: PlatonType.sub))
                                 .foregroundStyle(.secondary)
                         }
@@ -70,7 +70,7 @@ struct PhotoTapeStubView: View {
                                     }
                                 }
                             }
-                            Text("Camera capture is not wired up in this build. Placeholders only — no photo is taken or stored here.")
+                            Text("Camera capture is not wired up in this build. Placeholders only — no photo is taken or stored here, and a photo-only entry cannot be saved. An entry needs a tape measurement, a note, or both.")
                                 .font(.system(size: PlatonType.sub))
                                 .foregroundStyle(.secondary)
                         }
@@ -121,18 +121,26 @@ struct PhotoTapeStubView: View {
                         .textFieldStyle(.roundedBorder)
 
                     Button("Save entry") {
+                        // No camera capture exists in this build, so
+                        // photoFilenames is honestly empty: no photo
+                        // was taken or stored. Tape measurements and
+                        // the note below are the real values entered.
+                        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
                         let set = ProgressPhotoSet(
                             date: Date(),
                             photoFilenames: [],
                             tapeMeasurements: tapes,
-                            note: note.isEmpty ? nil : note
+                            note: trimmedNote.isEmpty ? nil : trimmedNote
                         )
                         modelContext.insert(set)
                         try? modelContext.save()
                         dismiss()
                     }
                     .platonPrimary()
-                    .disabled(tapes.isEmpty)
+                    // Tape-only, note-only, or both may be saved. An
+                    // entry with neither is not saved. Photo-only is
+                    // impossible while no camera capture exists.
+                    .disabled(tapes.isEmpty && note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
                     if photoSets.isEmpty {
                         PlatonEmptyState(message: "No progress photo entries yet.", systemImage: "photo")
@@ -167,6 +175,8 @@ struct PhotoTapeStubView: View {
             }
             .navigationTitle("Progress Photos")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

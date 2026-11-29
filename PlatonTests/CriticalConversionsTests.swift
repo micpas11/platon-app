@@ -1,0 +1,307 @@
+import XCTest
+
+@testable import Platon
+
+// MARK: - Food amount scale (C-1 / C-2)
+//
+// Hand-computed cases for `scaleForAmount`, the single code path
+// `AddFoodView.scale` delegates to. Nutrients are per ONE listed
+// serving, and `servingWeightGrams` is the grams in ONE listed
+// serving, so the mass branch returns `servingsForGrams` directly —
+// dividing again by `serving` under-scaled mass amounts ~100x for
+// 100 g servings. These tests were written but never run: no Swift
+// toolchain exists on this Linux box; CI is the gate.
+
+final class CriticalConversionsTests: XCTestCase {
+
+    /// Weight-unit table matching AddFoodView's table (grams per unit).
+    private let gramsPerUnit: [String: Double] = [
+        "g": 1, "oz": 28.3495, "lb": 453.592, "kg": 1000,
+    ]
+
+    // MARK: Serving-unit branch
+
+    // OFF food: serving 100, unit "g", serving weight 100 g.
+    // 99 g is 99/100 = 0.99 listed servings.
+    func testScaleServingUnitBranchOffFood() {
+        let scale = scaleForAmount(
+            amount: 99, selectedUnit: "g", serving: 100, servingUnit: "g",
+            servingWeightGrams: 100, gramsPerUnit: gramsPerUnit["g"])
+        XCTAssertEqual(scale, 0.99, accuracy: 0.000001)
+    }
+
+    // 1 slice of a 2-slice listed serving is half a serving.
+    func testScaleServingUnitBranchCustomFood() {
+        let scale = scaleForAmount(
+            amount: 1, selectedUnit: "slice", serving: 2, servingUnit: "slice",
+            servingWeightGrams: 60, gramsPerUnit: nil)
+        XCTAssertEqual(scale, 0.5, accuracy: 0.000001)
+    }
+
+    // MARK: Mass branch (servingsForGrams directly, no second division)
+
+    // Custom food: serving 2 slices weighing 60 g in total.
+    // 60 g is 60/60 = 1.0 listed serving (NOT 1.0/2 = 0.5).
+    func testScaleMassBranchCustomFoodFullServing() {
+        let scale = scaleForAmount(
+            amount: 60, selectedUnit: "g", serving: 2, servingUnit: "slice",
+            servingWeightGrams: 60, gramsPerUnit: gramsPerUnit["g"])
+        XCTAssertEqual(scale, 1.0, accuracy: 0.000001)
+    }
+
+    // Same food, half the weight: 30/60 = 0.5 listed servings.
+    func testScaleMassBranchCustomFoodHalfServing() {
+        let scale = scaleForAmount(
+            amount: 30, selectedUnit: "g", serving: 2, servingUnit: "slice",
+            servingWeightGrams: 60, gramsPerUnit: gramsPerUnit["g"])
+        XCTAssertEqual(scale, 0.5, accuracy: 0.000001)
+    }
+
+    // OFF food in ounces: 3.5 oz = 3.5 * 28.3495 = 99.22325 g;
+    // 99.22325/100 = 0.9922325 listed servings (NOT /100 again).
+    func testScaleMassBranchOffFoodOunces() {
+        let scale = scaleForAmount(
+            amount: 3.5, selectedUnit: "oz", serving: 100, servingUnit: "g",
+            servingWeightGrams: 100, gramsPerUnit: gramsPerUnit["oz"])
+        XCTAssertEqual(scale, 0.9922325, accuracy: 0.0000001)
+    }
+
+    // 1 lb = 453.592 g; 453.592/100 = 4.53592 listed servings.
+    func testScaleMassBranchPounds() {
+        let scale = scaleForAmount(
+            amount: 1, selectedUnit: "lb", serving: 100, servingUnit: "g",
+            servingWeightGrams: 100, gramsPerUnit: gramsPerUnit["lb"])
+        XCTAssertEqual(scale, 4.53592, accuracy: 0.000001)
+    }
+
+    // No serving weight listed: mass conversion is honestly
+    // unavailable, never guessed.
+    func testScaleMassBranchMissingServingWeightIsNil() {
+        XCTAssertNil(scaleForAmount(
+            amount: 60, selectedUnit: "g", serving: 2, servingUnit: "slice",
+            servingWeightGrams: nil, gramsPerUnit: gramsPerUnit["g"]))
+    }
+
+    func testScaleMassBranchNonPositiveServingWeightIsNil() {
+        XCTAssertNil(scaleForAmount(
+            amount: 60, selectedUnit: "g", serving: 2, servingUnit: "slice",
+            servingWeightGrams: 0, gramsPerUnit: gramsPerUnit["g"]))
+        XCTAssertNil(scaleForAmount(
+            amount: 60, selectedUnit: "g", serving: 2, servingUnit: "slice",
+            servingWeightGrams: -5, gramsPerUnit: gramsPerUnit["g"]))
+    }
+
+    // MARK: Volume branch
+
+    // 1 cup of a food whose listed serving is 1 cup: 1.0.
+    func testScaleVolumeBranchOneCupServing() {
+        let scale = scaleForAmount(
+            amount: 1, selectedUnit: "cup", serving: 1, servingUnit: "cup",
+            servingWeightGrams: nil, gramsPerUnit: nil)
+        XCTAssertEqual(scale, 1.0, accuracy: 0.000001)
+    }
+
+    // 1 cup of a 2-cup listed serving: half a serving.
+    // (1 * 236.588 / 236.588) / 2 = 0.5.
+    func testScaleVolumeBranchHalfOfTwoCupServing() {
+        let scale = scaleForAmount(
+            amount: 1, selectedUnit: "cup", serving: 2, servingUnit: "cup",
+            servingWeightGrams: nil, gramsPerUnit: nil)
+        XCTAssertEqual(scale, 0.5, accuracy: 0.000001)
+    }
+
+    // 500 ml of a 250 ml listed serving: 2.0.
+    func testScaleVolumeBranchMillilitres() {
+        let scale = scaleForAmount(
+            amount: 500, selectedUnit: "ml", serving: 250, servingUnit: "ml",
+            servingWeightGrams: nil, gramsPerUnit: nil)
+        XCTAssertEqual(scale, 2.0, accuracy: 0.000001)
+    }
+
+    // MARK: Unavailable conversions
+
+    // Volume unit against a weight serving (density unknown), and
+    // a non-convertible unit, are both honestly unavailable.
+    func testScaleUnavailableConversionsAreNil() {
+        XCTAssertNil(scaleForAmount(
+            amount: 1, selectedUnit: "cup", serving: 100, servingUnit: "g",
+            servingWeightGrams: 100, gramsPerUnit: nil))
+        XCTAssertNil(scaleForAmount(
+            amount: 1, selectedUnit: "bottle", serving: 100, servingUnit: "g",
+            servingWeightGrams: nil, gramsPerUnit: nil))
+    }
+
+    // MARK: Zero / non-positive / non-finite guards (C-2)
+
+    func testScaleZeroServingIsNilInEveryBranch() {
+        // Serving-unit branch (the Bubly case: serving 0.0, "bottle").
+        XCTAssertNil(scaleForAmount(
+            amount: 1, selectedUnit: "bottle", serving: 0, servingUnit: "bottle",
+            servingWeightGrams: nil, gramsPerUnit: nil))
+        // Mass branch.
+        XCTAssertNil(scaleForAmount(
+            amount: 60, selectedUnit: "g", serving: 0, servingUnit: "slice",
+            servingWeightGrams: 60, gramsPerUnit: gramsPerUnit["g"]))
+        // Volume branch.
+        XCTAssertNil(scaleForAmount(
+            amount: 1, selectedUnit: "cup", serving: 0, servingUnit: "cup",
+            servingWeightGrams: nil, gramsPerUnit: nil))
+    }
+
+    func testScaleNegativeAndNonFiniteServingIsNil() {
+        XCTAssertNil(scaleForAmount(
+            amount: 1, selectedUnit: "g", serving: -100, servingUnit: "g",
+            servingWeightGrams: 100, gramsPerUnit: gramsPerUnit["g"]))
+        XCTAssertNil(scaleForAmount(
+            amount: 1, selectedUnit: "g", serving: .infinity, servingUnit: "g",
+            servingWeightGrams: 100, gramsPerUnit: gramsPerUnit["g"]))
+        XCTAssertNil(scaleForAmount(
+            amount: 1, selectedUnit: "g", serving: .nan, servingUnit: "g",
+            servingWeightGrams: 100, gramsPerUnit: gramsPerUnit["g"]))
+    }
+
+    func testScaleNonPositiveAndNonFiniteAmountIsNil() {
+        XCTAssertNil(scaleForAmount(
+            amount: 0, selectedUnit: "g", serving: 100, servingUnit: "g",
+            servingWeightGrams: 100, gramsPerUnit: gramsPerUnit["g"]))
+        XCTAssertNil(scaleForAmount(
+            amount: -5, selectedUnit: "g", serving: 100, servingUnit: "g",
+            servingWeightGrams: 100, gramsPerUnit: gramsPerUnit["g"]))
+        XCTAssertNil(scaleForAmount(
+            amount: .infinity, selectedUnit: "g", serving: 100, servingUnit: "g",
+            servingWeightGrams: 100, gramsPerUnit: gramsPerUnit["g"]))
+    }
+
+    // A result that overflows to infinity is nil, never +inf:
+    // 1e308 g against a 1e-300 g serving weight.
+    func testScaleOverflowingResultIsNil() {
+        XCTAssertNil(scaleForAmount(
+            amount: 1e308, selectedUnit: "g", serving: 100, servingUnit: "g",
+            servingWeightGrams: 1e-300, gramsPerUnit: gramsPerUnit["g"]))
+    }
+}
+
+// MARK: - cleanNumber (C-2)
+
+final class CleanNumberTests: XCTestCase {
+
+    func testCleanNumberNonFiniteIsPlaceholder() {
+        XCTAssertEqual(Double.infinity.cleanNumber, "—")
+        XCTAssertEqual((-Double.infinity).cleanNumber, "—")
+        XCTAssertEqual(Double.nan.cleanNumber, "—")
+    }
+
+    func testCleanNumberFiniteValues() {
+        XCTAssertEqual(100.0.cleanNumber, "100")
+        XCTAssertEqual(0.0.cleanNumber, "0")
+        XCTAssertEqual(2.5.cleanNumber, "2.5")
+        XCTAssertEqual(1.26.cleanNumber, "1.3")
+    }
+}
+
+// MARK: - FoodItem optionality (M-9)
+
+final class FoodItemOptionalMacrosTests: XCTestCase {
+
+    // A bundled-style entry with null carbs/fat must decode with
+    // those fields nil — not be dropped, and not zero-filled.
+    // (The 34 screenshot-derived entries in foods.json have exactly
+    // this shape: null carbs/fat, calories and protein present.)
+    func testFoodItemDecodesWithNullCarbsAndFat() throws {
+        let json = """
+        {"name":"Test Food","brand":"Test","serving":2,"servingUnit":"slice","calories":70,"protein":10,"carbs":null,"fat":null,"fiber":null,"sugar":null,"sodium":null,"barcode":null,"source":"User app screenshot","servingWeightGrams":null}
+        """
+        let item = try XCTUnwrap(JSONDecoder().decode(FoodItem.self, from: Data(json.utf8)))
+        XCTAssertNil(item.carbs)
+        XCTAssertNil(item.fat)
+        XCTAssertEqual(item.calories, 70)
+        XCTAssertEqual(item.protein, 10)
+        XCTAssertEqual(item.serving, 2)
+    }
+
+    // The zero-serving bundled food (Bubly Burst Peach Mango,
+    // barcode 0810055455201) still decodes, so it stays findable;
+    // the scale guard above is what keeps it from producing an
+    // infinite entry. foods.json itself is untouched.
+    func testFoodItemDecodesWithZeroServing() throws {
+        let json = """
+        {"name":"Bubly Burst Peach Mango","brand":"Sodastream","serving":0.0,"servingUnit":"bottle","calories":5,"protein":0.0,"carbs":1.0,"fat":0.0,"fiber":null,"sugar":0.0,"sodium":65,"barcode":"0810055455201","source":"Bundled database","servingWeightGrams":null}
+        """
+        let item = try XCTUnwrap(JSONDecoder().decode(FoodItem.self, from: Data(json.utf8)))
+        XCTAssertEqual(item.serving, 0)
+        XCTAssertEqual(item.barcode, "0810055455201")
+        XCTAssertNil(scaleForAmount(
+            amount: 1, selectedUnit: item.servingUnit, serving: item.serving,
+            servingUnit: item.servingUnit, servingWeightGrams: item.servingWeightGrams,
+            gramsPerUnit: nil))
+    }
+
+    // Encoding a nil-macros item omits the keys, and decoding the
+    // result round-trips the nils.
+    func testFoodItemEncodeDecodeRoundTripPreservesNilMacros() throws {
+        let item = FoodItem(
+            name: "Test Food", brand: nil, serving: 2, servingUnit: "slice",
+            calories: 70, protein: 10, carbs: nil, fat: nil,
+            fiber: nil, sugar: nil, sodium: nil, barcode: nil,
+            source: "Test", servingWeightGrams: nil)
+        let data = try JSONEncoder().encode(item)
+        let decoded = try JSONDecoder().decode(FoodItem.self, from: data)
+        XCTAssertNil(decoded.carbs)
+        XCTAssertNil(decoded.fat)
+    }
+}
+
+// MARK: - Picker-only recommendation helpers (C-4)
+
+final class RecommendationHelperTests: XCTestCase {
+
+    // Dataset: male, 30 years, 73 in, 180 lb, moderate activity,
+    // lose fat at 1.0 lb/week, with an override active (centre 9999
+    // and tops of 999). The recommendation helpers must return the
+    // computed values and ignore the override, while the existing
+    // calorieCenter/macroTargets keep returning the override.
+    // BMR arithmetic (see the existing TDEE tests): weightKg =
+    // 180 * 0.45359237 = 81.6466; heightCm = 73 * 2.54 = 185.42;
+    // BMR = 10 * 81.6466 + 6.25 * 185.42 - 150 + 5 = 1830.34.
+    // Picker TDEE = 1830.34 * 1.55 = 2837.03; centre =
+    // 2837.03 - 500 = 2337.03 -> 2340 (nearest 10).
+    private func profileWithOverride() -> Profile {
+        let profile = Profile(
+            sex: .male, ageYears: 30, heightInches: 73, weightLbs: 180,
+            goal: .loseFat, paceLbsPerWeek: 1.0, activityLevel: .moderate)
+        profile.customCalorieCenter = 9999
+        profile.customProteinTop = 999
+        profile.customCarbsTop = 999
+        profile.customFatTop = 999
+        return profile
+    }
+
+    func testRecommendationCalorieCenterIgnoresOverride() {
+        let profile = profileWithOverride()
+        XCTAssertEqual(PlatonTargets.calorieCenter(profile: profile), 9999)
+        XCTAssertEqual(PlatonTargets.recommendationCalorieCenter(profile: profile), 2340)
+    }
+
+    func testRecommendationMacroTargetsIgnoresOverride() throws {
+        let profile = profileWithOverride()
+        let customs = try XCTUnwrap(PlatonTargets.macroTargets(profile: profile))
+        XCTAssertEqual(customs.protein, 999)
+        let recommendation = try XCTUnwrap(PlatonTargets.recommendationMacroTargets(profile: profile))
+        let center = try XCTUnwrap(PlatonTargets.recommendationCalorieCenter(profile: profile))
+        let ranges = Platon.macroTargets(calorieCenter: Int(center.rounded()), weightLbs: 180)
+        XCTAssertEqual(recommendation.protein, Double(ranges.protein.upperBound))
+        XCTAssertEqual(recommendation.carbs, Double(ranges.carbs.upperBound))
+        XCTAssertEqual(recommendation.fat, Double(ranges.fat.upperBound))
+        XCTAssertNotEqual(recommendation.protein, 999)
+    }
+
+    func testRecommendationHelpersReturnNilWhenProfileIncomplete() {
+        let blank = Profile()
+        XCTAssertNil(PlatonTargets.recommendationCalorieCenter(profile: blank))
+        XCTAssertNil(PlatonTargets.recommendationMacroTargets(profile: blank))
+        // Sex present but no weight: TDEE cannot be computed.
+        let noWeight = Profile(sex: .male, ageYears: 30, heightInches: 73)
+        XCTAssertNil(PlatonTargets.recommendationCalorieCenter(profile: noWeight))
+        XCTAssertNil(PlatonTargets.recommendationMacroTargets(profile: noWeight))
+    }
+}

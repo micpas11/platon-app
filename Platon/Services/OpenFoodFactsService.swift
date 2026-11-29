@@ -47,7 +47,10 @@ enum OpenFoodFactsService {
         }
     }
 
-    // MARK: - Parsing (tolerant; missing nutrients stay nil, never zero-filled)
+    // MARK: - Parsing (tolerant; unlisted carbs/fat/fiber/sugar/sodium
+    // stay nil, never zero-filled. Calories/protein still default to
+    // 0 when OFF omits them: FoodItem stores them non-optionally, so
+    // a missing value cannot stay nil there.)
 
     private static func parseSearch(data: Data) -> [FoodItem] {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -61,6 +64,15 @@ enum OpenFoodFactsService {
         return parseProductDictionary(product, barcode: barcode)
     }
 
+    /// The product code as a string, whether OFF sent it as a string
+    /// or a number (JSON numbers arrive as NSNumber, so a plain
+    /// `as? String` yielded nil for numeric codes).
+    private static func codeString(_ value: Any?) -> String? {
+        if let string = value as? String, !string.isEmpty { return string }
+        if let number = value as? NSNumber { return number.stringValue }
+        return nil
+    }
+
     private static func parseProductDictionary(_ product: [String: Any], barcode: String?) -> FoodItem? {
         guard let name = product["product_name"] as? String, !name.isEmpty else { return nil }
         let nutriments = product["nutriments"] as? [String: Any] ?? [:]
@@ -69,17 +81,19 @@ enum OpenFoodFactsService {
             if let value = nutriments[key] as? NSNumber { return value.doubleValue }
             return nil
         }
-        let code = barcode ?? (product["code"] as? String)
+        let code = barcode ?? codeString(product["code"])
         return FoodItem(
             id: UUID().uuidString,
             name: name,
             brand: product["brands"] as? String,
             serving: 100,
             servingUnit: "g",
+            // Calories/protein default to 0: FoodItem requires them.
+            // Carbs/fat stay nil when OFF omits them.
             calories: number("energy-kcal_100g") ?? 0,
             protein: number("proteins_100g") ?? 0,
-            carbs: number("carbohydrates_100g") ?? 0,
-            fat: number("fat_100g") ?? 0,
+            carbs: number("carbohydrates_100g"),
+            fat: number("fat_100g"),
             fiber: number("fiber_100g"),
             sugar: number("sugars_100g"),
             // Open Food Facts reports sodium in GRAMS per 100 g; the

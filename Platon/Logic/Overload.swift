@@ -72,7 +72,141 @@ public func overloadSuggestion(
     }
 }
 
-/// Working volume: the sum of weight x reps over .working and .drop
+/// Equipment kind inferred from an exercise's free-text equipment
+/// string, for the overload increment. Keyword matching: "smith"
+/// counts as a machine (fixed bar path, plate increments). Unknown
+/// equipment falls back to .other (no weight increment: only the
+/// rep suggestion applies).
+public func equipmentKind(forEquipment equipment: String) -> EquipmentKind {
+    let text = equipment.lowercased()
+    if text.contains("smith") || text.contains("machine") || text.contains("selectorized")
+        || text.contains("gravitron") || text.contains("pec deck") || text.contains("cable") {
+        return .machine
+    }
+    if text.contains("dumbbell") || text.contains("kettlebell") {
+        return .dumbbell
+    }
+    if text.contains("barbell") || text.contains("ez-bar") || text.contains("ez bar")
+        || text.contains("landmine") || text.contains("t-bar") {
+        return .barbell
+    }
+    if text.contains("bodyweight") || text.contains("none") || text.contains("mat")
+        || text.contains("pull-up bar") || text.contains("parallel bars") {
+        return .bodyweight
+    }
+    return .other
+}
+
+/// Whether an exercise is a timed hold rather than a rep-based set
+/// (planks, dead hangs, carries, foam rolling). Timed holds get no
+/// rep range and no overload arrows: suggesting "12 reps" for a
+/// plank would be nonsense.
+public func isTimedHold(name: String) -> Bool {
+    let text = name.lowercased()
+    return text.contains("plank") || text.contains("dead hang")
+        || text.contains("carry") || text.contains("hold")
+        || text.contains("foam rolling")
+}
+
+/// Default rep range for an exercise, from the researched consensus
+/// (Schoenfeld et al. 2017/2021: hypertrophy is similar across
+/// ~5-30 reps near failure; the ranges below are coaching consensus
+/// by stability, fatigue, and joint stress, NOT per-exercise trial
+/// evidence — no trial randomises reps by exercise).
+///
+/// Rules, in order:
+/// 1. Named exceptions with a specific consensus (deadlifts, hip
+///    thrusts, raises/flyes, calves, shrugs, face pulls, Olympic
+///    lifts, kettlebell swings, neck/forearms).
+/// 2. Group + equipment fallbacks (barbell compounds lower, machine
+///    compounds mid, isolation higher).
+/// 3. Cardio, functional, and recovery entries: nil (no rep range).
+///
+/// Ranges are inclusive ClosedRanges. Timed holds return nil.
+public func defaultRepRange(for entry: ExerciseEntry) -> ClosedRange<Int>? {
+    if isTimedHold(name: entry.name) { return nil }
+    let group = entry.group
+    if group == "CARDIO" || group == "FUNCTIONAL" || group == "RECOVERY" { return nil }
+
+    let id = entry.id
+    let name = entry.name.lowercased()
+
+    // --- Named exceptions (specific consensus) ---
+    if id == "conventional-barbell-deadlift" || id == "sumo-deadlift-barbell" { return 4...6 }
+    if id == "rack-pull-barbell" { return 5...8 }
+    if id == "romanian-deadlift" || id == "db-romanian-deadlift"
+        || id == "stiff-leg-deadlift-barbell" || id == "dumbbell-stiff-leg-deadlift" { return 8...12 }
+    if name.contains("hip thrust") || id == "glute-bridge-barbell-bodyweight" { return 8...12 }
+    if id == "kettlebell-swing" { return 10...20 }
+    if id == "push-press-barbell" { return 5...8 }
+    if name.contains("power clean") { return 1...5 }
+    if name.contains("lateral raise") || name.contains("front raise")
+        || name.contains("reverse fly") || name.contains("pec deck")
+        || name.contains("chest fly") || name.contains("fly (") || name.contains("crossover") { return 12...20 }
+    if id == "face-pull-cable-rope" { return 12...20 }
+    if name.contains("shrug") { return 8...15 }
+    if name.contains("pullover") { return 10...15 }
+    if name.contains("calf raise") {
+        if id == "seated-calf-raise-machine" { return 12...20 }
+        return 8...15
+    }
+    if name.contains("neck") { return 12...20 }
+    if group == "FOREARMS" {
+        if id == "plate-pinch-hold" { return 12...20 }
+        return 12...20
+    }
+    if id == "pull-up-bodyweight" || id == "chin-up-bodyweight" { return 6...12 }
+    if id == "barbell-wrist-curl-palms-up" || id == "reverse-barbell-wrist-curl-palms-down" { return 12...20 }
+
+    // --- Group + equipment fallbacks ---
+    let kind = equipmentKind(forEquipment: entry.equipment)
+    switch group {
+    case "CHEST", "BACK", "SHOULDERS":
+        if name.contains("curl") || name.contains("extension") || name.contains("pushdown")
+            || name.contains("kickback") || name.contains("raise") {
+            return 10...20
+        }
+        switch kind {
+        case .barbell: return 6...10
+        case .dumbbell: return 8...12
+        case .machine: return 8...15
+        case .bodyweight: return 6...12
+        case .other: return 8...12
+        }
+    case "QUADRICEPS":
+        if name.contains("leg extension") { return 10...20 }
+        switch kind {
+        case .barbell: return 6...10
+        case .machine: return 8...15
+        case .dumbbell, .bodyweight: return 8...12
+        case .other: return 8...12
+        }
+    case "HAMSTRINGS":
+        if name.contains("leg curl") { return 10...20 }
+        return 8...12
+    case "GLUTES":
+        if name.contains("kickback") || name.contains("abduction") || name.contains("band walk") { return 12...20 }
+        return 8...12
+    case "BICEPS":
+        return 10...15
+    case "TRICEPS":
+        if id == "close-grip-barbell-bench-press" || id == "jm-press-barbell" { return 6...10 }
+        return 10...20
+    case "CALVES":
+        return 8...15
+    case "ABS / CORE":
+        if name.contains("leg raise") || id == "captains-chair-leg-raise" { return 8...15 }
+        if name.contains("crunch") || name.contains("woodchop") { return 10...15 }
+        return 12...20
+    case "LEGS":
+        if id == "hip-adduction-machine" { return 10...15 }
+        return 12...20
+    case "NECK":
+        return 12...20
+    default:
+        return 8...12
+    }
+}
 /// sets only. Warmup and deload sets are excluded.
 public func workingVolume(sets: [(weight: Double, reps: Int, type: SetType)]) -> Double {
     var total = 0.0

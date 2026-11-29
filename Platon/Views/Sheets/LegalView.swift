@@ -28,8 +28,19 @@ struct LegalView: View {
             NavigationStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        PlatonChip(text: "Draft", color: .orange)
+                        PlatonChip(text: "Draft", color: PlatonColor.amber)
                         if let text {
+                            // Rendered as plain text, verbatim: no
+                            // AttributedString(markdown:) rendering is
+                            // used anywhere in this tree, and the API
+                            // cannot be compile-verified here (no Swift
+                            // toolchain; CI is the gate). Raw markdown
+                            // markers may therefore show on device —
+                            // device-only to confirm. The text is NOT
+                            // stripped or converted: the bundled
+                            // drafts carry their "> DRAFT — not
+                            // reviewed by a lawyer" caveat, and no
+                            // legal wording is altered by this view.
                             Text(text)
                                 .font(.system(size: PlatonType.body))
                         } else {
@@ -44,6 +55,8 @@ struct LegalView: View {
                 }
                 .navigationTitle(document.title)
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }

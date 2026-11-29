@@ -16,13 +16,12 @@ struct WrapUpView: View {
 
     var body: some View {
         PlatonSheet {
-            ScrollView {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    Text(workoutName)
-                        .font(.system(size: PlatonType.title, weight: .bold))
-                    Text("Workout complete")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                        Text("Workout complete")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
 
                     HStack(spacing: PlatonLayout.gap) {
                         PlatonCard {
@@ -89,11 +88,19 @@ struct WrapUpView: View {
                         }
                     }
 
-                    Button("Done") { dismiss() }
-                        .platonPrimary()
                 }
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
+                }
+                .navigationTitle(workoutName)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
             }
         }
     }

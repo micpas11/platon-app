@@ -131,9 +131,21 @@ struct SavedMealItem: Codable, Identifiable {
     var fat: Double
     var servingAmount: Double
     var servingUnit: String
+    /// Optional nutrients and provenance, matching FoodEntry.
+    /// All nil by default so snapshots saved before these fields
+    /// existed still decode (optional properties decode from
+    /// missing keys as nil). Snapshot/copy paths should carry
+    /// them through when the source entry has them.
+    var fiber: Double? = nil
+    var sugar: Double? = nil
+    var sodium: Double? = nil
+    var brand: String? = nil
+    var foodKey: String? = nil
 
     init(name: String, calories: Double, protein: Double, carbs: Double,
-         fat: Double, servingAmount: Double, servingUnit: String) {
+         fat: Double, servingAmount: Double, servingUnit: String,
+         fiber: Double? = nil, sugar: Double? = nil, sodium: Double? = nil,
+         brand: String? = nil, foodKey: String? = nil) {
         self.name = name
         self.calories = calories
         self.protein = protein
@@ -141,6 +153,11 @@ struct SavedMealItem: Codable, Identifiable {
         self.fat = fat
         self.servingAmount = servingAmount
         self.servingUnit = servingUnit
+        self.fiber = fiber
+        self.sugar = sugar
+        self.sodium = sodium
+        self.brand = brand
+        self.foodKey = foodKey
     }
 }
 
@@ -210,6 +227,10 @@ final class Profile {
     var customProteinTop: Double?
     var customCarbsTop: Double?
     var customFatTop: Double?
+    /// Extra deload weeks added by applying fatigue check-ins
+    /// ("extend deload"). Optional so existing on-device stores
+    /// migrate without a custom migration plan; nil means 0.
+    var mesocycleDeloadExtensionWeeks: Int?
 
     init(firstName: String = "", sex: Sex? = nil, ageYears: Int? = nil,
          heightInches: Double? = nil, weightLbs: Double? = nil,
@@ -229,7 +250,7 @@ final class Profile {
          cycleDiscreetMode: Bool = false, hydrationGoalOz: Double = 128,
          createdAt: Date = Date(), customCalorieCenter: Double? = nil,
          customProteinTop: Double? = nil, customCarbsTop: Double? = nil,
-         customFatTop: Double? = nil) {
+         customFatTop: Double? = nil, mesocycleDeloadExtensionWeeks: Int? = nil) {
         self.firstName = firstName
         self.sex = sex
         self.ageYears = ageYears
@@ -260,6 +281,7 @@ final class Profile {
         self.customProteinTop = customProteinTop
         self.customCarbsTop = customCarbsTop
         self.customFatTop = customFatTop
+        self.mesocycleDeloadExtensionWeeks = mesocycleDeloadExtensionWeeks
     }
 }
 
@@ -293,12 +315,20 @@ final class FoodEntry {
     var servingUnit: String
     var servingWeightGrams: Double?
     var isCustom: Bool
+    /// The favorites key this entry was logged under (barcode, else
+    /// "source:name"). Stored at save time so editing the entry
+    /// later keeps the same favorite link: the edit sheet rebuilds
+    /// the food without its barcode/source, which used to silently
+    /// change the key and orphan the favorite. Nil on older entries:
+    /// those fall back to the rebuilt key, as before.
+    var foodKey: String?
 
     init(date: Date = Date(), meal: Meal, foodName: String, brand: String? = nil,
          calories: Double, protein: Double, carbs: Double, fat: Double,
          fiber: Double? = nil, sugar: Double? = nil, sodium: Double? = nil,
          servingAmount: Double, servingUnit: String,
-         servingWeightGrams: Double? = nil, isCustom: Bool = false) {
+         servingWeightGrams: Double? = nil, isCustom: Bool = false,
+         foodKey: String? = nil) {
         self.date = date
         self.meal = meal
         self.foodName = foodName
@@ -314,6 +344,7 @@ final class FoodEntry {
         self.servingUnit = servingUnit
         self.servingWeightGrams = servingWeightGrams
         self.isCustom = isCustom
+        self.foodKey = foodKey
     }
 }
 
@@ -432,10 +463,12 @@ final class WorkoutSession {
     }
 
     /// Working volume, matching Logic's workingVolume: working and
-    /// drop sets only. Warmup and deload sets are excluded.
+    /// drop sets only, and only sets actually completed
+    /// (`isComplete`). Warmup and deload sets are excluded, and an
+    /// unticked set counts for nothing even if it has weight/reps.
     var workingVolume: Double {
         let allSets: [LoggedSet] = exercises.flatMap { $0.sets }
-        let counting = allSets.filter { $0.type == .working || $0.type == .drop }
+        let counting = allSets.filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
         return counting.reduce(0) { $0 + $1.weight * Double($1.reps) }
     }
 }
@@ -519,12 +552,20 @@ final class CycleState {
             periodStartsData = JSONStore.encode(newValue)
             if newValue.count >= 2 {
                 let sorted = newValue.sorted()
-                var gaps: [Double] = []
+                // Day math via Calendar.dateComponents, not raw
+                // /86400 interval division: a DST day is not 86400
+                // seconds, and the rounded average would drift.
+                let calendar = Calendar(identifier: .gregorian)
+                var gaps: [Int] = []
                 for index in 1..<sorted.count {
-                    gaps.append(sorted[index].timeIntervalSince(sorted[index - 1]) / 86400)
+                    let from = calendar.startOfDay(for: sorted[index - 1])
+                    let to = calendar.startOfDay(for: sorted[index])
+                    if let days = calendar.dateComponents([.day], from: from, to: to).day {
+                        gaps.append(days)
+                    }
                 }
                 if !gaps.isEmpty {
-                    averageCycleLengthDays = Int((gaps.reduce(0, +) / Double(gaps.count)).rounded())
+                    averageCycleLengthDays = Int((Double(gaps.reduce(0, +)) / Double(gaps.count)).rounded())
                 }
             }
         }
@@ -572,5 +613,103 @@ final class CheckInRecord {
         self.weekStartDate = weekStartDate
         self.verdict = verdict
         self.appliedCalorieChange = appliedCalorieChange
+    }
+}
+
+// MARK: - Training programs
+//
+// A program is a saved week of workouts: which days train, what each
+// workout is called, and which exercises (with set counts and rep
+// ranges) belong to it. The Workout tab reads the ACTIVE program;
+// Quick Optimization confirmations apply to it, so the next session
+// of that workout carries the change. Days and accessory routines
+// are JSON Data, following the SavedMeal/Recipe pattern in this
+// file, so the model stays one @Model type.
+
+/// One exercise inside a program day: the library id plus the
+/// template set count and rep range. `note` carries applied
+/// suggestions that are not a set/range change (for example a
+/// tempo-pause cue from a Quick Optimization).
+struct ProgramExercise: Codable, Identifiable, Hashable {
+    var id: UUID = UUID()
+    var exerciseId: String
+    var sets: Int
+    var repRangeLower: Int
+    var repRangeUpper: Int
+    var note: String?
+
+    init(exerciseId: String, sets: Int, repRangeLower: Int, repRangeUpper: Int, note: String? = nil) {
+        self.exerciseId = exerciseId
+        self.sets = sets
+        self.repRangeLower = repRangeLower
+        self.repRangeUpper = repRangeUpper
+        self.note = note
+    }
+}
+
+/// One day of a program. `weekday` uses Calendar numbering
+/// (1 = Sunday ... 7 = Saturday). A rest day has isRest true and
+/// an empty exercise list.
+struct ProgramDay: Codable, Identifiable, Hashable {
+    var id: UUID = UUID()
+    var weekday: Int
+    var workoutName: String
+    var isRest: Bool
+    var exercises: [ProgramExercise]
+
+    init(weekday: Int, workoutName: String, isRest: Bool, exercises: [ProgramExercise] = []) {
+        self.weekday = weekday
+        self.workoutName = workoutName
+        self.isRest = isRest
+        self.exercises = exercises
+    }
+}
+
+/// An optional accessory routine: a named mini-workout that lives
+/// on the program but outside the weekly schedule.
+struct AccessoryRoutine: Codable, Identifiable, Hashable {
+    var id: UUID = UUID()
+    var name: String
+    var exercises: [ProgramExercise]
+
+    init(name: String, exercises: [ProgramExercise] = []) {
+        self.name = name
+        self.exercises = exercises
+    }
+}
+
+@Model
+final class TrainingProgram {
+    var name: String
+    var isCustom: Bool
+    var isActive: Bool
+    var createdAt: Date
+    var daysData: Data
+    var accessoryData: Data
+
+    var days: [ProgramDay] {
+        get { JSONStore.decode([ProgramDay].self, from: daysData) ?? [] }
+        set { daysData = JSONStore.encode(newValue) }
+    }
+
+    var accessoryRoutines: [AccessoryRoutine] {
+        get { JSONStore.decode([AccessoryRoutine].self, from: accessoryData) ?? [] }
+        set { accessoryData = JSONStore.encode(newValue) }
+    }
+
+    init(name: String, isCustom: Bool, isActive: Bool = false,
+         createdAt: Date = Date(), days: [ProgramDay] = [],
+         accessoryRoutines: [AccessoryRoutine] = []) {
+        self.name = name
+        self.isCustom = isCustom
+        self.isActive = isActive
+        self.createdAt = createdAt
+        self.daysData = JSONStore.encode(days)
+        self.accessoryData = JSONStore.encode(accessoryRoutines)
+    }
+
+    /// The day assigned to a Calendar weekday, if the program has one.
+    func day(forWeekday weekday: Int) -> ProgramDay? {
+        days.first { $0.weekday == weekday }
     }
 }

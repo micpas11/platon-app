@@ -1,17 +1,43 @@
+import Foundation
 import SwiftUI
+
+/// The change a confirmed suggestion applies to the saved program
+/// template. Nil on a row means advice only: Confirm records the
+/// decision and changes nothing.
+enum OptimizationChange: Equatable {
+    case addSet
+    case shiftRepRange
+    case swapVariation
+    case tempoPause
+}
 
 struct OptimizationRow: Identifiable {
     let id = UUID()
     let exerciseId: String
     let exerciseName: String
     let suggestion: String
+    var change: OptimizationChange?
+    /// Info rows (still building data) show no Confirm/Keep buttons.
+    var showsDecisionButtons: Bool = true
+
+    init(exerciseId: String, exerciseName: String, suggestion: String, change: OptimizationChange? = nil, showsDecisionButtons: Bool = true) {
+        self.exerciseId = exerciseId
+        self.exerciseName = exerciseName
+        self.suggestion = suggestion
+        self.change = change
+        self.showsDecisionButtons = showsDecisionButtons
+    }
 }
 
 /// Shown on every 4th completion of a workout. Nothing changes
 /// without confirmation: each suggestion needs Confirm, or
-/// "Keep as is" leaves the exercise untouched.
+/// "Keep as is" leaves the exercise untouched. Confirmed changes
+/// apply to the saved program, so the next session of the workout
+/// carries them; with no saved program, Confirm only records the
+/// decision and the header says so.
 struct QuickOptimizationsView: View {
     var workoutName: String
+    var summary: String?
     var rows: [OptimizationRow]
     var onDecision: (OptimizationRow, Bool) -> Void
 
@@ -20,13 +46,16 @@ struct QuickOptimizationsView: View {
 
     var body: some View {
         PlatonSheet {
-            ScrollView {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    Text("Quick optimizations")
-                        .font(.system(size: PlatonType.title2, weight: .semibold))
-                    Text("Suggestions for \(workoutName). Nothing changes unless you confirm it.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                        if let summary {
+                            Text(summary)
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                        }
+                        Text("Suggestions for \(workoutName). Nothing changes unless you confirm it.")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
 
                     if rows.isEmpty {
                         PlatonEmptyState(message: "No optimizations to suggest right now.", systemImage: "checkmark.circle")
@@ -42,7 +71,7 @@ struct QuickOptimizationsView: View {
                                         Text("Decision recorded.")
                                             .font(.system(size: PlatonType.sub))
                                             .foregroundStyle(.secondary)
-                                    } else {
+                                    } else if row.showsDecisionButtons {
                                         HStack(spacing: PlatonLayout.gap) {
                                             Button("Confirm") {
                                                 onDecision(row, true)
@@ -61,12 +90,286 @@ struct QuickOptimizationsView: View {
                         }
                     }
 
-                    Button("Done") { dismiss() }
-                        .platonPrimary()
                 }
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
+                }
+                .navigationTitle("Quick optimizations")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
             }
         }
+    }
+}
+
+// MARK: - Shared review computation
+//
+// One implementation serves both the automatic review (after a 4th
+// completion, from the live workout) and the Progress Reviews list:
+// the Logic plateau check over a workout's completions, with one
+// suggested tweak per plateaued exercise and info rows for
+// exercises still building data.
+
+/// Best working/drop 1RM per exercise for one completion.
+/// Only COMPLETED sets feed the best: `bestWorkingSet`'s tuple has
+/// no completeness field, so unticked sets are filtered out here,
+/// at the call site, before the call. An unticked set never sets
+/// a plateau baseline.
+private func bestsForCompletion(_ exercises: [LoggedExercise], completionIndex: Int) -> [ExerciseBest] {
+    exercises.compactMap { exercise in
+        let completed = exercise.sets.filter(\.isComplete)
+        guard let best = bestWorkingSet(sets: completed.map { (weight: $0.weight, reps: $0.reps, type: $0.type) }) else { return nil }
+        return (exerciseId: exercise.exerciseId, bestSet1RM: estimated1RM(weight: best.weight, reps: best.reps), completionIndex: completionIndex)
+    }
+}
+
+/// Review rows + summary for a workout. `priorSessions` are the
+/// recorded sessions of this workout name, oldest first, excluding
+/// any session under review. `currentExercises` is the session just
+/// finished (empty when reviewing from the list). `program` supplies
+/// the template for tweak suggestions when one is saved. `weekday`
+/// is the Calendar weekday of the session(s) under review when
+/// known, so template matching can follow the program day for that
+/// weekday instead of the workout name alone (names get renamed;
+/// weekdays do not). Callers without a weekday get name matching.
+func plateauReviewRows(
+    workoutName: String,
+    priorSessions: [WorkoutSession],
+    currentExercises: [LoggedExercise],
+    program: TrainingProgram?,
+    weekday: Int? = nil
+) -> (summary: String?, rows: [OptimizationRow]) {
+    var completions: [[ExerciseBest]] = priorSessions.enumerated().map { index, session in
+        bestsForCompletion(session.exercises, completionIndex: index)
+    }
+    if !currentExercises.isEmpty {
+        completions.append(bestsForCompletion(currentExercises, completionIndex: priorSessions.count))
+    }
+    let result = plateauedExercises(completions: completions)
+    let library = ExerciseLibrary.loadAll()
+    var rows: [OptimizationRow] = []
+    for exerciseId in result.plateaued {
+        let name = library.first { $0.id == exerciseId }?.name ?? exerciseId
+        let (text, change) = optimizationSuggestion(for: exerciseId, workoutName: workoutName, program: program, weekday: weekday)
+        rows.append(OptimizationRow(exerciseId: exerciseId, exerciseName: name, suggestion: text, change: change))
+    }
+    // Building-data counts use RECENT completions only (the last 4
+    // blocks, matching the plateau definition), not the exercise's
+    // all-time total: an exercise absent recently must not read as
+    // "6 of the last 10".
+    let recentIndices = Set((0..<completions.count).suffix(4))
+    let recentWindow = min(4, completions.count)
+    for exerciseId in result.buildingData {
+        let name = library.first { $0.id == exerciseId }?.name ?? exerciseId
+        let count = Set(completions.flatMap { $0 }.filter { $0.exerciseId == exerciseId && recentIndices.contains($0.completionIndex) }.map(\.completionIndex)).count
+        rows.append(OptimizationRow(
+            exerciseId: exerciseId, exerciseName: name,
+            suggestion: "Still building data — logged in \(count) of the last \(recentWindow) completions. No change suggested yet.",
+            change: nil, showsDecisionButtons: false
+        ))
+    }
+
+    var summary: String?
+    if completions.count >= 4 {
+        // "Improving" counts ONLY exercises whose recent best
+        // actually beat the prior benchmark, under the same block
+        // rule as the plateau check (including the exactly-4
+        // split-half case). Exercises in neither list — e.g. ones
+        // missing a recent completion — are not improving.
+        let allIds = Set(completions.flatMap { $0 }.map(\.exerciseId))
+        let improving = allIds.filter { recentBestBeatsPriorBenchmark(exerciseId: $0, completions: completions) }.count
+        if improving == 0 && result.plateaued.isEmpty {
+            summary = nil
+        } else if result.plateaued.isEmpty {
+            summary = "\(improving) exercise\(improving == 1 ? " is" : "s are") clearly improving. No changes needed."
+        } else {
+            summary = "\(improving) exercise\(improving == 1 ? " is" : "s are") clearly improving. \(result.plateaued.count) could use a little attention."
+        }
+    }
+    return (summary, rows)
+}
+
+/// Whether an exercise's recent best beat its prior benchmark,
+/// mirroring `plateauedExercises` exactly: full recent block of 4
+/// present, prior block when one exists, otherwise the exactly-4
+/// split-half comparison (first half = benchmark, second half =
+/// recent). Anything else is not "clearly improving".
+private func recentBestBeatsPriorBenchmark(exerciseId: String, completions: [[ExerciseBest]]) -> Bool {
+    var byIndex: [Int: Double] = [:]
+    for completion in completions {
+        for best in completion where best.exerciseId == exerciseId {
+            byIndex[best.completionIndex] = max(byIndex[best.completionIndex] ?? best.bestSet1RM, best.bestSet1RM)
+        }
+    }
+    guard byIndex.count >= 4 else { return false }
+    let allIndices = Set(byIndex.keys)
+    let recentIndices = Set(allIndices.sorted().suffix(4))
+    guard recentIndices.count == 4, recentIndices.allSatisfy({ byIndex[$0] != nil }) else { return false }
+    let recentMax = recentIndices.compactMap { byIndex[$0] }.max() ?? 0
+    let priorValues = byIndex.filter { !recentIndices.contains($0.key) }.map { $0.value }
+    if let priorMax = priorValues.max() {
+        return recentMax > priorMax
+    }
+    // Exactly 4 completions: split-half benchmark.
+    let ordered = byIndex.keys.sorted()
+    guard ordered.count == 4, Set(ordered) == recentIndices else { return false }
+    let priorHalfMax = ordered.prefix(2).compactMap { byIndex[$0] }.max() ?? 0
+    let recentHalfMax = ordered.suffix(2).compactMap { byIndex[$0] }.max() ?? 0
+    return recentHalfMax > priorHalfMax
+}
+
+/// Template exercise for a suggestion, matched by program-day
+/// WEEKDAY first (derived from session dates when the caller
+/// knows it), falling back to the workout NAME. Renaming a day
+/// in the week editor orphans name matches; the weekday survives
+/// a rename. Returns nil when no day/exercise matches.
+private func templateExercise(for exerciseId: String, workoutName: String, program: TrainingProgram?, weekday: Int?) -> ProgramExercise? {
+    guard let program else { return nil }
+    if let weekday,
+       let day = program.days.first(where: { $0.weekday == weekday }),
+       let match = day.exercises.first(where: { $0.exerciseId == exerciseId }) {
+        return match
+    }
+    return program.days
+        .first { $0.workoutName == workoutName }?
+        .exercises.first { $0.exerciseId == exerciseId }
+}
+
+/// One suggested tweak for a plateaued exercise, from the program
+/// template when one exists: add a set while the template is under
+/// 5 sets, shift the rep range down (heavier) when the range is
+/// wide enough, a tempo pause for narrow ranges at 5+ sets, else a
+/// variation swap when one exists for the same muscle. When a
+/// program exists but no template matches (renamed day, no
+/// weekday fallback), the row says so visibly instead of the
+/// Confirm silently changing nothing.
+func optimizationSuggestion(for exerciseId: String, workoutName: String, program: TrainingProgram?, weekday: Int? = nil) -> (String, OptimizationChange) {
+    let template = templateExercise(for: exerciseId, workoutName: workoutName, program: program, weekday: weekday)
+    if program != nil, template == nil {
+        return ("No matching program template for this workout — the day may have been renamed. Confirm only records the decision; nothing will change.", .addSet)
+    }
+    if let template, template.sets < 5 {
+        return ("Add a set — \(template.sets) sets becomes \(template.sets + 1) next time.", .addSet)
+    }
+    if let template, template.repRangeUpper - template.repRangeLower >= 4 {
+        return ("Shift the rep range down to \(max(3, template.repRangeLower - 2))–\(max(3, template.repRangeUpper - 2)) and go heavier.", .shiftRepRange)
+    }
+    if let template, template.sets >= 5 {
+        return ("Add a 2-second pause at the hardest point of each rep.", .tempoPause)
+    }
+    let library = ExerciseLibrary.loadAll()
+    if let current = library.first(where: { $0.id == exerciseId }),
+       alternativeExercise(for: current) != nil {
+        return ("Swap the variation — try a different \(current.primaryMuscles.first ?? "movement") exercise next time.", .swapVariation)
+    }
+    return ("Add a set next time.", .addSet)
+}
+
+/// A different library exercise sharing the first primary muscle,
+/// preferring the same equipment kind.
+func alternativeExercise(for current: ExerciseEntry) -> String? {
+    let library = ExerciseLibrary.loadAll()
+    let muscle = current.primaryMuscles.first?.lowercased() ?? ""
+    let kind = equipmentKind(forEquipment: current.equipment)
+    let sameMuscle = library.filter {
+        $0.id != current.id && $0.primaryMuscles.joined(separator: " ").lowercased().contains(muscle)
+    }
+    return (sameMuscle.first { equipmentKind(forEquipment: $0.equipment) == kind } ?? sameMuscle.first)?.id
+}
+
+/// Applies a confirmed suggestion to the saved program template
+/// for the workout, so the next session carries the change. With
+/// no saved program (or no matching day/exercise) it changes
+/// nothing: Confirm only records the decision, and the row text
+/// says so when a program exists but no template matches. Day
+/// matching is weekday-first (see `templateExercise`), falling
+/// back to the workout name. Add-a-set never pushes a template
+/// past 5 sets, and a tempo pause APPENDS to an existing note
+/// instead of overwriting it (re-confirming never stacks the
+/// same cue twice).
+func applyOptimizationChange(_ change: OptimizationChange, row: OptimizationRow, workoutName: String, program: TrainingProgram?, context: ModelContext, weekday: Int? = nil) {
+    guard let program else { return }
+    var days = program.days
+    var dayIndex: Int?
+    if let weekday {
+        dayIndex = days.firstIndex { $0.weekday == weekday && $0.exercises.contains { $0.exerciseId == row.exerciseId } }
+    }
+    if dayIndex == nil {
+        dayIndex = days.firstIndex { $0.workoutName == workoutName && $0.exercises.contains { $0.exerciseId == row.exerciseId } }
+    }
+    if dayIndex == nil {
+        dayIndex = days.firstIndex { $0.workoutName == workoutName }
+    }
+    guard let dayIndex,
+          let exerciseIndex = days[dayIndex].exercises.firstIndex(where: { $0.exerciseId == row.exerciseId })
+    else { return }
+    switch change {
+    case .addSet:
+        days[dayIndex].exercises[exerciseIndex].sets = min(5, days[dayIndex].exercises[exerciseIndex].sets + 1)
+    case .shiftRepRange:
+        days[dayIndex].exercises[exerciseIndex].repRangeLower = max(3, days[dayIndex].exercises[exerciseIndex].repRangeLower - 2)
+        days[dayIndex].exercises[exerciseIndex].repRangeUpper = max(
+            days[dayIndex].exercises[exerciseIndex].repRangeLower,
+            days[dayIndex].exercises[exerciseIndex].repRangeUpper - 2
+        )
+    case .swapVariation:
+        if let current = ExerciseLibrary.loadAll().first(where: { $0.id == row.exerciseId }),
+           let alternative = alternativeExercise(for: current) {
+            days[dayIndex].exercises[exerciseIndex].exerciseId = alternative
+        }
+    case .tempoPause:
+        let cue = "Add a 2-second pause at the hardest point of each rep."
+        let existing = days[dayIndex].exercises[exerciseIndex].note ?? ""
+        if existing.isEmpty {
+            days[dayIndex].exercises[exerciseIndex].note = cue
+        } else if !existing.contains(cue) {
+            days[dayIndex].exercises[exerciseIndex].note = existing + " " + cue
+        }
+    }
+    program.days = days
+    try? context.save()
+}
+
+// MARK: - Review-consumed markers (C-5 seam)
+//
+// Shared by the live-workout review flow (this file) and the
+// Progress Reviews list (ProgramViews, another worker's file):
+// a review block is one workout name at one completion count
+// (every 4th completion). Once a block's decisions have been
+// applied, the block is consumed and must not be re-confirmable.
+// Backed by the standard UserDefaults store — the same store
+// @AppStorage reads and writes — because @AppStorage cannot back
+// free functions; the key namespace is `platon.reviewConsumed…`
+// either way. These helpers only record/check; the callers decide
+// when a block counts as consumed.
+
+private let reviewConsumedDefaultsKey = "platon.reviewConsumedBlockKeys"
+
+/// Stable key for one review block: workout name + completion count.
+public func reviewBlockKey(workoutName: String, count: Int) -> String {
+    "\(workoutName.trimmingCharacters(in: .whitespacesAndNewlines))#\(count)"
+}
+
+/// Whether this review block has already been consumed.
+public func isReviewConsumed(workoutName: String, count: Int) -> Bool {
+    let key = reviewBlockKey(workoutName: workoutName, count: count)
+    let stored = UserDefaults.standard.stringArray(forKey: reviewConsumedDefaultsKey) ?? []
+    return stored.contains(key)
+}
+
+/// Marks this review block consumed. Idempotent: marking twice
+/// stores the key once.
+public func markReviewConsumed(workoutName: String, count: Int) {
+    let key = reviewBlockKey(workoutName: workoutName, count: count)
+    var stored = UserDefaults.standard.stringArray(forKey: reviewConsumedDefaultsKey) ?? []
+    if !stored.contains(key) {
+        stored.append(key)
+        UserDefaults.standard.set(stored, forKey: reviewConsumedDefaultsKey)
     }
 }

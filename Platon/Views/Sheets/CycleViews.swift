@@ -3,7 +3,16 @@ import SwiftData
 
 /// Cycle tracking: opt-in, off by default, visible only when the
 /// profile's sex is female (enforced by the callers in Dashboard and
-/// Settings). Discreet mode hides phase detail everywhere.
+/// Settings — this view adds no second gate, so it cannot break the
+/// Dashboard entry point). Discreet mode hides phase detail
+/// everywhere: the phase/prediction cards and the logged-starts
+/// list (start dates are phase history) are hidden, while the
+/// "Log period start" action stays — logging a start reveals no
+/// phase, and hiding the action would strand the user. The first
+/// CycleState is created inside CycleLogSheet's Save, so this
+/// sheet can log a first period with no state yet; reaching this
+/// sheet the first time needs a Dashboard entry point (see the
+/// H-13 seam note in the Patch 20 report).
 struct CycleViews: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -36,7 +45,12 @@ struct CycleViews: View {
                     Button("Log period start") { showLogSheet = true }
                         .platonPrimary()
 
-                    if let starts = cycleState?.periodStarts, !starts.isEmpty {
+                    // The logged-starts list is phase history, so it
+                    // respects discreet mode like the phase cards
+                    // above: hidden while discreet is on. The Log
+                    // button above stays — it reveals no phase.
+                    if profile?.cycleDiscreetMode != true,
+                       let starts = cycleState?.periodStarts, !starts.isEmpty {
                         PlatonCard {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("Logged starts")
@@ -53,6 +67,8 @@ struct CycleViews: View {
             }
             .navigationTitle("Cycle")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -163,6 +179,8 @@ private struct CycleLogSheet: View {
                 .padding(PlatonLayout.margin)
                 .navigationTitle("Log period start")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }

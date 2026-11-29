@@ -889,3 +889,99 @@ final class DEXALogicTests: XCTestCase {
         XCTAssertEqual(daysUntil(from: from, to: to), 2)
     }
 }
+
+// MARK: - Rep ranges (broad consensus) and mesocycle extension
+
+final class RepRangeTests: XCTestCase {
+
+    private func entry(id: String, name: String, group: String, equipment: String, muscles: [String] = []) -> ExerciseEntry {
+        ExerciseEntry(
+            id: id, name: name, group: group, primaryMuscles: muscles,
+            secondaryMuscles: [], equipment: equipment, instructions: [],
+            videoURL: nil, isVerifiedVideo: false, repRange: nil
+        )
+    }
+
+    // Broad consensus: hypertrophy similar across ~5-30 reps near
+    // failure; 6-12 is the practical sweet spot. Defaults below are
+    // coaching consensus by exercise type, not per-exercise trials.
+    func testDefaultRepRangeBarbellCompound() {
+        let range = defaultRepRange(for: entry(id: "bench-press-barbell", name: "Barbell Bench Press", group: "CHEST", equipment: "Barbell"))
+        XCTAssertEqual(range, 6...10)
+    }
+
+    func testDefaultRepRangeDeadliftLower() {
+        let range = defaultRepRange(for: entry(id: "conventional-barbell-deadlift", name: "Conventional Barbell Deadlift", group: "BACK", equipment: "Barbell"))
+        XCTAssertEqual(range, 4...6)
+    }
+
+    func testDefaultRepRangeIsolationHigher() {
+        let range = defaultRepRange(for: entry(id: "barbell-curl", name: "Barbell Curl", group: "BICEPS", equipment: "Barbell"))
+        XCTAssertEqual(range, 10...15)
+    }
+
+    func testDefaultRepRangeRaisesAndFlyes() {
+        let range = defaultRepRange(for: entry(id: "dumbbell-lateral-raise", name: "Dumbbell Lateral Raise", group: "SHOULDERS", equipment: "Dumbbell"))
+        XCTAssertEqual(range, 12...20)
+    }
+
+    func testDefaultRepRangeMachineCompound() {
+        let range = defaultRepRange(for: entry(id: "leg-press-45-degree-standard-foot-placement-machine", name: "Leg Press", group: "QUADRICEPS", equipment: "Machine"))
+        XCTAssertEqual(range, 8...15)
+    }
+
+    func testDefaultRepRangeNilForCardioAndTimedHolds() {
+        XCTAssertNil(defaultRepRange(for: entry(id: "treadmill-run", name: "Treadmill Run", group: "CARDIO", equipment: "Machine")))
+        XCTAssertNil(defaultRepRange(for: entry(id: "plank", name: "Plank", group: "ABS / CORE", equipment: "Bodyweight")))
+    }
+
+    func testPhaseExtraDeloadWeeksExtendsDeload() throws {
+        let start = try makeTestDate(year: 2026, month: 11, day: 2)
+        // 5 hard weeks from Mon Nov 2: weeks 1-4 build, week 5
+        // (Nov 30-Dec 6) peak, week 6 (Dec 7-13) deload, week 7 off
+        // without an extension.
+        let deloadDay = try makeTestDate(year: 2026, month: 12, day: 10)
+        let afterDay = try makeTestDate(year: 2026, month: 12, day: 17)
+        XCTAssertEqual(phase(startDate: start, today: deloadDay, hardWeeks: 5), .deload)
+        XCTAssertEqual(phase(startDate: start, today: afterDay, hardWeeks: 5), .off)
+        XCTAssertEqual(phase(startDate: start, today: afterDay, hardWeeks: 5, extraDeloadWeeks: 1), .deload)
+    }
+}
+
+// MARK: - Program generation
+
+final class ProgramGenerationTests: XCTestCase {
+
+    func testSplitOptionsFirstIsRecommended() {
+        let options = splitOptions(daysPerWeek: 3, workoutType: .noPreference)
+        XCTAssertFalse(options.isEmpty)
+        XCTAssertTrue(options[0].recommended)
+        XCTAssertEqual(options[0].id, "fb3")
+    }
+
+    func testGenerateProgramSevenDaysWithTrainingAndRest() {
+        let answers = ProgramAnswers(
+            availableWeekdays: [2, 3, 4, 5, 6, 7],
+            daysPerWeek: 3,
+            prioritize: .balanced,
+            emphasis: .balanced,
+            workoutType: .noPreference,
+            splitId: "fb3",
+            gymType: .fullGym,
+            customEquipmentTags: [],
+            injuries: []
+        )
+        let split = splitOptions(daysPerWeek: 3, workoutType: .noPreference)[0]
+        let generation = generateProgram(answers: answers, entries: [], split: split)
+        XCTAssertEqual(generation.name, "Beginner Phase 1: 3-Day Full Body")
+        XCTAssertEqual(generation.days.count, 7)
+        XCTAssertEqual(generation.days.filter { !$0.isRest }.count, 3)
+        XCTAssertEqual(generation.days.filter { $0.isRest }.count, 4)
+    }
+
+    func testBlankProgramIsAllRest() {
+        let days = blankProgram()
+        XCTAssertEqual(days.count, 7)
+        XCTAssertTrue(days.allSatisfy { $0.isRest })
+    }
+}

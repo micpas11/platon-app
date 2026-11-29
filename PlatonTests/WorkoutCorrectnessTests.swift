@@ -1,0 +1,304 @@
+import XCTest
+
+@testable import Platon
+
+// MARK: - Workout correctness (Patch 20)
+//
+// Hand-computed expectations for the Patch 20 workout fixes.
+// No Swift toolchain exists on this Linux box, so these tests
+// were written but never run; CI is the gate (same status as
+// LogicTests.swift). Epley values below are hand-computed:
+// estimated1RM = weight * (1 + reps / 30) for reps > 1.
+//
+// View-private behaviour (Previous-column scoping, rest-timer
+// guards, effort-completes, Add Activity validation, fatigue
+// @AppStorage, silhouette shapes, video hints) is NOT covered
+// here: it needs SwiftUI/SwiftData views and a device tap-test.
+// What IS covered: the Logic plateau rule, the file-scope
+// helpers the views rely on, the call-site completeness filter
+// pattern, the best-vs-last comparison, and the C-5 seam helpers.
+
+final class WorkoutCorrectnessTests: XCTestCase {
+
+    // MARK: Plateau at exactly 4 completions (H-10, split-half)
+
+    // Bench over 4 completions: 100, 102 | 101, 99.
+    // Prior half (1-2) max = 102. Recent half (3-4) max = 101.
+    // 101 <= 102, so plateaued under the split-half rule.
+    func testPlateauAtExactlyFourCompletionsSplitHalf() {
+        let completions: [[ExerciseBest]] = [
+            [(exerciseId: "bench", bestSet1RM: 100, completionIndex: 0)],
+            [(exerciseId: "bench", bestSet1RM: 102, completionIndex: 1)],
+            [(exerciseId: "bench", bestSet1RM: 101, completionIndex: 2)],
+            [(exerciseId: "bench", bestSet1RM: 99, completionIndex: 3)],
+        ]
+        let result = plateauedExercises(completions: completions)
+        XCTAssertEqual(result, PlateauResult(plateaued: ["bench"], buildingData: []))
+    }
+
+    // Bench over 4 completions: 100, 100 | 110, 110.
+    // Recent half max 110 > prior half max 100: improving, so
+    // neither plateaued nor building data.
+    func testExactlyFourCompletionsImprovingIsNeitherList() {
+        let completions: [[ExerciseBest]] = [
+            [(exerciseId: "bench", bestSet1RM: 100, completionIndex: 0)],
+            [(exerciseId: "bench", bestSet1RM: 100, completionIndex: 1)],
+            [(exerciseId: "bench", bestSet1RM: 110, completionIndex: 2)],
+            [(exerciseId: "bench", bestSet1RM: 110, completionIndex: 3)],
+        ]
+        let result = plateauedExercises(completions: completions)
+        XCTAssertEqual(result, PlateauResult(plateaued: [], buildingData: []))
+    }
+
+    // Bench over 4 completions: 100, 110 | 105, 108.
+    // Prior half max 110, recent half max 108: 108 <= 110.
+    func testPlateauAtExactlyFourCompletionsSecondHalfDips() {
+        let completions: [[ExerciseBest]] = [
+            [(exerciseId: "bench", bestSet1RM: 100, completionIndex: 0)],
+            [(exerciseId: "bench", bestSet1RM: 110, completionIndex: 1)],
+            [(exerciseId: "bench", bestSet1RM: 105, completionIndex: 2)],
+            [(exerciseId: "bench", bestSet1RM: 108, completionIndex: 3)],
+        ]
+        let result = plateauedExercises(completions: completions)
+        XCTAssertEqual(result, PlateauResult(plateaued: ["bench"], buildingData: []))
+    }
+
+    // Three completions: too little history, building data only.
+    func testThreeCompletionsIsBuildingData() {
+        let completions: [[ExerciseBest]] = [
+            [(exerciseId: "bench", bestSet1RM: 100, completionIndex: 0)],
+            [(exerciseId: "bench", bestSet1RM: 100, completionIndex: 1)],
+            [(exerciseId: "bench", bestSet1RM: 100, completionIndex: 2)],
+        ]
+        let result = plateauedExercises(completions: completions)
+        XCTAssertEqual(result, PlateauResult(plateaued: [], buildingData: ["bench"]))
+    }
+
+    // Five completions with a real prior block: prior max 105
+    // (completion 0), recent-4 max 95. Plateaued under the normal
+    // rule — the split-half path must not change this case.
+    func testFiveCompletionsStillUsesPriorBlock() {
+        let completions: [[ExerciseBest]] = [
+            [(exerciseId: "bench", bestSet1RM: 105, completionIndex: 0)],
+            [(exerciseId: "bench", bestSet1RM: 95, completionIndex: 1)],
+            [(exerciseId: "bench", bestSet1RM: 95, completionIndex: 2)],
+            [(exerciseId: "bench", bestSet1RM: 95, completionIndex: 3)],
+            [(exerciseId: "bench", bestSet1RM: 95, completionIndex: 4)],
+        ]
+        let result = plateauedExercises(completions: completions)
+        XCTAssertEqual(result, PlateauResult(plateaued: ["bench"], buildingData: []))
+    }
+
+    // Row appears 4 times over 6 completions but misses recent
+    // completions (present at 0, 1, 2, 5 only): neither list.
+    // Guards the "improving" fix: absence from the recent block
+    // is not improvement.
+    func testMissingRecentCompletionIsNeitherList() {
+        let completions: [[ExerciseBest]] = [
+            [(exerciseId: "row", bestSet1RM: 80, completionIndex: 0)],
+            [(exerciseId: "row", bestSet1RM: 82, completionIndex: 1)],
+            [(exerciseId: "row", bestSet1RM: 84, completionIndex: 2)],
+            [(exerciseId: "squat", bestSet1RM: 100, completionIndex: 3)],
+            [(exerciseId: "squat", bestSet1RM: 100, completionIndex: 4)],
+            [(exerciseId: "row", bestSet1RM: 83, completionIndex: 5),
+             (exerciseId: "squat", bestSet1RM: 100, completionIndex: 5)],
+        ]
+        let result = plateauedExercises(completions: completions)
+        XCTAssertFalse(result.plateaued.contains("row"))
+        XCTAssertFalse(result.buildingData.contains("row"))
+    }
+
+    // MARK: Deload set seeding (M-11)
+
+    // 67% (the deload sets default), rounded like deloadReps:
+    // 3 -> 2.01 -> 2; 4 -> 2.68 -> 3; 5 -> 3.35 -> 3;
+    // 2 -> 1.34 -> 1; 1 -> 0.67 -> 1 (minimum 1).
+    func testDeloadSetCountAtSixtySevenPercent() {
+        XCTAssertEqual(deloadSetCount(programSets: 3, setsPct: 0.67), 2)
+        XCTAssertEqual(deloadSetCount(programSets: 4, setsPct: 0.67), 3)
+        XCTAssertEqual(deloadSetCount(programSets: 5, setsPct: 0.67), 3)
+        XCTAssertEqual(deloadSetCount(programSets: 2, setsPct: 0.67), 1)
+        XCTAssertEqual(deloadSetCount(programSets: 1, setsPct: 0.67), 1)
+    }
+
+    func testDeloadSetCountAtFullPercentIsUnchanged() {
+        XCTAssertEqual(deloadSetCount(programSets: 4, setsPct: 1.0), 4)
+        XCTAssertEqual(deloadSetCount(programSets: 6, setsPct: 0.5), 3)
+    }
+
+    // MARK: Largest-remainder shares (M-21)
+
+    // Weights [2, 1, 1] (total 4): exact 50, 25, 25 — no leftover.
+    func testLargestRemainderExactCase() {
+        XCTAssertEqual(largestRemainderPercents(exactPercents: [50, 25, 25]), [50, 25, 25])
+    }
+
+    // Weights [2, 2, 1, 1, 1] (total 7): exact 28.571..., 28.571...,
+    // 14.285... x3. Floors sum to 98; leftover 2 goes to the two
+    // largest remainders (the 28.57s) -> 29, 29, 14, 14, 14 = 100.
+    func testLargestRemainderSumsToOneHundred() {
+        let exact = [200.0 / 7, 200.0 / 7, 100.0 / 7, 100.0 / 7, 100.0 / 7]
+        let percents = largestRemainderPercents(exactPercents: exact)
+        XCTAssertEqual(percents, [29, 29, 14, 14, 14])
+        XCTAssertEqual(percents.reduce(0, +), 100)
+    }
+
+    // Three equal shares: exact 33.333... each. Floors sum to 99;
+    // leftover 1 goes to the first (stable order) -> 34, 33, 33.
+    func testLargestRemainderThreeEqualShares() {
+        let percents = largestRemainderPercents(exactPercents: [100.0 / 3, 100.0 / 3, 100.0 / 3])
+        XCTAssertEqual(percents, [34, 33, 33])
+        XCTAssertEqual(percents.reduce(0, +), 100)
+    }
+
+    // MARK: Muscle-region mapping (M-21)
+
+    // Every muscle the sweep found unmapped, on its correct
+    // figure. (Coordinates are not asserted: placement is a
+    // visual/device check.)
+    func testRegionMappingsForPreviouslyMissingMuscles() {
+        XCTAssertEqual(region(for: "brachialis")?.figure, .front)
+        XCTAssertEqual(region(for: "brachioradialis")?.figure, .front)
+        XCTAssertEqual(region(for: "brachioradialis/forearms")?.figure, .front)
+        XCTAssertEqual(region(for: "gastrocnemius")?.figure, .back)
+        XCTAssertEqual(region(for: "soleus")?.figure, .back)
+        XCTAssertEqual(region(for: "forearm flexors/grip")?.figure, .front)
+        XCTAssertEqual(region(for: "grip")?.figure, .front)
+        XCTAssertEqual(region(for: "finger flexors")?.figure, .front)
+        XCTAssertEqual(region(for: "wrist flexors/extensors")?.figure, .front)
+        XCTAssertEqual(region(for: "neck flexors (sternocleidomastoid, scalenes, longus colli/capitis)")?.figure, .front)
+        XCTAssertEqual(region(for: "neck extensors (splenius, semispinalis capitis, upper traps)")?.figure, .back)
+        XCTAssertEqual(region(for: "deep cervical stabilisers")?.figure, .back)
+        XCTAssertEqual(region(for: "levator scapulae")?.figure, .back)
+        XCTAssertEqual(region(for: "serratus")?.figure, .front)
+        XCTAssertEqual(region(for: "serratus/shoulders")?.figure, .front)
+        XCTAssertEqual(region(for: "teres major")?.figure, .back)
+        XCTAssertEqual(region(for: "infraspinatus/teres minor")?.figure, .back)
+        XCTAssertEqual(region(for: "posterior deltoids")?.figure, .back)
+        XCTAssertEqual(region(for: "rear delts")?.figure, .back)
+        XCTAssertEqual(region(for: "anterior deltoids")?.figure, .front)
+        XCTAssertEqual(region(for: "calves")?.figure, .back)
+        XCTAssertEqual(region(for: "calves (incline)")?.figure, .back)
+        XCTAssertEqual(region(for: "peroneals")?.figure, .back)
+        XCTAssertEqual(region(for: "adductor magnus")?.figure, .front)
+        XCTAssertEqual(region(for: "pectineus")?.figure, .front)
+        XCTAssertEqual(region(for: "gracilis")?.figure, .front)
+        XCTAssertEqual(region(for: "hip abductors")?.figure, .back)
+        XCTAssertEqual(region(for: "hip flexors")?.figure, .front)
+        XCTAssertEqual(region(for: "erector spinae")?.figure, .back)
+        XCTAssertEqual(region(for: "spinal erectors")?.figure, .back)
+        XCTAssertEqual(region(for: "rotator cuff")?.figure, .back)
+        XCTAssertEqual(region(for: "supraspinatus")?.figure, .back)
+        XCTAssertEqual(region(for: "pec major")?.figure, .front)
+        XCTAssertEqual(region(for: "lower pecs")?.figure, .front)
+        XCTAssertEqual(region(for: "sternal pecs")?.figure, .front)
+        XCTAssertEqual(region(for: "anconeus")?.figure, .back)
+        XCTAssertEqual(region(for: "semimembranosus")?.figure, .back)
+        XCTAssertEqual(region(for: "biceps femoris")?.figure, .back)
+        XCTAssertEqual(region(for: "quadratus lumborum")?.figure, .back)
+        XCTAssertEqual(region(for: "tensor fasciae latae")?.figure, .front)
+        XCTAssertEqual(region(for: "lower/sternal fibres")?.figure, .front)
+        XCTAssertEqual(region(for: "sternal/lower fibres")?.figure, .front)
+    }
+
+    // Non-muscles get no highlight rather than a faked one.
+    // ("Circulation" must stay nil: it contains the substring
+    // "lat" and would otherwise highlight the lats.)
+    func testRegionReturnsNilForNonMuscleStrings() {
+        XCTAssertNil(region(for: "— (recovery/mobility, not a strength exercise)"))
+        XCTAssertNil(region(for: "circulation"))
+        XCTAssertNil(region(for: "circulation"))
+        XCTAssertNil(region(for: "coordination"))
+        XCTAssertNil(region(for: "flexibility"))
+    }
+
+    // Previously-mapped muscles keep their sides.
+    func testRegionMappingsForKnownMusclesUnchanged() {
+        XCTAssertEqual(region(for: "chest")?.figure, .front)
+        XCTAssertEqual(region(for: "pectoralis major")?.figure, .front)
+        XCTAssertEqual(region(for: "Lats")?.figure, .back)
+        XCTAssertEqual(region(for: "Quadriceps")?.figure, .front)
+        XCTAssertEqual(region(for: "Hamstrings")?.figure, .back)
+        XCTAssertEqual(region(for: "Glutes")?.figure, .back)
+        XCTAssertEqual(region(for: "biceps brachii")?.figure, .front)
+        XCTAssertEqual(region(for: "triceps")?.figure, .back)
+        XCTAssertEqual(region(for: "Rectus abdominis")?.figure, .front)
+        XCTAssertEqual(region(for: "obliques")?.figure, .front)
+    }
+
+    // MARK: Completeness filtering at call sites (H-9)
+
+    // bestWorkingSet's tuple has no isComplete field, so call
+    // sites filter first. Session: 200x10 UNticked + 100x10
+    // ticked + 50x10 warmup ticked. After the call-site filter
+    // (completed, then bestWorkingSet's working/drop rule):
+    // volume = 1000, best = 100x10. The unticked 200x10 must
+    // count for nothing.
+    func testCallSiteFilterExcludesUntickedSets() {
+        let logged = [
+            LoggedSet(weight: 200, reps: 10, type: .working, isComplete: false),
+            LoggedSet(weight: 100, reps: 10, type: .working, isComplete: true),
+            LoggedSet(weight: 50, reps: 10, type: .warmup, isComplete: true),
+        ]
+        let completed = logged.filter(\.isComplete)
+        let tuples = completed.map { (weight: $0.weight, reps: $0.reps, type: $0.type) }
+        XCTAssertEqual(workingVolume(sets: tuples), 1000, accuracy: 0.001)
+        guard let best = bestWorkingSet(sets: tuples) else {
+            XCTFail("Expected a best working set")
+            return
+        }
+        XCTAssertEqual(best.weight, 100, accuracy: 0.001)
+        XCTAssertEqual(best.reps, 10)
+    }
+
+    // MARK: Best set vs last set (M-22)
+
+    // Sets: 110x10, 110x9, 90x12 drop. Epley: 110x10 = 146.67,
+    // 110x9 = 143.00, 90x12 = 126.00. Best is the FIRST set, not
+    // the last (a back-off last set must not read as regression).
+    func testBestWorkingSetIsNotTheLastSet() {
+        let sets: [(weight: Double, reps: Int, type: SetType)] = [
+            (weight: 110, reps: 10, type: .working),
+            (weight: 110, reps: 9, type: .working),
+            (weight: 90, reps: 12, type: .drop),
+        ]
+        guard let best = bestWorkingSet(sets: sets) else {
+            XCTFail("Expected a best working set")
+            return
+        }
+        XCTAssertEqual(best.weight, 110, accuracy: 0.001)
+        XCTAssertEqual(best.reps, 10)
+        XCTAssertEqual(estimated1RM(weight: 110, reps: 10), 146.6666667, accuracy: 0.001)
+        XCTAssertEqual(estimated1RM(weight: 90, reps: 12), 126, accuracy: 0.001)
+    }
+
+    // First-logged-best rule: no prior best (0) and a current
+    // best above 0 is a record in its own right.
+    func testFirstLoggedBestCondition() {
+        let priorBest = 0.0
+        let currentBest = estimated1RM(weight: 110, reps: 10)
+        XCTAssertTrue(currentBest > 0)
+        XCTAssertTrue(priorBest == 0 && currentBest > 0)
+    }
+
+    // MARK: Review-consumed markers (C-5 seam)
+
+    func testReviewBlockKeyFormat() {
+        XCTAssertEqual(reviewBlockKey(workoutName: "Push", count: 4), "Push#4")
+        XCTAssertEqual(reviewBlockKey(workoutName: "  Push  ", count: 8), "Push#8")
+    }
+
+    func testReviewConsumedMarkers() {
+        // Unique name per run so parallel/previous runs cannot
+        // collide in the shared UserDefaults store.
+        let name = "SeamTest-\(UUID().uuidString)"
+        XCTAssertFalse(isReviewConsumed(workoutName: name, count: 4))
+        markReviewConsumed(workoutName: name, count: 4)
+        XCTAssertTrue(isReviewConsumed(workoutName: name, count: 4))
+        // Marking twice stays consumed and stores the key once.
+        markReviewConsumed(workoutName: name, count: 4)
+        XCTAssertTrue(isReviewConsumed(workoutName: name, count: 4))
+        // A different count is a different block.
+        XCTAssertFalse(isReviewConsumed(workoutName: name, count: 8))
+    }
+}

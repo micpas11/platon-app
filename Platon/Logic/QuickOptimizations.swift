@@ -19,6 +19,16 @@ import Foundation
 //    of distinct completionIndex values at which the exercise
 //    appears. When the same exercise appears twice in one completion,
 //    only its best (highest) 1RM for that completion is used.
+// 3. Exactly 4 completions: there is no prior block, so under the
+//    strict definition a plateau row could never exist at the
+//    4th completion — the very moment the review sheet fires.
+//    For this case ONLY, the first half (completions 1-2) is the
+//    prior benchmark and the second half (3-4) is the recent
+//    block, under the same rule (recent best not beating the
+//    prior benchmark). This is an early signal from half the
+//    data, not the full 4+4 comparison, and is labelled as such
+//    in code comments here and at the call sites. With 5+
+//    completions the normal prior-block rule applies unchanged.
 // Both lists are returned sorted alphabetically for determinism.
 
 /// One exercise's best set in one workout completion: the exercise
@@ -44,7 +54,11 @@ public struct PlateauResult: Equatable {
 /// 4 completions, has at least one value in the prior block
 /// (completions before the most recent 4), and its maximum 1RM across
 /// the recent 4 is less than or equal to its maximum 1RM across the
-/// prior block. An exercise appearing in fewer than 4 completions in
+/// prior block. With exactly 4 completions in total there is no
+/// prior block, so the first half (completions 1-2) serves as the
+/// prior benchmark and the second half (3-4) as the recent block,
+/// under the same comparison — an early signal, labelled as such
+/// by callers. An exercise appearing in fewer than 4 completions in
 /// total is reported in `buildingData` instead. Exercises meeting
 /// neither condition appear in neither list.
 public func plateauedExercises(completions: [[ExerciseBest]]) -> PlateauResult {
@@ -79,8 +93,22 @@ public func plateauedExercises(completions: [[ExerciseBest]]) -> PlateauResult {
         let priorValues = byIndex
             .filter { !recentIndices.contains($0.key) }
             .map { $0.value }
-        guard let priorMax = priorValues.max() else { continue }
-        if recentMax <= priorMax {
+        if let priorMax = priorValues.max() {
+            if recentMax <= priorMax {
+                plateaued.append(exerciseId)
+            }
+            continue
+        }
+        // Exactly 4 completions, no prior block: split-half
+        // comparison (first half = prior benchmark, second half =
+        // recent block). See the file header, rule 3. This is the
+        // only case that reaches here with a full recent block:
+        // with 5+ completions a prior value always exists.
+        let ordered = byIndex.keys.sorted()
+        guard ordered.count == 4, recentIndices.count == 4, Set(ordered) == recentIndices else { continue }
+        let priorHalfMax = ordered.prefix(2).compactMap { byIndex[$0] }.max()
+        let recentHalfMax = ordered.suffix(2).compactMap { byIndex[$0] }.max()
+        if let priorHalfMax, let recentHalfMax, recentHalfMax <= priorHalfMax {
             plateaued.append(exerciseId)
         }
     }

@@ -45,3 +45,16 @@ public func checkInVerdict(
     }
     return .decreaseCalories
 }
+
+/// Whether two week-start dates are consecutive weeks: the later
+/// start is exactly 7 calendar days after the earlier one (day math
+/// on start-of-day dates, so DST cannot fake or hide a gap). Used
+/// with `datedWeeklyAverages`: listed weeks with no weigh-ins in
+/// between are NOT adjacent, and their averages must not be
+/// compared as a one-week rate.
+public func areAdjacentWeeks(_ earlierWeekStart: Date, _ laterWeekStart: Date) -> Bool {
+    let calendar = Calendar(identifier: .gregorian)
+    let earlier = calendar.startOfDay(for: earlierWeekStart)
+    let later = calendar.startOfDay(for: laterWeekStart)
+    return calendar.dateComponents([.day], from: earlier, to: later).day == 7
+}

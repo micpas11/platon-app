@@ -9,7 +9,10 @@ struct PlatonApp: App {
 
     @State private var showingLaunch = true
 
-    var sharedModelContainer: ModelContainer = {
+    /// The store, plus whether it fell back to memory. The flag is
+    /// produced by the same construction that creates the container,
+    /// so the banner below can never disagree with the store in use.
+    private let modelStore: (container: ModelContainer, isInMemoryOnly: Bool) = {
         let schema = Schema([
             Profile.self,
             WeighIn.self,
@@ -25,42 +28,68 @@ struct PlatonApp: App {
             CycleState.self,
             ProgressPhotoSet.self,
             CheckInRecord.self,
+            TrainingProgram.self,
         ])
         let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
         do {
-            return try ModelContainer(for: schema, configurations: [modelConfiguration])
+            return (try ModelContainer(for: schema, configurations: [modelConfiguration]), false)
         } catch {
             // Never hard-crash on a store failure (e.g. a schema
             // mismatch after an update): fall back to an in-memory
             // store so the app still opens. The on-disk store is
-            // left untouched for later recovery.
+            // left untouched for later recovery. The fallback is
+            // kept, but it is no longer silent: `isInMemoryOnly`
+            // drives the persistent warning banner below.
             let memoryConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
             do {
-                return try ModelContainer(for: schema, configurations: [memoryConfiguration])
+                return (try ModelContainer(for: schema, configurations: [memoryConfiguration]), true)
             } catch {
                 fatalError("Could not create ModelContainer: \(error)")
             }
         }
     }()
 
+    var sharedModelContainer: ModelContainer { modelStore.container }
+
+    /// True only when the on-disk store failed and the app is
+    /// running on the in-memory fallback for this launch.
+    private var isInMemoryOnly: Bool { modelStore.isInMemoryOnly }
+
     var body: some Scene {
         WindowGroup {
-            ZStack {
-                MainTabView()
-                    .preferredColorScheme(
-                        PlatonAppearance(rawValue: appearanceRaw)?.colorScheme
-                    )
+            VStack(spacing: 0) {
+                if isInMemoryOnly {
+                    HStack(alignment: .top, spacing: PlatonLayout.gap) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.amber)
+                        Text("Storage warning: Platón could not open its saved data, so anything you enter in this session is kept in memory only and will be lost when the app closes. Your previously saved data was left untouched. If you see this message, please report it.")
+                            .font(.system(size: PlatonType.sub))
+                            .multilineTextAlignment(.leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(PlatonLayout.gap)
+                    .background(PlatonColor.amber.opacity(0.18))
+                    .foregroundStyle(.primary)
+                }
 
-                if showingLaunch {
-                    LaunchScreenView()
-                        .transition(.opacity)
-                        .zIndex(1)
-                        .onTapGesture {
-                            // Tap to skip the launch screen.
-                            withAnimation(.easeOut(duration: 0.2)) {
-                                showingLaunch = false
+                ZStack {
+                    MainTabView()
+                        .preferredColorScheme(
+                            PlatonAppearance(rawValue: appearanceRaw)?.colorScheme
+                        )
+
+                    if showingLaunch {
+                        LaunchScreenView()
+                            .transition(.opacity)
+                            .zIndex(1)
+                            .onTapGesture {
+                                // Tap to skip the launch screen.
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    showingLaunch = false
+                                }
                             }
-                        }
+                    }
                 }
             }
             .modelContainer(sharedModelContainer)

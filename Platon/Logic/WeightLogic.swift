@@ -88,10 +88,36 @@ private func weightWeekStart(for date: Date, weekStart: WeekStart) -> Date {
 /// week. `weekLabel` is "MMM d" (for example "Nov 2") of the week
 /// start, formatted with an en_US_POSIX locale for stable English
 /// month abbreviations.
+///
+/// WARNING: because weeks with no weigh-ins are omitted, the
+/// `changeVsPrior` of a listed week can span a gap week. Callers
+/// comparing two weeks as consecutive must check adjacency with
+/// the dated variant (`datedWeeklyAverages`) and
+/// `areAdjacentWeeks` first — see the check-in sheet.
 public func weeklyAverages(
     weighIns: [(date: Date, weightLbs: Double)],
     weekStart: WeekStart
 ) -> [(weekLabel: String, averageLbs: Double, changeVsPrior: Double?)] {
+    weeklyAveragesDated(weighIns: weighIns, weekStart: weekStart)
+        .map { (weekLabel: $0.weekLabel, averageLbs: $0.averageLbs, changeVsPrior: $0.changeVsPrior) }
+}
+
+/// The same weekly averages as `weeklyAverages`, carrying each
+/// week's start date so callers can tell whether two listed weeks
+/// are actually adjacent (7 days apart) or separated by a week
+/// with no weigh-ins. Oldest week first; only weeks with weigh-ins
+/// appear; `changeVsPrior` is nil for the earliest week.
+public func datedWeeklyAverages(
+    weighIns: [(date: Date, weightLbs: Double)],
+    weekStart: WeekStart
+) -> [(weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)] {
+    weeklyAveragesDated(weighIns: weighIns, weekStart: weekStart)
+}
+
+private func weeklyAveragesDated(
+    weighIns: [(date: Date, weightLbs: Double)],
+    weekStart: WeekStart
+) -> [(weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)] {
     // One value per day: average multiple readings on the same day.
     var readingsByDay: [Date: [Double]] = [:]
     for weighIn in weighIns {
@@ -115,7 +141,7 @@ public func weeklyAverages(
     formatter.timeZone = weightCalendar.timeZone
     formatter.dateFormat = "MMM d"
 
-    var result: [(weekLabel: String, averageLbs: Double, changeVsPrior: Double?)] = []
+    var result: [(weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)] = []
     var priorAverage: Double?
     for start in valuesByWeek.keys.sorted() {
         let values = valuesByWeek[start] ?? []
@@ -127,7 +153,7 @@ public func weeklyAverages(
         } else {
             change = nil
         }
-        result.append((weekLabel: formatter.string(from: start), averageLbs: average, changeVsPrior: change))
+        result.append((weekStart: start, weekLabel: formatter.string(from: start), averageLbs: average, changeVsPrior: change))
         priorAverage = average
     }
     return result
