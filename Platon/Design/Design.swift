@@ -560,14 +560,36 @@ struct PlatonOptionRow: View {
                         .foregroundStyle(PlatonColor.accent)
                 }
             }
+        }
+        .buttonStyle(PlatonOptionRowStyle(isSelected: isSelected))
+        .foregroundStyle(.primary)
+    }
+}
+
+/// ButtonStyle twin of `PlatonButtonStyle` for option rows
+/// (Patch 37): the row visuals render inside the style — the
+/// same construction as every button verified working on
+/// device (sex buttons, Continue) — instead of a `.plain`
+/// button whose label carries its own background/clip. The
+/// look is unchanged: full-width rounded rect, tinted when
+/// selected, plain surface when not. (Patch 37 context: the
+/// `.plain` construction never once registered a tap on
+/// device — goal/activity rows are this component's only
+/// uses — while the `PlatonButtonStyle` construction worked
+/// everywhere; the wiring around the rows — state, action,
+/// validation — verified correct, so the construction itself
+/// was the remaining suspect.)
+struct PlatonOptionRowStyle: ButtonStyle {
+    var isSelected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
             .padding(.horizontal, 10)
             .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(isSelected ? PlatonColor.accent.opacity(0.12) : PlatonColor.surfaceSecondary)
             .clipShape(RoundedRectangle(cornerRadius: 12))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.primary)
+            .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
 

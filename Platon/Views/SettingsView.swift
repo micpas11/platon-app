@@ -18,7 +18,8 @@ import UIKit
 /// screenshot showed. Every other tab root already reserved the
 /// same clearance; Settings was the one that did not.
 ///
-/// Detail pages are registered with `.navigationDestination` here.
+/// Detail pages open via destination `NavigationLink`s (Patch 38;
+/// value links lagged one tap behind on device).
 /// Export and Legal are pushed pages (Worker E converted them in
 /// Patch 24, so they carry no own NavigationStack). Profile is
 /// pushed with `isPushed: true`, so ProfileSetupView renders its
@@ -194,24 +195,21 @@ struct SettingsView: View {
         // glass field, like every other tab root / pushed page.
         .background(PlatonField())
         .platonPageTitle("Settings")
-        .navigationDestination(for: SettingsDetail.self) { detail in
-            if let profile {
-                detailDestination(detail, profile: profile)
-            }
-        }
     }
 
     // MARK: - Rows
 
     /// One shared card row (see `PlatonCardRow` in Design.swift):
     /// icon tile, title + subtitle, and either a Toggle or a
-    /// chevron. The row is a `NavigationLink(value:)` into the
-    /// Dashboard stack's `.navigationDestination(for:)`, so
-    /// tapping anywhere except the toggle pushes the detail page.
-    /// (Patch 35: rows previously appended to a local `path`
-    /// array bound to no NavigationStack, so every row was dead.
-    /// The link owns the tap now; `PlatonCardRow` gets no
-    /// `onTap`, because its gesture would swallow the link.)
+    /// chevron. The row is a destination `NavigationLink` into
+    /// the Dashboard stack, so tapping anywhere except the
+    /// toggle pushes the detail page. (Patch 35 made rows
+    /// value links; Patch 38 switched them to destination
+    /// links — the value form registered its push but the
+    /// detail only rendered on the NEXT tap, so rows looked
+    /// dead until Back was tapped. Destination links are the
+    /// mechanism DashboardView already uses to open Settings
+    /// itself, verified working on device.)
     /// Toggle taps toggle (control precedence inside the card
     /// row); that separation is device-only to confirm, as it
     /// was for the old whole-row Button.
@@ -222,7 +220,13 @@ struct SettingsView: View {
         toggle: Binding<Bool>? = nil,
         detail: SettingsDetail
     ) -> some View {
-        NavigationLink(value: detail) {
+        NavigationLink {
+            if let profile {
+                detailDestination(detail, profile: profile)
+            } else {
+                PlatonEmptyState(message: "No profile yet.", systemImage: "person")
+            }
+        } label: {
             PlatonCardRow(
                 title: title,
                 subtitle: subtitle,
@@ -493,7 +497,10 @@ struct SettingsView: View {
                             if profile.cycleDiscreetMode,
                                let starts = cycleStates.first?.periodStarts, !starts.isEmpty {
                                 Divider()
-                                NavigationLink(value: SettingsDetail.cycleLog) {
+                                NavigationLink {
+                                    CycleTrackingView()
+                                        .platonPageTitle("Cycle")
+                                } label: {
                                     Text("Open cycle tracking")
                                         .font(.system(size: PlatonType.body, weight: .semibold))
                                         .foregroundStyle(PlatonColor.accent)
