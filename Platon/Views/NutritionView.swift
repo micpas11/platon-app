@@ -560,16 +560,19 @@ private struct DisplaySettingsSheet: View {
     var body: some View {
         PlatonSheet {
             NavigationStack {
-                Form {
-                    Section("Meal header chips") {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                        Text("Meal header chips")
+                            .font(.system(size: PlatonType.title3, weight: .semibold))
                         Toggle("Calories", isOn: $showCalories)
                         Toggle("Protein", isOn: $showProtein)
                         Toggle("Carbs", isOn: $showCarbs)
                         Toggle("Fat", isOn: $showFat)
+                        Text("These control the chips on each meal header only. The calorie hero and macro columns always show.")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
                     }
-                    Text("These control the chips on each meal header only. The calorie hero and macro columns always show.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                    .padding(PlatonLayout.margin)
                 }
                 .navigationTitle("Display Settings")
                 .navigationBarTitleDisplayMode(.inline)

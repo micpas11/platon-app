@@ -125,14 +125,19 @@ jobs:
           # UILaunchStoryboardName nor UIRequiresFullScreen even though
           # the source file and the INFOPLIST_KEY_ setting both carry
           # them, and the compiled storyboard was present but unpointed-at.
-          # Inject both keys directly into the SHIPPED plist with
-          # PlistBuddy (same technique as the icon merge below), then
-          # dump the whole plist and FAIL the build if either key is
-          # absent — a letterboxed IPA must never ship silently again.
+          # PATCH 16: NSCameraUsageDescription is dropped the same way
+          # (proven by the Patch 15 run: build + tests green, package
+          # failed on the camera proof alone). Inject all three keys
+          # directly into the SHIPPED plist with PlistBuddy (same
+          # technique as the icon merge below), then dump the whole
+          # plist and FAIL the build if any key is absent — a
+          # letterboxed or camera-crashing IPA must never ship silently.
           /usr/libexec/PlistBuddy -c "Delete :UILaunchStoryboardName" "$APP_DEST/Info.plist" || true
           /usr/libexec/PlistBuddy -c "Add :UILaunchStoryboardName string LaunchScreen" "$APP_DEST/Info.plist"
           /usr/libexec/PlistBuddy -c "Delete :UIRequiresFullScreen" "$APP_DEST/Info.plist" || true
           /usr/libexec/PlistBuddy -c "Add :UIRequiresFullScreen bool true" "$APP_DEST/Info.plist"
+          /usr/libexec/PlistBuddy -c "Delete :NSCameraUsageDescription" "$APP_DEST/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string Platon uses the camera to scan food barcodes. Photos and video never leave your device." "$APP_DEST/Info.plist"
           echo "--- full built Info.plist after launch-key injection ---"
           plutil -p "$APP_DEST/Info.plist"
           plutil -p "$APP_DEST/Info.plist" | grep -q 'UILaunchStoryboardName' || { echo "ERROR: UILaunchStoryboardName missing from shipped Info.plist" >&2; exit 1; }

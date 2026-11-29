@@ -441,6 +441,7 @@ private struct BarcodeScannerView: UIViewRepresentable {
         private let onDenied: () -> Void
         private var session: AVCaptureSession?
         private var didReport = false
+        private var cancelled = false
 
         init(onCode: @escaping (String) -> Void, onDenied: @escaping () -> Void) {
             self.onCode = onCode
@@ -466,12 +467,14 @@ private struct BarcodeScannerView: UIViewRepresentable {
         }
 
         func stop() {
+            cancelled = true
             session?.stopRunning()
             session = nil
         }
 
         private func configure(in view: ScannerPreviewView) {
-            guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+            guard !cancelled,
+                  let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
                   let input = try? AVCaptureDeviceInput(device: device) else {
                 onDenied()
                 return
@@ -492,7 +495,11 @@ private struct BarcodeScannerView: UIViewRepresentable {
             view.previewLayer.session = session
             view.previewLayer.videoGravity = .resizeAspectFill
             self.session = session
-            DispatchQueue.global(qos: .userInitiated).async {
+            // Never start a session whose view is already gone:
+            // without this the camera would keep running after the
+            // sheet closed.
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                guard let self, session === self.session else { return }
                 session.startRunning()
             }
         }

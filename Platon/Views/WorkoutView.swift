@@ -290,11 +290,13 @@ private struct ReorderSheet: View {
                 List {
                     ForEach(assignments.indices, id: \.self) { index in
                         Text("\(plans[index].date, format: .dateTime.weekday(.wide).month().day()) — \(assignments[index].name.isEmpty ? (assignments[index].isRest ? "Rest" : "No workout") : assignments[index].name)")
+                            .listRowBackground(Color.clear)
                     }
                     .onMove { source, destination in
                         assignments.move(fromOffsets: source, toOffset: destination)
                     }
                 }
+                .scrollContentBackground(.hidden)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") {
@@ -385,33 +387,36 @@ private struct MesocycleSettingsSheet: View {
     var body: some View {
         PlatonSheet {
             NavigationStack {
-                Form {
-                    Toggle("Mesocycle enabled", isOn: Binding(
-                        get: { profile.mesocycleEnabled },
-                        set: { profile.mesocycleEnabled = $0 }
-                    ))
-                    Stepper("Hard weeks: \(profile.mesocycleHardWeeks)", value: Binding(
-                        get: { profile.mesocycleHardWeeks },
-                        set: { profile.mesocycleHardWeeks = $0 }
-                    ), in: 1...12)
-                    DatePicker("Start date", selection: Binding(
-                        get: { profile.mesocycleStartDate ?? Date() },
-                        set: { profile.mesocycleStartDate = $0 }
-                    ), displayedComponents: .date)
-                    // Deload controls (defaults 100% weight, 60%
-                    // reps, 67% sets): 5% steps.
-                    Stepper("Deload weight: \(Int(profile.mesocycleDeloadWeightPct * 100))%", value: Binding(
-                        get: { profile.mesocycleDeloadWeightPct },
-                        set: { profile.mesocycleDeloadWeightPct = $0 }
-                    ), in: 0.50...1.00, step: 0.05)
-                    Stepper("Deload reps: \(Int(profile.mesocycleDeloadRepsPct * 100))%", value: Binding(
-                        get: { profile.mesocycleDeloadRepsPct },
-                        set: { profile.mesocycleDeloadRepsPct = $0 }
-                    ), in: 0.40...1.00, step: 0.05)
-                    Stepper("Deload sets: \(Int(profile.mesocycleDeloadSetsPct * 100))%", value: Binding(
-                        get: { profile.mesocycleDeloadSetsPct },
-                        set: { profile.mesocycleDeloadSetsPct = $0 }
-                    ), in: 0.30...1.00, step: 0.05)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                        Toggle("Mesocycle enabled", isOn: Binding(
+                            get: { profile.mesocycleEnabled },
+                            set: { profile.mesocycleEnabled = $0 }
+                        ))
+                        Stepper("Hard weeks: \(profile.mesocycleHardWeeks)", value: Binding(
+                            get: { profile.mesocycleHardWeeks },
+                            set: { profile.mesocycleHardWeeks = $0 }
+                        ), in: 1...12)
+                        DatePicker("Start date", selection: Binding(
+                            get: { profile.mesocycleStartDate ?? Date() },
+                            set: { profile.mesocycleStartDate = $0 }
+                        ), displayedComponents: .date)
+                        // Deload controls (defaults 100% weight, 60%
+                        // reps, 67% sets): 5% steps.
+                        Stepper("Deload weight: \(Int(profile.mesocycleDeloadWeightPct * 100))%", value: Binding(
+                            get: { profile.mesocycleDeloadWeightPct },
+                            set: { profile.mesocycleDeloadWeightPct = $0 }
+                        ), in: 0.50...1.00, step: 0.05)
+                        Stepper("Deload reps: \(Int(profile.mesocycleDeloadRepsPct * 100))%", value: Binding(
+                            get: { profile.mesocycleDeloadRepsPct },
+                            set: { profile.mesocycleDeloadRepsPct = $0 }
+                        ), in: 0.40...1.00, step: 0.05)
+                        Stepper("Deload sets: \(Int(profile.mesocycleDeloadSetsPct * 100))%", value: Binding(
+                            get: { profile.mesocycleDeloadSetsPct },
+                            set: { profile.mesocycleDeloadSetsPct = $0 }
+                        ), in: 0.30...1.00, step: 0.05)
+                    }
+                    .padding(PlatonLayout.margin)
                 }
                 .navigationTitle("Mesocycle")
                 .navigationBarTitleDisplayMode(.inline)
@@ -1085,8 +1090,10 @@ private struct AddExerciseSheet: View {
                             onAdd(entry)
                             dismiss()
                         }
+                        .listRowBackground(Color.clear)
                     }
                     .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
                 }
                 .padding(PlatonLayout.margin)
                 .navigationTitle("Add exercise")
@@ -1122,8 +1129,10 @@ private struct SwapExerciseSheet: View {
                         onSwap(entry)
                         dismiss()
                     }
+                    .listRowBackground(Color.clear)
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
                 .navigationTitle("Swap exercise")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -1374,7 +1383,9 @@ struct ExerciseLibraryView: View {
                                     }
                                 }
                             }
+                            .listRowBackground(Color.clear)
                         }
+                        .scrollContentBackground(.hidden)
                         .listStyle(.plain)
                     }
                     Spacer()
