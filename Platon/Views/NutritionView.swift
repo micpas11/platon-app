@@ -909,7 +909,6 @@ private struct FullBreakdownPage: View {
                 }
             }
         }
-    }
 
     private func breakdownRow(_ label: String, _ value: Double, _ unit: String) -> some View {
         HStack {
@@ -937,7 +936,6 @@ private struct FullBreakdownPage: View {
             }
         }
     }
-}
 
 // Meal is a local data-layer enum; Identifiable lets sheets present by meal.
 extension Meal: Identifiable {
