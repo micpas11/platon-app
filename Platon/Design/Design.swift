@@ -281,7 +281,7 @@ enum PlatonTargets {
     ) -> (protein: Double, carbs: Double, fat: Double)? {
         guard let center = calorieCenter(profile: profile, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay),
               let weight = profile.weightLbs else { return nil }
-        let ranges = Platón.macroTargets(calorieCenter: Int(center.rounded()), weightLbs: weight)
+        let ranges = Platon.macroTargets(calorieCenter: Int(center.rounded()), weightLbs: weight)
         return (
             protein: Double(ranges.protein.upperBound),
             carbs: Double(ranges.carbs.upperBound),

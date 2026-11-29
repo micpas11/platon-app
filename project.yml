@@ -50,7 +50,14 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.platon.app
-        PRODUCT_NAME: Platón
+        # ASCII product name on purpose: the accented "Platón" as
+        # PRODUCT_NAME made the .app folder, the executable, and the Swift
+        # module name non-ASCII, which AltStore choked on while installing
+        # (run #9 IPA) and which also broke `@testable import Platon` in
+        # the tests (module was "Platón", tests import "Platon"). The
+        # user-facing name stays "Platón" via CFBundleDisplayName in
+        # Platon/Info.plist, which is a literal string and is unaffected.
+        PRODUCT_NAME: Platon
         MARKETING_VERSION: 1.0.0
         CURRENT_PROJECT_VERSION: 1
         SWIFT_VERSION: "5.0"

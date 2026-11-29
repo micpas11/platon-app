@@ -55,6 +55,21 @@ jobs:
         # lost its executable bit through a zip/web upload.
         run: bash ./generate.sh
 
+      - name: Inspect generated project resources
+        # Diagnostic, keep permanently: proves whether XcodeGen wired the
+        # Resources/ files into the Copy Bundle Resources phase. Run #9
+        # shipped an .app with no foods.json and no Assets.car, so this
+        # must stay visible until the generated project is proven to
+        # include them (the Package step below also copies them explicitly).
+        run: |
+          PBX=Platon.xcodeproj/project.pbxproj
+          echo "foods.json refs: $(grep -c 'foods.json' "$PBX" || true)"
+          echo "exercises.json refs: $(grep -c 'exercises.json' "$PBX" || true)"
+          echo "thumbnailMap.json refs: $(grep -c 'thumbnailMap.json' "$PBX" || true)"
+          echo "Assets.xcassets refs: $(grep -c 'Assets.xcassets' "$PBX" || true)"
+          echo "--- Resources build phase ---"
+          grep -A 12 'isa = PBXResourcesBuildPhase' "$PBX" | head -25 || true
+
       - name: Build (no code signing)
         run: |
           xcodebuild \
@@ -95,6 +110,36 @@ jobs:
           rm -rf Payload platon-app-unsigned.ipa
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
+          APP_DEST="Payload/$(basename "$APP_PATH")"
+          echo "--- app contents as built by Xcode ---"
+          ls "$APP_DEST"
+          # Explicit resource copy: run #9's .app shipped with NO bundle
+          # resources (no foods.json, no exercises.json, no thumbnails, no
+          # Assets.car) even though project.yml lists them under
+          # `resources:`. Copy them explicitly so an IPA can never ship
+          # resourceless again; if Xcode already copied them this is a
+          # harmless overwrite. Layout matches the Bundle.main lookups:
+          # JSONs at the bundle root, Legal/ and Thumbnails/ folders.
+          cp Platon/Resources/*.json "$APP_DEST/"
+          cp -R Platon/Resources/Legal "$APP_DEST/Legal"
+          cp -R Platon/Resources/Thumbnails "$APP_DEST/Thumbnails"
+          # Best-effort asset catalog compile (app icon + accent color).
+          # Never fatal: if Xcode already built Assets.car this overwrites
+          # it with an identical one; if actool flags differ on this Xcode
+          # version the step below still verifies the fallback outcome.
+          xcrun actool --output-format human-readable-text --notices --warnings \
+            --app-icon AppIcon --accent-color AccentColor \
+            --compress-pngs --enable-on-demand-resources NO \
+            --target-device iphone --target-device ipad \
+            --minimum-deployment-target 17.0 --platform iphoneos \
+            --product-type com.apple.product-type.application \
+            --compile "$APP_DEST" Platon/Resources/Assets.xcassets \
+            || echo "actool fallback skipped (see log above)"
+          echo "--- app contents after resource copy ---"
+          ls "$APP_DEST"
+          test -f "$APP_DEST/foods.json" || { echo "ERROR: foods.json missing from .app" >&2; exit 1; }
+          test -f "$APP_DEST/exercises.json" || { echo "ERROR: exercises.json missing from .app" >&2; exit 1; }
+          test -f "$APP_DEST/Assets.car" || { echo "ERROR: Assets.car missing from .app" >&2; exit 1; }
           ditto -c -k --sequesterRsrc --keepParent Payload platon-app-unsigned.ipa
           ls -la platon-app-unsigned.ipa
 
