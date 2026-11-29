@@ -120,6 +120,11 @@ jobs:
           APP_DEST="Payload/$(basename "$APP_PATH")"
           echo "--- app contents as built by Xcode ---"
           ls "$APP_DEST"
+          # Proof the launch-screen fix is IN the binary: the built
+          # Info.plist must name the storyboard and require fullscreen.
+          # If these lines are missing from the log, the app will still
+          # launch letterboxed — do not ship that build.
+          plutil -p "$APP_DEST/Info.plist" | grep -Ei 'UILaunchStoryboardName|UIRequiresFullScreen|CFBundleIcons' || echo "LAUNCH KEYS MISSING FROM BUILT Info.plist"
           # Explicit resource copy: run #9's .app shipped with NO bundle
           # resources (no foods.json, no exercises.json, no thumbnails, no
           # Assets.car) even though project.yml lists them under

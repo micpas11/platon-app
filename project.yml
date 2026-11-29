@@ -40,6 +40,8 @@ targets:
       # Package-step explicit copy remains as backup.
       - path: Platon/Resources/Assets.xcassets
         buildPhase: resources
+      - path: Platon/Resources/LaunchScreen.storyboard
+        buildPhase: resources
       - path: Platon/Resources/beverages.json
         buildPhase: resources
       - path: Platon/Resources/exercises.json
@@ -80,11 +82,15 @@ targets:
         CODE_SIGN_STYLE: Manual
         DEVELOPMENT_TEAM: ""
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-        # NEVER set INFOPLIST_KEY_UILaunchStoryboardName (not even to ""):
-        # an empty storyboard name breaks the launch screen, and iOS then
-        # runs the app in compatibility mode at a tiny 320x480 logical size
-        # scaled up ("iPhone 4" look, black bars, floating tab bar). The
-        # UILaunchScreen dict in Platon/Info.plist is the launch screen.
+        # Launch screen: a REAL LaunchScreen.storyboard, named here.
+        # History: Patch 8 only REMOVED an empty UILaunchStoryboardName
+        # and relied on the empty UILaunchScreen dict in Info.plist — iOS
+        # still ran the app letterboxed at a tiny logical size ("iPhone 4"
+        # look: black bars, floating tab bar, 320pt-wide wrapping). A real
+        # storyboard is what tells iOS the app supports the phone's native
+        # screen size. The storyboard file itself is a buildPhase resource
+        # below so Xcode compiles it into the bundle.
+        INFOPLIST_KEY_UILaunchStoryboardName: LaunchScreen
     # No `entitlements:` key on purpose (see header comment).
 
   PlatonTests:
