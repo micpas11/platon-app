@@ -92,7 +92,7 @@ jobs:
           xcodebuild \
             -project Platon.xcodeproj \
             -scheme Platon \
-            -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
+            -destination 'platform=iOS Simulator,OS=latest' \
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             test
@@ -125,9 +125,12 @@ jobs:
           cp -R Platon/Resources/Thumbnails "$APP_DEST/Thumbnails"
           # Best-effort asset catalog compile (app icon + accent color).
           # Never fatal: if Xcode already built Assets.car this overwrites
-          # it with an identical one; if actool flags differ on this Xcode
-          # version the step below still verifies the fallback outcome.
+          # it with an identical one. actool REFUSES to compile app icons
+          # without --output-partial-info-plist (run #10 proved it: only
+          # a warning, no Assets.car), so pass one and merge its icon keys
+          # into the .app's Info.plist with PlistBuddy.
           xcrun actool --output-format human-readable-text --notices --warnings \
+            --output-partial-info-plist build/actool-partial.plist \
             --app-icon AppIcon --accent-color AccentColor \
             --compress-pngs --enable-on-demand-resources NO \
             --target-device iphone --target-device ipad \
@@ -135,6 +138,10 @@ jobs:
             --product-type com.apple.product-type.application \
             --compile "$APP_DEST" Platon/Resources/Assets.xcassets \
             || echo "actool fallback skipped (see log above)"
+          if [ -f build/actool-partial.plist ]; then
+            /usr/libexec/PlistBuddy -c "Merge build/actool-partial.plist" "$APP_DEST/Info.plist" \
+              || echo "partial Info.plist merge skipped"
+          fi
           echo "--- app contents after resource copy ---"
           ls "$APP_DEST"
           test -f "$APP_DEST/foods.json" || { echo "ERROR: foods.json missing from .app" >&2; exit 1; }

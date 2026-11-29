@@ -32,14 +32,28 @@ targets:
       - path: Platon/Models
       - path: Platon/Services
       - path: Platon/Views
-    resources:
+      # Bundle resources as sources with buildPhase: resources. The
+      # target-level `resources:` list was SILENTLY DROPPED by XcodeGen
+      # 2.48: the generated project had zero references to these files
+      # and no resources build phase at all (proven by the CI inspection
+      # step in run #10, which printed 0 refs for every resource). The
+      # Package-step explicit copy remains as backup.
       - path: Platon/Resources/Assets.xcassets
+        buildPhase: resources
       - path: Platon/Resources/beverages.json
+        buildPhase: resources
       - path: Platon/Resources/exercises.json
+        buildPhase: resources
       - path: Platon/Resources/foods.json
+        buildPhase: resources
       - path: Platon/Resources/thumbnailMap.json
+        buildPhase: resources
       - path: Platon/Resources/Legal
+        type: folder
+        buildPhase: resources
       - path: Platon/Resources/Thumbnails
+        type: folder
+        buildPhase: resources
     # XcodeGen requires info.path even when the plist contents are fixed:
     # an `info:` block with only `properties:` fails decoding with
     # `Decoding failed at "path": Nothing found`. The plist lives at
