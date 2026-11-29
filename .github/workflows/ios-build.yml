@@ -51,11 +51,8 @@ jobs:
           find . -type f -not -path './.git/*' | wc -l
 
       - name: Generate project
-<<<<<<< HEAD
         # `bash` (not ./generate.sh) so the step works even if the file
         # lost its executable bit through a zip/web upload.
-=======
->>>>>>> 9850bddd880387987d3d94af7f0c2e2670957a70
         run: bash ./generate.sh
 
       - name: Build (no code signing)
@@ -123,7 +120,7 @@ jobs:
 #    needs: build-unsigned-ipa
 #    if: false  # <-- keep disabled until the paid-account prerequisites exist
 #    steps:
-#      - uses: actions/checkout@v5
+#      - uses: actions/checkout@v4
 #      - name: Import signing certificate + provisioning profile from secrets
 #        run: |
 #          echo "$IOS_DIST_CERT_P12" | base64 --decode > cert.p12
