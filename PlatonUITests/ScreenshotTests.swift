@@ -95,7 +95,7 @@ final class ScreenshotTests: XCTestCase {
     ) {
         // Minimal assertions only: the app launched and the tab bar
         // exists. Everything else is a resilient walk, not a check.
-        XCTAssertTrue(app.state == .running, "App did not reach the running state.")
+        XCTAssertTrue(app.state == .runningForeground, "App did not reach the running state.")
         XCTAssertTrue(app.tabBars.buttons["Dashboard"].exists, "Dashboard tab button is missing.")
         XCTAssertTrue(app.tabBars.buttons["Hydration"].exists, "Hydration tab button is missing.")
         XCTAssertTrue(app.tabBars.buttons["Nutrition"].exists, "Nutrition tab button is missing.")
