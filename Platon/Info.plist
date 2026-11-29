@@ -12,5 +12,7 @@
 	<string>LaunchScreen</string>
 	<key>UIRequiresFullScreen</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Platón uses the camera to scan food barcodes. Photos and video never leave your device.</string>
 </dict>
 </plist>

@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import AVFoundation
 
 enum FoodSearchTab: String, CaseIterable {
     case food
@@ -315,14 +316,46 @@ private struct BarcodeSheet: View {
     @State private var barcode = ""
     @State private var message: String?
     @State private var found: FoodItem?
+    @State private var scanning = true
+    @State private var scanSession = 0
+    @State private var cameraDenied = false
 
     var body: some View {
         PlatonSheet {
             NavigationStack {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    Text("Camera scanning is not yet implemented in this build.")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                    Text("Enter a barcode manually to look it up in the built-in database, with a live lookup as a fallback.")
+                    if scanning && !cameraDenied {
+                        BarcodeScannerView(
+                            onCode: { code in
+                                barcode = code
+                                scanning = false
+                                lookUp()
+                            },
+                            onDenied: {
+                                cameraDenied = true
+                                message = "Camera access is off. Allow camera access in Settings to scan, or enter the barcode below."
+                            }
+                        )
+                        .id(scanSession)
+                        .frame(height: 260)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16)
+                                .stroke(PlatonColor.accent, lineWidth: 2)
+                        )
+                        Text("Point the camera at the barcode.")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                    } else if !cameraDenied {
+                        Button("Scan again") {
+                            found = nil
+                            message = nil
+                            scanSession += 1
+                            scanning = true
+                        }
+                        .platonSecondary()
+                    }
+                    Text("Or enter a barcode manually to look it up in the built-in database, with a live lookup as a fallback.")
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(.secondary)
                     TextField("Barcode", text: $barcode)
@@ -376,6 +409,113 @@ private struct BarcodeSheet: View {
             }
         }
     }
+}
+
+// MARK: - Barcode camera scanner (AVFoundation, on-device only)
+
+/// Live camera barcode scanning. Frames never leave the device: the
+/// capture session only reports the decoded number, which is looked
+/// up exactly like a manually entered barcode.
+private struct BarcodeScannerView: UIViewRepresentable {
+    var onCode: (String) -> Void
+    var onDenied: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onCode: onCode, onDenied: onDenied)
+    }
+
+    func makeUIView(context: Context) -> ScannerPreviewView {
+        let view = ScannerPreviewView()
+        context.coordinator.start(in: view)
+        return view
+    }
+
+    func updateUIView(_ uiView: ScannerPreviewView, context: Context) {}
+
+    static func dismantleUIView(_ uiView: ScannerPreviewView, coordinator: Coordinator) {
+        coordinator.stop()
+    }
+
+    final class Coordinator: NSObject, AVCaptureMetadataOutputObjectsDelegate {
+        private let onCode: (String) -> Void
+        private let onDenied: () -> Void
+        private var session: AVCaptureSession?
+        private var didReport = false
+
+        init(onCode: @escaping (String) -> Void, onDenied: @escaping () -> Void) {
+            self.onCode = onCode
+            self.onDenied = onDenied
+        }
+
+        func start(in view: ScannerPreviewView) {
+            switch AVCaptureDevice.authorizationStatus(for: .video) {
+            case .authorized:
+                configure(in: view)
+            case .notDetermined:
+                AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+                    guard let self else { return }
+                    if granted {
+                        DispatchQueue.main.async { self.configure(in: view) }
+                    } else {
+                        DispatchQueue.main.async { self.onDenied() }
+                    }
+                }
+            default:
+                onDenied()
+            }
+        }
+
+        func stop() {
+            session?.stopRunning()
+            session = nil
+        }
+
+        private func configure(in view: ScannerPreviewView) {
+            guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+                  let input = try? AVCaptureDeviceInput(device: device) else {
+                onDenied()
+                return
+            }
+            let session = AVCaptureSession()
+            let output = AVCaptureMetadataOutput()
+            guard session.canAddInput(input), session.canAddOutput(output) else {
+                onDenied()
+                return
+            }
+            session.addInput(input)
+            session.addOutput(output)
+            output.setMetadataObjectsDelegate(self, queue: .main)
+            // Only types this camera actually offers: setting an
+            // unsupported type throws.
+            output.metadataObjectTypes = [.ean8, .ean13, .upcE, .code39, .code128]
+                .filter { output.availableMetadataObjectTypes.contains($0) }
+            view.previewLayer.session = session
+            view.previewLayer.videoGravity = .resizeAspectFill
+            self.session = session
+            DispatchQueue.global(qos: .userInitiated).async {
+                session.startRunning()
+            }
+        }
+
+        func metadataOutput(
+            _ output: AVCaptureMetadataOutput,
+            didOutput metadataObjects: [AVMetadataObject],
+            from connection: AVCaptureConnection
+        ) {
+            guard !didReport,
+                  let code = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
+                  let value = code.stringValue, !value.isEmpty else { return }
+            didReport = true
+            stop()
+            onCode(value)
+        }
+    }
+}
+
+private final class ScannerPreviewView: UIView {
+    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+
+    var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
 }
 
 // MARK: - AI Scan (honest stub) and Describe

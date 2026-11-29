@@ -1410,9 +1410,9 @@ struct ExerciseThumbnailView: View {
             } else {
                 ZStack {
                     Circle()
-                        .fill(PlatonColor.gold.opacity(0.20))
+                        .fill(PlatonColor.amber.opacity(0.20))
                     Image(systemName: "dumbbell.fill")
-                        .foregroundStyle(PlatonColor.gold)
+                        .foregroundStyle(PlatonColor.amber)
                 }
             }
         }

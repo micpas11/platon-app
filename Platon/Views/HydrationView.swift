@@ -23,6 +23,7 @@ struct HydrationView: View {
     @State private var selectedDate = Date()
     @State private var drinksExpanded = false
     @State private var showBeverageSearch = false
+    @State private var showGoalSheet = false
     @State private var editingEntry: HydrationEntry?
 
     private var profile: Profile? { profiles.first }
@@ -52,15 +53,15 @@ struct HydrationView: View {
                                     .font(.system(size: PlatonType.sub))
                                     .foregroundStyle(.secondary)
                             }
-                            PlatonBar(value: totalOz, topOfRange: goalOz, fillColor: PlatonColor.accent, height: 12)
+                            PlatonBar(value: totalOz, topOfRange: goalOz, fillColor: PlatonColor.aqua, height: 12)
                             HStack {
                                 Text("\(ozToGo.cleanNumber) oz to go")
                                     .font(.system(size: PlatonType.body, weight: .semibold))
-                                    .foregroundStyle(PlatonColor.accent)
+                                    .foregroundStyle(PlatonColor.aqua)
                                 Spacer()
-                                Text("Goal is editable in Settings")
-                                    .font(.system(size: PlatonType.caption))
-                                    .foregroundStyle(.secondary)
+                                Button("Edit goal") { showGoalSheet = true }
+                                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.accent)
                             }
                         }
                     }
@@ -121,6 +122,9 @@ struct HydrationView: View {
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showBeverageSearch) {
                 BeverageSearchView(date: selectedDate)
+            }
+            .sheet(isPresented: $showGoalSheet) {
+                if let profile { HydrationGoalSheet(profile: profile) }
             }
             .sheet(isPresented: Binding(
                 get: { editingEntry != nil },
@@ -424,6 +428,60 @@ private struct BeverageSearchView: View {
                         Button("Cancel") { showNewDrink = false }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Daily-goal editor: the ONLY place the hydration goal changes.
+/// (Settings carries no hydration field.)
+private struct HydrationGoalSheet: View {
+    var profile: Profile
+
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @State private var goalText: String = ""
+
+    private var goalValue: Double? {
+        guard let value = Double(goalText), value > 0 else { return nil }
+    }
+
+    var body: some View {
+        PlatonSheet {
+            NavigationStack {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    Text("Daily goal")
+                        .font(.system(size: PlatonType.title3, weight: .semibold))
+                    Text("How much you aim to drink each day.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                    HStack {
+                        TextField("Ounces", text: $goalText)
+                            .keyboardType(.decimalPad)
+                            .textFieldStyle(.roundedBorder)
+                        Text("oz")
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("Save goal") {
+                        if let value = goalValue {
+                            profile.hydrationGoalOz = value
+                            try? modelContext.save()
+                            dismiss()
+                        }
+                    }
+                    .platonPrimary()
+                    .disabled(goalValue == nil)
+                    Spacer()
+                }
+                .padding(PlatonLayout.margin)
+                .navigationTitle("Daily goal")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }
+                    }
+                }
+                .onAppear { goalText = profile.hydrationGoalOz.cleanNumber }
             }
         }
     }

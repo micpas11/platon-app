@@ -4,7 +4,9 @@ import UIKit
 
 /// Shared first-run setup / profile edit sheet.
 /// Step 1: sex (Female/Male only, required), age, height, current weight.
-/// Step 2: goal + pace. "Set up later" leaves the app fully usable.
+/// Step 2: goal + pace + activity level (the TDEE picker).
+/// Step 3: macro recommendation — confirm it, or pick your own.
+/// "Set up later" leaves the app fully usable.
 struct ProfileSetupView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -23,7 +25,14 @@ struct ProfileSetupView: View {
     @State private var weightText: String = ""
     @State private var goal: Goal = .maintain
     @State private var paceText: String = "0.5"
+    @State private var activityLevel: ActivityLevel = .moderate
     @State private var showSexRequired = false
+    @State private var useCustomMacros = false
+    @State private var customCaloriesText: String = ""
+    @State private var customProteinText: String = ""
+    @State private var customCarbsText: String = ""
+    @State private var customFatText: String = ""
+    @State private var customSeeded = false
 
     private var useMetricLength: Bool { profile.unitsLength == .centimeters }
 
@@ -37,14 +46,16 @@ struct ProfileSetupView: View {
                     VStack(spacing: PlatonLayout.gap) {
                         if step == 1 {
                             stepOne
-                        } else {
+                        } else if step == 2 {
                             stepTwo
+                        } else {
+                            stepThree
                         }
                     }
                     .padding(PlatonLayout.margin)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .navigationTitle(step == 1 ? "Your profile" : "Your goal")
+                .navigationTitle(step == 1 ? "Your profile" : step == 2 ? "Your goal" : "Your macros")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         if isFirstRun {
@@ -151,11 +162,170 @@ struct ProfileSetupView: View {
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 90)
             }
-            Button("Save") { save() }
-                .platonPrimary()
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Activity level")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                Text("How active you are outside of workouts. This sets your calorie burn estimate.")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
+                ForEach(ActivityLevel.allCases, id: \.self) { option in
+                    Button(option.label) { activityLevel = option }
+                        .buttonStyle(PlatonButtonStyle(isPrimary: activityLevel == option))
+                }
+            }
+            Button("Continue") {
+                saveProfileFields()
+                step = 3
+            }
+            .platonPrimary()
             Button("Back") { step = 1 }
                 .platonSecondary()
         }
+    }
+
+    /// The recommendation, computed from the profile WITHOUT any
+    /// saved custom targets, so step 3 always shows the true
+    /// recommendation even when the user previously picked their own.
+    private var recommendation: (tdee: Double, center: Double, ranges: (protein: ClosedRange<Int>, fat: ClosedRange<Int>, carbs: ClosedRange<Int>))? {
+        guard let tdee = PlatonTargets.tdee(profile: profile),
+              let weight = profile.weightLbs else { return nil }
+        let center = Double(calorieTargetCenter(tdee: tdee, goal: profile.goal, paceLbsPerWeek: profile.paceLbsPerWeek))
+        let ranges = Platon.macroTargets(calorieCenter: Int(center.rounded()), weightLbs: weight)
+        return (tdee: tdee, center: center, ranges: ranges)
+    }
+
+    /// Step 3: the macro recommendation from the entered profile.
+    /// Confirm it, or pick your own numbers (advanced). Either choice
+    /// becomes the Nutrition tab's targets.
+    private var stepThree: some View {
+        Group {
+            if let rec = recommendation {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    Text("Based on your profile, here is what we recommend.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                    recommendedRow(label: "Estimated daily burn (TDEE)", value: "\(Int(rec.tdee.rounded())) cal")
+                    recommendedRow(label: "Daily calories", value: "\(Int(rec.center.rounded())) cal (\(Int(rec.center.rounded()) - 50)–\(Int(rec.center.rounded()) + 50))")
+                    recommendedRow(label: "Protein", value: "\(rec.ranges.protein.lowerBound)–\(rec.ranges.protein.upperBound) g")
+                    recommendedRow(label: "Carbs", value: "\(rec.ranges.carbs.lowerBound)–\(rec.ranges.carbs.upperBound) g")
+                    recommendedRow(label: "Fat", value: "\(rec.ranges.fat.lowerBound)–\(rec.ranges.fat.upperBound) g")
+                    Text("Protein 0.7–1.0 g and fat 0.3–0.45 g per lb of body weight; carbs fill the remaining calories.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+
+                    HStack(spacing: PlatonLayout.gap) {
+                        Button("Use recommended") {
+                            useCustomMacros = false
+                        }
+                        .buttonStyle(PlatonButtonStyle(isPrimary: !useCustomMacros))
+                        Button("Pick my own") {
+                            useCustomMacros = true
+                            seedCustomFields(center: rec.center, ranges: rec.ranges)
+                        }
+                        .buttonStyle(PlatonButtonStyle(isPrimary: useCustomMacros))
+                    }
+
+                    if useCustomMacros {
+                        customMacroField(label: "Calories", text: $customCaloriesText, unit: "cal")
+                        customMacroField(label: "Protein", text: $customProteinText, unit: "g")
+                        customMacroField(label: "Carbs", text: $customCarbsText, unit: "g")
+                        customMacroField(label: "Fat", text: $customFatText, unit: "g")
+                    }
+                }
+                .onAppear {
+                    if useCustomMacros {
+                        seedCustomFields(center: rec.center, ranges: rec.ranges)
+                    }
+                }
+                Button(useCustomMacros ? "Save my macros" : "Use recommended macros") {
+                    finishTargets()
+                }
+                .platonPrimary()
+                .disabled(useCustomMacros && !customMacrosValid)
+            } else {
+                Text("Add your age, height, and weight to see a macro recommendation.")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
+                Button("Skip for now") { dismiss() }
+                    .platonPrimary()
+            }
+            Button("Back") { step = 2 }
+                .platonSecondary()
+        }
+    }
+
+    private func recommendedRow(label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: PlatonType.body))
+            Spacer()
+            Text(value)
+                .font(.system(size: PlatonType.body, weight: .semibold))
+        }
+    }
+
+    private func customMacroField(label: String, text: Binding<String>, unit: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: PlatonType.body))
+            Spacer()
+            TextField("", text: text)
+                .keyboardType(.decimalPad)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 90)
+            Text(unit)
+                .font(.system(size: PlatonType.sub))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var customMacrosValid: Bool {
+        [customCaloriesText, customProteinText, customCarbsText, customFatText]
+            .allSatisfy { Double($0) ?? 0 > 0 }
+    }
+
+    /// Prefills the custom fields from the recommendation the first
+    /// time the user picks "Pick my own" (or from saved custom
+    /// values when editing). Never overwrites the user's own edits.
+    private func seedCustomFields(center: Double, ranges: (protein: ClosedRange<Int>, fat: ClosedRange<Int>, carbs: ClosedRange<Int>)) {
+        guard !customSeeded else { return }
+        customSeeded = true
+        if let custom = profile.customCalorieCenter,
+           let protein = profile.customProteinTop,
+           let carbs = profile.customCarbsTop,
+           let fat = profile.customFatTop {
+            customCaloriesText = custom.cleanNumber
+            customProteinText = protein.cleanNumber
+            customCarbsText = carbs.cleanNumber
+            customFatText = fat.cleanNumber
+        } else {
+            customCaloriesText = center.cleanNumber
+            customProteinText = Double(ranges.protein.upperBound).cleanNumber
+            customCarbsText = Double(ranges.carbs.upperBound).cleanNumber
+            customFatText = Double(ranges.fat.upperBound).cleanNumber
+        }
+    }
+
+    /// Commits the step-3 choice: recommended clears any custom
+    /// targets; custom saves the entered numbers. Then closes.
+    private func finishTargets() {
+        if useCustomMacros,
+           let calories = Double(customCaloriesText),
+           let protein = Double(customProteinText),
+           let carbs = Double(customCarbsText),
+           let fat = Double(customFatText) {
+            profile.customCalorieCenter = calories
+            profile.customProteinTop = protein
+            profile.customCarbsTop = carbs
+            profile.customFatTop = fat
+        } else {
+            profile.customCalorieCenter = nil
+            profile.customProteinTop = nil
+            profile.customCarbsTop = nil
+            profile.customFatTop = nil
+        }
+        try? modelContext.save()
+        dismiss()
     }
 
     private func loadFromProfile() {
@@ -179,9 +349,18 @@ struct ProfileSetupView: View {
         }
         goal = profile.goal
         paceText = String(profile.paceLbsPerWeek)
+        activityLevel = profile.activityLevel
+        useCustomMacros = profile.customCalorieCenter != nil
+            && profile.customProteinTop != nil
+            && profile.customCarbsTop != nil
+            && profile.customFatTop != nil
+        customSeeded = false
     }
 
-    private func save() {
+    /// Writes the step 1 + 2 fields to the profile and saves, WITHOUT
+    /// dismissing: step 3 (the macro recommendation) still follows,
+    /// and it reads these saved values.
+    private func saveProfileFields() {
         profile.firstName = firstName
         profile.sex = sex
         profile.ageYears = Int(ageText)
@@ -199,10 +378,14 @@ struct ProfileSetupView: View {
         }
         profile.goal = goal
         if let pace = Double(paceText), pace > 0 {
-            profile.paceLbsPerWeek = pace
+            // Cap at 2 lb/week: beyond that the calorie math can
+            // drive the target non-positive, and no healthy plan
+            // paces faster. The fixed pace pickers elsewhere are
+            // already bounded; this free-text field is the open end.
+            profile.paceLbsPerWeek = min(pace, 2.0)
         }
+        profile.activityLevel = activityLevel
         try? modelContext.save()
-        dismiss()
     }
 }
 
@@ -212,6 +395,18 @@ extension Goal {
         case .loseFat: return "Lose fat"
         case .maintain: return "Maintain"
         case .leanBulk: return "Lean bulk"
+        }
+    }
+}
+
+extension ActivityLevel {
+    var label: String {
+        switch self {
+        case .sedentary: return "Sedentary"
+        case .light: return "Lightly active"
+        case .moderate: return "Moderately active"
+        case .active: return "Active"
+        case .veryActive: return "Very active"
         }
     }
 }

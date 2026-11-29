@@ -24,19 +24,103 @@ enum PlatonLayout {
 }
 
 // MARK: - Colors
+//
+// Liquid Glass tokens copied from the test build's own specification
+// (Light `liquid` + Dark `liquid-dark` blocks). There is NO gold
+// token: the only warm accent is amber, for warnings / over-range /
+// PR emphasis only. Colors resolve per color scheme through dynamic
+// UIColors so every existing call site adapts automatically.
 
 enum PlatonColor {
-    /// Gold — the Platon brand accent. (Was Liquid Glass blue; the
-    /// shipped app rendered flat blue everywhere, which read as a
-    /// stock iOS app instead of Platon.)
-    static let accent = Color(red: 0.80, green: 0.62, blue: 0.25)
-    static let gold = Color(red: 0.80, green: 0.62, blue: 0.25)
-    /// Macro colors: distinct in both light and dark schemes.
-    static let protein = Color(red: 0.68, green: 0.60, blue: 0.95) // lavender
-    static let carbs = Color(red: 0.30, green: 0.78, blue: 0.66) // mint / teal
-    static let fat = Color(red: 0.95, green: 0.45, blue: 0.55) // rose
-    static let calories = Color(red: 0.95, green: 0.65, blue: 0.25)
-    static let remainder = Color.gray.opacity(0.30)
+    private static func dynamic(light: UIColor, dark: UIColor) -> Color {
+        Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
+
+    /// Main interactive accent / link blue.
+    static let accent = dynamic(
+        light: UIColor(red: 0.059, green: 0.435, blue: 0.839, alpha: 1),
+        dark: UIColor(red: 0.427, green: 0.702, blue: 0.949, alpha: 1)
+    )
+    /// Amber: warnings, over-range, PR emphasis ONLY. Never a field
+    /// or card fill.
+    static let amber = dynamic(
+        light: UIColor(red: 0.851, green: 0.486, blue: 0.024, alpha: 1),
+        dark: UIColor(red: 1.0, green: 0.702, blue: 0.251, alpha: 1)
+    )
+    /// Success / done / active green.
+    static let volt = dynamic(
+        light: UIColor(red: 0.122, green: 0.616, blue: 0.333, alpha: 1),
+        dark: UIColor(red: 0.204, green: 0.780, blue: 0.349, alpha: 1)
+    )
+    /// Hydration blue.
+    static let aqua = dynamic(
+        light: UIColor(red: 0.055, green: 0.624, blue: 0.847, alpha: 1),
+        dark: UIColor(red: 0.310, green: 0.765, blue: 0.969, alpha: 1)
+    )
+    /// Danger red.
+    static let danger = dynamic(
+        light: UIColor(red: 0.776, green: 0.184, blue: 0.208, alpha: 1),
+        dark: UIColor(red: 1.0, green: 0.541, blue: 0.451, alpha: 1)
+    )
+    /// Macro colors: distinct in both light and dark schemes
+    /// (saturated in Light, pastel in Dark, per the spec).
+    static let protein = dynamic(
+        light: UIColor(red: 0.486, green: 0.361, blue: 0.839, alpha: 1),
+        dark: UIColor(red: 0.741, green: 0.659, blue: 0.910, alpha: 1)
+    )
+    static let carbs = dynamic(
+        light: UIColor(red: 0.078, green: 0.490, blue: 0.455, alpha: 1),
+        dark: UIColor(red: 0.498, green: 0.788, blue: 0.733, alpha: 1)
+    )
+    static let fat = dynamic(
+        light: UIColor(red: 0.737, green: 0.278, blue: 0.388, alpha: 1),
+        dark: UIColor(red: 0.929, green: 0.627, blue: 0.659, alpha: 1)
+    )
+    /// Calorie bar blue (only the calorie bar turns amber out of range).
+    static let calories = dynamic(
+        light: UIColor(red: 0.290, green: 0.490, blue: 0.710, alpha: 1),
+        dark: UIColor(red: 0.576, green: 0.706, blue: 0.871, alpha: 1)
+    )
+    /// Bar track / remainder segment.
+    static let remainder = dynamic(
+        light: UIColor(red: 0.122, green: 0.306, blue: 0.549, alpha: 0.16),
+        dark: UIColor(white: 1.0, alpha: 0.18)
+    )
+    /// Effort colors (live workout).
+    static let effortEasy = dynamic(
+        light: UIColor(red: 0.059, green: 0.478, blue: 0.427, alpha: 1),
+        dark: UIColor(red: 0.169, green: 0.702, blue: 0.639, alpha: 1)
+    )
+    static let effortIdeal = dynamic(
+        light: UIColor(red: 0.659, green: 0.455, blue: 0.031, alpha: 1),
+        dark: UIColor(red: 0.914, green: 0.725, blue: 0.286, alpha: 1)
+    )
+    static let effortMax = dynamic(
+        light: UIColor(red: 0.812, green: 0.271, blue: 0.149, alpha: 1),
+        dark: UIColor(red: 0.941, green: 0.463, blue: 0.361, alpha: 1)
+    )
+    /// Opaque sheet background (full-screen sheets are solid, never
+    /// translucent).
+    static let sheetBg = dynamic(
+        light: UIColor(red: 0.843, green: 0.914, blue: 0.980, alpha: 1),
+        dark: UIColor(red: 0.051, green: 0.122, blue: 0.212, alpha: 1)
+    )
+    /// Opaque centred-dialog background.
+    static let dialogBg = dynamic(
+        light: UIColor(red: 0.910, green: 0.949, blue: 0.988, alpha: 1),
+        dark: UIColor(red: 0.149, green: 0.216, blue: 0.302, alpha: 1)
+    )
+    /// Secondary button fill.
+    static let surfaceSecondary = dynamic(
+        light: UIColor(white: 1.0, alpha: 0.58),
+        dark: UIColor(red: 0.549, green: 0.706, blue: 0.922, alpha: 0.13)
+    )
+    /// Primary-button ink on the blue gradient (white in Light,
+    /// dark ink in Dark, per the spec).
+    static let buttonInk = dynamic(
+        light: UIColor(white: 1.0, alpha: 1),
+        dark: UIColor(red: 0.031, green: 0.102, blue: 0.180, alpha: 1)
+    )
 }
 
 // MARK: - Appearance
@@ -65,22 +149,62 @@ enum PlatonAppearance: String, CaseIterable {
 
 // MARK: - Shared field background
 
-/// The warm field every tab sits on, so the glass cards read as
-/// glass. Without it the cards sat on plain white and looked flat
-/// gray. Light: warm ivory fading toward pale gold. Dark: deep warm
-/// charcoal. Sheets keep their own opaque material and do not use it.
+/// The Liquid Glass field every tab sits on: a 170deg gradient with
+/// two radial glows, painted once over the whole window. Light: pale
+/// blue (#a9cdf3 -> #c3def7 -> #d8ebfc). Dark: deep blue (#123058 ->
+/// #0a1a2f -> #071426). Sheets keep their own opaque background and
+/// do not use it.
 struct PlatonField: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        LinearGradient(
-            colors: colorScheme == .dark
-                ? [Color(red: 0.11, green: 0.10, blue: 0.08), Color(red: 0.06, green: 0.05, blue: 0.04)]
-                : [Color(red: 0.98, green: 0.96, blue: 0.91), Color(red: 0.93, green: 0.89, blue: 0.79)],
-            startPoint: .top,
-            endPoint: .bottom
-        )
+        ZStack {
+            LinearGradient(
+                stops: fieldStops,
+                startPoint: UnitPoint(x: 0.5, y: 0),
+                endPoint: UnitPoint(x: 0.65, y: 1)
+            )
+            RadialGradient(
+                colors: [glowTop, .clear],
+                center: .topTrailing,
+                startRadius: 0,
+                endRadius: 320
+            )
+            RadialGradient(
+                colors: [glowLeft, .clear],
+                center: .leading,
+                startRadius: 0,
+                endRadius: 320
+            )
+        }
         .ignoresSafeArea()
+    }
+
+    private var fieldStops: [Gradient.Stop] {
+        if colorScheme == .dark {
+            return [
+                .init(color: Color(red: 0.071, green: 0.188, blue: 0.345), location: 0),
+                .init(color: Color(red: 0.039, green: 0.102, blue: 0.184), location: 0.45),
+                .init(color: Color(red: 0.027, green: 0.078, blue: 0.149), location: 1),
+            ]
+        }
+        return [
+            .init(color: Color(red: 0.663, green: 0.804, blue: 0.953), location: 0),
+            .init(color: Color(red: 0.765, green: 0.871, blue: 0.969), location: 0.45),
+            .init(color: Color(red: 0.847, green: 0.922, blue: 0.988), location: 1),
+        ]
+    }
+
+    private var glowTop: Color {
+        colorScheme == .dark
+            ? Color(red: 0.376, green: 0.647, blue: 0.980).opacity(0.22)
+            : Color.white.opacity(0.5)
+    }
+
+    private var glowLeft: Color {
+        colorScheme == .dark
+            ? Color(red: 0.290, green: 0.639, blue: 0.910).opacity(0.16)
+            : Color(red: 0.376, green: 0.647, blue: 0.980).opacity(0.28)
     }
 }
 
@@ -88,6 +212,8 @@ struct PlatonField: View {
 
 struct PlatonCard<Content: View>: View {
     let content: Content
+
+    @Environment(\.colorScheme) private var colorScheme
 
     init(@ViewBuilder content: () -> Content) {
         self.content = content()
@@ -97,13 +223,37 @@ struct PlatonCard<Content: View>: View {
         content
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.ultraThinMaterial)
-            .clipShape(RoundedRectangle(cornerRadius: 18))
-            .shadow(color: Color.black.opacity(0.07), radius: 14, x: 0, y: 5)
+            .background(cardBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 28))
+            .shadow(color: shadowColor, radius: 17, x: 0, y: 7)
             .overlay(
-                RoundedRectangle(cornerRadius: 18)
-                    .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 28)
+                    .stroke(borderColor, lineWidth: 1)
             )
+    }
+
+    /// Translucent white glass gradient (165deg). The field shows
+    /// through the alpha, which is what makes it read as glass.
+    private var cardBackground: some View {
+        LinearGradient(
+            stops: [
+                .init(color: Color.white.opacity(colorScheme == .dark ? 0.10 : 0.52), location: 0),
+                .init(color: Color.white.opacity(colorScheme == .dark ? 0.05 : 0.40), location: 0.55),
+                .init(color: Color.white.opacity(colorScheme == .dark ? 0.035 : 0.34), location: 1),
+            ],
+            startPoint: UnitPoint(x: 0.35, y: 0),
+            endPoint: UnitPoint(x: 0.65, y: 1)
+        )
+    }
+
+    private var borderColor: Color {
+        Color.white.opacity(colorScheme == .dark ? 0.16 : 0.65)
+    }
+
+    private var shadowColor: Color {
+        colorScheme == .dark
+            ? Color.black.opacity(0.35)
+            : Color(red: 0.122, green: 0.306, blue: 0.549).opacity(0.13)
     }
 }
 
@@ -113,11 +263,24 @@ struct PlatonButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: PlatonType.body, weight: .semibold))
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 52)
             .padding(.vertical, 12)
-            .background(isPrimary ? PlatonColor.accent : Color.primary.opacity(0.08))
-            .foregroundStyle(isPrimary ? Color(red: 0.20, green: 0.15, blue: 0.07) : .primary)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .background(
+                Group {
+                    if isPrimary {
+                        LinearGradient(
+                            colors: [Color(red: 0.290, green: 0.639, blue: 0.910),
+                                     Color(red: 0.169, green: 0.486, blue: 0.827)],
+                            startPoint: UnitPoint(x: 0, y: 0.2),
+                            endPoint: UnitPoint(x: 1, y: 0.8)
+                        )
+                    } else {
+                        PlatonColor.surfaceSecondary
+                    }
+                }
+            )
+            .foregroundStyle(isPrimary ? PlatonColor.buttonInk : .primary)
+            .clipShape(Capsule())
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
@@ -160,7 +323,8 @@ struct PlatonSectionHeader: View {
     }
 }
 
-/// Opaque sheet background: sheets are never translucent.
+/// Opaque sheet background: full-screen sheets are a solid pale
+/// blue (Light) / deep blue (Dark), never translucent.
 struct PlatonSheet<Content: View>: View {
     let content: Content
 
@@ -170,7 +334,7 @@ struct PlatonSheet<Content: View>: View {
 
     var body: some View {
         content
-            .background(.regularMaterial)
+            .background(PlatonColor.sheetBg)
     }
 }
 
@@ -352,22 +516,37 @@ enum PlatonTargets {
         return blendedTDEE(bmr: bmr, pickerFactor: factor, measured: measured).tdee
     }
 
+    /// User-picked targets win when all four are set (the "Pick my
+    /// own" path); otherwise the computed recommendation applies.
     static func calorieCenter(
         profile: Profile,
         cardioCaloriesByDay: [Date: Double] = [:],
         stepsByDay: [Date: Int] = [:]
     ) -> Double? {
+        if let custom = profile.customCalorieCenter,
+           profile.customProteinTop != nil,
+           profile.customCarbsTop != nil,
+           profile.customFatTop != nil {
+            return custom
+        }
         guard let tdee = tdee(profile: profile, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay) else { return nil }
         return Double(calorieTargetCenter(tdee: tdee, goal: profile.goal, paceLbsPerWeek: profile.paceLbsPerWeek))
     }
 
     /// Macro tops = the TOP of each Logic range (the bar rule: 100%
-    /// fill is the top of the target range).
+    /// fill is the top of the target range). User-picked tops win
+    /// when all four custom values are set.
     static func macroTargets(
         profile: Profile,
         cardioCaloriesByDay: [Date: Double] = [:],
         stepsByDay: [Date: Int] = [:]
     ) -> (protein: Double, carbs: Double, fat: Double)? {
+        if let protein = profile.customProteinTop,
+           let carbs = profile.customCarbsTop,
+           let fat = profile.customFatTop,
+           profile.customCalorieCenter != nil {
+            return (protein: protein, carbs: carbs, fat: fat)
+        }
         guard let center = calorieCenter(profile: profile, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay),
               let weight = profile.weightLbs else { return nil }
         let ranges = Platon.macroTargets(calorieCenter: Int(center.rounded()), weightLbs: weight)

@@ -201,6 +201,15 @@ final class Profile {
     var cycleDiscreetMode: Bool
     var hydrationGoalOz: Double
     var createdAt: Date
+    /// User-picked macro targets (the "Pick my own" path in profile
+    /// setup). All four set together or all nil: when set, the
+    /// Nutrition tab uses these instead of the computed
+    /// recommendation. Added as optionals so existing on-device
+    /// stores migrate without a custom migration plan.
+    var customCalorieCenter: Double?
+    var customProteinTop: Double?
+    var customCarbsTop: Double?
+    var customFatTop: Double?
 
     init(firstName: String = "", sex: Sex? = nil, ageYears: Int? = nil,
          heightInches: Double? = nil, weightLbs: Double? = nil,
@@ -218,7 +227,9 @@ final class Profile {
          weekStart: WeekStart = .monday, checkInWeekday: Int = 1,
          healthSyncEnabled: Bool = false, cycleTrackingEnabled: Bool = false,
          cycleDiscreetMode: Bool = false, hydrationGoalOz: Double = 128,
-         createdAt: Date = Date()) {
+         createdAt: Date = Date(), customCalorieCenter: Double? = nil,
+         customProteinTop: Double? = nil, customCarbsTop: Double? = nil,
+         customFatTop: Double? = nil) {
         self.firstName = firstName
         self.sex = sex
         self.ageYears = ageYears
@@ -245,6 +256,10 @@ final class Profile {
         self.cycleDiscreetMode = cycleDiscreetMode
         self.hydrationGoalOz = hydrationGoalOz
         self.createdAt = createdAt
+        self.customCalorieCenter = customCalorieCenter
+        self.customProteinTop = customProteinTop
+        self.customCarbsTop = customCarbsTop
+        self.customFatTop = customFatTop
     }
 }
 

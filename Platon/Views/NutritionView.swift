@@ -12,7 +12,12 @@ struct NutritionView: View {
     @State private var showConsumed = true
     @State private var expandedMeal: Meal?
     @State private var showDisplaySettings = false
-    @State private var showChips = true
+    /// Per-macro meal-header chip visibility (Display Settings sheet).
+    /// Defaults all ON; the hero macros always show.
+    @State private var showCalChip = true
+    @State private var showProteinChip = true
+    @State private var showCarbsChip = true
+    @State private var showFatChip = true
     @State private var showCopyPopover = false
     @State private var searchMeal: Meal?
     /// The meal the detail sheet logs into. Kept separate from
@@ -183,7 +188,12 @@ struct NutritionView: View {
                 }
             }
             .sheet(isPresented: $showDisplaySettings) {
-                DisplaySettingsSheet(showChips: $showChips)
+                DisplaySettingsSheet(
+                    showCalories: $showCalChip,
+                    showProtein: $showProteinChip,
+                    showCarbs: $showCarbsChip,
+                    showFat: $showFatChip
+                )
             }
             .sheet(isPresented: $showBreakdown) {
                 FullBreakdownView(entries: dayEntries)
@@ -267,8 +277,14 @@ struct NutritionView: View {
                     Text(meal.label)
                         .font(.system(size: PlatonType.body, weight: .semibold))
                     Spacer()
-                    if showChips {
-                        MealChips(entries: mealEntries)
+                    if showCalChip || showProteinChip || showCarbsChip || showFatChip {
+                        MealChips(
+                            entries: mealEntries,
+                            showCalories: showCalChip,
+                            showProtein: showProteinChip,
+                            showCarbs: showCarbsChip,
+                            showFat: showFatChip
+                        )
                     }
                     Button {
                         searchMeal = meal
@@ -475,13 +491,25 @@ private struct MacroColumn: View {
 
 private struct MealChips: View {
     var entries: [FoodEntry]
+    var showCalories: Bool = true
+    var showProtein: Bool = true
+    var showCarbs: Bool = true
+    var showFat: Bool = true
 
     var body: some View {
         HStack(spacing: 4) {
-            PlatonChip(text: "\(entries.reduce(0) { $0 + $1.calories }.cleanNumber) Cal", color: PlatonColor.calories)
-            PlatonChip(text: "\(entries.reduce(0) { $0 + $1.protein }.cleanNumber) P", color: PlatonColor.protein)
-            PlatonChip(text: "\(entries.reduce(0) { $0 + $1.carbs }.cleanNumber) C", color: PlatonColor.carbs)
-            PlatonChip(text: "\(entries.reduce(0) { $0 + $1.fat }.cleanNumber) F", color: PlatonColor.fat)
+            if showCalories {
+                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.calories }.cleanNumber) Cal", color: PlatonColor.calories)
+            }
+            if showProtein {
+                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.protein }.cleanNumber) P", color: PlatonColor.protein)
+            }
+            if showCarbs {
+                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.carbs }.cleanNumber) C", color: PlatonColor.carbs)
+            }
+            if showFat {
+                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.fat }.cleanNumber) F", color: PlatonColor.fat)
+            }
         }
     }
 }
@@ -523,14 +551,25 @@ private struct FoodRow: View {
 }
 
 private struct DisplaySettingsSheet: View {
-    @Binding var showChips: Bool
+    @Binding var showCalories: Bool
+    @Binding var showProtein: Bool
+    @Binding var showCarbs: Bool
+    @Binding var showFat: Bool
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         PlatonSheet {
             NavigationStack {
                 Form {
-                    Toggle("Show meal header chips (Cal / P / C / F)", isOn: $showChips)
+                    Section("Meal header chips") {
+                        Toggle("Calories", isOn: $showCalories)
+                        Toggle("Protein", isOn: $showProtein)
+                        Toggle("Carbs", isOn: $showCarbs)
+                        Toggle("Fat", isOn: $showFat)
+                    }
+                    Text("These control the chips on each meal header only. The calorie hero and macro columns always show.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
                 }
                 .navigationTitle("Display Settings")
                 .navigationBarTitleDisplayMode(.inline)

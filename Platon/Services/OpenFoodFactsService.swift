@@ -82,7 +82,12 @@ enum OpenFoodFactsService {
             fat: number("fat_100g") ?? 0,
             fiber: number("fiber_100g"),
             sugar: number("sugars_100g"),
-            sodium: number("sodium_100g"),
+            // Open Food Facts reports sodium in GRAMS per 100 g; the
+            // app stores milligrams. Without the x1000 every live
+            // result understated sodium 1000x. Falls back to salt
+            // (grams), which OFF reports as sodium x 2.5.
+            sodium: number("sodium_100g").map { $0 * 1000 }
+                ?? number("salt_100g").map { $0 * 400 },
             barcode: code,
             source: "Open Food Facts",
             servingWeightGrams: 100

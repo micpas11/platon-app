@@ -137,6 +137,7 @@ jobs:
           plutil -p "$APP_DEST/Info.plist"
           plutil -p "$APP_DEST/Info.plist" | grep -q 'UILaunchStoryboardName' || { echo "ERROR: UILaunchStoryboardName missing from shipped Info.plist" >&2; exit 1; }
           plutil -p "$APP_DEST/Info.plist" | grep -q 'UIRequiresFullScreen' || { echo "ERROR: UIRequiresFullScreen missing from shipped Info.plist" >&2; exit 1; }
+          plutil -p "$APP_DEST/Info.plist" | grep -q 'NSCameraUsageDescription' || { echo "ERROR: NSCameraUsageDescription missing from shipped Info.plist (barcode camera would crash on request)" >&2; exit 1; }
           # Explicit resource copy: run #9's .app shipped with NO bundle
           # resources (no foods.json, no exercises.json, no thumbnails, no
           # Assets.car) even though project.yml lists them under

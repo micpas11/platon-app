@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit
 
 struct DashboardView: View {
     @Environment(\.modelContext) private var modelContext
@@ -90,9 +91,24 @@ struct DashboardView: View {
                             .font(.system(size: PlatonType.title, weight: .bold))
                         Spacer()
                         Button { showPhilosopher = true } label: {
-                            Image(systemName: "scroll.fill")
-                                .font(.system(size: 20))
-                                .foregroundStyle(PlatonColor.gold)
+                            // The philosopher's FACE, cropped to the face
+                            // like the test build (zoomed, focus near
+                            // the top of the portrait) — not a scroll.
+                            Group {
+                                if let uiImage = UIImage(named: "philosopher") ?? UIImage(named: "PlatonAvatar") {
+                                    Image(uiImage: uiImage)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 40, height: 40)
+                                        .scaleEffect(2.2, anchor: UnitPoint(x: 0.5, y: 0.25))
+                                        .clipShape(Circle())
+                                } else {
+                                    Image(systemName: "scroll.fill")
+                                        .font(.system(size: 20))
+                                        .foregroundStyle(PlatonColor.accent)
+                                }
+                            }
+                            .frame(width: 40, height: 40)
                         }
                         .accessibilityLabel("Ask the philosopher")
                         Button { showSettings = true } label: {

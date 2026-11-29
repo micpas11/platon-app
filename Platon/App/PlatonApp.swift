@@ -79,32 +79,39 @@ struct PlatonApp: App {
     }
 }
 
-/// Launch screen: the avatar image fades in, then "Platón" below it.
-/// Shown once per launch. Tap anywhere to skip.
+/// Launch screen: the avatar fades in, the laurel wreath draws on
+/// leaf by leaf around it (volt green, like the test build), then
+/// "Platón" below it. Shown once per launch. Tap anywhere to skip.
+/// Reduced motion: plain fade only.
 struct LaunchScreenView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var opacity: Double = 0
+    @State private var wreathProgress: Double = 0
 
     var body: some View {
         ZStack {
-            Color(.systemBackground).ignoresSafeArea()
+            PlatonField()
             VStack(spacing: 16) {
-                if let uiImage = UIImage(named: "philosopher") ?? UIImage(named: "PlatonAvatar") {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 140, height: 140)
-                        .clipShape(Circle())
-                } else {
-                    // Fallback mark when the avatar asset is not bundled yet.
-                    ZStack {
-                        Circle()
-                            .fill(PlatonColor.accent.opacity(0.18))
+                ZStack {
+                    if let uiImage = UIImage(named: "philosopher") ?? UIImage(named: "PlatonAvatar") {
+                        Image(uiImage: uiImage)
+                            .resizable()
+                            .scaledToFit()
                             .frame(width: 140, height: 140)
-                        Text("P")
-                            .font(.system(size: 64, weight: .semibold))
-                            .foregroundStyle(PlatonColor.accent)
+                            .clipShape(Circle())
+                    } else {
+                        // Fallback mark when the avatar asset is not bundled yet.
+                        ZStack {
+                            Circle()
+                                .fill(PlatonColor.accent.opacity(0.18))
+                                .frame(width: 140, height: 140)
+                            Text("P")
+                                .font(.system(size: 64, weight: .semibold))
+                                .foregroundStyle(PlatonColor.accent)
+                        }
                     }
+                    LaurelWreathView(progress: wreathProgress, reduceMotion: reduceMotion)
+                        .frame(width: 204, height: 204)
                 }
                 Text("Platón")
                     .font(.system(size: PlatonType.hero, weight: .semibold))
@@ -116,6 +123,121 @@ struct LaunchScreenView: View {
             withAnimation(.easeIn(duration: reduceMotion ? 0.3 : 0.7)) {
                 opacity = 1
             }
+            if reduceMotion {
+                wreathProgress = 1
+            } else {
+                withAnimation(.easeInOut(duration: 1.0).delay(0.15)) {
+                    wreathProgress = 1
+                }
+            }
         }
+    }
+}
+
+/// Laurel wreath: two stems arcing up from the bottom around the
+/// avatar, with seven leaves per side. The stems draw on with
+/// `trim`; each leaf fades/scales in staggered along the stem, so
+/// the wreath appears to grow leaf by leaf. Volt green, per the
+/// test build's launch screen.
+private struct LaurelWreathView: View {
+    var progress: Double
+    var reduceMotion: Bool
+
+    private let leavesPerSide = 7
+    private let radius: CGFloat = 96
+
+    var body: some View {
+        ZStack {
+            // Stems: one curve per side, drawn together with `trim`.
+            LaurelStemShape(radius: radius, side: -1)
+                .trim(from: 0, to: progress)
+                .stroke(PlatonColor.volt, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+            LaurelStemShape(radius: radius, side: 1)
+                .trim(from: 0, to: progress)
+                .stroke(PlatonColor.volt, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+            // Leaves, staggered along each stem.
+            ForEach(0..<(leavesPerSide * 2), id: \.self) { index in
+                let side = index < leavesPerSide ? -1.0 : 1.0
+                let position = Double(index % leavesPerSide) / Double(max(1, leavesPerSide - 1))
+                let angle = angleDegrees(side: side, fraction: 0.12 + 0.76 * position)
+                let leafDelay = 0.15 + 0.85 * position
+                LeafShape()
+                    .fill(PlatonColor.volt)
+                    .frame(width: 22, height: 10)
+                    .rotationEffect(.degrees(angle + 90 + side * 28))
+                    .position(leafPoint(angleDegrees: angle))
+                    .opacity(leafOpacity(position: position))
+                    .scaleEffect(leafOpacity(position: position))
+                    .animation(
+                        reduceMotion ? nil : .easeOut(duration: 0.25).delay(leafDelay),
+                        value: progress
+                    )
+            }
+        }
+    }
+
+    /// Arc angle for a leaf: left branch sweeps 90° (bottom) through
+    /// 180° (west) to ~260°; right branch mirrors through east.
+    private func angleDegrees(side: Double, fraction: Double) -> Double {
+        90 + (side < 0 ? 170 * fraction : -170 * fraction)
+    }
+
+    private func leafPoint(angleDegrees: Double) -> CGPoint {
+        let radians = angleDegrees * .pi / 180
+        let center: CGFloat = 102
+        return CGPoint(
+            x: center + radius * CGFloat(cos(radians)),
+            y: center + radius * CGFloat(sin(radians))
+        )
+    }
+
+    private func leafOpacity(position: Double) -> Double {
+        guard !reduceMotion else { return 1 }
+        // Leaf appears once the stem's draw progress passes it.
+        return progress >= 0.12 + 0.76 * position ? 1 : 0
+    }
+}
+
+/// One wreath stem: a curve from the bottom center up one side.
+/// Quad curves (not arcs) so the side is unambiguous in SwiftUI's
+/// flipped coordinate system. The leaf positions use the same
+/// angles, so leaves sit on the stem.
+private struct LaurelStemShape: Shape {
+    var radius: CGFloat
+    /// -1 = left branch, 1 = right branch.
+    var side: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let start = CGPoint(x: center.x, y: center.y + radius)
+        let endAngle = side < 0 ? 260.0 : -80.0
+        let radians = endAngle * .pi / 180
+        let end = CGPoint(
+            x: center.x + radius * CGFloat(cos(radians)),
+            y: center.y + radius * CGFloat(sin(radians))
+        )
+        let control = CGPoint(x: center.x + side * radius * 1.15, y: center.y + radius * 0.1)
+        var path = Path()
+        path.move(to: start)
+        path.addQuadCurve(to: end, control: control)
+        return path
+    }
+}
+
+/// A single pointed-oval leaf, drawn pointing right; rotated by the
+/// caller to lie along the stem.
+private struct LeafShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX, y: rect.midY),
+            control: CGPoint(x: rect.midX, y: rect.minY)
+        )
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX, y: rect.midY),
+            control: CGPoint(x: rect.midX, y: rect.maxY)
+        )
+        return path
     }
 }

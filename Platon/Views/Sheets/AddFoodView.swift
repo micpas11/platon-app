@@ -78,12 +78,19 @@ struct AddFoodView: View {
                         Text(listedServingText)
                             .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
 
-                        Picker("Meal", selection: $selectedMeal) {
-                            ForEach(Meal.allCases, id: \.self) { meal in
-                                Text(meal.label).tag(meal)
+                        // Meal picker only when EDITING an entry (so it can be
+                        // moved). For a fresh add the meal was already
+                        // chosen by the + button that opened this flow;
+                        // asking again is redundant, and the button
+                        // below names that meal.
+                        if existingEntry != nil {
+                            Picker("Meal", selection: $selectedMeal) {
+                                ForEach(Meal.allCases, id: \.self) { meal in
+                                    Text(meal.label).tag(meal)
+                                }
                             }
+                            .pickerStyle(.segmented)
                         }
-                        .pickerStyle(.segmented)
 
                         HStack(spacing: PlatonLayout.gap) {
                             TextField("Amount", text: $amountText)
