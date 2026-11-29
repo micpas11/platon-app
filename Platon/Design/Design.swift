@@ -685,7 +685,13 @@ struct PlatonCardRow<Trailing: View>: View {
     var isStarred: Bool? = nil
     var onStar: (() -> Void)? = nil
     var showChevron: Bool = false
-    var onTap: () -> Void
+    /// Nil when the row is wrapped in a `NavigationLink` (which owns
+    /// the tap): an `onTapGesture` on a link label swallows the
+    /// link's tap, so the gesture is attached only when a handler
+    /// is actually supplied (Patch 35: Settings rows were dead
+    /// because they relied on an unbound path array; the link now
+    /// owns the tap and `onTap` stays nil there).
+    var onTap: (() -> Void)? = nil
     let trailing: Trailing
 
     init(
@@ -695,7 +701,7 @@ struct PlatonCardRow<Trailing: View>: View {
         isStarred: Bool? = nil,
         onStar: (() -> Void)? = nil,
         showChevron: Bool = false,
-        onTap: @escaping () -> Void,
+        onTap: (() -> Void)? = nil,
         @ViewBuilder trailing: () -> Trailing
     ) {
         self.title = title
@@ -709,6 +715,15 @@ struct PlatonCardRow<Trailing: View>: View {
     }
 
     var body: some View {
+        if let onTap {
+            card
+                .onTapGesture(perform: onTap)
+        } else {
+            card
+        }
+    }
+
+    private var card: some View {
         PlatonCard {
             HStack(spacing: 12) {
                 if let isStarred, let onStar {
@@ -758,7 +773,6 @@ struct PlatonCardRow<Trailing: View>: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture(perform: onTap)
     }
 }
 

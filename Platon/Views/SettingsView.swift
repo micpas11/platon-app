@@ -32,12 +32,8 @@ struct SettingsView: View {
 
     @AppStorage("platonAppearance") private var appearanceRaw: String = PlatonAppearance.light.rawValue
 
-    /// The detail-page stack: rows append, Done/back pops.
-    @State private var path: [SettingsDetail] = []
     @State private var healthStatus: HealthSyncStatus = .notConnected
     @State private var showHealthNote = false
-    @State private var nutritionOverrideDirty = false
-    @State private var showNutritionDiscardAlert = false
 
     private var profile: Profile? { profiles.first }
     private var appearance: PlatonAppearance { PlatonAppearance(rawValue: appearanceRaw) ?? .light }
@@ -51,13 +47,13 @@ struct SettingsView: View {
                         title: profile.firstName.isEmpty ? "Profile" : profile.firstName,
                         subtitle: (profile.sex == nil && profile.ageYears == nil)
                             ? "Not set up yet" : profileSummary(profile)
-                    ) { path.append(.profile) }
+                    , detail: .profile)
 
                     settingsRow(
                         icon: "paintpalette",
                         title: "Appearance",
                         subtitle: "Liquid Glass \(appearance.label)"
-                    ) { path.append(.appearance) }
+                    , detail: .appearance)
 
                     settingsRow(
                         icon: "arrow.clockwise",
@@ -82,7 +78,7 @@ struct SettingsView: View {
                                 try? modelContext.save()
                             }
                         )
-                    ) { path.append(.mesocycle) }
+                    , detail: .mesocycle)
 
                     settingsRow(
                         icon: "calendar",
@@ -94,25 +90,25 @@ struct SettingsView: View {
                             get: { profile.dexaEnabled },
                             set: { profile.dexaEnabled = $0; try? modelContext.save() }
                         )
-                    ) { path.append(.dexa) }
+                    , detail: .dexa)
 
                     settingsRow(
                         icon: "calendar.badge.checkmark",
                         title: "Check-in",
                         subtitle: "Weekly check-in · \(weekdayName(profile.checkInWeekday))s"
-                    ) { path.append(.checkin) }
+                    , detail: .checkin)
 
                     settingsRow(
                         icon: "slider.horizontal.3",
                         title: "Preferences",
                         subtitle: preferencesSummary(profile)
-                    ) { path.append(.preferences) }
+                    , detail: .preferences)
 
                     settingsRow(
                         icon: "fork.knife",
                         title: "Nutrition targets",
                         subtitle: nutritionSummary(profile)
-                    ) { path.append(.nutrition) }
+                    , detail: .nutrition)
 
                     settingsRow(
                         icon: "heart.fill",
@@ -131,7 +127,7 @@ struct SettingsView: View {
                                 }
                             }
                         )
-                    ) { path.append(.health) }
+                    , detail: .health)
 
                     // Peloton sync is never automatic: turning the
                     // toggle off stops syncing, and turning it on
@@ -147,7 +143,7 @@ struct SettingsView: View {
                             get: { profile.pelotonEnabled },
                             set: { profile.pelotonEnabled = $0; try? modelContext.save() }
                         )
-                    ) { path.append(.peloton) }
+                    , detail: .peloton)
 
                     // Cycle tracking: only visible when sex == female.
                     if profile.sex == .female {
@@ -161,28 +157,22 @@ struct SettingsView: View {
                                 get: { profile.cycleTrackingEnabled },
                                 set: { profile.cycleTrackingEnabled = $0; try? modelContext.save() }
                             )
-                        ) { path.append(.cycle) }
+                        , detail: .cycle)
                     }
 
                     settingsRow(
                         icon: "square.and.arrow.down",
                         title: "Export your data",
                         subtitle: "Share your logged data as CSV files"
-                    ) { path.append(.export) }
+                    , detail: .export)
                 }
 
                 Text("Legal")
                     .font(.system(size: PlatonType.title3, weight: .semibold))
                     .padding(.top, 8)
-                settingsRow(icon: "doc.text", title: "Privacy Policy", subtitle: "Draft") {
-                    path.append(.legal(.privacy))
-                }
-                settingsRow(icon: "doc.text", title: "Terms of Service", subtitle: "Draft") {
-                    path.append(.legal(.terms))
-                }
-                settingsRow(icon: "doc.text", title: "Health Disclaimer", subtitle: "Draft") {
-                    path.append(.legal(.health))
-                }
+                settingsRow(icon: "doc.text", title: "Privacy Policy", subtitle: "Draft", detail: .legal(.privacy))
+                settingsRow(icon: "doc.text", title: "Terms of Service", subtitle: "Draft", detail: .legal(.terms))
+                settingsRow(icon: "doc.text", title: "Health Disclaimer", subtitle: "Draft", detail: .legal(.health))
                 Text("All three documents are drafts.")
                     .font(.system(size: PlatonType.sub))
                     .foregroundStyle(.secondary)
@@ -211,39 +201,41 @@ struct SettingsView: View {
         }
     }
 
-    /// Pops one pushed detail page. Guarded: Done on a page whose
-    /// stack entry is already gone must not trap on removeLast.
-    private func popDetail() {
-        if !path.isEmpty { path.removeLast() }
-    }
-
     // MARK: - Rows
 
     /// One shared card row (see `PlatonCardRow` in Design.swift):
     /// icon tile, title + subtitle, and either a Toggle or a
-    /// chevron. Tapping anywhere except the toggle pushes the
-    /// detail page. Toggle taps toggle (control precedence inside
-    /// the card row); that separation is device-only to confirm,
-    /// as it was for the old whole-row Button.
+    /// chevron. The row is a `NavigationLink(value:)` into the
+    /// Dashboard stack's `.navigationDestination(for:)`, so
+    /// tapping anywhere except the toggle pushes the detail page.
+    /// (Patch 35: rows previously appended to a local `path`
+    /// array bound to no NavigationStack, so every row was dead.
+    /// The link owns the tap now; `PlatonCardRow` gets no
+    /// `onTap`, because its gesture would swallow the link.)
+    /// Toggle taps toggle (control precedence inside the card
+    /// row); that separation is device-only to confirm, as it
+    /// was for the old whole-row Button.
     private func settingsRow(
         icon: String,
         title: String,
         subtitle: String,
         toggle: Binding<Bool>? = nil,
-        open: @escaping () -> Void
+        detail: SettingsDetail
     ) -> some View {
-        PlatonCardRow(
-            title: title,
-            subtitle: subtitle,
-            systemImage: icon,
-            showChevron: toggle == nil,
-            onTap: open
-        ) {
-            if let toggle {
-                Toggle("", isOn: toggle)
-                    .labelsHidden()
+        NavigationLink(value: detail) {
+            PlatonCardRow(
+                title: title,
+                subtitle: subtitle,
+                systemImage: icon,
+                showChevron: toggle == nil
+            ) {
+                if let toggle {
+                    Toggle("", isOn: toggle)
+                        .labelsHidden()
+                }
             }
         }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Detail pages (pushes, not sheets)
@@ -272,37 +264,17 @@ struct SettingsView: View {
             // MesocycleDetailView owns its own ScrollView + margin
             // + clearance + field background (Patch 31, UM-17), so
             // this branch pushes it bare — the same view the
-            // Workout tab pushes. Its Done commits the draft.
-            MesocycleDetailView(profile: profile, onDone: { popDetail() }, onBack: { popDetail() })
+            // Workout tab pushes. Its Done commits the draft
+            // and exits via its own dismiss (Patch 35: the old
+            // onDone/onBack closures popped a path array bound to
+            // no NavigationStack, so they were dead).
+            MesocycleDetailView(profile: profile)
         case .nutrition:
-            ScrollView {
-                detailContent(detail, profile: profile)
-                    .padding(PlatonLayout.margin)
-                    .padding(.bottom, PlatonLayout.bottomClearance)
-            }
-            .background(PlatonField())
-            .platonPageTitle(detail.title)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        if nutritionOverrideDirty {
-                            showNutritionDiscardAlert = true
-                        } else {
-                            popDetail()
-                        }
-                    }
-                }
-            }
-            .alert("Discard unsaved changes?", isPresented: $showNutritionDiscardAlert) {
-                Button("Discard changes", role: .destructive) {
-                    nutritionOverrideDirty = false
-                    popDetail()
-                }
-                Button("Keep editing", role: .cancel) {}
-            } message: {
-                Text("Your nutrition override edits have not been saved.")
-            }
-            .onDisappear { nutritionOverrideDirty = false }
+            // Owns its dismiss + unsaved-edits state (Patch 35):
+            // the Done button must pop this pushed page, and the
+            // dismiss environment read in SettingsView would pop
+            // Settings itself.
+            NutritionDetailPage(profile: profile, detail: detail)
         case .peloton:
             ScrollView {
                 PelotonDetailView(profile: profile)
@@ -521,10 +493,13 @@ struct SettingsView: View {
                             if profile.cycleDiscreetMode,
                                let starts = cycleStates.first?.periodStarts, !starts.isEmpty {
                                 Divider()
-                                Button("Open cycle tracking") { path.append(.cycleLog) }
-                                    .font(.system(size: PlatonType.body, weight: .semibold))
-                                    .foregroundStyle(PlatonColor.accent)
-                                    .accessibilityLabel("Open cycle tracking")
+                                NavigationLink(value: SettingsDetail.cycleLog) {
+                                    Text("Open cycle tracking")
+                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                        .foregroundStyle(PlatonColor.accent)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Open cycle tracking")
                             }
                         }
                     }
@@ -535,15 +510,7 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-        case .nutrition:
-            // The Nutrition detail is the only save-on-change
-            // exception (hold-to-save), so it alone reports
-            // unsaved edits for the Done discard warning (see
-            // detailDestination). Every other detail page saves
-            // each control change immediately, so back is safe
-            // there with no warning.
-            NutritionTargetsDetailView(profile: profile, dirty: $nutritionOverrideDirty)
-        case .profile, .export, .legal, .cycleLog, .peloton, .mesocycle:
+        case .profile, .export, .legal, .cycleLog, .peloton, .mesocycle, .nutrition:
             // Handled by their own detailDestination branches
             // (.mesocycle renders the shared detail view there;
             // this arm only keeps this switch exhaustive).
@@ -681,6 +648,56 @@ private enum SettingsDetail: Identifiable, Hashable {
         case .cycleLog: return "Cycle"
         case .legal(let document): return document.title
         }
+    }
+}
+
+// MARK: - Nutrition Targets detail page (Patch 35)
+
+/// The Nutrition Targets detail page: the only save-on-change
+/// exception (hold-to-save), so it alone reports unsaved edits
+/// for the Done discard warning. It owns its own `dismiss` and
+/// its dirty/alert state here, in the pushed page's own subtree:
+/// the `dismiss` environment read in `SettingsView` would pop
+/// Settings itself, not this page. Every other detail page saves
+/// each control change immediately, so back is safe there with
+/// no warning.
+private struct NutritionDetailPage: View {
+    var profile: Profile
+    var detail: SettingsDetail
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var dirty = false
+    @State private var showDiscardAlert = false
+
+    var body: some View {
+        ScrollView {
+            NutritionTargetsDetailView(profile: profile, dirty: $dirty)
+                .padding(PlatonLayout.margin)
+                .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        .background(PlatonField())
+        .platonPageTitle(detail.title)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") {
+                    if dirty {
+                        showDiscardAlert = true
+                    } else {
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .alert("Discard unsaved changes?", isPresented: $showDiscardAlert) {
+            Button("Discard changes", role: .destructive) {
+                dirty = false
+                dismiss()
+            }
+            Button("Keep editing", role: .cancel) {}
+        } message: {
+            Text("Your nutrition override edits have not been saved.")
+        }
+        .onDisappear { dirty = false }
     }
 }
 

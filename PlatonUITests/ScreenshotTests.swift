@@ -66,6 +66,29 @@ import XCTest
 /// finds setup/wizard already finished. The walk therefore treats
 /// both as optional: if first-run setup or the wizard is not
 /// presented, it prints a note and continues straight to the tabs.
+///
+/// Patch 35 (Nov 29, 2026): the Settings rows were dead on device —
+/// they appended to a local path array bound to no NavigationStack.
+/// They are `NavigationLink(value:)` rows now, so `tapRow`'s
+/// button/text taps exercise real pushes in this walk.
+///
+/// Patch 36 (Nov 29, 2026): whole-app coverage. The light run also
+/// walks every Settings detail page, the Hydration goal page, the
+/// Nutrition display-settings / Save Meal / Saved meals / Copy
+/// Meals pages, the Philosopher page + one answered question, the
+/// Progress photo/tape + micro-settings + check-in pages, an
+/// expanded schedule day + the live workout + Add activity, one
+/// exercise detail, and the four Workout sheets. The dark run
+/// keeps the main path only (tabs + Settings + Peloton), to bound
+/// runtime. Deliberately NOT covered, with the reason in each
+/// case: the food-search "+" buttons carry no label (no stable
+/// query exists — tapping by coordinate would be guessing); the
+/// day "⋯" menu button is likewise unlabeled; setup step 3's
+/// custom-macros view shows two "Use recommended" controls at
+/// once (ambiguous query); Mesocycle/DEXA detail pages are
+/// captured in their default OFF state (toggles are never
+/// flipped by the walk); cycle UI needs a Female profile (the
+/// walk uses Male, matching the verified setup path).
 final class ScreenshotTests: XCTestCase {
 
     override func setUp() {
@@ -187,6 +210,9 @@ final class ScreenshotTests: XCTestCase {
         } else {
             print("SCREENSHOT-WALK: Goal page unavailable")
         }
+
+        // 17+: whole-app deep pages (Patch 36, light run only).
+        captureDeepPages(app, namePrefix: namePrefix)
     }
 
     // MARK: - First-run setup (ProfileSetupView sheet)
@@ -245,15 +271,20 @@ final class ScreenshotTests: XCTestCase {
         // emphasis -> workout type -> split (all Continue-enabled
         // from the code-verified defaults). A failed tap retries on
         // the next iteration because the same Continue is still shown.
-        for stepNumber in 1...5 {
-            _ = tapElement(app, app.buttons["Continue"], step: "wizard Continue \(stepNumber)")
+        // A screenshot follows every tap, so each wizard step is on
+        // record (Patch 36).
+        for stepNumber in 2...6 {
+            _ = tapElement(app, app.buttons["Continue"], step: "wizard Continue \(stepNumber - 1)")
+            capture(app, name: "\(namePrefix)04-wizard-step\(stepNumber).png")
         }
         // Gym step: Continue sits below the equipment checklist, so
         // the tap helper scrolls it into view.
         _ = tapElement(app, app.buttons["Continue"], step: "wizard gym Continue")
+        capture(app, name: "\(namePrefix)04-wizard-step7.png")
         // Injuries step: answer "No", then Continue (generates).
         _ = tapElement(app, app.buttons["No"], step: "wizard injuries No")
         _ = tapElement(app, app.buttons["Continue"], step: "wizard injuries Continue")
+        capture(app, name: "\(namePrefix)04-wizard-summary.png")
 
         // Summary step: finish via "Start This Program"; fall back
         // to "Save to Library" (the other verified finish path).
@@ -261,6 +292,233 @@ final class ScreenshotTests: XCTestCase {
             return
         }
         _ = tapElement(app, app.buttons["Save to Library"], step: "wizard Save to Library fallback")
+    }
+
+    // MARK: - Whole-app deep pages (Patch 36, light run only)
+
+    /// Walks every remaining pushed page and sheet: Progress
+    /// photo/tape, micro-settings and check-in; the Philosopher
+    /// page; every Settings detail page; the Hydration goal page;
+    /// Nutrition display-settings and the three copy/save pages;
+    /// an expanded schedule day, the live workout and Add
+    /// activity; one exercise detail; and the four Workout
+    /// sheets (last, so a stuck sheet blocks nothing else).
+    /// Nothing is ever saved, toggled, or connected: no Done on
+    /// an editor is tapped, no toggle is flipped, no sign-in
+    /// field is typed into, and no workout is finished.
+    private func captureDeepPages(_ app: XCUIApplication, namePrefix: String) {
+        // 17-19: Progress deep pages (already on the Progress tab
+        // after step 16).
+        if tapRow(app, title: "Progress Photos", step: "open Progress Photos") {
+            capture(app, name: "\(namePrefix)17-photo-tape.png")
+            _ = goBack(app, step: "back from Progress Photos")
+        } else {
+            print("SCREENSHOT-WALK: Progress Photos unavailable")
+        }
+        if tapElement(app, app.buttons["Micro settings"], step: "open Micro settings") {
+            capture(app, name: "\(namePrefix)18-micro-settings.png")
+            _ = goBack(app, step: "back from Micro settings")
+        } else {
+            print("SCREENSHOT-WALK: Micro settings unavailable")
+        }
+        if tapElement(app, app.buttons["Open check-in"], step: "open check-in") {
+            capture(app, name: "\(namePrefix)19-check-in.png")
+            _ = goBack(app, step: "back from check-in")
+        } else if tapElement(app, app.buttons["Enter check-in late"], step: "open late check-in") {
+            capture(app, name: "\(namePrefix)19-check-in.png")
+            _ = goBack(app, step: "back from late check-in")
+        } else {
+            print("SCREENSHOT-WALK: check-in page unavailable")
+        }
+
+        // 20-21: Philosopher page + one answered question. The
+        // Training chip fills the question; Ask runs the local
+        // keyword match (no network, no AI).
+        _ = tapElement(app, app.tabBars.buttons["Dashboard"], step: "Dashboard tab for Philosopher")
+        if tapElement(app, app.buttons["Ask the philosopher"], step: "open Philosopher") {
+            capture(app, name: "\(namePrefix)20-philosopher.png")
+            _ = tapElement(app, app.buttons["Training"], step: "Philosopher Training chip")
+            _ = tapElement(app, app.buttons["Ask"], step: "Philosopher Ask")
+            Thread.sleep(forTimeInterval: 0.5)
+            capture(app, name: "\(namePrefix)21-philosopher-answer.png")
+            _ = goBack(app, step: "back from Philosopher")
+        } else {
+            print("SCREENSHOT-WALK: Philosopher page unavailable")
+        }
+
+        // 22-32: every Settings detail page (Profile and Peloton
+        // were already captured as 12 and 11). Toggles are never
+        // flipped, so Mesocycle/DEXA render in their OFF state.
+        if tapElement(app, app.buttons["Settings"], step: "open Settings for deep pages") {
+            captureSettingsDetail(app, fileName: "\(namePrefix)22-appearance.png", title: "Appearance")
+            captureSettingsDetail(app, fileName: "\(namePrefix)23-mesocycle.png", title: "Mesocycle")
+            captureSettingsDetail(app, fileName: "\(namePrefix)24-dexa.png", title: "DEXA")
+            captureSettingsDetail(app, fileName: "\(namePrefix)25-checkin-settings.png", title: "Check-in")
+            captureSettingsDetail(app, fileName: "\(namePrefix)26-preferences.png", title: "Preferences")
+            captureSettingsDetail(app, fileName: "\(namePrefix)27-nutrition-targets.png", title: "Nutrition targets")
+            captureSettingsDetail(app, fileName: "\(namePrefix)28-apple-health.png", title: "Apple Health")
+            captureSettingsDetail(app, fileName: "\(namePrefix)29-export.png", title: "Export your data")
+            captureSettingsDetail(app, fileName: "\(namePrefix)30-privacy.png", title: "Privacy Policy")
+            captureSettingsDetail(app, fileName: "\(namePrefix)31-terms.png", title: "Terms of Service")
+            captureSettingsDetail(app, fileName: "\(namePrefix)32-health-disclaimer.png", title: "Health Disclaimer")
+            _ = exitSettings(app)
+        } else {
+            print("SCREENSHOT-WALK: Settings unavailable for deep pages")
+        }
+
+        // 33: Hydration goal page. "Save goal" is never tapped.
+        _ = tapElement(app, app.tabBars.buttons["Hydration"], step: "Hydration tab for Goal page")
+        if tapElement(app, app.buttons["Goal · Edit"], step: "open Hydration goal") {
+            capture(app, name: "\(namePrefix)33-hydration-goal.png")
+            _ = goBack(app, step: "back from Hydration goal")
+        } else {
+            print("SCREENSHOT-WALK: Hydration goal page unavailable")
+        }
+
+        // 34-37: Nutrition display settings + the three copy/save
+        // pages behind the copy popover. The popover is reopened
+        // for each page; nothing is copied or saved.
+        _ = tapElement(app, app.tabBars.buttons["Nutrition"], step: "Nutrition tab for display settings")
+        if tapElement(app, app.buttons["Display settings"], step: "open Display settings") {
+            capture(app, name: "\(namePrefix)34-display-settings.png")
+            _ = goBack(app, step: "back from Display settings")
+        } else {
+            print("SCREENSHOT-WALK: Display settings unavailable")
+        }
+        let copyPages: [(String, String)] = [
+            ("\(namePrefix)35-save-meal.png", "Save Meal"),
+            ("\(namePrefix)36-saved-meals.png", "Saved meals"),
+            ("\(namePrefix)37-copy-meals.png", "Copy Meals"),
+        ]
+        for (fileName, popoverButton) in copyPages {
+            if tapElement(app, app.buttons["Copy meals or save meal"], step: "open copy popover"),
+               tapElement(app, app.buttons[popoverButton], step: "open \(popoverButton)") {
+                capture(app, name: fileName)
+                _ = goBack(app, step: "back from \(popoverButton)")
+            } else {
+                print("SCREENSHOT-WALK: \(popoverButton) page unavailable")
+            }
+        }
+
+        // 38-39: expanded schedule day, live workout, Add activity.
+        // Opening the live workout enters no data, so Cancel
+        // dismisses it with no discard alert and nothing is saved.
+        _ = tapElement(app, app.tabBars.buttons["Workout"], step: "Workout tab for schedule day")
+        if expandFirstScheduleDay(app) {
+            if tapElement(app, app.buttons["Open workout"], step: "open live workout") {
+                capture(app, name: "\(namePrefix)38-live-workout.png")
+                _ = tapElement(app, app.buttons["Cancel"], step: "Cancel live workout")
+            } else {
+                print("SCREENSHOT-WALK: Open workout unavailable (rest day or no workout); trying Add activity")
+            }
+            if !addActivityVisible(app) {
+                _ = expandFirstScheduleDay(app)
+            }
+            if tapElement(app, app.buttons["Add activity"], step: "open Add activity") {
+                capture(app, name: "\(namePrefix)39-add-activity.png")
+                _ = goBack(app, step: "back from Add activity")
+            } else {
+                print("SCREENSHOT-WALK: Add activity unavailable")
+            }
+        }
+
+        // 40: one exercise detail, via the library search. The
+        // name is read verbatim from the bundled exercises.json
+        // first entry, not guessed.
+        if tapElement(app, app.buttons["Exercise library"], step: "open Exercise Library for detail") {
+            if app.textFields.count > 0 {
+                let field = app.textFields.element(boundBy: 0)
+                if waitForHittable(field, timeout: 5) {
+                    field.tap()
+                    field.typeText("Barbell Bench Press")
+                    let returnKey = app.keyboards.buttons["return"]
+                    if returnKey.waitForExistence(timeout: 2) {
+                        returnKey.tap()
+                    }
+                }
+            }
+            if tapElement(app, app.staticTexts["Barbell Bench Press (flat)"], step: "open exercise detail") {
+                capture(app, name: "\(namePrefix)40-exercise-detail.png")
+                _ = goBack(app, step: "back from exercise detail")
+            } else {
+                print("SCREENSHOT-WALK: exercise detail unavailable")
+            }
+            _ = goBack(app, step: "back from Exercise Library")
+        } else {
+            print("SCREENSHOT-WALK: Exercise Library unavailable for detail")
+        }
+
+        // 41-44: the four Workout sheets, last so a sheet that
+        // will not dismiss blocks nothing else.
+        let sheets: [(String, String)] = [
+            ("\(namePrefix)41-programs-sheet.png", "Programs"),
+            ("\(namePrefix)42-reviews-sheet.png", "Progress reviews"),
+            ("\(namePrefix)43-evolves-sheet.png", "How your plan evolves"),
+            ("\(namePrefix)44-accessory-sheet.png", "Accessory workouts"),
+        ]
+        for (fileName, sheetButton) in sheets {
+            if tapElement(app, app.buttons[sheetButton], step: "open \(sheetButton) sheet") {
+                capture(app, name: fileName)
+                dismissSheet(app, step: "dismiss \(sheetButton) sheet")
+            } else {
+                print("SCREENSHOT-WALK: \(sheetButton) sheet unavailable")
+            }
+        }
+    }
+
+    /// One Settings detail page: open by row title, capture, go
+    /// back. Never flips a toggle or taps a Done/Save control.
+    private func captureSettingsDetail(_ app: XCUIApplication, fileName: String, title: String) {
+        if tapRow(app, title: title, step: "open \(title) detail") {
+            capture(app, name: fileName)
+            _ = goBack(app, step: "back from \(title) detail")
+        } else {
+            print("SCREENSHOT-WALK: \(title) detail unavailable")
+        }
+    }
+
+    /// Expands the first schedule day: the day header is a button
+    /// whose text reads "Weekday, Month Day" (see `WorkoutView`).
+    /// Returns false when no header is found after bounded
+    /// scrolling. Tapping a header toggles it, so callers check
+    /// for the expanded actions before calling this twice.
+    private func expandFirstScheduleDay(_ app: XCUIApplication) -> Bool {
+        let weekdays = ["Monday,", "Tuesday,", "Wednesday,", "Thursday,", "Friday,", "Saturday,", "Sunday,"]
+        for _ in 0..<4 {
+            for text in app.staticTexts.allElementsBoundByIndex {
+                if weekdays.contains(where: { text.label.hasPrefix($0) }), text.isHittable {
+                    text.tap()
+                    return true
+                }
+            }
+            app.swipeUp()
+        }
+        print("SCREENSHOT-WALK: no schedule day header found")
+        return false
+    }
+
+    /// Whether the expanded day's "Add activity" action is
+    /// currently visible and hittable.
+    private func addActivityVisible(_ app: XCUIApplication) -> Bool {
+        let button = app.buttons["Add activity"]
+        return button.waitForExistence(timeout: 3) && button.isHittable
+    }
+
+    /// Dismisses a sheet via Done, then Cancel, then a swipe down.
+    /// Never taps anything that would save or apply.
+    private func dismissSheet(_ app: XCUIApplication, step: String) {
+        let done = app.buttons["Done"]
+        if done.waitForExistence(timeout: 2), done.isHittable {
+            done.tap()
+            return
+        }
+        let cancel = app.buttons["Cancel"]
+        if cancel.waitForExistence(timeout: 2), cancel.isHittable {
+            cancel.tap()
+            return
+        }
+        app.swipeDown()
+        print("SCREENSHOT-WALK: \(step) dismissed via swipe (no Done/Cancel found)")
     }
 
     // MARK: - Helpers (all resilient: print and continue, never throw)
