@@ -32,11 +32,7 @@ struct AddFoodView: View {
     @State private var amountText: String = ""
     @State private var selectedUnit: String = ""
     @State private var isFavorite: Bool = false
-
-    /// Weight units convertible through serving weight (grams).
-    private static let weightUnitsInGrams: [String: Double] = [
-        "g": 1, "oz": 28.3495, "lb": 453.592, "kg": 1000,
-    ]
+    @FocusState private var amountFocused: Bool
 
     private var units: [String] {
         var list = [food.servingUnit]
@@ -44,6 +40,43 @@ struct AddFoodView: View {
             list.append(unit)
         }
         return list
+    }
+
+    /// The food whose per-serving values scaling uses. For a fresh
+    /// add it is `food` unchanged. For an EDIT it is the stored
+    /// entry re-expressed per ONE unit of the logged amount: the
+    /// edit sheet rebuilds `food` with nutrients = the entry TOTALS
+    /// and serving = the logged amount, which breaks
+    /// `scaleForAmount`'s per-one-serving invariant in the mass
+    /// branch (it returns absolute listed servings and multiplies
+    /// by the totals — e.g. 200 g logged, edit to 7 oz, ~2x too
+    /// many calories). Dividing the totals by the logged amount
+    /// restores the invariant for same-unit and volume branches
+    /// and for mass amounts when the logged unit is itself a mass
+    /// unit (grams per one logged unit is then exact). When the
+    /// logged unit is a serving/volume unit, the grams in one
+    /// logged unit cannot be recovered from the entry (the
+    /// original listed serving is not stored), so the serving
+    /// weight is nil here and mass conversion is honestly
+    /// unavailable instead of silently wrong. Saving without
+    /// changing amount/unit reproduces the entry totals exactly.
+    /// NOTE: the serving weight here is per logged unit and must
+    /// never be stored on the entry — `save()` stores the
+    /// original `food.servingWeightGrams` (per listed serving).
+    private var effectiveFood: FoodItem {
+        guard let existingEntry else { return food }
+        let amount = existingEntry.servingAmount
+        guard amount > 0, amount.isFinite else { return food }
+        return FoodItem(
+            id: food.id, name: food.name, brand: food.brand,
+            serving: 1, servingUnit: existingEntry.servingUnit,
+            calories: food.calories / amount, protein: food.protein / amount,
+            carbs: food.carbs.map { $0 / amount }, fat: food.fat.map { $0 / amount },
+            fiber: food.fiber.map { $0 / amount }, sugar: food.sugar.map { $0 / amount },
+            sodium: food.sodium.map { $0 / amount },
+            barcode: food.barcode, source: food.source,
+            servingWeightGrams: gramsPerMassUnit(existingEntry.servingUnit)
+        )
     }
 
     /// Scale factor from the chosen amount/unit to one listed serving.
@@ -55,40 +88,64 @@ struct AddFoodView: View {
     /// <-> grams, via the Logic bridge — never guessed). Volume units
     /// convert to each other exactly through millilitres. Volume <->
     /// mass is never offered: it needs the food's density, which no
-    /// record carries.
+    /// record carries. Editing scales through `effectiveFood` (see
+    /// above), so the per-one-serving invariant holds on edits too.
     private var scale: Double? {
-        guard let amount = Double(amountText) else { return nil }
+        guard let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
         return scaleForAmount(
             amount: amount,
             selectedUnit: selectedUnit,
-            serving: food.serving,
-            servingUnit: food.servingUnit,
-            servingWeightGrams: food.servingWeightGrams,
-            gramsPerUnit: Self.weightUnitsInGrams[selectedUnit]
+            serving: effectiveFood.serving,
+            servingUnit: effectiveFood.servingUnit,
+            servingWeightGrams: effectiveFood.servingWeightGrams,
+            gramsPerUnit: gramsPerMassUnit(selectedUnit)
         )
     }
 
     /// The honest reason a conversion is unavailable, naming the
-    /// actual blocker: a volume unit (density) or a missing serving
-    /// weight — not a blanket "serving weight not listed".
+    /// actual blocker. An empty/invalid amount and a zero listed
+    /// serving get their own wording — neither is a missing
+    /// conversion — and only a valid amount that still cannot
+    /// scale names the volume/weight blocker.
     private var conversionUnavailableText: String? {
         guard scale == nil else { return nil }
+        // A zero or non-positive listed serving can never scale:
+        // say so plainly instead of blaming the amount or unit.
+        if !food.serving.isFinite || food.serving <= 0 {
+            return "This food's listed serving is 0, so it can't be logged as an amount. It stays in the database, but no amount can be converted from it."
+        }
+        let trimmedAmount = amountText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedAmount.isEmpty {
+            return "Enter an amount greater than 0."
+        }
+        guard let amount = Double(trimmedAmount), amount.isFinite else {
+            return "Enter a valid amount greater than 0."
+        }
+        if amount <= 0 {
+            return "Enter an amount greater than 0."
+        }
         if isVolumeUnit(selectedUnit) {
-            return "Volume units can't convert to weight without this food's density, which isn't listed. Choose \(food.servingUnit) to log it."
+            return "Volume units can't convert to weight without this food's density, which isn't listed. Choose \(effectiveFood.servingUnit) to log it."
         }
-        if Self.weightUnitsInGrams[selectedUnit] != nil {
-            return "Serving weight is not listed for this food, so weight units can't convert to servings. Choose \(food.servingUnit) to log it."
+        if gramsPerMassUnit(selectedUnit) != nil {
+            if let existingEntry,
+               food.servingWeightGrams != nil,
+               effectiveFood.servingWeightGrams == nil {
+                return "This entry was logged in \(existingEntry.servingUnit), so weight units can't convert from it without the original listed serving. Choose \(effectiveFood.servingUnit) to log it."
+            }
+            return "Serving weight is not listed for this food, so weight units can't convert to servings. Choose \(effectiveFood.servingUnit) to log it."
         }
-        return "This unit can't be converted for this food. Choose \(food.servingUnit) to log it."
+        return "This unit can't be converted for this food. Choose \(effectiveFood.servingUnit) to log it."
     }
 
-    private var scaledCalories: Double? { scale.map { $0 * food.calories } }
-    private var scaledProtein: Double? { scale.map { $0 * food.protein } }
+    private var scaledCalories: Double? { scale.map { $0 * effectiveFood.calories } }
+    private var scaledProtein: Double? { scale.map { $0 * effectiveFood.protein } }
     /// Carbs/fat stay nil when the food does not list them (like
     /// fiber/sugar/sodium): the row shows "not listed" instead of a
-    /// zero the source never stated.
-    private var scaledCarbs: Double? { food.carbs.flatMap { carbs in scale.map { $0 * carbs } } }
-    private var scaledFat: Double? { food.fat.flatMap { fat in scale.map { $0 * fat } } }
+    /// zero the source never stated. Scaled through `effectiveFood`
+    /// so edits rescale per-unit values, not entry totals.
+    private var scaledCarbs: Double? { effectiveFood.carbs.flatMap { carbs in scale.map { $0 * carbs } } }
+    private var scaledFat: Double? { effectiveFood.fat.flatMap { fat in scale.map { $0 * fat } } }
 
     var body: some View {
         PlatonSheet {
@@ -120,6 +177,7 @@ struct AddFoodView: View {
                         HStack(spacing: PlatonLayout.gap) {
                             TextField("Amount", text: $amountText)
                                 .keyboardType(.decimalPad)
+                                .focused($amountFocused)
                                 .textFieldStyle(.roundedBorder)
                             Picker("Unit", selection: $selectedUnit) {
                                 ForEach(units, id: \.self) { unit in
@@ -137,11 +195,11 @@ struct AddFoodView: View {
 
                         nutrientRow(label: "Calories", value: scaledCalories, unit: "cal")
                         nutrientRow(label: "Protein", value: scaledProtein, unit: "g")
-                        nutrientRow(label: "Carbs", value: scaledCarbs, unit: "g", listed: food.carbs != nil)
-                        nutrientRow(label: "Fat", value: scaledFat, unit: "g", listed: food.fat != nil)
-                        nutrientRow(label: "Fiber", value: scale.flatMap { $0 * (food.fiber ?? 0) }, unit: "g", listed: food.fiber != nil)
-                        nutrientRow(label: "Sugar", value: scale.flatMap { $0 * (food.sugar ?? 0) }, unit: "g", listed: food.sugar != nil)
-                        nutrientRow(label: "Sodium", value: scale.flatMap { $0 * (food.sodium ?? 0) }, unit: "mg", listed: food.sodium != nil)
+                        nutrientRow(label: "Carbs", value: scaledCarbs, unit: "g", listed: effectiveFood.carbs != nil)
+                        nutrientRow(label: "Fat", value: scaledFat, unit: "g", listed: effectiveFood.fat != nil)
+                        nutrientRow(label: "Fiber", value: scale.flatMap { $0 * (effectiveFood.fiber ?? 0) }, unit: "g", listed: effectiveFood.fiber != nil)
+                        nutrientRow(label: "Sugar", value: scale.flatMap { $0 * (effectiveFood.sugar ?? 0) }, unit: "g", listed: effectiveFood.sugar != nil)
+                        nutrientRow(label: "Sodium", value: scale.flatMap { $0 * (effectiveFood.sodium ?? 0) }, unit: "mg", listed: effectiveFood.sodium != nil)
 
                         Toggle("Favorite", isOn: $isFavorite)
 
@@ -153,6 +211,7 @@ struct AddFoodView: View {
                     }
                     .padding(PlatonLayout.margin)
                 }
+                .scrollDismissesKeyboard(.interactively)
                 .navigationTitle("Add food")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
@@ -161,18 +220,37 @@ struct AddFoodView: View {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
                     }
+                    // The amount field uses the decimal pad, which
+                    // has no return key: without this the keyboard
+                    // can only be dismissed by scrolling or tapping
+                    // a button. Done resigns the amount field.
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button("Done") { amountFocused = false }
+                    }
                 }
                 .onAppear {
                     selectedUnit = food.servingUnit
-                    // A zero or non-finite serving leaves Amount
-                    // blank for the user to type; the scale guard
-                    // keeps Add disabled for such foods rather than
-                    // showing a placeholder that parses to nothing.
-                    amountText = (food.serving.isFinite && food.serving > 0) ? food.serving.cleanNumber : ""
-                    if let existingEntry {
-                        amountText = existingEntry.servingAmount.cleanNumber
-                        selectedUnit = existingEntry.servingUnit
-                    }
+                    // Prefill at full precision: the amount is
+                    // parsed back, so rounding it to 1 decimal
+                    // (cleanNumber) would silently drift values
+                    // like 0.33 or 1.25 on a no-touch save.
+                    // Priority: the entry being edited, then the
+                    // last-used amount for this foodKey, then the
+                    // food's listed serving. No history means the
+                    // listed serving — never a guessed amount.
+                    // A zero/non-finite serving leaves Amount
+                    // blank; the scale guard keeps Add disabled
+                    // for such foods.
+                    let prefilled = prefillAmountAndUnit(
+                        serving: food.serving, servingUnit: food.servingUnit,
+                        existingAmount: existingEntry?.servingAmount,
+                        existingUnit: existingEntry?.servingUnit,
+                        lastUsed: existingEntry == nil ? loadLastUsedServing(foodKey: effectiveFoodKey, from: .standard) : nil,
+                        allowedUnits: units
+                    )
+                    amountText = prefilled.amountText
+                    selectedUnit = prefilled.unit
                     isFavorite = favorites.contains { $0.foodKey == effectiveFoodKey }
                 }
             }
@@ -192,7 +270,13 @@ struct AddFoodView: View {
 
     /// "Listed serving: 100 g" — the weight suffix is omitted when the
     /// serving unit is already grams, so it never reads "100 g · 100 g".
+    /// On EDIT the rebuilt food's serving is the logged amount, so
+    /// the label reads "Logged amount:" — calling it the listed
+    /// serving would be wrong.
     private var listedServingText: String {
+        if let existingEntry {
+            return "Logged amount: \(existingEntry.servingAmount.cleanNumber) \(existingEntry.servingUnit)"
+        }
         var text = "Listed serving: \(food.serving.cleanNumber) \(food.servingUnit)"
         if let weight = food.servingWeightGrams {
             if food.servingUnit != "g" {
@@ -230,7 +314,7 @@ struct AddFoodView: View {
         guard let scale,
               let calories = scaledCalories,
               let protein = scaledProtein,
-              let amount = Double(amountText) else { return }
+              let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)) else { return }
         let carbs = scaledCarbs ?? 0
         let fat = scaledFat ?? 0
 
@@ -242,20 +326,23 @@ struct AddFoodView: View {
             existingEntry.protein = protein
             existingEntry.carbs = carbs
             existingEntry.fat = fat
-            existingEntry.fiber = food.fiber.map { $0 * scale }
-            existingEntry.sugar = food.sugar.map { $0 * scale }
-            existingEntry.sodium = food.sodium.map { $0 * scale }
+            existingEntry.fiber = effectiveFood.fiber.map { $0 * scale }
+            existingEntry.sugar = effectiveFood.sugar.map { $0 * scale }
+            existingEntry.sodium = effectiveFood.sodium.map { $0 * scale }
             existingEntry.servingAmount = amount
             existingEntry.servingUnit = selectedUnit
+            // The stored serving weight is per ORIGINAL listed
+            // serving (from the rebuilt food), never the
+            // per-logged-unit weight `effectiveFood` scales with.
             existingEntry.servingWeightGrams = food.servingWeightGrams
             existingEntry.foodKey = effectiveFoodKey
         } else {
             let entry = FoodEntry(
                 date: date, meal: selectedMeal, foodName: food.name, brand: food.brand,
                 calories: calories, protein: protein, carbs: carbs, fat: fat,
-                fiber: food.fiber.map { $0 * scale },
-                sugar: food.sugar.map { $0 * scale },
-                sodium: food.sodium.map { $0 * scale },
+                fiber: effectiveFood.fiber.map { $0 * scale },
+                sugar: effectiveFood.sugar.map { $0 * scale },
+                sodium: effectiveFood.sodium.map { $0 * scale },
                 servingAmount: amount, servingUnit: selectedUnit,
                 servingWeightGrams: food.servingWeightGrams,
                 foodKey: foodKey
@@ -273,6 +360,112 @@ struct AddFoodView: View {
         }
 
         try? modelContext.save()
+        // Remember this amount/unit for this foodKey only after the
+        // log above, so a cancelled sheet never writes history and
+        // a future add prefills the amount actually used.
+        storeLastUsedServing(foodKey: key, serving: LastUsedServing(amount: amount, unit: selectedUnit), in: .standard)
         dismiss()
     }
+}
+
+// MARK: - Pure helpers (unit-tested in NutritionHydrationTests.swift)
+
+/// Grams in one unit of a mass unit, or nil for any other unit.
+/// The single source for mass-unit weights: Add Food scaling,
+/// edit normalisation, and the one-tap quick log in
+/// FoodSearchView all resolve through it.
+func gramsPerMassUnit(_ unit: String) -> Double? {
+    switch unit {
+    case "g": return 1
+    case "oz": return 28.3495
+    case "lb": return 453.592
+    case "kg": return 1000
+    default: return nil
+    }
+}
+
+/// Full-precision editable text for a stored amount: whole
+/// numbers print without a decimal part, anything else prints
+/// with Swift's shortest round-tripping form, so parsing the
+/// text back yields the stored Double exactly. Display labels
+/// still use `cleanNumber`; this is only for fields that are
+/// parsed back (amount prefill).
+func exactNumberText(_ value: Double) -> String {
+    guard value.isFinite else { return "" }
+    if let whole = Int(exactly: value) { return String(whole) }
+    return String(value)
+}
+
+/// The amount/unit last used for one foodKey, persisted after a
+/// successful log only. Never guessed: no history means no
+/// prefill beyond the listed serving, and an invalid stored
+/// record is ignored on read.
+struct LastUsedServing: Codable, Equatable {
+    var amount: Double
+    var unit: String
+}
+
+private let lastUsedAmountsDefaultsKey = "platon.lastUsedAmounts.v1"
+
+/// Decodes the stored last-used map, dropping invalid records
+/// (non-positive/non-finite amount, blank unit) instead of
+/// prefilling from them.
+func decodeLastUsedAmounts(_ data: Data?) -> [String: LastUsedServing] {
+    guard let data,
+          let decoded = try? JSONDecoder().decode([String: LastUsedServing].self, from: data)
+    else { return [:] }
+    return decoded.filter {
+        $0.value.amount > 0 && $0.value.amount.isFinite
+            && !$0.value.unit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+func loadLastUsedAmounts(from defaults: UserDefaults) -> [String: LastUsedServing] {
+    decodeLastUsedAmounts(defaults.data(forKey: lastUsedAmountsDefaultsKey))
+}
+
+func loadLastUsedServing(foodKey: String, from defaults: UserDefaults) -> LastUsedServing? {
+    loadLastUsedAmounts(from: defaults)[foodKey]
+}
+
+/// Stores one last-used record, leaving the rest of the map
+/// untouched. Invalid records are never written.
+func storeLastUsedServing(foodKey: String, serving: LastUsedServing, in defaults: UserDefaults) {
+    guard serving.amount > 0, serving.amount.isFinite,
+          !serving.unit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { return }
+    var stored = loadLastUsedAmounts(from: defaults)
+    stored[foodKey] = serving
+    if let data = try? JSONEncoder().encode(stored) {
+        defaults.set(data, forKey: lastUsedAmountsDefaultsKey)
+    }
+}
+
+/// Amount/unit prefill for Add Food, in priority order: the entry
+/// being edited, then the last-used amount for the food, then the
+/// food's listed serving. A last-used unit outside the picker's
+/// units is ignored (the picker could not show it). A zero or
+/// non-finite listed serving prefills blank, never a placeholder
+/// that parses to nothing. All amounts use `exactNumberText`,
+/// never a rounded display format.
+func prefillAmountAndUnit(
+    serving: Double,
+    servingUnit: String,
+    existingAmount: Double?,
+    existingUnit: String?,
+    lastUsed: LastUsedServing?,
+    allowedUnits: [String]
+) -> (amountText: String, unit: String) {
+    if let existingAmount, let existingUnit {
+        return (exactNumberText(existingAmount), existingUnit)
+    }
+    if let lastUsed,
+       lastUsed.amount > 0, lastUsed.amount.isFinite,
+       allowedUnits.contains(lastUsed.unit) {
+        return (exactNumberText(lastUsed.amount), lastUsed.unit)
+    }
+    if serving.isFinite, serving > 0 {
+        return (exactNumberText(serving), servingUnit)
+    }
+    return ("", servingUnit)
 }

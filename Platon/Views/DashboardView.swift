@@ -9,6 +9,7 @@ struct DashboardView: View {
     @Query(sort: \FoodEntry.date, order: .reverse) private var foodEntries: [FoodEntry]
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
     @Query(sort: \ActivityLog.date, order: .reverse) private var activities: [ActivityLog]
+    @Query(sort: \HydrationEntry.date, order: .reverse) private var hydrationEntries: [HydrationEntry]
     @Query private var cycleStates: [CycleState]
     @Query(sort: \CheckInRecord.weekStartDate, order: .reverse) private var checkIns: [CheckInRecord]
 
@@ -99,6 +100,22 @@ struct DashboardView: View {
         return !checkIns.contains { $0.weekStartDate.isSameDay(as: weekStart) }
     }
 
+    /// The scheduled check-in weekday has passed this week and no
+    /// check-in is recorded for this week: the check-in can still
+    /// be entered late from the Progress tab. Assistant-chosen
+    /// definition (flagged): "missed" means the check-in date this
+    /// week is strictly before today. Mutually exclusive with
+    /// `checkInDue` (today is the check-in weekday).
+    private var checkInMissed: Bool {
+        guard let profile, !checkInDue else { return false }
+        let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
+        guard !checkIns.contains({ $0.weekStartDate.isSameDay(as: weekStart) }) else { return false }
+        let firstWeekday = profile.weekStart == .sunday ? 1 : 2
+        let offset = (profile.checkInWeekday - firstWeekday + 7) % 7
+        guard let checkInDate = Calendar.current.date(byAdding: .day, value: offset, to: weekStart) else { return false }
+        return checkInDate.dayStart < Date().dayStart
+    }
+
     private var enteredWeightLbs: Double? {
         guard let entered = Double(weighInText) else { return nil }
         let weightLbs = profile?.unitsWeight == .kilograms ? kgToLbs(entered) : entered
@@ -178,15 +195,31 @@ struct DashboardView: View {
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("DEXA date passed — set a new date in Settings")
                             } else {
-                                PlatonCard {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("\(days)")
-                                            .font(.system(size: PlatonType.hero, weight: .bold))
-                                        Text("days to next Dexa")
-                                            .font(.system(size: PlatonType.sub))
-                                            .foregroundStyle(.secondary)
+                                // The non-overdue tile is tappable
+                                // too (into Settings, where the date
+                                // is set), matching the overdue
+                                // branch. "0 days" reads as "Today".
+                                Button { showSettings = true } label: {
+                                    PlatonCard {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            if days == 0 {
+                                                Text("Today")
+                                                    .font(.system(size: PlatonType.hero, weight: .bold))
+                                                Text("Dexa is today")
+                                                    .font(.system(size: PlatonType.sub))
+                                                    .foregroundStyle(.secondary)
+                                            } else {
+                                                Text("\(days)")
+                                                    .font(.system(size: PlatonType.hero, weight: .bold))
+                                                Text(days == 1 ? "day to next Dexa" : "days to next Dexa")
+                                                    .font(.system(size: PlatonType.sub))
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
                                     }
                                 }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(days == 0 ? "Dexa is today — open Settings" : "\(days) days to next Dexa — open Settings")
                             }
                         }
                     }
@@ -309,11 +342,18 @@ struct DashboardView: View {
                                     subline: "Due today",
                                     isDone: false
                                 ) { tabSelection.wrappedValue = 4 }
+                            } else if checkInMissed {
+                                Divider()
+                                ChecklistRow(
+                                    title: "Weekly check-in",
+                                    subline: "Missed this week — enter it late",
+                                    isDone: false
+                                ) { tabSelection.wrappedValue = 4 }
                             }
                         }
                     }
 
-                    if weighIns.isEmpty && foodEntries.isEmpty && sessions.isEmpty {
+                    if weighIns.isEmpty && foodEntries.isEmpty && sessions.isEmpty && activities.isEmpty && hydrationEntries.isEmpty {
                         PlatonEmptyState(message: "No activity logged yet. Start with a weigh-in, a meal, or a workout.", systemImage: "sparkles")
                     }
                 }
@@ -378,11 +418,13 @@ private struct DayCircle: View {
                     .frame(width: 38, height: 38)
                 Text(day, format: .dateTime.day())
                     .font(.system(size: PlatonType.body, weight: isToday ? .bold : .regular))
-                    // Dark ink on the blue (accent) selected
-                    // circle. There is no gold token in this app;
-                    // contrast of this hard-coded ink on the accent
-                    // fill is device-only to confirm.
-                    .foregroundStyle(isSelected ? Color(red: 0.20, green: 0.15, blue: 0.07) : .primary)
+                    // Ink on the blue (accent) selected circle uses
+                    // the button-ink token (white in Light, dark
+                    // ink in Dark), not a hard-coded literal.
+                    // Contrast is device-only to confirm, and the
+                    // test-build selected-day styling is a parity
+                    // check.
+                    .foregroundStyle(isSelected ? PlatonColor.buttonInk : .primary)
             }
         }
         .frame(maxWidth: .infinity)

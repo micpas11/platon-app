@@ -142,7 +142,7 @@ public func defaultRepRange(for entry: ExerciseEntry) -> ClosedRange<Int>? {
     if name.contains("power clean") { return 1...5 }
     if name.contains("lateral raise") || name.contains("front raise")
         || name.contains("reverse fly") || name.contains("pec deck")
-        || name.contains("chest fly") || name.contains("fly (") || name.contains("crossover") { return 12...20 }
+        || name.contains("chest fly") || name.contains("fly (") || name.contains("dumbbell fly") || name.contains("crossover") { return 12...20 }
     if id == "face-pull-cable-rope" { return 12...20 }
     if name.contains("shrug") { return 8...15 }
     if name.contains("pullover") { return 10...15 }

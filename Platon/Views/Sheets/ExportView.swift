@@ -17,10 +17,16 @@ struct ExportView: View {
     @Query private var profiles: [Profile]
     @Query(sort: \CustomFood.name) private var customFoods: [CustomFood]
     @Query(sort: \SavedMeal.createdAt) private var savedMeals: [SavedMeal]
+    @Query(sort: \TrainingProgram.createdAt) private var trainingPrograms: [TrainingProgram]
+    @Query(sort: \FavoriteFood.foodKey) private var favoriteFoods: [FavoriteFood]
+    @Query(sort: \CustomDrink.name) private var customDrinks: [CustomDrink]
+    @Query(sort: \Recipe.name) private var recipes: [Recipe]
 
     @State private var shareURLs: [URL] = []
     @State private var isSharePresented = false
     @State private var showExportError = false
+    @State private var showPartialExportError = false
+    @State private var failedFilenames: [String] = []
 
     var body: some View {
         PlatonSheet {
@@ -42,6 +48,14 @@ struct ExportView: View {
 
                     Button("Export CSV files") { prepareShare() }
                         .platonPrimary()
+                        .alert("Some files could not be written", isPresented: $showPartialExportError) {
+                            Button("Share the files that were written") {
+                                isSharePresented = true
+                            }
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("These sections failed to write and will not be in the shared export: \(failedFilenames.joined(separator: ", ")). Share the rest, or cancel and try again.")
+                        }
                     Spacer()
                 }
                 .padding(PlatonLayout.margin)
@@ -69,21 +83,47 @@ struct ExportView: View {
     /// Summary counts match the CSV rows honestly: workout sessions
     /// are labelled as sessions with their set-row count beside
     /// them (the CSV has one row per set, plus a placeholder row
-    /// for a set-less exercise), and saved meals likewise.
+    /// for a set-less exercise), and saved meals, programs, and
+    /// recipes likewise. Tape rows count one placeholder row per
+    /// tape-less photo/tape set, matching tapeCSV.
     private var exportSummary: [(String, String)] {
         [
             ("Weigh-ins", "\(weighIns.count) rows"),
             ("Food entries", "\(foodEntries.count) rows"),
             ("Workouts", "\(sessions.count) sessions · \(workoutRowCount) rows"),
             ("Hydration", "\(hydrationEntries.count) rows"),
-            ("Tape measurements", "\(photoSets.flatMap { $0.tapeMeasurements }.count) rows"),
+            ("Tape measurements", "\(tapeRowCount) rows"),
             ("Activities", "\(activities.count) rows"),
             ("Check-ins", "\(checkIns.count) rows"),
             ("Cycle starts", "\(cycleStates.flatMap { $0.periodStarts }.count) rows"),
             ("Profile & targets", "\(profiles.count) rows"),
             ("Custom foods", "\(customFoods.count) rows"),
             ("Saved meals", "\(savedMeals.count) meals · \(savedMealRowCount) rows"),
+            ("Training programs", "\(trainingPrograms.count) programs · \(programRowCount) rows"),
+            ("Favorite foods", "\(favoriteFoods.count) rows"),
+            ("Custom drinks", "\(customDrinks.count) rows"),
+            ("Recipes", "\(recipes.count) recipes · \(recipeRowCount) rows"),
         ]
+    }
+
+    private var tapeRowCount: Int {
+        photoSets.reduce(0) { $0 + max(1, $1.tapeMeasurements.count) }
+    }
+
+    /// Rows training-programs.csv will contain, mirroring
+    /// CSVExportService.trainingProgramsCSV: one per day exercise
+    /// or routine exercise, one placeholder per exercise-less day
+    /// or routine, one placeholder for a program with neither.
+    private var programRowCount: Int {
+        trainingPrograms.reduce(0) { total, program in
+            let dayRows = program.days.reduce(0) { $0 + max(1, $1.exercises.count) }
+            let routineRows = program.accessoryRoutines.reduce(0) { $0 + max(1, $1.exercises.count) }
+            return total + max(1, dayRows + routineRows)
+        }
+    }
+
+    private var recipeRowCount: Int {
+        recipes.reduce(0) { $0 + max(1, $1.ingredientItems.count) }
     }
 
     /// Rows workouts.csv will contain: one per set, one placeholder
@@ -112,10 +152,15 @@ struct ExportView: View {
             cycleStates: cycleStates,
             profiles: profiles,
             customFoods: customFoods,
-            savedMeals: savedMeals
+            savedMeals: savedMeals,
+            trainingPrograms: trainingPrograms,
+            favoriteFoods: favoriteFoods,
+            customDrinks: customDrinks,
+            recipes: recipes
         )
         let directory = FileManager.default.temporaryDirectory
         var urls: [URL] = []
+        var failed: [String] = []
         for file in files {
             let url = directory.appendingPathComponent(file.filename)
             // Only share files that actually wrote: a failed write
@@ -124,6 +169,7 @@ struct ExportView: View {
                 try file.csv.write(to: url, atomically: true, encoding: .utf8)
                 urls.append(url)
             } catch {
+                failed.append(file.filename)
                 continue
             }
         }
@@ -134,6 +180,16 @@ struct ExportView: View {
             return
         }
         shareURLs = urls
+        // A partial failure is surfaced, never silent: the user
+        // chooses whether to share the subset that wrote, knowing
+        // exactly which sections are missing. (The service itself
+        // never throws — it returns the CSV strings; failures
+        // happen at these writes, and are collected here.)
+        if !failed.isEmpty {
+            failedFilenames = failed
+            showPartialExportError = true
+            return
+        }
         isSharePresented = true
     }
 }

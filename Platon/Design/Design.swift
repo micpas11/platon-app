@@ -126,6 +126,12 @@ enum PlatonColor {
         light: UIColor(white: 1.0, alpha: 1),
         dark: UIColor(red: 0.031, green: 0.102, blue: 0.180, alpha: 1)
     )
+    /// Muted grey for secondary chips/labels where a `Color` value
+    /// is required (e.g. `PlatonChip` takes a `Color`, so the
+    /// `.secondary` foreground style cannot be used there). System
+    /// grey, so it adapts to the colour scheme. Added in Patch 22;
+    /// no call site was migrated onto it.
+    static let muted = Color(.systemGray)
 }
 
 // MARK: - Appearance
@@ -213,7 +219,7 @@ struct PlatonField: View {
     }
 }
 
-// MARK: - Shared components (one primary + one secondary button everywhere)
+// MARK: - Shared components (one primary + one secondary button hierarchy everywhere; the compact row size below shares the same fills)
 
 struct PlatonCard<Content: View>: View {
     let content: Content
@@ -293,6 +299,58 @@ struct PlatonButtonStyle: ButtonStyle {
 extension Button {
     func platonPrimary() -> some View { buttonStyle(PlatonButtonStyle(isPrimary: true)) }
     func platonSecondary() -> some View { buttonStyle(PlatonButtonStyle(isPrimary: false)) }
+    func platonCompactPrimary() -> some View { buttonStyle(PlatonCompactButtonStyle(isPrimary: true)) }
+    func platonCompactSecondary() -> some View { buttonStyle(PlatonCompactButtonStyle(isPrimary: false)) }
+}
+
+/// Compact row-action size of `PlatonButtonStyle`: the same
+/// gradient/fill, font, capsule shape, and pressed opacity, but
+/// sized for in-row buttons (e.g. a beverage row's Log button)
+/// instead of full-width standalone actions. Unlike
+/// `PlatonButtonStyle` it does NOT force `maxWidth: .infinity`:
+/// the button sizes to its label plus padding. Added in Patch 22
+/// as an additive helper; no existing call site was migrated, and
+/// no other worker should depend on these names.
+struct PlatonCompactButtonStyle: ButtonStyle {
+    var isPrimary: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: PlatonType.body, weight: .semibold))
+            .frame(minHeight: 36)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(
+                Group {
+                    if isPrimary {
+                        LinearGradient(
+                            colors: [Color(red: 0.290, green: 0.639, blue: 0.910),
+                                     Color(red: 0.169, green: 0.486, blue: 0.827)],
+                            startPoint: UnitPoint(x: 0, y: 0.2),
+                            endPoint: UnitPoint(x: 1, y: 0.8)
+                        )
+                    } else {
+                        PlatonColor.surfaceSecondary
+                    }
+                }
+            )
+            .foregroundStyle(isPrimary ? PlatonColor.buttonInk : .primary)
+            .clipShape(Capsule())
+            .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+extension View {
+    /// Shared text-field styling: 16pt body type (the `PlatonType`
+    /// body token) with the rounded-border field style used
+    /// everywhere in the app. Apply it to a `TextField` (or a
+    /// container whose descendant fields should inherit it).
+    /// Added in Patch 22 as an additive helper; no existing call
+    /// site was migrated.
+    func platonField() -> some View {
+        font(.system(size: PlatonType.body))
+            .textFieldStyle(.roundedBorder)
+    }
 }
 
 struct PlatonChip: View {
@@ -340,6 +398,81 @@ struct PlatonSheet<Content: View>: View {
     var body: some View {
         content
             .background(PlatonColor.sheetBg)
+    }
+}
+
+/// Shared sheet chrome: one `NavigationStack` + opaque
+/// `PlatonSheet` background + inline title + opaque toolbar, with
+/// optional Cancel (leading) and Done/Save (trailing) toolbar
+/// buttons. This promotes the four-line chrome every sheet
+/// hand-rolls today into one helper so a new sheet cannot omit a
+/// piece of it.
+///
+/// - `onDismiss` is the dismiss action. Cancel runs `onCancel`
+///   when one is given and otherwise falls back to `onDismiss`.
+///   Cancel defaults to the "Cancel" label: pass
+///   `cancelLabel: nil` for sheets with no Cancel button.
+/// - The Done/Save button appears only when BOTH `doneLabel` and
+///   `onDone` are given, so read-only sheets get no trailing
+///   button by default. Pass e.g. `doneLabel: "Save"` for a
+///   save-on-Done sheet.
+/// - No dismiss policy is enforced here (no
+///   `interactiveDismissDisabled`, no discard guard): callers
+///   that save on Done must add their own guard, as today.
+/// - Added in Patch 22 as an additive helper; no existing call
+///   site was migrated, and no other worker should depend on
+///   this name.
+struct PlatonSheetScaffold<Content: View>: View {
+    let title: String
+    let onDismiss: () -> Void
+    let cancelLabel: String?
+    let onCancel: (() -> Void)?
+    let doneLabel: String?
+    let onDone: (() -> Void)?
+    let content: Content
+
+    init(
+        title: String,
+        onDismiss: @escaping () -> Void,
+        cancelLabel: String? = "Cancel",
+        onCancel: (() -> Void)? = nil,
+        doneLabel: String? = nil,
+        onDone: (() -> Void)? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.title = title
+        self.onDismiss = onDismiss
+        self.cancelLabel = cancelLabel
+        self.onCancel = onCancel
+        self.doneLabel = doneLabel
+        self.onDone = onDone
+        self.content = content()
+    }
+
+    var body: some View {
+        PlatonSheet {
+            NavigationStack {
+                content
+                    .navigationTitle(title)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
+                    .toolbarBackground(.visible, for: .navigationBar)
+                    .toolbar {
+                        if let cancelLabel {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button(cancelLabel) {
+                                    (onCancel ?? onDismiss)()
+                                }
+                            }
+                        }
+                        if let doneLabel, let onDone {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button(doneLabel, action: onDone)
+                            }
+                        }
+                    }
+            }
+        }
     }
 }
 

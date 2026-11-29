@@ -46,6 +46,13 @@ struct WorkoutView: View {
     @State private var showAccessory = false
     @State private var editingProgram: TrainingProgram?
     @State private var editingWeekday: Int = 2
+    /// Which program the current week plans were built from
+    /// (SwiftData identity, nil = no program). `savePlanEdits`
+    /// must never write assignments built from one program into
+    /// a different program — see its guard.
+    @State private var builtForProgramID: PersistentIdentifier?
+    @State private var deleteWorkoutPlan: WeekDayPlan?
+    @State private var showDeleteWorkoutAlert = false
 
     private var profile: Profile? { profiles.first }
 
@@ -138,13 +145,29 @@ struct WorkoutView: View {
                 // Collapsed by default whenever the tab is opened.
                 expandedDay = nil
             }
-            .sheet(isPresented: $showPrograms) {
+            .sheet(isPresented: $showPrograms, onDismiss: {
+                // Program switches, activations, and deletions
+                // happen inside ProgramsView: rebuild the week
+                // from whichever program is active now.
+                builtWeekStart = nil
+                buildWeekIfNeeded()
+            }) {
                 ProgramsView()
             }
-            .sheet(isPresented: $showProgramWizard) {
+            .sheet(isPresented: $showProgramWizard, onDismiss: {
+                // The wizard may have created/started a program:
+                // rebuild the week from the active program now.
+                builtWeekStart = nil
+                buildWeekIfNeeded()
+            }) {
                 ProgramSetupWizardView { _ in }
             }
-            .sheet(isPresented: $showReviews) {
+            .sheet(isPresented: $showReviews, onDismiss: {
+                // Reviews can apply changes to the saved program
+                // templates: rebuild the week from them.
+                builtWeekStart = nil
+                buildWeekIfNeeded()
+            }) {
                 ProgressReviewsView()
             }
             .sheet(isPresented: $showEvolves) {
@@ -191,6 +214,20 @@ struct WorkoutView: View {
                 // sheet closes.
                 if !isShowing { savePlanEdits() }
             }
+            .alert("Delete this workout?", isPresented: $showDeleteWorkoutAlert) {
+                Button("Delete", role: .destructive) {
+                    if let plan = deleteWorkoutPlan { deleteWorkout(for: plan) }
+                    deleteWorkoutPlan = nil
+                }
+                Button("Cancel", role: .cancel) { deleteWorkoutPlan = nil }
+            } message: {
+                if let plan = deleteWorkoutPlan,
+                   sessions.first(where: { $0.date.isSameDay(as: plan.date) }) != nil {
+                    Text("This day is already completed. The recorded session and the program template for this weekday are kept — deleting only removes the scheduled workout from this week's view.")
+                } else {
+                    Text("This removes the workout and its template exercises for this weekday from the saved program. Next week this weekday will be empty.")
+                }
+            }
         }
     }
 
@@ -203,6 +240,7 @@ struct WorkoutView: View {
         // program by savePlanEdits, so a rebuild restores them.
         guard weekPlans.isEmpty || builtWeekStart != weekStart else { return }
         builtWeekStart = weekStart
+        builtForProgramID = activeProgram?.persistentModelID
         let calendar = Calendar.current
         weekPlans = (0..<7).compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: offset, to: weekStart) else { return nil }
@@ -223,21 +261,63 @@ struct WorkoutView: View {
     /// Persists the current week plans back into the active program,
     /// matched by weekday. Called after reorder/swap/delete so the
     /// next rebuild (new week, relaunch) restores the edits.
-    private func savePlanEdits() {
+    /// Guard: the week plans were built from one program
+    /// (`builtForProgramID`); if a different program is active
+    /// now, the plans are stale and must never be written into
+    /// it — rebuild from the current program instead. No model
+    /// change is involved: identity comes from SwiftData's
+    /// `persistentModelID` on the existing model.
+    /// `preservingTemplateExercisesForWeekday`, when set, keeps
+    /// that weekday's saved template exercises untouched (delete
+    /// on a completed day must not wipe its template).
+    private func savePlanEdits(preservingTemplateExercisesForWeekday preservedWeekday: Int? = nil) {
         guard let program = activeProgram else { return }
+        guard activeProgram?.persistentModelID == builtForProgramID else {
+            builtWeekStart = nil
+            buildWeekIfNeeded()
+            return
+        }
         var days = program.days
         for plan in weekPlans {
             let weekday = Calendar.current.component(.weekday, from: plan.date)
             if let index = days.firstIndex(where: { $0.weekday == weekday }) {
                 days[index].workoutName = plan.workoutName
                 days[index].isRest = plan.isRest
-                days[index].exercises = plan.exercises
+                if weekday != preservedWeekday {
+                    days[index].exercises = plan.exercises
+                }
             } else {
                 days.append(ProgramDay(weekday: weekday, workoutName: plan.workoutName, isRest: plan.isRest, exercises: plan.exercises))
             }
         }
         program.days = days
         try? modelContext.save()
+    }
+
+    /// Deletes one day's scheduled workout, behind the delete
+    /// confirmation alert. Deleting the SCHEDULED workout never
+    /// deletes a recorded session (history). With a recorded
+    /// session, the day keeps the session's name and stays
+    /// non-rest so it still reads as completed, and — unlike
+    /// the old behaviour — the program template exercises for
+    /// that weekday are kept (persisted via the preserving
+    /// `savePlanEdits` variant). Without a session, the day
+    /// becomes a proper Rest day (name cleared, isRest true) and
+    /// its template exercises are cleared. Never an empty-name
+    /// non-rest day.
+    private func deleteWorkout(for plan: WeekDayPlan) {
+        guard let index = weekPlans.firstIndex(where: { $0.id == plan.id }) else { return }
+        let weekday = Calendar.current.component(.weekday, from: plan.date)
+        if let recorded = sessions.first(where: { $0.date.isSameDay(as: plan.date) }) {
+            weekPlans[index].workoutName = recorded.workoutName
+            weekPlans[index].isRest = false
+            savePlanEdits(preservingTemplateExercisesForWeekday: weekday)
+        } else {
+            weekPlans[index].workoutName = ""
+            weekPlans[index].isRest = true
+            weekPlans[index].exercises = []
+            savePlanEdits()
+        }
     }
 
     /// Opens the day editor for a plan's day, creating a blank
@@ -325,26 +405,13 @@ struct WorkoutView: View {
                         Button("Reorder") { showReorder = true }
                         Button("Swap") { swapDay = plan }
                         Button("Delete workout", role: .destructive) {
-                            if let index = weekPlans.firstIndex(where: { $0.id == plan.id }) {
-                                // M-30 rule (assistant-chosen): deleting
-                                // the SCHEDULED workout never deletes a
-                                // recorded session (history). With a
-                                // recorded session, the day keeps the
-                                // session's name and stays non-rest so
-                                // it still reads as completed; without
-                                // one, it becomes a proper Rest day
-                                // (name cleared, isRest true). Never
-                                // an empty-name non-rest day.
-                                if let recorded = sessions.first(where: { $0.date.isSameDay(as: plan.date) }) {
-                                    weekPlans[index].workoutName = recorded.workoutName
-                                    weekPlans[index].isRest = false
-                                } else {
-                                    weekPlans[index].workoutName = ""
-                                    weekPlans[index].isRest = true
-                                }
-                                weekPlans[index].exercises = []
-                                savePlanEdits()
-                            }
+                            // Confirmation first: deleting a
+                            // non-completed day wipes that
+                            // weekday's program template (see
+                            // deleteWorkout), so the warning
+                            // must precede it.
+                            deleteWorkoutPlan = plan
+                            showDeleteWorkoutAlert = true
                         }
                     } label: {
                         Image(systemName: "ellipsis")
@@ -497,6 +564,17 @@ struct WorkoutView: View {
 /// of 4 → 3, of 5 → 3, of 2 → 1, of 1 → 1.
 func deloadSetCount(programSets: Int, setsPct: Double) -> Int {
     max(1, Int((Double(programSets) * setsPct).rounded()))
+}
+
+/// Whether Finish on these exercises needs the empty-workout
+/// confirmation (assistant-chosen, Patch 22): zero completed
+/// sets, and the user has not already confirmed finishing empty
+/// in this view lifetime. Checked on the exercises as entered,
+/// before blank-set dropping — an effort-ticked 0x0 set counts
+/// as completed here even though finish() may drop its exercise.
+/// File scope (not private) so tests pin the rule.
+func finishNeedsEmptyConfirmation(exercises: [LoggedExercise], confirmedEmptyFinish: Bool) -> Bool {
+    !confirmedEmptyFinish && !exercises.flatMap(\.sets).contains(\.isComplete)
 }
 
 /// Largest-remainder rounding for share percentages: floor every
@@ -719,6 +797,12 @@ private struct FatigueCheckInView: View {
                 }
             }
         }
+        // A new soreness/sleep input clears the applied message,
+        // so the suggestion shows again and Apply can run a
+        // second time in this view lifetime (extend, then
+        // bring-forward, or a further extension).
+        .onChange(of: soreness) { _, _ in appliedMessage = nil }
+        .onChange(of: sleep) { _, _ in appliedMessage = nil }
     }
 
     private func applySuggestion(_ suggestion: FatigueSuggestion) {
@@ -796,6 +880,16 @@ private struct MesocycleSettingsSheet: View {
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") {
+                            // Mirror Settings: the start-date picker
+                            // displays today when no start is stored,
+                            // but displays are not saves. An enabled
+                            // mesocycle with no stored start would
+                            // stay "Not started" despite showing a
+                            // date — store the displayed date (today)
+                            // on Done, so what was shown is stored.
+                            if profile.mesocycleEnabled, profile.mesocycleStartDate == nil {
+                                profile.mesocycleStartDate = Calendar.current.startOfDay(for: Date())
+                            }
                             try? modelContext.save()
                             dismiss()
                         }
@@ -1056,6 +1150,8 @@ struct LiveWorkoutView: View {
     /// review/trend computation can exclude it by identity and
     /// never double-count it from a refreshed @Query.
     @State private var justFinishedSession: WorkoutSession?
+    @State private var showEmptyFinishAlert = false
+    @State private var confirmedEmptyFinish = false
 
     /// The active program, for applying confirmed Quick
     /// Optimization changes to the saved workout template. No
@@ -1182,6 +1278,15 @@ struct LiveWorkoutView: View {
                 Button("Remove", role: .destructive) {
                     if let index = removeExerciseIndex, index < exercises.count {
                         exercises.remove(at: index)
+                        // Repair the superset link: if the previous
+                        // exercise was supersetted with the removed
+                        // one, it must not silently re-point at the
+                        // next exercise. Clearing it is the honest
+                        // fix; removing the last exercise needs no
+                        // fix-up (its flag is meaningless there).
+                        if index > 0 {
+                            exercises[index - 1].isSupersetWithNext = false
+                        }
                     }
                     removeExerciseIndex = nil
                 }
@@ -1190,6 +1295,15 @@ struct LiveWorkoutView: View {
                 }
             } message: {
                 Text("The exercise and all its sets will be removed from this workout.")
+            }
+            .alert("Finish with no completed sets?", isPresented: $showEmptyFinishAlert) {
+                Button("Finish anyway") {
+                    confirmedEmptyFinish = true
+                    finish()
+                }
+                Button("Keep editing", role: .cancel) {}
+            } message: {
+                Text("No set is ticked complete. Finishing still saves the workout and counts it as a completion.")
             }
             .onAppear {
                 if exercises.isEmpty {
@@ -1206,9 +1320,19 @@ struct LiveWorkoutView: View {
             }
             .sheet(isPresented: $showAddExercise) {
                 AddExerciseSheet { entry in
+                    // Deload scaling, mirroring templateExercises:
+                    // an exercise added by hand in a deload week
+                    // seeds the deload set count, not 3 sets.
+                    let isDeloadWeek: Bool = {
+                        guard let profile, profile.mesocycleEnabled, let start = profile.mesocycleStartDate else { return false }
+                        return phase(startDate: start, today: date, hardWeeks: profile.mesocycleHardWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) == .deload
+                    }()
+                    let setCount = isDeloadWeek
+                        ? deloadSetCount(programSets: 3, setsPct: profile?.mesocycleDeloadSetsPct ?? 1)
+                        : 3
                     exercises.append(LoggedExercise(
                         exerciseId: entry.id, exerciseName: entry.name,
-                        sets: [LoggedSet(), LoggedSet(), LoggedSet()]
+                        sets: Array(repeating: LoggedSet(), count: setCount)
                     ))
                 }
             }
@@ -1270,9 +1394,21 @@ struct LiveWorkoutView: View {
                 QuickOptimizationsView(
                     workoutName: workoutName,
                     summary: optimizationSummary(),
-                    rows: optimizationRows()
+                    rows: optimizationRows(),
+                    hasSavedProgram: activeProgram != nil
                 ) { row, confirmed in
-                    if confirmed { applyOptimization(row) }
+                    // Mark the review block consumed only when a
+                    // change was actually applied (assistant-chosen,
+                    // Patch 22): "Keep as is" never consumes, and a
+                    // no-match Confirm must not make the same block
+                    // re-confirmable from Progress Reviews. The
+                    // completion count lives in wrapUpData, set by
+                    // finish() before this sheet appears.
+                    if confirmed, applyOptimization(row) {
+                        if let count = wrapUpData?.count {
+                            markReviewConsumed(workoutName: workoutName, count: count)
+                        }
+                    }
                 }
                 .onDisappear {
                     // After Quick Optimizations, back to the schedule.
@@ -1502,7 +1638,16 @@ struct LiveWorkoutView: View {
 
     private func setRow(exerciseIndex: Int, setIndex: Int, previous: [LoggedSet]) -> some View {
         let set = exercises[exerciseIndex].sets[setIndex]
-        let previousSet = setIndex < previous.count ? previous[setIndex] : nil
+        // Previous is aligned by set TYPE and position among
+        // same-type sets, not by raw set index: a warmup first set
+        // last time must not display as Previous for a working
+        // first set this time, and an unticked first set last
+        // time (already filtered out of `previous`) must not
+        // shift every later Previous value up by one. The same
+        // aligned set feeds the overload suggestion below.
+        let sameTypePrevious = previous.filter { $0.type == set.type }
+        let sameTypePosition = exercises[exerciseIndex].sets.prefix(setIndex).filter { $0.type == set.type }.count
+        let previousSet = sameTypePosition < sameTypePrevious.count ? sameTypePrevious[sameTypePosition] : nil
         // Previous best: completed working/drop sets only. An
         // unticked or warmup/deload set never sets the bar.
         let previousBest1RM = previous
@@ -1561,7 +1706,7 @@ struct LiveWorkoutView: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 74, alignment: .leading)
             if isOverload {
-                Text("↑").foregroundStyle(.green).font(.system(size: PlatonType.body, weight: .bold))
+                Text("↑").foregroundStyle(PlatonColor.volt).font(.system(size: PlatonType.body, weight: .bold))
             }
             Button {
                 let willComplete = !exercises[exerciseIndex].sets[setIndex].isComplete
@@ -1619,12 +1764,12 @@ struct LiveWorkoutView: View {
                         exercises[exerciseIndex].sets[setIndex].weight = suggestion.weight
                     }
                     .font(.system(size: PlatonType.caption, weight: .semibold))
-                    .foregroundStyle(suggestion.aboveRange ? PlatonColor.volt : Color(red: 0.94, green: 0.55, blue: 0.48))
+                    .foregroundStyle(suggestion.aboveRange ? PlatonColor.volt : PlatonColor.effortMax)
                     Button("\(suggestion.aboveRange ? "↓" : "↑") \(suggestion.reps) reps") {
                         exercises[exerciseIndex].sets[setIndex].reps = suggestion.reps
                     }
                     .font(.system(size: PlatonType.caption, weight: .semibold))
-                    .foregroundStyle(suggestion.aboveRange ? Color(red: 0.94, green: 0.55, blue: 0.48) : PlatonColor.volt)
+                    .foregroundStyle(suggestion.aboveRange ? PlatonColor.effortMax : PlatonColor.volt)
                 }
             }
         }
@@ -1657,7 +1802,11 @@ struct LiveWorkoutView: View {
             guard session.workoutName == workoutName else { continue }
             guard Calendar.current.startOfDay(for: session.date) <= currentDay else { continue }
             if let match = session.exercises.first(where: { $0.exerciseId == exercise.exerciseId }) {
-                return match.sets.filter(\.isComplete)
+                let completed = match.sets.filter(\.isComplete)
+                // A session with no completed sets for this
+                // exercise must not hide an older session's real
+                // sets: keep looking instead of returning empty.
+                if !completed.isEmpty { return completed }
             }
         }
         return []
@@ -1685,13 +1834,18 @@ struct LiveWorkoutView: View {
     /// dedupes instances from one context snapshot; the id
     /// exclusions are what stop the just-finished session from
     /// being counted twice, since `currentExercises` already
-    /// carries it as the newest completion.
+    /// carries it as the newest completion. Sessions dated after
+    /// this session's day are excluded (same rule as
+    /// `previousSets`): a backdated finish never counts
+    /// future-dated sessions toward the review trigger or trend.
     private func dedupedPriorSessions() -> [WorkoutSession] {
         var seen = Set<ObjectIdentifier>()
+        let currentDay = Calendar.current.startOfDay(for: date)
         return sessions.filter { session in
             guard session.workoutName == workoutName,
                   session.id != existingSession?.id,
-                  session.id != justFinishedSession?.id else { return false }
+                  session.id != justFinishedSession?.id,
+                  Calendar.current.startOfDay(for: session.date) <= currentDay else { return false }
             let key = ObjectIdentifier(session)
             guard !seen.contains(key) else { return false }
             seen.insert(key)
@@ -1702,16 +1856,26 @@ struct LiveWorkoutView: View {
     /// Applies a confirmed suggestion to the saved program template
     /// for this workout (shared logic; no program means the
     /// decision is only recorded). Template matching follows the
-    /// schedule day's weekday when known.
-    private func applyOptimization(_ row: OptimizationRow) {
-        guard let change = row.change else { return }
-        applyOptimizationChange(change, row: row, workoutName: workoutName, program: activeProgram, context: modelContext, weekday: Calendar.current.component(.weekday, from: date))
+    /// schedule day's weekday when known. Returns whether a
+    /// change was actually applied, for review-consumed marking.
+    @discardableResult
+    private func applyOptimization(_ row: OptimizationRow) -> Bool {
+        guard let change = row.change else { return false }
+        return applyOptimizationChange(change, row: row, workoutName: workoutName, program: activeProgram, context: modelContext, weekday: Calendar.current.component(.weekday, from: date))
     }
 
     private func finish() {
         // Finishing twice must not insert the session twice: the
         // wrap-up sheet sits on top of this still-open view.
         guard !didFinish else { return }
+        // An empty finish (zero completed sets) needs explicit
+        // confirmation — see finishNeedsEmptyConfirmation.
+        // didFinish stays false while the alert is up, so the
+        // confirmed retry re-enters here.
+        if finishNeedsEmptyConfirmation(exercises: exercises, confirmedEmptyFinish: confirmedEmptyFinish) {
+            showEmptyFinishAlert = true
+            return
+        }
         didFinish = true
         // Exercises with only blank 0x0 sets are dropped before
         // anything else: they were never performed, so they save
@@ -2078,9 +2242,13 @@ struct MuscleRegion {
 
 /// Region lookup, checked against all 157 distinct muscle
 /// strings in exercises.json. Order matters: specific checks
-/// (posterior delt, serratus, neck flexor vs extensor) run
-/// before the generic shoulder/back/chest checks that would
-/// otherwise swallow them. Strings that are not muscles at all
+/// (posterior delt, serratus, neck flexor vs extensor, hip
+/// flexor/tensor fasciae, hamstrings/glutes/biceps femoris/hip
+/// abductors, calves/ankle, lateral delt/triceps, forearm) run
+/// before the generic shoulder/back/chest/"lat"/"ab"/"bicep"
+/// checks that would otherwise swallow them — several real
+/// strings contain those substrings inside other words
+/// ("latae", "stabilisers", "abductors", "femoris"). Strings that are not muscles at all
 /// (recovery/mobility markers, circulation, coordination,
 /// flexibility, and generic "arms"/"legs" labels) intentionally
 /// return nil: they get a share row but no figure highlight,
@@ -2111,8 +2279,34 @@ func region(for muscle: String) -> MuscleRegion? {
     if name.contains("neck") {
         return MuscleRegion(figure: .front, x: 0.38, y: 0.08, width: 0.24, height: 0.08)
     }
+    // Specific checks BEFORE the generic "lat"/"ab"/"bicep"
+    // checks below: "tensor fasciae latae" contains "lat",
+    // "biceps femoris" contains "bicep", "hip abductors" and
+    // "ankle stabilisers" contain "ab" — the generic checks
+    // would put all four on the wrong figure.
+    if name.contains("hip flexor") || name.contains("tensor fasciae") {
+        return MuscleRegion(figure: .front, x: 0.36, y: 0.48, width: 0.28, height: 0.08)
+    }
+    if name.contains("hamstring") || name.contains("glute")
+        || name.contains("semimembranosus") || name.contains("semitendinosus")
+        || name.contains("biceps femoris") || name.contains("hip abductor") {
+        return MuscleRegion(figure: .back, x: 0.34, y: 0.48, width: 0.32, height: 0.14)
+    }
+    if name.contains("calf") || name.contains("calves") || name.contains("gastrocnemius")
+        || name.contains("soleus") || name.contains("peroneal") || name.contains("ankle") {
+        return MuscleRegion(figure: .back, x: 0.34, y: 0.76, width: 0.32, height: 0.16)
+    }
     if name.contains("chest") || name.contains("pector") || name.contains("pecs") || name.contains("pec major") || name.contains("clavicular") || name.contains("sternal") {
         return MuscleRegion(figure: .front, x: 0.34, y: 0.20, width: 0.32, height: 0.12)
+    }
+    // "Lateral" must not fall into the generic "lat" back check
+    // below: lateral deltoids are front (shoulder) and lateral
+    // triceps heads are back (arm) — neither is the torso.
+    if name.contains("lateral") && (name.contains("delt") || name.contains("deltoid") || name.contains("shoulder")) {
+        return MuscleRegion(figure: .front, x: 0.28, y: 0.16, width: 0.44, height: 0.08)
+    }
+    if name.contains("lateral") && name.contains("tricep") {
+        return MuscleRegion(figure: .back, x: 0.72, y: 0.24, width: 0.12, height: 0.14)
     }
     if name.contains("lat") || name.contains("back") || name.contains("trap") || name.contains("rhomb")
         || name.contains("erector") || name.contains("teres") || name.contains("infraspinatus")
@@ -2128,31 +2322,22 @@ func region(for muscle: String) -> MuscleRegion? {
     if name.contains("tricep") || name.contains("anconeus") {
         return MuscleRegion(figure: .back, x: 0.72, y: 0.24, width: 0.12, height: 0.14)
     }
+    // Forearm before the generic "ab" check: "brachioradialis
+    // (stabiliser)" contains "ab" in "stabiliser" and belongs on
+    // the forearm, not the abs.
+    if name.contains("forearm") || name.contains("brachioradialis") || name.contains("grip")
+        || name.contains("finger") || name.contains("wrist") || name.contains("hand intrinsic")
+        || name.contains("longus") {
+        return MuscleRegion(figure: .front, x: 0.16, y: 0.40, width: 0.12, height: 0.10)
+    }
     if name.contains("ab") || name.contains("core") || name.contains("obliq") {
         return MuscleRegion(figure: .front, x: 0.36, y: 0.36, width: 0.28, height: 0.16)
-    }
-    if name.contains("hip flexor") || name.contains("tensor fasciae") {
-        return MuscleRegion(figure: .front, x: 0.36, y: 0.48, width: 0.28, height: 0.08)
     }
     if name.contains("hip adductor") || name.contains("adductor") || name.contains("pectineus") || name.contains("gracilis") {
         return MuscleRegion(figure: .front, x: 0.40, y: 0.62, width: 0.20, height: 0.12)
     }
     if name.contains("quad") {
         return MuscleRegion(figure: .front, x: 0.34, y: 0.56, width: 0.32, height: 0.20)
-    }
-    if name.contains("hamstring") || name.contains("glute")
-        || name.contains("semimembranosus") || name.contains("semitendinosus")
-        || name.contains("biceps femoris") || name.contains("hip abductor") {
-        return MuscleRegion(figure: .back, x: 0.34, y: 0.48, width: 0.32, height: 0.14)
-    }
-    if name.contains("calf") || name.contains("calves") || name.contains("gastrocnemius")
-        || name.contains("soleus") || name.contains("peroneal") || name.contains("ankle") {
-        return MuscleRegion(figure: .back, x: 0.34, y: 0.76, width: 0.32, height: 0.16)
-    }
-    if name.contains("forearm") || name.contains("brachioradialis") || name.contains("grip")
-        || name.contains("finger") || name.contains("wrist") || name.contains("hand intrinsic")
-        || name.contains("longus") {
-        return MuscleRegion(figure: .front, x: 0.16, y: 0.40, width: 0.12, height: 0.10)
     }
     return nil
 }
@@ -2191,7 +2376,7 @@ struct TargetMusclesView: View {
             }
             ForEach(shares, id: \.name) { row in
                 HStack {
-                    PlatonChip(text: row.isPrimary ? "PRIMARY" : "SECONDARY", color: row.isPrimary ? PlatonColor.accent : .gray)
+                    PlatonChip(text: row.isPrimary ? "PRIMARY" : "SECONDARY", color: row.isPrimary ? PlatonColor.accent : .secondary)
                     Text(row.name)
                         .font(.system(size: PlatonType.sub))
                     Spacer()
@@ -2315,7 +2500,7 @@ struct ExerciseLibraryView: View {
 }
 
 /// Thumbnail from the bundled webp, loaded via a Bundle file URL.
-/// Falls back to a gold icon placeholder when there is no thumbnail.
+/// Falls back to an amber icon placeholder when there is no thumbnail.
 struct ExerciseThumbnailView: View {
     var exerciseId: String
     @State private var image: UIImage?

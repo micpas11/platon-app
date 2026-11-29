@@ -88,71 +88,102 @@ struct ProfileSetupView: View {
 
     private var stepOne: some View {
         Group {
-            // First name: label above, EMPTY box (no placeholder text),
-            // per the standing design rule.
-            VStack(alignment: .leading, spacing: 8) {
-                Text("First name")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
-                TextField("", text: $firstName)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: PlatonType.body))
-            }
+            PlatonCard {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    // First name: label above, EMPTY box (no
+                    // placeholder text), per the standing design
+                    // rule. The box is empty on fresh setup; on
+                    // edit it shows the stored name.
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("First name")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                        TextField("", text: $firstName)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: PlatonType.body))
+                    }
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Sex")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
-                HStack(spacing: PlatonLayout.gap) {
-                    ForEach([Sex.female, Sex.male], id: \.self) { option in
-                        Button(option == .female ? "Female" : "Male") {
-                            sex = option
-                            showSexRequired = false
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Sex")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                        HStack(spacing: PlatonLayout.gap) {
+                            ForEach([Sex.female, Sex.male], id: \.self) { option in
+                                Button(option == .female ? "Female" : "Male") {
+                                    sex = option
+                                    showSexRequired = false
+                                }
+                                .buttonStyle(PlatonButtonStyle(isPrimary: sex == option))
+                            }
                         }
-                        .buttonStyle(PlatonButtonStyle(isPrimary: sex == option))
+                        if showSexRequired {
+                            Text("Sex is required for the calculations.")
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(PlatonColor.danger)
+                        }
                     }
                 }
-                if showSexRequired {
-                    Text("Sex is required for the calculations.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.red)
+            }
+
+            PlatonCard {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    // Every field has a visible label above it:
+                    // Age, Height, and Current weight were
+                    // placeholder-only before, and the placeholder
+                    // disappeared while typing.
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Age")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                        TextField("", text: $ageText)
+                            .keyboardType(.numberPad)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: PlatonType.body))
+                        if let ageError {
+                            Text(ageError)
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(PlatonColor.danger)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(useMetricLength ? "Height (cm)" : "Height")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                        if useMetricLength {
+                            TextField("", text: $heightCmText)
+                                .keyboardType(.decimalPad)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: PlatonType.body))
+                        } else {
+                            HStack(spacing: PlatonLayout.gap) {
+                                TextField("Feet", text: $feetText)
+                                    .keyboardType(.numberPad)
+                                    .textFieldStyle(.roundedBorder)
+                                    .font(.system(size: PlatonType.body))
+                                TextField("Inches", text: $inchesText)
+                                    .keyboardType(.decimalPad)
+                                    .textFieldStyle(.roundedBorder)
+                                    .font(.system(size: PlatonType.body))
+                            }
+                        }
+                        if let heightError {
+                            Text(heightError)
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(PlatonColor.danger)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Current weight (\(profile.unitsWeight.label))")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                        TextField("", text: $weightText)
+                            .keyboardType(.decimalPad)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: PlatonType.body))
+                        if let weightError {
+                            Text(weightError)
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(PlatonColor.danger)
+                        }
+                    }
                 }
-            }
-
-            TextField("Age", text: $ageText)
-                .keyboardType(.numberPad)
-                .textFieldStyle(.roundedBorder)
-            if let ageError {
-                Text(ageError)
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.red)
-            }
-
-            if useMetricLength {
-                TextField("Height (cm)", text: $heightCmText)
-                    .keyboardType(.decimalPad)
-                    .textFieldStyle(.roundedBorder)
-            } else {
-                HStack(spacing: PlatonLayout.gap) {
-                    TextField("Feet", text: $feetText)
-                        .keyboardType(.numberPad)
-                        .textFieldStyle(.roundedBorder)
-                    TextField("Inches", text: $inchesText)
-                        .keyboardType(.decimalPad)
-                        .textFieldStyle(.roundedBorder)
-                }
-            }
-            if let heightError {
-                Text(heightError)
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.red)
-            }
-
-            TextField("Current weight (\(profile.unitsWeight.label))", text: $weightText)
-                .keyboardType(.decimalPad)
-                .textFieldStyle(.roundedBorder)
-            if let weightError {
-                Text(weightError)
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.red)
             }
 
             Button("Continue") {
@@ -163,44 +194,90 @@ struct ProfileSetupView: View {
         }
     }
 
+    /// Pace presets per goal, mirroring the Goal picker in
+    /// ProgressView: Lose Fat 0.5/1/1.5, Lean Bulk 0.25/0.5/0.75,
+    /// Maintain has no pace at all. The free-text field stays
+    /// alongside the presets, as in that picker.
+    private var setupPresetPaces: [Double] {
+        switch goal {
+        case .loseFat: return [0.5, 1.0, 1.5]
+        case .leanBulk: return [0.25, 0.5, 0.75]
+        case .maintain: return []
+        }
+    }
+
     private var stepTwo: some View {
         Group {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Goal")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
-                ForEach([Goal.loseFat, Goal.maintain, Goal.leanBulk], id: \.self) { option in
-                    Button(option.label) { goal = option }
+            PlatonCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Goal")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                    ForEach([Goal.loseFat, Goal.maintain, Goal.leanBulk], id: \.self) { option in
+                        Button(option.label) {
+                            goal = option
+                            if option == .maintain {
+                                // Clear the in-sheet pace too, so a
+                                // stored 0 sentinel never resurrects
+                                // as "0.0" when switching back.
+                                paceText = ""
+                                paceError = nil
+                                paceClampMessage = nil
+                            }
+                        }
                         .buttonStyle(PlatonButtonStyle(isPrimary: goal == option))
+                    }
+                    if goal == .maintain {
+                        Text("Maintain has no weekly pace — your calorie target is your estimated daily burn.")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
-            HStack {
-                Text("Pace (lb per week)")
-                    .font(.system(size: PlatonType.body))
-                Spacer()
-                TextField("0.5", text: $paceText)
-                    .keyboardType(.decimalPad)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 90)
+            if goal != .maintain {
+                PlatonCard {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Pace (lb per week)")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                        HStack(spacing: PlatonLayout.gap) {
+                            ForEach(setupPresetPaces, id: \.self) { preset in
+                                Button("\(preset.cleanNumber) lb/week") { paceText = String(preset) }
+                                    .buttonStyle(PlatonButtonStyle(isPrimary: Double(paceText) == preset))
+                            }
+                        }
+                        HStack {
+                            Text("Custom pace")
+                                .font(.system(size: PlatonType.body))
+                            Spacer()
+                            TextField("0.5", text: $paceText)
+                                .keyboardType(.decimalPad)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: PlatonType.body))
+                                .frame(width: 90)
+                        }
+                        if let paceError {
+                            Text(paceError)
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(PlatonColor.danger)
+                        }
+                        if let paceClampMessage {
+                            Text(paceClampMessage)
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(PlatonColor.amber)
+                        }
+                    }
+                }
             }
-            if let paceError {
-                Text(paceError)
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.red)
-            }
-            if let paceClampMessage {
-                Text(paceClampMessage)
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(PlatonColor.amber)
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Activity level")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
-                Text("How active you are outside of workouts. This sets your calorie burn estimate.")
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
-                ForEach(ActivityLevel.allCases, id: \.self) { option in
-                    Button(option.label) { activityLevel = option }
-                        .buttonStyle(PlatonButtonStyle(isPrimary: activityLevel == option))
+            PlatonCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Activity level")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                    Text("How active you are outside of workouts. This sets your calorie burn estimate.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                    ForEach(ActivityLevel.allCases, id: \.self) { option in
+                        Button(option.label) { activityLevel = option }
+                            .buttonStyle(PlatonButtonStyle(isPrimary: activityLevel == option))
+                    }
                 }
             }
             Button("Continue") {
@@ -239,8 +316,17 @@ struct ProfileSetupView: View {
                     .foregroundStyle(PlatonColor.amber)
             }
             if let rec = recommendation {
+                PlatonCard {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     Text("Based on your profile, here is what we recommend.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                    // Picker-only: computed from the profile and the
+                    // activity-level picker alone. Live targets
+                    // blend in logged cardio activity, so they can
+                    // differ for the same profile — this number is
+                    // labelled as the picker-only one.
+                    Text("Estimated daily burn is picker-only — before any logged cardio activity.")
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(.secondary)
                     recommendedRow(label: "Estimated daily burn (TDEE)", value: "\(Int(rec.tdee.rounded())) cal")
@@ -276,15 +362,18 @@ struct ProfileSetupView: View {
                         seedCustomFields(center: rec.center, ranges: rec.ranges)
                     }
                 }
+                }
                 Button(useCustomMacros ? "Save my macros" : "Use recommended macros") {
                     finishTargets()
                 }
                 .platonPrimary()
                 .disabled(useCustomMacros && !customMacrosValid)
             } else {
-                Text("Add your age, height, and weight to see a macro recommendation.")
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
+                PlatonCard {
+                    Text("Add your age, height, and weight to see a macro recommendation.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                }
                 Button("Skip for now") { dismiss() }
                     .platonPrimary()
             }
@@ -311,6 +400,7 @@ struct ProfileSetupView: View {
             TextField("", text: text)
                 .keyboardType(.decimalPad)
                 .textFieldStyle(.roundedBorder)
+                .font(.system(size: PlatonType.body))
                 .frame(width: 90)
             Text(unit)
                 .font(.system(size: PlatonType.sub))
@@ -387,7 +477,11 @@ struct ProfileSetupView: View {
             weightText = String(format: "%.1f", display)
         }
         goal = profile.goal
-        paceText = String(profile.paceLbsPerWeek)
+        // Maintain has no pace and the Goal picker clears the
+        // stored pace to a 0 sentinel: never prefill "0.0" from
+        // it. A blank pace is the honest Maintain state, and
+        // calorieTargetCenter ignores pace for Maintain.
+        paceText = (profile.goal == .maintain || profile.paceLbsPerWeek == 0) ? "" : String(profile.paceLbsPerWeek)
         activityLevel = profile.activityLevel
         useCustomMacros = profile.customCalorieCenter != nil
             && profile.customProteinTop != nil
@@ -492,6 +586,13 @@ struct ProfileSetupView: View {
 
     private func validateStepTwo() -> Bool {
         paceError = nil
+        // Maintain needs no pace: requiring one here forced a
+        // Maintain user to invent a pace to advance, while the
+        // Goal picker correctly hides the field for Maintain.
+        if goal == .maintain {
+            paceClampMessage = nil
+            return true
+        }
         let trimmed = paceText.trimmingCharacters(in: .whitespaces)
         guard let pace = Double(trimmed), pace > 0 else {
             paceError = "Enter a pace greater than 0 lb per week."
@@ -544,7 +645,13 @@ struct ProfileSetupView: View {
             if (50...600).contains(weightLbs) { profile.weightLbs = weightLbs }
         }
         profile.goal = goal
-        if let pace = Double(paceText.trimmingCharacters(in: .whitespaces)), pace > 0 {
+        if goal == .maintain {
+            // Mirror the Goal picker: Maintain clears the stored
+            // pace to the 0 sentinel, so no stale pace resurrects
+            // when switching back. calorieTargetCenter ignores
+            // pace for Maintain, so this changes no target.
+            profile.paceLbsPerWeek = 0
+        } else if let pace = Double(paceText.trimmingCharacters(in: .whitespaces)), pace > 0 {
             // Cap at 2 lb/week: beyond that the calorie math can
             // drive the target non-positive, and no healthy plan
             // paces faster. The fixed pace pickers elsewhere are

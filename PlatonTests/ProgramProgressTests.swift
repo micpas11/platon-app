@@ -235,6 +235,36 @@ final class ProgramProgressTests: XCTestCase {
         XCTAssertEqual(equipmentTags(for: romanianDeadlift), ["barbell"])
     }
 
+    // F3 (Patch 22): "Cable machine" wording must not add a
+    // machine tag, and "straight-bar" must not add a barbell tag
+    // via the "t-bar" substring. Real equipment strings from
+    // exercises.json. A genuine T-bar row keeps its barbell tag.
+    func testEquipmentTagsCableMachineAndStraightBar() {
+        let facePull = programTestEntry(id: "face-pull-cable-rope", name: "Face Pull (cable, rope)", equipment: "Cable machine, rope attachment, eye-height pulley", muscles: [])
+        XCTAssertEqual(equipmentTags(for: facePull), ["cable"])
+
+        let cableCurl = programTestEntry(id: "cable-curl-straight-bar", name: "Cable Curl (straight bar)", equipment: "Cable machine, low pulley, straight bar", muscles: [])
+        XCTAssertEqual(equipmentTags(for: cableCurl), ["cable"])
+
+        let pushdown = programTestEntry(id: "straight-bar-pushdown", name: "Straight-Bar Pushdown", equipment: "Cable, high pulley, straight bar", muscles: [])
+        XCTAssertFalse(equipmentTags(for: pushdown).contains("barbell"))
+        XCTAssertTrue(equipmentTags(for: pushdown).contains("cable"))
+
+        let tBarRow = programTestEntry(id: "t-bar-row", name: "T-Bar Row", equipment: "T-bar machine or landmine + handle, plates", muscles: [])
+        XCTAssertTrue(equipmentTags(for: tBarRow).contains("barbell"))
+    }
+
+    // N-20 (Patch 22): out-of-range day counts clamp to 2...6
+    // instead of silently serving 6-day splits.
+    func testSplitOptionsClampsOutOfRangeDayCounts() {
+        let twoDay = splitOptions(daysPerWeek: 2, workoutType: .noPreference).map(\.id)
+        let sixDay = splitOptions(daysPerWeek: 6, workoutType: .noPreference).map(\.id)
+        XCTAssertEqual(splitOptions(daysPerWeek: 1, workoutType: .noPreference).map(\.id), twoDay)
+        XCTAssertEqual(splitOptions(daysPerWeek: 0, workoutType: .noPreference).map(\.id), twoDay)
+        XCTAssertEqual(splitOptions(daysPerWeek: 7, workoutType: .noPreference).map(\.id), sixDay)
+        XCTAssertEqual(sixDay, ["ppl6", "fb6", "ul6"])
+    }
+
     // H-24(b): the custom-equipment checklist offers every tag the
     // pools require (plate included) and no dead mat grant.
     func testCustomEquipmentChecklistCoversPoolTags() {

@@ -83,6 +83,28 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             build
 
+      # PATCH 22 — simulator diagnostics. Runs BEFORE any test step
+      # (compile-for-testing and the test step below) and never fails
+      # the job: it prints every available simulator and the scheme's
+      # destinations, then resolves the first available iPhone
+      # simulator name at runtime into PLATON_SIM_DEVICE_NAME for the
+      # test step. No device or OS name is hard-coded anywhere in
+      # this workflow, because none is verifiable from this tree: no
+      # runner evidence and no CI log are checked in, so the
+      # destination string used by the test step is runtime-resolved,
+      # NOT hard-verified (flagged for the coordinator). Do not guess
+      # a device/OS name here.
+      - name: List simulator destinations (diagnostics)
+        run: |
+          set +e
+          echo "--- simctl devices available ---"
+          xcrun simctl list devices available || true
+          echo "--- xcodebuild destinations ---"
+          xcodebuild -showdestinations -project Platon.xcodeproj -scheme Platon || true
+          DEVICE_NAME="$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -n 1 | sed -E 's/^ +//; s/ \([0-9A-Fa-f-]+\) .*$//')"
+          echo "PLATON_SIM_DEVICE_NAME=${DEVICE_NAME}" >> "$GITHUB_ENV"
+          echo "Resolved simulator device name: '${DEVICE_NAME}' (empty means none was found)"
+
       # Unit tests run on a simulator; signing is not required there.
       # Non-blocking: a red test run must not hide a green unsigned build,
       # but the failure stays visible in the run log.
@@ -96,14 +118,29 @@ jobs:
       # DELIBERATE GATE DECISION (Patch 20): `continue-on-error: true`
       # below stays in place because no test in this target has ever
       # been executed — revisit and make tests blocking only once a
-      # CI run executes them green. Count: 151 `func test` methods
-      # in PlatonTests/ as counted on 2026-11-29 after all Patch 20
-      # test files landed (LogicTests 73, CriticalConversionsTests
-      # 24, NutritionHydrationTests 21, ProgramProgressTests 14,
-      # WorkoutCorrectnessTests 19, TargetsSettingsTests 0 runnable
-      # tests). The tests have never been executed on this Linux box
+      # CI run executes them green. Count: 188 `func test` methods
+      # in PlatonTests/ as counted in this tree at Patch 22
+      # reconciliation (LogicTests 77, CriticalConversionsTests
+      # 29, NutritionHydrationTests 43, ProgramProgressTests 16,
+      # WorkoutCorrectnessTests 23, TargetsSettingsTests 0 runnable
+      # tests). Recount after any further Patch 22 edits.
+      # The tests have never been executed on this Linux box
       # (no Swift toolchain here), so the count is a static count
       # only, not evidence the tests pass.
+      # PATCH 22 NOTE — two claims in the comment above are
+      # UNVERIFIABLE from this tree and must not be repeated as
+      # fact: (1) "the macos-26 runner has no iPhone simulator
+      # runtime installed" / "`xcodebuild test` exits 70" — no
+      # runner evidence and no CI log are checked in, so whether
+      # a simulator runtime exists on the runner is unproven;
+      # the diagnostics step above now prints the real answer
+      # on every run. (2) "build-for-testing proves the test
+      # target compiles" — unproven, because project.yml has no
+      # `schemes:` block and the generated project is not checked
+      # in, so whether the generated Platon scheme's Test action
+      # includes PlatonTests is unknown; build-for-testing may
+      # not build the test target at all. CI log evidence is
+      # required for both claims.
       - name: Compile unit tests (no simulator on runner, non-blocking)
         continue-on-error: true
         run: |
@@ -114,6 +151,55 @@ jobs:
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             build-for-testing
+
+      # PATCH 22 — first real test execution, EXACT Sweep 10 §5
+      # sequence, non-blocking throughout. This step is SEPARATE
+      # from the build-for-testing step above (which is left
+      # untouched) and runs `xcodebuild test` with an explicit
+      # simulator destination resolved at runtime by the
+      # diagnostics step (PLATON_SIM_DEVICE_NAME): the destination
+      # string is runtime-resolved, not hard-verified, because no
+      # device/OS name is verifiable from this tree. If no
+      # simulator name was resolved, the step logs a warning and
+      # exits 0 so the IPA build is unaffected. Do NOT remove
+      # `continue-on-error: true` from this step until the full
+      # risk sequence below has played out and the user has
+      # explicitly approved a blocking gate. Risk sequence:
+      # (1) F1 (Sweep 10): `testRegionMappingsForPreviouslyMissing
+      # Muscles` asserts sides that `region(for:)` contradicts
+      # for "Hip abductors", "tensor fasciae latae", and "biceps
+      # femoris", so the FIRST execution is predicted RED on at
+      # least that test — a red first run is expected, not a
+      # reason to revert this step. (2) Scheme inclusion is
+      # unproven: project.yml has no `schemes:` block and the
+      # generated project is not checked in, so `xcodebuild test`
+      # may fail for configuration reasons (test target not in
+      # the scheme) unrelated to code quality. (3) One test,
+      # `testReviewConsumedMarkers` (WorkoutCorrectnessTests),
+      # writes to the shared UserDefaults.standard store, so test
+      # execution order/parallelism and simulator state could
+      # interact with other tests or the app's own defaults keys.
+      # (4) Simulator availability on the runner is unproven (see
+      # the PATCH 22 NOTE above). Sequence: diagnostics ->
+      # non-blocking `test` -> fix reds (starting with F1) ->
+      # observe one fully green execution -> THEN, with explicit
+      # user go-ahead, remove `continue-on-error`. The IPA build
+      # and Package steps are unchanged by this step.
+      - name: Run unit tests on simulator (runtime-resolved destination, non-blocking)
+        continue-on-error: true
+        run: |
+          if [ -z "${PLATON_SIM_DEVICE_NAME:-}" ]; then
+            echo "WARNING: no available simulator device name was resolved by the diagnostics step; skipping xcodebuild test (non-blocking, IPA unaffected)."
+            exit 0
+          fi
+          echo "Running tests on simulator device: ${PLATON_SIM_DEVICE_NAME}"
+          xcodebuild \
+            -project Platon.xcodeproj \
+            -scheme Platon \
+            -destination "platform=iOS Simulator,name=${PLATON_SIM_DEVICE_NAME}" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            test
 
       - name: Package unsigned IPA
         run: |

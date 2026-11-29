@@ -20,6 +20,8 @@ struct CycleViews: View {
     @Query private var profiles: [Profile]
 
     @State private var showLogSheet = false
+    @State private var editingStart: Date?
+    @State private var pendingDeleteStart: Date?
 
     private var profile: Profile? { profiles.first }
     private var cycleState: CycleState? { cycleStates.first }
@@ -42,13 +44,25 @@ struct CycleViews: View {
                         )
                     }
 
-                    Button("Log period start") { showLogSheet = true }
+                    Button("Log period start") {
+                        editingStart = nil
+                        showLogSheet = true
+                    }
                         .platonPrimary()
 
                     // The logged-starts list is phase history, so it
                     // respects discreet mode like the phase cards
                     // above: hidden while discreet is on. The Log
                     // button above stays — it reveals no phase.
+                    // Each logged start can be edited (re-logged
+                    // with a corrected date) or deleted: a mistyped
+                    // start used to pollute the phase, prediction,
+                    // and average permanently, with no correction
+                    // path. Deleting asks first. Note: the average
+                    // recomputes only while at least two starts
+                    // remain (Logic setter rule); deleting down to
+                    // one start leaves the previous average in
+                    // place — flagged, not fixed here.
                     if profile?.cycleDiscreetMode != true,
                        let starts = cycleState?.periodStarts, !starts.isEmpty {
                         PlatonCard {
@@ -56,9 +70,24 @@ struct CycleViews: View {
                                 Text("Logged starts")
                                     .font(.system(size: PlatonType.title3, weight: .semibold))
                                 ForEach(starts.sorted(by: >), id: \.self) { start in
-                                    Text(start, style: .date)
-                                        .font(.system(size: PlatonType.body))
+                                    HStack {
+                                        Text(start, style: .date)
+                                            .font(.system(size: PlatonType.body))
+                                        Spacer()
+                                        Button("Edit") {
+                                            editingStart = start
+                                            showLogSheet = true
+                                        }
+                                        .font(.system(size: PlatonType.sub))
+                                        .foregroundStyle(PlatonColor.accent)
+                                        Button("Delete") { pendingDeleteStart = start }
+                                            .font(.system(size: PlatonType.sub))
+                                            .foregroundStyle(PlatonColor.danger)
+                                    }
                                 }
+                                Text("Delete a wrong date, then log the correct one, to fix a mistyped start.")
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -75,7 +104,26 @@ struct CycleViews: View {
                 }
             }
             .sheet(isPresented: $showLogSheet) {
-                CycleLogSheet()
+                CycleLogSheet(initialDate: editingStart ?? Date(), replacingDate: editingStart)
+            }
+            .alert(
+                "Delete this logged start?",
+                isPresented: Binding(
+                    get: { pendingDeleteStart != nil },
+                    set: { if !$0 { pendingDeleteStart = nil } }
+                ),
+                presenting: pendingDeleteStart
+            ) { start in
+                Button("Delete", role: .destructive) {
+                    if let state = cycleState {
+                        state.periodStarts = state.periodStarts.filter { !$0.isSameDay(as: start) }
+                        try? modelContext.save()
+                    }
+                    pendingDeleteStart = nil
+                }
+                Button("Cancel", role: .cancel) { pendingDeleteStart = nil }
+            } message: { start in
+                Text("The logged start on \(start.formatted(date: .abbreviated, time: .omitted)) will be removed. This cannot be undone.")
             }
             }
         }
@@ -127,7 +175,7 @@ struct CyclePhasePill: View {
            let last = starts.max() {
             PlatonChip(
                 text: cyclePhaseLabel(lastPeriodStart: last, averageCycleLengthDays: cycleState?.averageCycleLengthDays),
-                color: .pink
+                color: PlatonColor.cycle
             )
         }
     }
@@ -145,19 +193,40 @@ func cyclePhaseLabel(lastPeriodStart: Date, averageCycleLengthDays: Int?) -> Str
 }
 
 private struct CycleLogSheet: View {
+    /// The date to edit, or nil when logging a new start. When set,
+    /// the picker opens on that date and saving replaces it instead
+    /// of adding a second start for the same period.
+    var initialDate: Date = Date()
+    var replacingDate: Date?
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Query private var cycleStates: [CycleState]
 
     @State private var startDate = Date()
+    @State private var futureError: String?
 
     var body: some View {
         PlatonSheet {
             NavigationStack {
                 VStack(spacing: PlatonLayout.gap) {
-                    DatePicker("Period start", selection: $startDate, displayedComponents: .date)
+                    // Future dates are rejected: a future start made
+                    // the phase read "—" and skewed the prediction
+                    // and average. The picker is bounded at today
+                    // and the Save guard below is the second line of
+                    // defence, with an honest message (never silent).
+                    DatePicker("Period start", selection: $startDate, in: ...Date(), displayedComponents: .date)
                         .datePickerStyle(.graphical)
+                    if let futureError {
+                        Text(futureError)
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(PlatonColor.danger)
+                    }
                     Button("Save") {
+                        guard startDate.dayStart <= Date().dayStart else {
+                            futureError = "A period start cannot be in the future. Pick today or an earlier date."
+                            return
+                        }
                         let state: CycleState
                         if let existing = cycleStates.first {
                             state = existing
@@ -166,6 +235,9 @@ private struct CycleLogSheet: View {
                             modelContext.insert(state)
                         }
                         var starts = state.periodStarts
+                        if let replacingDate {
+                            starts.removeAll { $0.isSameDay(as: replacingDate) }
+                        }
                         if !starts.contains(where: { $0.isSameDay(as: startDate) }) {
                             starts.append(startDate.dayStart)
                         }
@@ -176,8 +248,9 @@ private struct CycleLogSheet: View {
                     .platonPrimary()
                     Spacer()
                 }
+                .onAppear { startDate = initialDate }
                 .padding(PlatonLayout.margin)
-                .navigationTitle("Log period start")
+                .navigationTitle(replacingDate == nil ? "Log period start" : "Edit period start")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
                 .toolbarBackground(.visible, for: .navigationBar)

@@ -60,7 +60,11 @@ public struct PlateauResult: Equatable {
 /// under the same comparison — an early signal, labelled as such
 /// by callers. An exercise appearing in fewer than 4 completions in
 /// total is reported in `buildingData` instead. Exercises meeting
-/// neither condition appear in neither list.
+/// neither condition appear in neither list. An exercise whose
+/// recent best 1RM is 0 (bodyweight / no weighted best) is never
+/// plateaued: Epley 1RM is 0 at any rep count, so 0 <= 0 would
+/// flag rising reps as a plateau. No reps-based progression
+/// measure is invented here — that is a user decision.
 public func plateauedExercises(completions: [[ExerciseBest]]) -> PlateauResult {
     // Best 1RM per exercise per completion.
     var perExercise: [String: [Int: Double]] = [:]
@@ -90,6 +94,10 @@ public func plateauedExercises(completions: [[ExerciseBest]]) -> PlateauResult {
             continue
         }
         let recentMax = recentIndices.compactMap { byIndex[$0] }.max() ?? 0
+        // Zero-best: a 0-lb best is 0 at any rep count, so it can
+        // never beat — or be distinguished from — a prior 0. Such
+        // exercises are never plateaued (see the function doc).
+        guard recentMax > 0 else { continue }
         let priorValues = byIndex
             .filter { !recentIndices.contains($0.key) }
             .map { $0.value }

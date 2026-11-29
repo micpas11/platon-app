@@ -37,13 +37,15 @@ private func nhFoodItem(
     name: String,
     brand: String?,
     barcode: String? = nil,
-    source: String = "Bundled database"
+    source: String = "Bundled database",
+    calories: Double = 100,
+    protein: Double = 1
 ) -> FoodItem {
     if let id {
         return FoodItem(
             id: id, name: name, brand: brand,
             serving: 1, servingUnit: "serving",
-            calories: 100, protein: 1, carbs: 1, fat: 1,
+            calories: calories, protein: protein, carbs: 1, fat: 1,
             fiber: nil, sugar: nil, sodium: nil,
             barcode: barcode, source: source, servingWeightGrams: nil
         )
@@ -51,7 +53,7 @@ private func nhFoodItem(
     return FoodItem(
         name: name, brand: brand,
         serving: 1, servingUnit: "serving",
-        calories: 100, protein: 1, carbs: 1, fat: 1,
+        calories: calories, protein: protein, carbs: 1, fat: 1,
         fiber: nil, sugar: nil, sodium: nil,
         barcode: barcode, source: source, servingWeightGrams: nil
     )
@@ -272,5 +274,270 @@ final class NutritionHydrationTests: XCTestCase {
         XCTAssertNotNil(customFoodValidationError(name: "Soup", servingAmount: "1", servingUnit: "serving", servingWeight: "", calories: "0"))
         XCTAssertNil(customFoodValidationError(name: "Soup", servingAmount: "1", servingUnit: "serving", servingWeight: "", calories: "100"))
         XCTAssertNil(customFoodValidationError(name: "Soup", servingAmount: "1", servingUnit: "serving", servingWeight: "60", calories: "100"))
+    }
+
+    // MARK: - Amount prefill, exact text, last-used amounts (Patch 22)
+
+    func testExactNumberTextRoundTripsWithoutDisplayRounding() {
+        XCTAssertEqual(exactNumberText(200), "200")
+        XCTAssertEqual(exactNumberText(0.33), "0.33")
+        XCTAssertEqual(exactNumberText(1.25), "1.25")
+        XCTAssertEqual(exactNumberText(0.75), "0.75")
+        XCTAssertEqual(exactNumberText(0), "0")
+        XCTAssertEqual(exactNumberText(Double.infinity), "")
+        XCTAssertEqual(exactNumberText(Double.nan), "")
+        // Parsing the text back yields the stored Double exactly
+        // (the 1-decimal cleanNumber form would drift 0.33 -> 0.3).
+        XCTAssertEqual(Double(exactNumberText(0.33)), 0.33)
+        XCTAssertEqual(Double(exactNumberText(1.25)), 1.25)
+    }
+
+    func testPrefillAmountAndUnitEditWinsOverLastUsed() {
+        let resolved = prefillAmountAndUnit(
+            serving: 100, servingUnit: "g",
+            existingAmount: 0.33, existingUnit: "g",
+            lastUsed: LastUsedServing(amount: 200, unit: "g"),
+            allowedUnits: ["g", "oz"]
+        )
+        XCTAssertEqual(resolved.amountText, "0.33")
+        XCTAssertEqual(resolved.unit, "g")
+    }
+
+    func testPrefillAmountAndUnitLastUsedBeatsListedServing() {
+        let resolved = prefillAmountAndUnit(
+            serving: 100, servingUnit: "g",
+            existingAmount: nil, existingUnit: nil,
+            lastUsed: LastUsedServing(amount: 200, unit: "g"),
+            allowedUnits: ["g", "oz"]
+        )
+        XCTAssertEqual(resolved.amountText, "200")
+        XCTAssertEqual(resolved.unit, "g")
+    }
+
+    func testPrefillAmountAndUnitInvalidLastUsedFallsBackToListedServing() {
+        let allowed = ["g", "oz"]
+        // Zero / negative / non-finite amounts are not history.
+        for bad in [0.0, -5.0, Double.infinity, Double.nan] {
+            let resolved = prefillAmountAndUnit(
+                serving: 1.25, servingUnit: "serving",
+                existingAmount: nil, existingUnit: nil,
+                lastUsed: LastUsedServing(amount: bad, unit: "serving"),
+                allowedUnits: allowed + ["serving"]
+            )
+            XCTAssertEqual(resolved.amountText, "1.25")
+            XCTAssertEqual(resolved.unit, "serving")
+        }
+        // A unit the picker cannot show is ignored.
+        let unresolved = prefillAmountAndUnit(
+            serving: 100, servingUnit: "g",
+            existingAmount: nil, existingUnit: nil,
+            lastUsed: LastUsedServing(amount: 200, unit: "slice"),
+            allowedUnits: allowed
+        )
+        XCTAssertEqual(unresolved.amountText, "100")
+        XCTAssertEqual(unresolved.unit, "g")
+    }
+
+    func testPrefillAmountAndUnitZeroServingPrefillsBlank() {
+        let resolved = prefillAmountAndUnit(
+            serving: 0, servingUnit: "bottle",
+            existingAmount: nil, existingUnit: nil,
+            lastUsed: nil,
+            allowedUnits: ["bottle", "g"]
+        )
+        XCTAssertEqual(resolved.amountText, "")
+        XCTAssertEqual(resolved.unit, "bottle")
+    }
+
+    func testDecodeLastUsedAmountsDropsInvalidRecords() throws {
+        let json = """
+        {"good": {"amount": 200, "unit": "g"}, "zero": {"amount": 0, "unit": "g"}, "negative": {"amount": -5, "unit": "g"}, "blankUnit": {"amount": 10, "unit": "  "}}
+        """
+        let data = try XCTUnwrap(json.data(using: .utf8))
+        let decoded = decodeLastUsedAmounts(data)
+        XCTAssertEqual(decoded.count, 1)
+        XCTAssertEqual(decoded["good"], LastUsedServing(amount: 200, unit: "g"))
+        XCTAssertTrue(decodeLastUsedAmounts(nil).isEmpty)
+        XCTAssertTrue(decodeLastUsedAmounts("not json".data(using: .utf8)).isEmpty)
+    }
+
+    func testLastUsedAmountsEncodeDecodeRoundTrip() throws {
+        let stored: [String: LastUsedServing] = [
+            "123": LastUsedServing(amount: 7, unit: "oz"),
+            "Custom food:Soup": LastUsedServing(amount: 1.5, unit: "cup"),
+        ]
+        let data = try XCTUnwrap(JSONEncoder().encode(stored))
+        XCTAssertEqual(decodeLastUsedAmounts(data), stored)
+    }
+
+    func testGramsPerMassUnit() {
+        XCTAssertEqual(gramsPerMassUnit("g"), 1)
+        XCTAssertEqual(gramsPerMassUnit("oz"), 28.3495)
+        XCTAssertEqual(gramsPerMassUnit("lb"), 453.592)
+        XCTAssertEqual(gramsPerMassUnit("kg"), 1000)
+        XCTAssertNil(gramsPerMassUnit("cup"))
+        XCTAssertNil(gramsPerMassUnit("serving"))
+        XCTAssertNil(gramsPerMassUnit(""))
+    }
+
+    func testEditNormalizedScaleHandComputed() {
+        // Sweep N1 worked example, edit-normalised form: a food
+        // listed at 100 g / 141.2 cal, logged at 200 g (282.4 cal).
+        // Per one gram: 282.4 / 200 = 1.412 cal/g. Editing to
+        // 7 oz = 7 x 28.3495 = 198.4465 g must give ~280.2 cal,
+        // not the un-normalised ~559 cal (198.4465 x 282.4
+        // totals). The scale below is the normalised form
+        // (serving 1 g, weight 1 g per serving).
+        let scale = scaleForAmount(
+            amount: 7, selectedUnit: "oz",
+            serving: 1, servingUnit: "g",
+            servingWeightGrams: 1, gramsPerUnit: gramsPerMassUnit("oz")
+        )
+        XCTAssertEqual(scale ?? 0, 198.4465, accuracy: 0.0001)
+        XCTAssertEqual((scale ?? 0) * 1.412, 280.19, accuracy: 0.01)
+        // Saving without changing amount/unit reproduces the
+        // entry totals exactly: 200 g x 1.412 cal/g = 282.4.
+        let unchanged = scaleForAmount(
+            amount: 200, selectedUnit: "g",
+            serving: 1, servingUnit: "g",
+            servingWeightGrams: 1, gramsPerUnit: gramsPerMassUnit("g")
+        )
+        XCTAssertEqual((unchanged ?? 0) * 1.412, 282.4, accuracy: 0.001)
+    }
+
+    // MARK: - Token matching for Describe (Patch 22)
+
+    func testDescriptionTokens() {
+        XCTAssertEqual(descriptionTokens("Grilled Chicken Sandwich!"), ["grilled", "chicken", "sandwich"])
+        XCTAssertEqual(descriptionTokens("chicken with rice"), ["chicken", "rice"])
+        XCTAssertEqual(descriptionTokens("  "), [])
+        XCTAssertEqual(descriptionTokens("with the"), [])
+    }
+
+    func testMatchesDescriptionTokensAnyOrderAndBrand() {
+        let tokens = descriptionTokens("grilled chicken sandwich")
+        XCTAssertTrue(matchesDescriptionTokens(name: "Chicken Sandwich, Grilled", brand: nil, tokens: tokens))
+        XCTAssertTrue(matchesDescriptionTokens(name: "Sandwich", brand: "Grilled Chicken Co", tokens: tokens))
+        XCTAssertFalse(matchesDescriptionTokens(name: "Chicken Sandwich", brand: nil, tokens: tokens))
+        XCTAssertTrue(matchesDescriptionTokens(name: "Eggs", brand: nil, tokens: ["egg"]))
+    }
+
+    func testTokenMatchingItemsFavoritesFirst() {
+        let favorite = nhFoodItem(name: "Chicken Sandwich, Grilled", brand: "Deli")
+        let other = nhFoodItem(name: "Grilled Chicken Sandwich", brand: "Generic")
+        let unmatched = nhFoodItem(name: "Chicken Soup", brand: "Generic")
+        let matched = tokenMatchingItems(
+            [unmatched, other, favorite],
+            query: "grilled chicken sandwich",
+            favorites: [favorite.foodKey],
+            oftenLogged: []
+        )
+        XCTAssertEqual(matched.map(\.name), ["Chicken Sandwich, Grilled", "Grilled Chicken Sandwich"])
+        XCTAssertTrue(tokenMatchingItems([other], query: "   ", favorites: [], oftenLogged: []).isEmpty)
+    }
+
+    // MARK: - Live dedupe and custom merge (Patch 22)
+
+    func testDedupeLiveResultsBarcodeLessNameBrandIdentity() {
+        let existing = nhFoodItem(id: "bundled-1", name: "Cola", brand: "Brand", barcode: nil)
+        // Same barcode-less product repeated: dropped.
+        let repeatLive = nhFoodItem(id: "live-1", name: "Cola", brand: "Brand", barcode: nil)
+        // Same name/brand, different protein: a different food, kept.
+        let variant = nhFoodItem(id: "live-2", name: "Cola", brand: "Brand", barcode: nil, protein: 5)
+        let kept = dedupeLiveResults([repeatLive, variant], against: [existing])
+        XCTAssertEqual(kept.map(\.id), ["live-2"])
+    }
+
+    func testDedupeLiveResultsTrimsBarcodes() {
+        let bundled = nhFoodItem(name: "Cola", brand: "Brand", barcode: "123")
+        let livePadded = nhFoodItem(id: "live-1", name: "Cola", brand: "Brand", barcode: " 123 ")
+        XCTAssertTrue(dedupeLiveResults([livePadded], against: [bundled]).isEmpty)
+    }
+
+    func testMergeCustomFoodsDedupesAndExcludesBundled() {
+        let bundled = nhFoodItem(id: "111", name: "Soup", brand: nil)
+        let customA = nhFoodItem(id: "Soup|", name: "Soup", brand: nil, source: "Custom food")
+        let customDup = nhFoodItem(id: "Soup|", name: "Soup", brand: nil, source: "Custom food")
+        let customNew = nhFoodItem(id: "Stew|", name: "Stew", brand: nil, source: "Custom food")
+        let merged = mergeCustomFoods([customA, customDup, customNew], into: [bundled])
+        XCTAssertEqual(merged.map(\.id), ["Soup|", "Stew|"])
+        // A custom id already present in the bundled list is excluded.
+        let overlapping = nhFoodItem(id: "111", name: "Soup", brand: nil, source: "Custom food")
+        XCTAssertTrue(mergeCustomFoods([overlapping], into: [bundled]).isEmpty)
+    }
+
+    // MARK: - Quick Log / Custom Food validation, macros and weight (Patch 22)
+
+    func testQuickLogValidationErrorRejectsNegativeAndGarbageMacros() {
+        XCTAssertNotNil(quickLogValidationError(name: "Soup", caloriesText: "100", proteinText: "-5"))
+        XCTAssertNotNil(quickLogValidationError(name: "Soup", caloriesText: "100", carbsText: "abc"))
+        XCTAssertNotNil(quickLogValidationError(name: "Soup", caloriesText: "100", fatText: "-0.5"))
+        XCTAssertNil(quickLogValidationError(name: "Soup", caloriesText: "100", proteinText: "", carbsText: "0", fatText: "12.5"))
+    }
+
+    func testCustomFoodValidationErrorRejectsNonPositiveWeightAndBadMicros() {
+        let base = (name: "Soup", servingAmount: "1", servingUnit: "serving", calories: "100")
+        XCTAssertNotNil(customFoodValidationError(name: base.name, servingAmount: base.servingAmount, servingUnit: base.servingUnit, servingWeight: "0", calories: base.calories))
+        XCTAssertNotNil(customFoodValidationError(name: base.name, servingAmount: base.servingAmount, servingUnit: base.servingUnit, servingWeight: "-5", calories: base.calories))
+        XCTAssertNotNil(customFoodValidationError(name: base.name, servingAmount: base.servingAmount, servingUnit: base.servingUnit, servingWeight: "", calories: base.calories, fiberText: "-1"))
+        XCTAssertNotNil(customFoodValidationError(name: base.name, servingAmount: base.servingAmount, servingUnit: base.servingUnit, servingWeight: "", calories: base.calories, sodiumText: "abc"))
+        XCTAssertNotNil(customFoodValidationError(name: base.name, servingAmount: base.servingAmount, servingUnit: base.servingUnit, servingWeight: "", calories: base.calories, proteinText: "-2"))
+        XCTAssertNil(customFoodValidationError(name: base.name, servingAmount: base.servingAmount, servingUnit: base.servingUnit, servingWeight: "60", calories: base.calories, fiberText: "2", sugarText: "", sodiumText: "100"))
+    }
+
+    func testNonNegativeMacroValue() {
+        XCTAssertEqual(nonNegativeMacroValue(""), 0)
+        XCTAssertEqual(nonNegativeMacroValue("  "), 0)
+        XCTAssertEqual(nonNegativeMacroValue("5"), 5)
+        XCTAssertEqual(nonNegativeMacroValue(" 3.5 "), 3.5)
+        XCTAssertEqual(nonNegativeMacroValue("0"), 0)
+        XCTAssertNil(nonNegativeMacroValue("-5"))
+        XCTAssertNil(nonNegativeMacroValue("abc"))
+    }
+
+    // MARK: - Target-top guard and ranking over live items (Patch 22)
+
+    func testPositiveTargetTop() {
+        XCTAssertNil(positiveTargetTop(nil))
+        XCTAssertNil(positiveTargetTop(0))
+        XCTAssertNil(positiveTargetTop(-12))
+        XCTAssertNil(positiveTargetTop(Double.nan))
+        XCTAssertNil(positiveTargetTop(Double.infinity))
+        XCTAssertEqual(positiveTargetTop(142), 142)
+        XCTAssertEqual(positiveTargetTop(0.5), 0.5)
+    }
+
+    func testOrderSearchResultsAppliesToLiveSourceItems() {
+        let favoriteLive = nhFoodItem(name: "Oats", brand: "Brand X", source: "Open Food Facts")
+        let genericLive = nhFoodItem(name: "Oats", brand: "Generic", source: "Open Food Facts")
+        let brandedBundled = nhFoodItem(name: "Oats", brand: "Brand Y")
+        let ordered = orderSearchResults(
+            [brandedBundled, genericLive, favoriteLive],
+            query: "oats",
+            favoriteKeys: [favoriteLive.foodKey]
+        )
+        XCTAssertEqual(ordered.map(\.brand), ["Brand X", "Generic", "Brand Y"])
+    }
+
+    // MARK: - SavedMealItem serving weight (Patch 22)
+
+    func testSavedMealItemDecodesOldSnapshotWithoutServingWeight() throws {
+        let json = """
+        {"id": "00000000-0000-0000-0000-000000000001", "name": "Soup", "calories": 100, "protein": 5, "carbs": 10, "fat": 2, "servingAmount": 1, "servingUnit": "serving", "brand": "Deli", "foodKey": "Custom food:Soup"}
+        """
+        let data = try XCTUnwrap(json.data(using: .utf8))
+        let item = try JSONDecoder().decode(SavedMealItem.self, from: data)
+        XCTAssertNil(item.servingWeightGrams)
+        XCTAssertEqual(item.brand, "Deli")
+        XCTAssertEqual(item.foodKey, "Custom food:Soup")
+    }
+
+    func testSavedMealItemDecodesServingWeightWhenPresent() throws {
+        let json = """
+        {"id": "00000000-0000-0000-0000-000000000002", "name": "Soup", "calories": 100, "protein": 5, "carbs": 10, "fat": 2, "servingAmount": 100, "servingUnit": "g", "servingWeightGrams": 100}
+        """
+        let data = try XCTUnwrap(json.data(using: .utf8))
+        let item = try JSONDecoder().decode(SavedMealItem.self, from: data)
+        XCTAssertEqual(item.servingWeightGrams, 100)
     }
 }

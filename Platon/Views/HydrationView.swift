@@ -245,7 +245,7 @@ private struct HydrationRow: View {
             }
             .frame(width: 76)
             .frame(maxHeight: .infinity)
-            .background(Color.red)
+            .background(PlatonColor.danger)
             .foregroundStyle(.white)
             .font(.system(size: PlatonType.body, weight: .semibold))
         }
@@ -262,6 +262,14 @@ private struct HydrationEditSheet: View {
 
     private let units = ["oz", "ml", "cups"]
 
+    /// The typed amount is a finite positive number, or the Save
+    /// button stays disabled (pasted "inf" / overflow never saves).
+    private var isEditAmountValid: Bool {
+        guard let amount = Double(amountText), amount.isFinite, amount > 0 else { return false }
+        let converted = amountInOz(amount, unit: unit)
+        return converted.isFinite && converted > 0
+    }
+
     var body: some View {
         PlatonSheet {
             NavigationStack {
@@ -270,6 +278,7 @@ private struct HydrationEditSheet: View {
                         TextField("Amount", text: $amountText)
                             .keyboardType(.decimalPad)
                             .textFieldStyle(.roundedBorder)
+                            .font(.system(size: PlatonType.body))
                         // Visible "Unit" label beside the unit picker.
                         Text("Unit")
                             .font(.system(size: PlatonType.body))
@@ -280,19 +289,22 @@ private struct HydrationEditSheet: View {
                     }
                     Button("Save") {
                         // Save must not dismiss when invalid: the
-                        // button is disabled at <= 0, and this guard
-                        // is the second line of defence.
-                        guard let amount = Double(amountText), amount > 0 else { return }
+                        // button is disabled at <= 0 or non-finite,
+                        // and this guard is the second line of
+                        // defence.
+                        guard let amount = Double(amountText), amount.isFinite, amount > 0 else { return }
                         // The entry stores amountOz only: the unit
                         // picked here is a conversion aid and is NOT
                         // preserved — reopening this sheet always
                         // shows ounces (see onAppear).
-                        entry.amountOz = amountInOz(amount, unit: unit)
+                        let converted = amountInOz(amount, unit: unit)
+                        guard converted.isFinite, converted > 0 else { return }
+                        entry.amountOz = converted
                         try? modelContext.save()
                         dismiss()
                     }
                     .platonPrimary()
-                    .disabled((Double(amountText) ?? 0) <= 0)
+                    .disabled(!isEditAmountValid)
                     Spacer()
                 }
                 .padding(PlatonLayout.margin)
@@ -309,8 +321,11 @@ private struct HydrationEditSheet: View {
                     // cleanNumber, not full-Double precision: a stored
                     // 16.899999… oz must not reopen as a long decimal.
                     // The original unit is not preserved (amountOz
-                    // only), so the unit picker restarts at ounces.
+                    // only), so the unit picker restarts at ounces —
+                    // assigned explicitly here, not left to fresh
+                    // @State, so the comment and the code agree.
                     amountText = entry.amountOz.cleanNumber
+                    unit = "oz"
                 }
             }
         }
@@ -335,13 +350,10 @@ private struct BeverageSearchView: View {
     @Query(sort: \CustomDrink.name) private var customDrinks: [CustomDrink]
 
     @State private var query = ""
-    @State private var amountText = ""
-    @State private var unit = "oz"
-    @State private var selectedDrink: String?
-    @State private var selectedAmount: Double?
     @State private var showNewDrink = false
     @State private var newDrinkName = ""
     @State private var newDrinkAmount = ""
+    @State private var newDrinkUnit = "oz"
     @State private var drinkPendingDelete: CustomDrink?
 
     private let units = ["oz", "ml", "cups"]
@@ -363,22 +375,32 @@ private struct BeverageSearchView: View {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         TextField("Search drinks", text: $query)
                             .textFieldStyle(.roundedBorder)
+                            .font(.system(size: PlatonType.body))
 
                         Text("Drinks")
                             .font(.system(size: PlatonType.title3, weight: .semibold))
+                        if filteredBundled.isEmpty {
+                            Text(query.isEmpty ? "No drinks available." : "No drinks match “\(query)”.")
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(.secondary)
+                        }
                         ForEach(filteredBundled, id: \.name) { drink in
-                            drinkRow(name: drink.name, defaultOz: drink.amountOz, isCustom: false, drink: nil)
+                            PlatonCard {
+                                DrinkRowView(name: drink.name, defaultOz: drink.amountOz, isCustom: false, drink: nil, date: date, onRequestDelete: { drinkPendingDelete = $0 })
+                            }
                         }
 
                         Text("My drinks")
                             .font(.system(size: PlatonType.title3, weight: .semibold))
                         if filteredCustom.isEmpty {
-                            Text("No custom drinks yet.")
+                            Text(query.isEmpty ? "No custom drinks yet." : "No custom drinks match “\(query)”.")
                                 .font(.system(size: PlatonType.sub))
                                 .foregroundStyle(.secondary)
                         }
                         ForEach(filteredCustom) { drink in
-                            drinkRow(name: drink.name, defaultOz: drink.defaultAmountOz, isCustom: true, drink: drink)
+                            PlatonCard {
+                                DrinkRowView(name: drink.name, defaultOz: drink.defaultAmountOz, isCustom: true, drink: drink, date: date, onRequestDelete: { drinkPendingDelete = $0 })
+                            }
                         }
 
                         Button("Create custom drink") { showNewDrink = true }
@@ -420,73 +442,21 @@ private struct BeverageSearchView: View {
         }
     }
 
-    private func drinkRow(name: String, defaultOz: Double, isCustom: Bool, drink: CustomDrink?) -> some View {
-        // The amount that Log would insert, or nil when it is not a
-        // positive amount: invalid text never falls back to the
-        // default silently, and 0/negative amounts are never logged.
-        // Only this row's own typed amount counts: the amount field
-        // is shared state, so an amount typed for another drink must
-        // not leak into this one — and neither must its unit.
-        let logOz = hydrationLogOunces(
-            typedAmountText: selectedDrink == name ? amountText : nil,
-            defaultOz: defaultOz,
-            unit: selectedDrink == name ? unit : "oz"
-        )
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(name).font(.system(size: PlatonType.body, weight: .medium))
-                Spacer()
-                Text("\(defaultOz.cleanNumber) oz")
-                    .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
-                if isCustom, let drink {
-                    Button("Delete") { drinkPendingDelete = drink }
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.red)
-                }
-            }
-            HStack(spacing: PlatonLayout.gap) {
-                TextField("Amount", text: Binding(
-                    get: { selectedDrink == name ? amountText : defaultOz.cleanNumber },
-                    set: { amountText = $0; selectedDrink = name; selectedAmount = defaultOz }
-                ))
-                .keyboardType(.decimalPad)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 100)
-                // Visible "Unit" label beside the unit picker.
-                Text("Unit")
-                    .font(.system(size: PlatonType.sub))
-                Picker("Unit", selection: $unit) {
-                    ForEach(units, id: \.self) { Text($0).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 120)
-                Button("Log") {
-                    guard let oz = logOz else { return }
-                    modelContext.insert(HydrationEntry(date: date, drinkName: name, amountOz: oz, isCustomDrink: isCustom))
-                    try? modelContext.save()
-                    dismiss()
-                }
-                .platonSecondary()
-                .disabled(logOz == nil)
-            }
-            if logOz == nil {
-                Text("Enter an amount greater than 0.")
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(PlatonColor.danger)
-            }
-        }
-        .padding(.vertical, 4)
-    }
+    // Drink rows are DrinkRowView below: each row owns its amount
+    // text and unit, so neither can leak between rows.
 
     /// Validation message for the custom-drink form, or nil when
     /// the form is valid. Name is trimmed, the default amount must be
-    /// greater than 0, and duplicate names (case-insensitive,
-    /// trimmed) are rejected.
+    /// greater than 0 (in the picked unit), and duplicate names —
+    /// against other custom drinks AND bundled drinks —
+    /// (case-insensitive, trimmed) are rejected.
     private var newDrinkErrorMessage: String? {
         customDrinkValidationError(
             name: newDrinkName,
             amountText: newDrinkAmount,
-            existingNames: customDrinks.map(\.name)
+            existingNames: customDrinks.map(\.name),
+            bundledNames: bundledDrinks.map(\.name),
+            unit: newDrinkUnit
         )
     }
 
@@ -496,9 +466,23 @@ private struct BeverageSearchView: View {
                 VStack(spacing: PlatonLayout.gap) {
                     TextField("Drink name", text: $newDrinkName)
                         .textFieldStyle(.roundedBorder)
-                    TextField("Default amount (oz)", text: $newDrinkAmount)
-                        .keyboardType(.decimalPad)
-                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: PlatonType.body))
+                    HStack(spacing: PlatonLayout.gap) {
+                        TextField("Default amount", text: $newDrinkAmount)
+                            .keyboardType(.decimalPad)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: PlatonType.body))
+                        // Same unit picker as the Log rows and the
+                        // edit sheet (oz/ml/cups): creation was
+                        // oz-only, so a user had to convert mentally.
+                        // The stored default is always ounces.
+                        Text("Unit")
+                            .font(.system(size: PlatonType.body))
+                        Picker("Unit", selection: $newDrinkUnit) {
+                            ForEach(units, id: \.self) { Text($0).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                    }
                     if let message = newDrinkErrorMessage {
                         Text(message)
                             .font(.system(size: PlatonType.sub))
@@ -506,12 +490,13 @@ private struct BeverageSearchView: View {
                     }
                     Button("Save drink") {
                         guard newDrinkErrorMessage == nil,
-                              let amount = Double(newDrinkAmount), amount > 0 else { return }
+                              let amountOz = hydrationLogOunces(typedAmountText: newDrinkAmount, defaultOz: 0, unit: newDrinkUnit) else { return }
                         let trimmedName = newDrinkName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        modelContext.insert(CustomDrink(name: trimmedName, defaultAmountOz: amount))
+                        modelContext.insert(CustomDrink(name: trimmedName, defaultAmountOz: amountOz))
                         try? modelContext.save()
                         newDrinkName = ""
                         newDrinkAmount = ""
+                        newDrinkUnit = "oz"
                         showNewDrink = false
                     }
                     .platonPrimary()
@@ -533,6 +518,128 @@ private struct BeverageSearchView: View {
     }
 }
 
+/// One drink row in beverage search. The row owns its amount text
+/// and unit (@State here, not in the parent), so an amount or unit
+/// typed on one row can never leak into another row — the shared
+/// `$unit` leak is gone by construction. `amountText` is nil until
+/// the user edits the field; until then the field shows the
+/// drink's default and Log inserts that default in ounces.
+/// Changing the unit picker converts the currently shown amount
+/// into the new unit, so the number on screen and the logged
+/// amount always agree. Log stamps the entry with the selected
+/// day at the current time of day: the sheet is handed the day
+/// snapshot from when the tab opened, whose stale time-of-day
+/// used to be stored as the log time.
+private struct DrinkRowView: View {
+    var name: String
+    var defaultOz: Double
+    var isCustom: Bool
+    var drink: CustomDrink?
+    var date: Date
+    var onRequestDelete: (CustomDrink) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+
+    @State private var amountText: String?
+    @State private var unit = "oz"
+
+    private let units = ["oz", "ml", "cups"]
+
+    /// The amount Log would insert, or nil when it is not a finite
+    /// positive amount: invalid text never falls back to the
+    /// default silently, and 0/negative amounts are never logged.
+    private var logOz: Double? {
+        hydrationLogOunces(typedAmountText: amountText, defaultOz: defaultOz, unit: unit)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(name).font(.system(size: PlatonType.body, weight: .medium))
+                Spacer()
+                Text("\(defaultOz.cleanNumber) oz")
+                    .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
+                if isCustom, let drink {
+                    Button("Delete") { onRequestDelete(drink) }
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(PlatonColor.danger)
+                }
+            }
+            HStack(spacing: PlatonLayout.gap) {
+                TextField("Amount", text: Binding(
+                    get: { amountText ?? defaultOz.cleanNumber },
+                    set: { amountText = $0 }
+                ))
+                .keyboardType(.decimalPad)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: PlatonType.body))
+                .frame(width: 100)
+                // Visible "Unit" label beside the unit picker, the
+                // same body-16 size as the edit sheet's Unit label.
+                Text("Unit")
+                    .font(.system(size: PlatonType.body))
+                Picker("Unit", selection: $unit) {
+                    ForEach(units, id: \.self) { Text($0).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 120)
+                .onChange(of: unit) { oldUnit, newUnit in
+                    // Convert the shown amount into the new unit, so
+                    // a picker change alone never silently redefines
+                    // the number on screen.
+                    let shownOz = hydrationLogOunces(typedAmountText: amountText, defaultOz: defaultOz, unit: oldUnit)
+                    guard let shownOz else { return }
+                    let converted: Double
+                    switch newUnit {
+                    case "ml": converted = shownOz * 29.5735
+                    case "cups": converted = shownOz / 8
+                    default: converted = shownOz
+                    }
+                    guard converted.isFinite else { return }
+                    amountText = converted.cleanNumber
+                }
+                // Compact in-row Log button: fixed 36pt height and
+                // horizontal padding, NOT the shared full-width 52pt
+                // button style, which stretched across the row.
+                Button("Log") {
+                    guard let oz = logOz else { return }
+                    modelContext.insert(HydrationEntry(date: logDate, drinkName: name, amountOz: oz, isCustomDrink: isCustom))
+                    try? modelContext.save()
+                    dismiss()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .foregroundStyle(PlatonColor.buttonInk)
+                .padding(.horizontal, 16)
+                .frame(height: 36)
+                .background(PlatonColor.accent)
+                .clipShape(Capsule())
+                .disabled(logOz == nil)
+                .opacity(logOz == nil ? 0.5 : 1)
+            }
+            if logOz == nil {
+                Text("Enter an amount greater than 0.")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(PlatonColor.danger)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    /// The selected day, at the time the drink is actually logged.
+    /// HydrationEntry carries a single date field (no separate
+    /// logged-at timestamp), so the entry date is the selected day
+    /// combined with the current time of day.
+    private var logDate: Date {
+        let calendar = Calendar.current
+        let day = calendar.startOfDay(for: date)
+        let now = Date()
+        let time = calendar.dateComponents([.hour, .minute, .second], from: now)
+        return calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: time.second ?? 0, of: day) ?? now
+    }
+}
+
 /// Daily-goal editor: the ONLY place the hydration goal changes.
 /// (Settings carries no hydration field.)
 private struct HydrationGoalSheet: View {
@@ -542,8 +649,11 @@ private struct HydrationGoalSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var goalText: String = ""
 
+    /// Assistant-chosen bound: a daily goal above 256 oz is not
+    /// a sane target and was previously saveable without comment.
+    /// Fractional ounces stay allowed; cleanNumber displays them.
     private var goalValue: Double? {
-        guard let value = Double(goalText), value > 0 else { return nil }
+        guard let value = Double(goalText.trimmingCharacters(in: .whitespacesAndNewlines)), value.isFinite, value > 0, value <= 256 else { return nil }
         return value
     }
 
@@ -560,8 +670,14 @@ private struct HydrationGoalSheet: View {
                         TextField("Ounces", text: $goalText)
                             .keyboardType(.decimalPad)
                             .textFieldStyle(.roundedBorder)
+                            .font(.system(size: PlatonType.body))
                         Text("oz")
                             .foregroundStyle(.secondary)
+                    }
+                    if !goalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, goalValue == nil {
+                        Text("Enter a goal between 1 and 256 oz.")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(PlatonColor.danger)
                     }
                     Button("Save goal") {
                         if let value = goalValue {
@@ -602,14 +718,17 @@ private struct HydrationGoalSheet: View {
 func hydrationLogOunces(typedAmountText: String?, defaultOz: Double, unit: String) -> Double? {
     if let typedAmountText {
         let text = typedAmountText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let amount = Double(text), amount > 0 else { return nil }
+        guard let amount = Double(text), amount.isFinite, amount > 0 else { return nil }
+        let converted: Double
         switch unit {
-        case "ml": return amount / 29.5735
-        case "cups": return amount * 8
-        default: return amount
+        case "ml": converted = amount / 29.5735
+        case "cups": converted = amount * 8
+        default: converted = amount
         }
+        guard converted.isFinite, converted > 0 else { return nil }
+        return converted
     }
-    guard defaultOz > 0 else { return nil }
+    guard defaultOz.isFinite, defaultOz > 0 else { return nil }
     return defaultOz
 }
 
@@ -625,16 +744,26 @@ func isDuplicateCustomDrinkName(_ name: String, existingNames: [String]) -> Bool
 }
 
 /// Validation message for custom-drink creation, or nil when the
-/// form is valid: trimmed non-empty name, no duplicate name, and a
-/// default amount greater than 0.
-func customDrinkValidationError(name: String, amountText: String, existingNames: [String]) -> String? {
+/// form is valid: trimmed non-empty name, no duplicate name (against
+/// custom drinks and, when supplied, bundled drinks — a custom
+/// "Water" would otherwise collide with the bundled row of the
+/// same name), and a finite default amount greater than 0 in the
+/// picked unit. `bundledNames` and `unit` default for existing
+/// callers (including tests), which pass neither.
+func customDrinkValidationError(name: String, amountText: String, existingNames: [String], bundledNames: [String] = [], unit: String = "oz") -> String? {
     if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         return "Enter a drink name."
     }
     if isDuplicateCustomDrinkName(name, existingNames: existingNames) {
         return "A custom drink with that name already exists."
     }
-    guard let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)), amount > 0 else {
+    if isDuplicateCustomDrinkName(name, existingNames: bundledNames) {
+        return "That name is already used by a bundled drink."
+    }
+    guard let amountOz = hydrationLogOunces(typedAmountText: amountText, defaultOz: 0, unit: unit) else {
+        return "Enter a default amount greater than 0."
+    }
+    guard amountOz.isFinite, amountOz > 0 else {
         return "Enter a default amount greater than 0."
     }
     return nil

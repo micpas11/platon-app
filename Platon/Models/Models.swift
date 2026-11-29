@@ -141,11 +141,16 @@ struct SavedMealItem: Codable, Identifiable {
     var sodium: Double? = nil
     var brand: String? = nil
     var foodKey: String? = nil
+    /// Grams in one listed serving, when the source entry listed
+    /// it. Optional with a nil default so snapshots saved before
+    /// this field existed still decode (missing key -> nil).
+    var servingWeightGrams: Double? = nil
 
     init(name: String, calories: Double, protein: Double, carbs: Double,
          fat: Double, servingAmount: Double, servingUnit: String,
          fiber: Double? = nil, sugar: Double? = nil, sodium: Double? = nil,
-         brand: String? = nil, foodKey: String? = nil) {
+         brand: String? = nil, foodKey: String? = nil,
+         servingWeightGrams: Double? = nil) {
         self.name = name
         self.calories = calories
         self.protein = protein
@@ -158,6 +163,7 @@ struct SavedMealItem: Codable, Identifiable {
         self.sodium = sodium
         self.brand = brand
         self.foodKey = foodKey
+        self.servingWeightGrams = servingWeightGrams
     }
 }
 

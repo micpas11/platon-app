@@ -10,7 +10,9 @@ struct NutritionView: View {
     @Query(sort: \ActivityLog.date) private var activities: [ActivityLog]
 
     @State private var selectedDate = Date()
-    @State private var showConsumed = true
+    /// Consumed/Remaining hero view, persisted like the Display
+    /// Settings toggles below so the choice survives relaunch.
+    @AppStorage("nutrition.display.showConsumed") private var showConsumed = true
     @State private var expandedMeal: Meal?
     @State private var showDisplaySettings = false
     /// Per-macro meal-header chip visibility (Display Settings sheet).
@@ -22,15 +24,12 @@ struct NutritionView: View {
     @AppStorage("nutrition.display.showFatChip") private var showFatChip = true
     @State private var showCopyPopover = false
     @State private var searchMeal: Meal?
-    /// The meal the detail sheet logs into. Kept separate from
-    /// `searchMeal`: the search sheet's callback clears `searchMeal`
-    /// when it dismisses, so reading `searchMeal ?? .breakfast` in the
-    /// detail sheet always fell back to Breakfast — food opened from
-    /// Dinner was labeled (and saved) as Breakfast.
-    @State private var pendingMeal: Meal = .breakfast
-    @State private var selectedFood: FoodItem?
     @State private var editingEntry: FoodEntry?
     @State private var entryToCopy: FoodEntry?
+    /// Entry awaiting swipe-Delete confirmation (one tap on
+    /// Delete must not destroy it outright; see the alert in
+    /// `mealCard`).
+    @State private var entryPendingDelete: FoodEntry?
     @State private var showBreakdown = false
     @State private var showSaveMeal = false
     @State private var showCopyMeals = false
@@ -78,6 +77,13 @@ struct NutritionView: View {
     /// badge, and Remaining all measure against the range top, so
     /// 100% fill is the top of the range — not the centre.
     private var calorieRangeTop: Double? { calorieTop.map { $0 + 50 } }
+
+    /// The range top the hero actually displays against: only a
+    /// positive, finite top. A non-positive top (degenerate
+    /// profile/override) shows no bar and no over badge instead of
+    /// nonsense ("of -12g", "over" at zero intake); see
+    /// `positiveTargetTop`.
+    private var heroCalorieTop: Double? { positiveTargetTop(calorieRangeTop) }
     private var macroTop: (protein: Double, carbs: Double, fat: Double)? {
         profile.flatMap {
             PlatonTargets.macroTargets(profile: $0, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
@@ -85,8 +91,11 @@ struct NutritionView: View {
     }
 
     private var overBadge: Int? {
-        guard let top = calorieRangeTop, calories > top else { return nil }
-        return Int((calories - top).rounded())
+        guard let top = heroCalorieTop, calories > top else { return nil }
+        // An overage under half a calorie rounds to 0: no "+0"
+        // chip beside text saying "0.4 calories over".
+        let over = Int((calories - top).rounded())
+        return over >= 1 ? over : nil
     }
 
     var body: some View {
@@ -118,15 +127,22 @@ struct NutritionView: View {
                             if showConsumed {
                                 Text("\(calories.cleanNumber) cal")
                                     .font(.system(size: PlatonType.hero, weight: .bold))
-                            } else if let top = calorieRangeTop {
+                            } else if let top = heroCalorieTop {
                                 Text(remainingText(consumed: calories, top: top, unit: "calories"))
                                     .font(.system(size: PlatonType.title2, weight: .semibold))
+                            } else if calorieRangeTop != nil {
+                                // A target exists but is not positive:
+                                // honest about it instead of showing
+                                // remaining/over text against it.
+                                Text("Calorie target unavailable — check your targets.")
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(.secondary)
                             } else {
                                 Text("Set up your profile to see a calorie target.")
                                     .font(.system(size: PlatonType.sub))
                                     .foregroundStyle(.secondary)
                             }
-                            if let top = calorieRangeTop {
+                            if let top = heroCalorieTop {
                                 // Only the calorie bar turns amber out of
                                 // range (Design.swift); otherwise it keeps
                                 // the calorie colour.
@@ -149,11 +165,13 @@ struct NutritionView: View {
                         }
                     }
 
-                    // Macros side by side in 3 columns.
+                    // Macros side by side in 3 columns. A
+                    // non-positive macro top is treated as no target
+                    // (see positiveTargetTop), never "of -12g".
                     HStack(spacing: PlatonLayout.gap) {
-                        MacroColumn(title: "Protein", value: protein, top: macroTop?.protein, color: PlatonColor.protein)
-                        MacroColumn(title: "Carbs", value: carbs, top: macroTop?.carbs, color: PlatonColor.carbs)
-                        MacroColumn(title: "Fat", value: fat, top: macroTop?.fat, color: PlatonColor.fat)
+                        MacroColumn(title: "Protein", value: protein, top: positiveTargetTop(macroTop?.protein), color: PlatonColor.protein)
+                        MacroColumn(title: "Carbs", value: carbs, top: positiveTargetTop(macroTop?.carbs), color: PlatonColor.carbs)
+                        MacroColumn(title: "Fat", value: fat, top: positiveTargetTop(macroTop?.fat), color: PlatonColor.fat)
                     }
 
                     // Meals card header: chips toggle + copy / save actions.
@@ -192,19 +210,10 @@ struct NutritionView: View {
                 expandedMeal = nil
             }
             .sheet(item: $searchMeal) { meal in
-                FoodSearchView(meal: meal, date: selectedDate) { item in
-                    pendingMeal = meal
-                    searchMeal = nil
-                    selectedFood = item
-                }
-            }
-            .sheet(isPresented: Binding(
-                get: { selectedFood != nil },
-                set: { if !$0 { selectedFood = nil } }
-            )) {
-                if let item = selectedFood {
-                    AddFoodView(food: item, meal: pendingMeal, date: selectedDate)
-                }
+                // Add Food is presented from inside FoodSearchView,
+                // so dismissing it returns to search with the query
+                // intact instead of dropping back here.
+                FoodSearchView(meal: meal, date: selectedDate)
             }
             .sheet(isPresented: Binding(
                 get: { editingEntry != nil },
@@ -324,36 +333,46 @@ struct NutritionView: View {
         let mealCalories = mealEntries.reduce(0) { $0 + $1.calories }
         let isExpanded = expandedMeal == meal
         return VStack(alignment: .leading, spacing: 8) {
-            Button {
-                expandedMeal = isExpanded ? nil : meal
-            } label: {
-                HStack {
-                    Text(meal.label)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                    Spacer()
-                    if showCalChip || showProteinChip || showCarbsChip || showFatChip {
-                        MealChips(
-                            entries: mealEntries,
-                            showCalories: showCalChip,
-                            showProtein: showProteinChip,
-                            showCarbs: showCarbsChip,
-                            showFat: showFatChip
-                        )
+            // The + button is a SIBLING of the expand button, not
+            // nested inside its label: a + tap must open search
+            // without also toggling expansion. Visual order is
+            // unchanged (label, chips, +, chevron); the chevron is
+            // now a plain indicator, and the label/chips area
+            // toggles expansion. Parity check needed against the
+            // test build (Nutrition, meal header + tap).
+            HStack {
+                Button {
+                    expandedMeal = isExpanded ? nil : meal
+                } label: {
+                    HStack {
+                        Text(meal.label)
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                        Spacer()
+                        // Empty meals show no zero chips.
+                        if !mealEntries.isEmpty, showCalChip || showProteinChip || showCarbsChip || showFatChip {
+                            MealChips(
+                                entries: mealEntries,
+                                showCalories: showCalChip,
+                                showProtein: showProteinChip,
+                                showCarbs: showCarbsChip,
+                                showFat: showFatChip
+                            )
+                        }
                     }
-                    Button {
-                        searchMeal = meal
-                    } label: {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.system(size: 20))
-                            .foregroundStyle(PlatonColor.accent)
-                    }
-                    .buttonStyle(.plain)
-                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
                 }
+                .buttonStyle(.plain)
+                Button {
+                    searchMeal = meal
+                } label: {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 20))
+                        .foregroundStyle(PlatonColor.accent)
+                }
+                .buttonStyle(.plain)
+                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
             }
-            .buttonStyle(.plain)
             if isExpanded {
                 if mealEntries.isEmpty {
                     Text("Nothing logged in \(meal.label.lowercased()) yet.")
@@ -369,14 +388,30 @@ struct NutritionView: View {
                         } onCopy: {
                             entryToCopy = entry
                         } onDelete: {
-                            modelContext.delete(entry)
-                            try? modelContext.save()
+                            entryPendingDelete = entry
                         }
                     }
                 }
             }
         }
         .padding(.vertical, 4)
+        .alert(
+            "Delete this entry?",
+            isPresented: Binding(
+                get: { entryPendingDelete != nil },
+                set: { if !$0 { entryPendingDelete = nil } }
+            ),
+            presenting: entryPendingDelete
+        ) { entry in
+            Button("Delete", role: .destructive) {
+                modelContext.delete(entry)
+                try? modelContext.save()
+                entryPendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { entryPendingDelete = nil }
+        } message: { entry in
+            Text("“\(entry.foodName)” will be removed from \(entry.meal.label). This can't be undone.")
+        }
     }
 
     /// Meals a copied entry may go to: every meal except the one
@@ -424,23 +459,9 @@ struct NutritionView: View {
     }
 
     /// Saves one meal's foods as a reusable saved meal, snapshotting
-    /// the values as they are now.
-    ///
-    /// SEAM (Models.swift is owned by another worker): `SavedMealItem`
-    /// has only name/calories/protein/carbs/fat/servingAmount/
-    /// servingUnit — no brand, foodKey, fiber/sugar/sodium, or
-    /// servingWeightGrams — so a snapshot cannot preserve those, and
-    /// relogging a saved meal (FoodSearchView) cannot restore them.
-    /// To preserve them, add to `SavedMealItem` (all optional except
-    /// as noted, so existing snapshots still decode):
-    /// `brand: String?`, `foodKey: String?`, `fiber: Double?`,
-    /// `sugar: Double?`, `sodium: Double?`,
-    /// `servingWeightGrams: Double?`. Then, in this function, pass
-    /// each source entry's values into the `SavedMealItem` init, and
-    /// in FoodSearchView's saved-meal relog loop pass them back into
-    /// the `FoodEntry` init (foodKey included, nil stays nil). The
-    /// `SavedMealItem` init gains defaulted parameters so the
-    /// existing call site keeps compiling.
+    /// the values as they are now, including brand, foodKey,
+    /// micros and serving weight — `SavedMealItem` carries all of
+    /// them, and relogging (FoodSearchView) restores all of them.
     private func saveMealAsSavedMeal(meal: Meal, name: String) {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return }
@@ -450,7 +471,8 @@ struct NutritionView: View {
                 carbs: $0.carbs, fat: $0.fat,
                 servingAmount: $0.servingAmount, servingUnit: $0.servingUnit,
                 fiber: $0.fiber, sugar: $0.sugar, sodium: $0.sodium,
-                brand: $0.brand, foodKey: $0.foodKey
+                brand: $0.brand, foodKey: $0.foodKey,
+                servingWeightGrams: $0.servingWeightGrams
             )
         }
         modelContext.insert(SavedMeal(name: trimmedName, snapshotEntries: items))
@@ -827,6 +849,13 @@ private struct DisplaySettingsSheet: View {
 
 /// Full Breakdown: Calories Eaten, Macronutrients, Other Nutrients,
 /// Vitamins. Nutrients with no data read "not listed" — never zero.
+/// Calories and macros are sums of stored entries, and stored
+/// entries hold 0 for unlisted values (non-optional model fields;
+/// the OFF zero-fill for calories/protein is the same class of
+/// gap), so those two sections carry an honest partial-data
+/// caption: the totals may understate the day. The schema
+/// decision that would fix this per-entry (optional macros) is
+/// flagged for the user and is not made here.
 private struct FullBreakdownView: View {
     var entries: [FoodEntry]
     @Environment(\.dismiss) private var dismiss
@@ -841,6 +870,11 @@ private struct FullBreakdownView: View {
                                 Text("Calories Eaten").font(.system(size: PlatonType.title3, weight: .semibold))
                                 Text("\(entries.reduce(0) { $0 + $1.calories }.cleanNumber) cal")
                                     .font(.system(size: PlatonType.title2, weight: .bold))
+                                if !entries.isEmpty {
+                                    Text("Totals may be partial: foods that do not list a nutrient count as 0 here.")
+                                        .font(.system(size: PlatonType.caption))
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
                         PlatonCard {
@@ -849,6 +883,11 @@ private struct FullBreakdownView: View {
                                 breakdownRow("Protein", entries.reduce(0) { $0 + $1.protein }, "g")
                                 breakdownRow("Carbs", entries.reduce(0) { $0 + $1.carbs }, "g")
                                 breakdownRow("Fat", entries.reduce(0) { $0 + $1.fat }, "g")
+                                if !entries.isEmpty {
+                                    Text("Totals may be partial: foods that do not list a nutrient count as 0 here.")
+                                        .font(.system(size: PlatonType.caption))
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
                         PlatonCard {
@@ -954,4 +993,16 @@ func groupCardioCaloriesByDay(activities: [(date: Date, kind: ActivityKind, calo
 func nutrientCoverageCaption(listedCount: Int, totalCount: Int, label: String) -> String? {
     guard listedCount > 0, listedCount < totalCount else { return nil }
     return "Partial total — \(listedCount) of \(totalCount) foods list \(label.lowercased())"
+}
+
+/// A target top safe to display a bar against: the top itself when
+/// positive and finite, nil otherwise. A non-positive top (custom
+/// override at/below 0, or a computed range that went negative)
+/// must show the "no target" state, never a 0-fill bar with
+/// "of -12g" and an "over" message at zero intake. No target is
+/// invented: nil means "no usable target", exactly as when no
+/// profile exists.
+func positiveTargetTop(_ top: Double?) -> Double? {
+    guard let top, top > 0, top.isFinite else { return nil }
+    return top
 }

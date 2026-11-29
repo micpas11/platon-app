@@ -100,6 +100,17 @@ struct ProgressView: View {
     /// Logic functions as the tile value, so the two can never drift:
     /// BMR, picker TDEE, measured activity (nil = picker-only
     /// fallback), and whether the blend was used.
+    ///
+    /// Steps leg (flagged, not wired): `stepsByDay: [:]` is passed
+    /// everywhere because HealthKit is unentitled and its step
+    /// fetch returns empty. The types also mismatch for any future
+    /// wiring — `HealthKitService.fetchSteps` returns
+    /// `[Date: Double]`, while `measuredActivityCalories` expects
+    /// `stepsByDay: [Date: Int]` — so a future wiring must convert
+    /// (e.g. round each day's steps to Int) and must not pass the
+    /// fetch result straight through. Do not wire HealthKit here:
+    /// no entitlement exists in this build, and the empty-steps
+    /// stub is intentional.
     private var tdeeBreakdown: (bmr: Double, pickerTDEE: Double, measured: Double?, blended: Double, usedBlend: Bool)? {
         guard let profile,
               let sex = profile.sex,
@@ -119,19 +130,12 @@ struct ProgressView: View {
         return (bmr: bmr, pickerTDEE: bmr * factor, measured: measured, blended: blend.tdee, usedBlend: blend.usedBlend)
     }
 
-    /// Weekly averages from Logic: oldest week first, only weeks with
-    /// weigh-ins, change nil for the earliest week.
-    private var weeklyAverages: [(weekLabel: String, averageLbs: Double, changeVsPrior: Double?)] {
-        guard let profile else { return [] }
-        return Platon.weeklyAverages(
-            weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
-            weekStart: profile.weekStart
-        )
-    }
-
-    /// The same weekly averages, carrying each week's start date so
-    /// the check-in sheet can detect a gap week instead of comparing
-    /// non-adjacent weeks as if they were consecutive.
+    /// Weekly averages, carrying each week's start date: the
+    /// Weight Change table keys its rows by week-start date (which
+    /// includes the year), and the check-in sheet uses the dates to
+    /// detect a gap week instead of comparing non-adjacent weeks
+    /// as if they were consecutive. Oldest week first, only weeks
+    /// with weigh-ins, change nil for the earliest week.
     private var datedWeeklyAverages: [(weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)] {
         guard let profile else { return [] }
         return Platon.datedWeeklyAverages(
@@ -148,13 +152,21 @@ struct ProgressView: View {
         return weighIns.filter { $0.date.isSameDay(as: selected) }.max(by: { $0.date < $1.date })
     }
 
+    /// Weight Confidence with its provenance surfaced: the score
+    /// is over the trailing 30 days, and the longest gap and the
+    /// recency behind it are stated instead of left as unused
+    /// computed values. (The `segments` 0–7 scale has no dot UI
+    /// slot in this view, so it stays unused — flagged, not
+    /// invented into the text.)
     private var weightConfidenceText: String {
         let result = weightConfidence(
             weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
             endDate: Date(),
             windowDays: 30
         )
-        return "Score \(Int(result.score))/100 · \(result.band.rawValue.capitalized) confidence · \(Int(result.coverage * 100))% of days logged in the last 30 days"
+        let loggedDays = Int((result.coverage * 30).rounded())
+        let recency = result.recencyDays == 0 ? "weighed in today" : result.recencyDays == 1 ? "last weighed in 1 day ago" : "last weighed in \(result.recencyDays) days ago"
+        return "Score \(Int(result.score))/100 · \(result.band.rawValue.capitalized) confidence · \(loggedDays) of the last 30 days logged · longest gap \(result.longestGapDays) days · \(recency)"
     }
 
     private var checkInDue: Bool {
@@ -163,6 +175,28 @@ struct ProgressView: View {
         guard weekday == profile.checkInWeekday else { return false }
         let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
         return !checkIns.contains { $0.weekStartDate.isSameDay(as: weekStart) }
+    }
+
+    /// Same missed-check-in definition as the Dashboard row: the
+    /// scheduled weekday has passed this week with no record, so
+    /// the check-in can still be entered late. Assistant-chosen,
+    /// flagged in the report.
+    private var checkInMissed: Bool {
+        guard let profile, !checkInDue else { return false }
+        let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
+        guard !checkIns.contains({ $0.weekStartDate.isSameDay(as: weekStart) }) else { return false }
+        let firstWeekday = profile.weekStart == .sunday ? 1 : 2
+        let offset = (profile.checkInWeekday - firstWeekday + 7) % 7
+        guard let checkInDate = Calendar.current.date(byAdding: .day, value: offset, to: weekStart) else { return false }
+        return checkInDate.dayStart < Date().dayStart
+    }
+
+    /// Check-ins and photo/tape sets merged and sorted newest
+    /// first by date, for the single chronological Progress
+    /// Entries list.
+    private var sortedProgressEntries: [ProgressEntryItem] {
+        (checkIns.map(ProgressEntryItem.checkIn) + photoSets.map(ProgressEntryItem.photoSet))
+            .sorted { $0.date > $1.date }
     }
 
     var body: some View {
@@ -200,6 +234,18 @@ struct ProgressView: View {
                                 Text("Weekly check-in due")
                                     .font(.system(size: PlatonType.title3, weight: .semibold))
                                 Button("Open check-in") { showCheckIn = true }
+                                    .platonPrimary()
+                            }
+                        }
+                    } else if checkInMissed {
+                        PlatonCard {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Weekly check-in missed")
+                                    .font(.system(size: PlatonType.title3, weight: .semibold))
+                                Text("Your check-in day this week has passed. You can still enter this week's check-in late.")
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(.secondary)
+                                Button("Enter check-in late") { showCheckIn = true }
                                     .platonPrimary()
                             }
                         }
@@ -248,39 +294,46 @@ struct ProgressView: View {
                         recoverySection
                     }
 
-                    // Progress Entries.
+                    // Progress Entries: check-ins and photo/tape
+                    // sets merged into one list, newest first, so a
+                    // newer photo entry never sits below an older
+                    // check-in.
                     PlatonSectionHeader(title: "Progress Entries")
                     if checkIns.isEmpty && photoSets.isEmpty {
                         PlatonEmptyState(message: "No progress entries yet.", systemImage: "list.bullet")
                     } else {
-                        ForEach(checkIns) { record in
-                            PlatonCard {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Check-in · \(record.weekStartDate, style: .date)")
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
-                                    Text(record.verdict)
-                                        .font(.system(size: PlatonType.sub))
-                                        .foregroundStyle(.secondary)
-                                    if let change = record.appliedCalorieChange {
-                                        Text("Suggested calorie change: \(change > 0 ? "+" : "")\(change) cal · not applied automatically")
+                        ForEach(sortedProgressEntries) { entry in
+                            switch entry {
+                            case .checkIn(let record):
+                                PlatonCard {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Check-in · \(record.weekStartDate, style: .date)")
+                                            .font(.system(size: PlatonType.body, weight: .semibold))
+                                        Text(record.verdict)
                                             .font(.system(size: PlatonType.sub))
+                                            .foregroundStyle(.secondary)
+                                        if let change = record.appliedCalorieChange {
+                                            Text("Suggested calorie change: \(change > 0 ? "+" : "")\(change) cal · not applied automatically")
+                                                .font(.system(size: PlatonType.sub))
+                                        }
                                     }
                                 }
-                            }
-                        }
-                        // Photo/tape sets are progress entries too:
-                        // previously only check-ins were listed here.
-                        ForEach(photoSets) { set in
-                            PlatonCard {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Photo / tape entry · \(set.date, style: .date)")
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
-                                    Text("\(set.photoFilenames.count) photos · \(set.tapeMeasurements.count) tape measurements")
-                                        .font(.system(size: PlatonType.sub))
-                                        .foregroundStyle(.secondary)
-                                    if let note = set.note, !note.isEmpty {
-                                        Text(note)
+                            case .photoSet(let set):
+                                PlatonCard {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Photo / tape entry · \(set.date, style: .date)")
+                                            .font(.system(size: PlatonType.body, weight: .semibold))
+                                        // No camera path exists in this
+                                        // build, so the count is
+                                        // always 0: say so instead of
+                                        // presenting a bare "0 photos".
+                                        Text("\(set.photoFilenames.isEmpty ? "No photos stored in this build" : "\(set.photoFilenames.count) photos") · \(set.tapeMeasurements.count) tape measurements")
                                             .font(.system(size: PlatonType.sub))
+                                            .foregroundStyle(.secondary)
+                                        if let note = set.note, !note.isEmpty {
+                                            Text(note)
+                                                .font(.system(size: PlatonType.sub))
+                                        }
                                     }
                                 }
                             }
@@ -303,7 +356,7 @@ struct ProgressView: View {
                 MicroSettingsSheet(selected: selectedMicrosBinding)
             }
             .sheet(isPresented: $showCheckIn) {
-                CheckInSheet(profile: profile, datedWeeklyAverages: datedWeeklyAverages)
+                CheckInSheet(profile: profile, datedWeeklyAverages: datedWeeklyAverages, weighInDates: weighIns.map(\.date))
             }
         }
     }
@@ -388,7 +441,11 @@ struct ProgressView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Weight Change")
                         .font(.system(size: PlatonType.title3, weight: .semibold))
-                    ForEach(weeklyAverages, id: \.weekLabel) { row in
+                    // Rows keyed by week-start date, not by the
+                    // "MMM d" label: two weeks starting the same
+                    // month/day in different years share a label
+                    // and would share a ForEach id.
+                    ForEach(datedWeeklyAverages, id: \.weekStart) { row in
                         HStack {
                             Text("Week of \(row.weekLabel)")
                                 .font(.system(size: PlatonType.sub))
@@ -403,7 +460,7 @@ struct ProgressView: View {
                             }
                         }
                     }
-                    if weeklyAverages.isEmpty {
+                    if datedWeeklyAverages.isEmpty {
                         Text("No weekly averages yet.")
                             .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
                     }
@@ -428,7 +485,16 @@ struct ProgressView: View {
                     showStreakPopover = true
                 }
                 .popover(isPresented: $showStreakPopover) {
-                    popoverText("Streak counts consecutive days with at least one logged weigh-in, meal, or workout, ending today.")
+                    // Wording matches the streak definition in
+                    // Streaks.currentStreak: the streak counts
+                    // through today when today is logged, and
+                    // through yesterday when today is not logged
+                    // yet — "ending today" alone was wrong on an
+                    // unlogged today. The definition itself is
+                    // unchanged (ActivityLog-only days still do
+                    // not count; flagged as a decision, not
+                    // implemented here).
+                    popoverText("Streak counts consecutive days with at least one logged weigh-in, meal, or workout. It counts through today when today is logged; when today is not logged yet, a streak through yesterday is still alive.")
                 }
                 tile(title: "Avg Calories", value: averageCalories.map { "\($0.cleanNumber) cal" } ?? "—") {
                     showAvgCalPopover = true
@@ -477,10 +543,15 @@ struct ProgressView: View {
                         }
                         .accessibilityLabel("Micro settings")
                     }
+                    if selectedMicros.isEmpty {
+                        Text("No micros selected. Choose up to 4 in Micro settings.")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                    }
                     ForEach(Array(selectedMicros).sorted(), id: \.self) { micro in
                         microRow(micro)
                     }
-                    Text("Amounts only. Values show only what was listed for logged foods.")
+                    Text("Amounts only. Values show only what was listed for logged foods, averaged over \(microLoggedDaysCount == 1 ? "1 day" : "\(microLoggedDaysCount) days") with logged foods.")
                         .font(.system(size: PlatonType.caption))
                         .foregroundStyle(.secondary)
                 }
@@ -496,6 +567,13 @@ struct ProgressView: View {
             entries.reduce(0) { $0 + $1.carbs },
             entries.reduce(0) { $0 + $1.fat }
         )
+    }
+
+    /// Days with logged foods: the denominator every micro average
+    /// divides by (listed totals divided by ALL days with any food
+    /// log, not only days listing that nutrient).
+    private var microLoggedDaysCount: Int {
+        Set(foodEntries.map(\.date.dayStart)).count
     }
 
     /// Micro averages from Logic: per logged day, listed values only;
@@ -609,8 +687,9 @@ struct ProgressView: View {
         // Keyed by exerciseId (sessions carry it): same-named
         // exercises from different library entries no longer merge
         // into one record. The displayed name is the name on the
-        // entry that set the best.
-        var best: [String: (name: String, estimate: Double)] = [:]
+        // entry that set the best, and the date is the session date
+        // that set it (sets carry no date of their own).
+        var best: [String: (name: String, estimate: Double, date: Date)] = [:]
         for session in sessions {
             for exercise in session.exercises {
                 for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
@@ -619,12 +698,12 @@ struct ProgressView: View {
                     // unticked sets (H-9: unticked sets count for nothing).
                     let estimate = estimated1RM(weight: set.weight, reps: set.reps)
                     if estimate > (best[exercise.exerciseId]?.estimate ?? 0) {
-                        best[exercise.exerciseId] = (name: exercise.exerciseName, estimate: estimate)
+                        best[exercise.exerciseId] = (name: exercise.exerciseName, estimate: estimate, date: session.date)
                     }
                 }
             }
         }
-        return best.values.map { "\($0.name): estimated 1RM \($0.estimate.cleanNumber) lb" }.sorted()
+        return best.values.map { "\($0.name): estimated 1RM \($0.estimate.cleanNumber) lb · \($0.date.formatted(date: .abbreviated, time: .omitted))" }.sorted()
     }
 
     private var stepsRow: some View {
@@ -698,13 +777,21 @@ struct ProgressView: View {
                 breakdownRow("BMR (Mifflin-St Jeor)", "\(breakdown.bmr.cleanNumber) cal")
                 breakdownRow("Activity picker (\(activityLevelLabel(profile.activityLevel)))", "\(breakdown.pickerTDEE.cleanNumber) cal")
                 if let measured = breakdown.measured {
-                    breakdownRow("Measured activity (28 days)", "\(measured.cleanNumber) cal/day")
+                    breakdownRow("Measured activity — logged cardio only (28 days, recency-weighted, active days only)", "\(measured.cleanNumber) cal/day")
                 } else {
                     Text("Fewer than 7 active days logged, so the picker value is used on its own.")
                         .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
                 }
-                breakdownRow("Estimated TDEE", "\(breakdown.blended.cleanNumber) cal")
-                Text("Blended values are capped at ±15% of the picker value. Uses only what you entered in your profile — no step data in this build.")
+                breakdownRow("Estimated TDEE\(breakdown.usedBlend ? " (blended)" : " (picker-only)")", "\(breakdown.blended.cleanNumber) cal")
+                // The old caption claimed the value used "only what
+                // you entered in your profile", which is false
+                // whenever the blend is active: the blend also uses
+                // logged cardio calories. This caption states
+                // exactly what the blend uses, matching the
+                // Settings intro wording.
+                Text(breakdown.usedBlend
+                    ? "Blended estimate: Mifflin-St Jeor BMR × activity picker, blended 50/50 with measured activity — logged cardio calories only, recency-weighted over the last 28 days, active days only — and capped at ±15% of the picker value. No step data in this build."
+                    : "Picker-only estimate: Mifflin-St Jeor BMR × activity picker, from what you entered in your profile. No step data in this build. With 7 or more active days of logged cardio in the last 28 days, the live estimate blends in measured activity instead.")
                     .font(.system(size: PlatonType.caption)).foregroundStyle(.secondary)
             } else {
                 Text("Set up your profile (sex, age, height, weight) to see an estimated TDEE.")
@@ -738,6 +825,28 @@ struct ProgressView: View {
             .font(.system(size: PlatonType.sub))
             .padding()
             .frame(width: 280)
+    }
+}
+
+/// One row of the merged, chronological Progress Entries list.
+/// Identity is the underlying stored record's object identity, so
+/// two entries on the same day never share an id.
+private enum ProgressEntryItem: Identifiable {
+    case checkIn(CheckInRecord)
+    case photoSet(ProgressPhotoSet)
+
+    var id: ObjectIdentifier {
+        switch self {
+        case .checkIn(let record): return ObjectIdentifier(record)
+        case .photoSet(let set): return ObjectIdentifier(set)
+        }
+    }
+
+    var date: Date {
+        switch self {
+        case .checkIn(let record): return record.weekStartDate
+        case .photoSet(let set): return set.date
+        }
     }
 }
 
@@ -918,10 +1027,17 @@ private struct MicroSettingsSheet: View {
 private struct CheckInSheet: View {
     var profile: Profile?
     var datedWeeklyAverages: [(weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)]
+    var weighInDates: [Date] = []
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
-    @State private var appliedChange = ""
+    /// The typed suggestion, as text. The stored field keeps its
+    /// historical name (`appliedCalorieChange`); the UI never
+    /// calls the suggestion "applied" — recording one changes
+    /// nothing automatically, and no override/target wiring is
+    /// done here (that would need the full four-field override
+    /// save path; the verdict is advisory only).
+    @State private var suggestedChangeText = ""
 
     /// True when the two most recent weighed weeks are not
     /// consecutive: a week with no weigh-ins sits between them, so
@@ -934,20 +1050,78 @@ private struct CheckInSheet: View {
         return !areAdjacentWeeks(prior.weekStart, last.weekStart)
     }
 
+    private var latestWeek: (weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)? {
+        datedWeeklyAverages.last
+    }
+
+    private var priorWeek: (weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)? {
+        guard datedWeeklyAverages.count >= 2 else { return nil }
+        return datedWeeklyAverages[datedWeeklyAverages.count - 2]
+    }
+
+    private var targetRate: Double? {
+        guard let profile else { return nil }
+        switch profile.goal {
+        case .loseFat: return -profile.paceLbsPerWeek
+        case .leanBulk: return profile.paceLbsPerWeek
+        case .maintain: return 0
+        }
+    }
+
+    /// Recency + completeness guard (assistant-chosen thresholds,
+    /// flagged): no verdict when the most recent weighed week is
+    /// stale — older than last week — or when it holds fewer than
+    /// 3 days with weigh-ins. A verdict from ancient weeks, or
+    /// from a 1-day partial week against a full prior week, would
+    /// steer the calorie decision on evidence the user cannot see.
+    private var isStale: Bool {
+        guard let profile, let latest = latestWeek else { return false }
+        let currentWeekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
+        guard let priorWeekStart = Calendar.current.date(byAdding: .day, value: -7, to: currentWeekStart) else { return false }
+        return latest.weekStart.dayStart < priorWeekStart.dayStart
+    }
+
+    private var latestWeekLoggedDays: Int {
+        guard let latest = latestWeek else { return 0 }
+        let calendar = Calendar.current
+        guard let weekEnd = calendar.date(byAdding: .day, value: 7, to: latest.weekStart.dayStart) else { return 0 }
+        return Set(weighInDates.filter { $0 >= latest.weekStart.dayStart && $0 < weekEnd }.map(\.dayStart)).count
+    }
+
+    private var isPartial: Bool {
+        datedWeeklyAverages.count >= 2 && !isStale && latestWeekLoggedDays < 3
+    }
+
+    private var isStaleOrPartial: Bool { isStale || isPartial }
+
+    /// The evidence behind the verdict, shown so the user can audit
+    /// it: both compared week ranges with their averages, the
+    /// computed weekly rate, and the target rate.
+    private var evidenceText: String? {
+        guard let last = latestWeek, let prior = priorWeek, let target = targetRate else { return nil }
+        let rate = last.averageLbs - prior.averageLbs
+        let priorDate = prior.weekStart.formatted(date: .abbreviated, time: .omitted)
+        let lastDate = last.weekStart.formatted(date: .abbreviated, time: .omitted)
+        return "Compared: week of \(priorDate) (avg \(prior.averageLbs.cleanNumber) lb) → week of \(lastDate) (avg \(last.averageLbs.cleanNumber) lb). Rate \(rate >= 0 ? "+" : "")\(rate.cleanNumber) lb/week; target \(target >= 0 ? "+" : "")\(target.cleanNumber) lb/week."
+    }
+
+    /// The typed suggestion is valid when blank (deliberately no
+    /// suggestion) or a whole number after trimming. Decimals,
+    /// units, or other text used to parse to nil and be stored
+    /// silently as "no suggestion" while the check-in still saved.
+    private var isSuggestionValid: Bool {
+        let trimmed = suggestedChangeText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty || Int(trimmed) != nil
+    }
+
     private var verdict: CheckInVerdict {
-        guard !hasGapWeek, datedWeeklyAverages.count >= 2, let profile else { return .notEnoughData }
+        guard !hasGapWeek, !isStaleOrPartial, datedWeeklyAverages.count >= 2, let profile, let target = targetRate else { return .notEnoughData }
         let last = datedWeeklyAverages[datedWeeklyAverages.count - 1]
         let prior = datedWeeklyAverages[datedWeeklyAverages.count - 2]
-        let targetRate: Double
-        switch profile.goal {
-        case .loseFat: targetRate = -profile.paceLbsPerWeek
-        case .leanBulk: targetRate = profile.paceLbsPerWeek
-        case .maintain: targetRate = 0
-        }
         return checkInVerdict(
             lastWeekAvg: last.averageLbs,
             priorWeekAvg: prior.averageLbs,
-            targetRateLbsPerWeek: targetRate
+            targetRateLbsPerWeek: target
         )
     }
 
@@ -969,9 +1143,23 @@ private struct CheckInSheet: View {
                             .font(.system(size: PlatonType.title3, weight: .semibold))
                         Text("The two most recent weighed weeks are not next to each other, so comparing them would not be a one-week rate. Log weigh-ins for the missing week, then check in again.")
                             .font(.system(size: PlatonType.body))
+                    } else if isStale {
+                        Text("Weigh-ins are too old for a check-in verdict.")
+                            .font(.system(size: PlatonType.title3, weight: .semibold))
+                        Text("The most recent weighed week is older than last week. Log weigh-ins for a recent week, then check in again.")
+                            .font(.system(size: PlatonType.body))
+                    } else if isPartial {
+                        Text("Not enough weigh-ins in the most recent week for a verdict.")
+                            .font(.system(size: PlatonType.title3, weight: .semibold))
+                        Text("Only \(latestWeekLoggedDays) day\(latestWeekLoggedDays == 1 ? "" : "s") with weigh-ins in the most recent week. Log weigh-ins on at least 3 days that week, then check in again.")
+                            .font(.system(size: PlatonType.body))
                     } else if let verdictText {
                         Text(verdictText)
                             .font(.system(size: PlatonType.title3, weight: .semibold))
+                        if let evidenceText {
+                            Text(evidenceText)
+                                .font(.system(size: PlatonType.body))
+                        }
                         Text("Rates within ±0.2 lb/week of your target count as on track. Advisory only — nothing changes automatically.")
                             .font(.system(size: PlatonType.sub))
                             .foregroundStyle(.secondary)
@@ -979,26 +1167,33 @@ private struct CheckInSheet: View {
                         Text("Two weeks of weigh-ins are needed for a check-in verdict.")
                             .font(.system(size: PlatonType.body))
                     }
-                    TextField("Suggested calorie change (optional)", text: $appliedChange)
+                    TextField("Suggested calorie change (optional)", text: $suggestedChangeText)
                         .keyboardType(.numbersAndPunctuation)
                         .textFieldStyle(.roundedBorder)
+                        .font(.system(size: PlatonType.body))
+                    if !isSuggestionValid {
+                        Text("Enter a whole number (for example 150 or -150), or leave it blank. Decimals and units are not accepted.")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(PlatonColor.danger)
+                    }
                     Text("Recording a suggestion does not change your calorie target.")
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(.secondary)
                     Button("Save check-in") {
                         guard let profile else { return }
                         let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
+                        let trimmed = suggestedChangeText.trimmingCharacters(in: .whitespacesAndNewlines)
                         let record = CheckInRecord(
                             weekStartDate: weekStart,
                             verdict: verdictText ?? "No verdict yet",
-                            appliedCalorieChange: Int(appliedChange)
+                            appliedCalorieChange: trimmed.isEmpty ? nil : Int(trimmed)
                         )
                         modelContext.insert(record)
                         try? modelContext.save()
                         dismiss()
                     }
                     .platonPrimary()
-                    .disabled(verdictText == nil)
+                    .disabled(verdictText == nil || !isSuggestionValid)
                     Spacer()
                 }
                 .padding(PlatonLayout.margin)

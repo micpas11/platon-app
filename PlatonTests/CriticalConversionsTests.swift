@@ -199,6 +199,82 @@ final class CleanNumberTests: XCTestCase {
     }
 }
 
+// MARK: - remainingText (Patch 22 DESIGN-CONSISTENCY decision)
+//
+// `remainingText` formats amounts with `Double.cleanNumber`
+// (whole or one decimal), matching every neighbouring number on
+// the Nutrition cards. The previous two-decimal format was
+// deliberate formatting, not an accidental bug, but it diverged
+// from `cleanNumber` on the same cards ("2508.82", "0.75").
+// Every expected value below is hand-computed from the
+// subtraction plus `cleanNumber`: whole numbers print without a
+// decimal part, otherwise `%.1f` (one decimal).
+//
+// Reconciled in Patch 22: `LogicTests.swift` `testRemainingText`
+// now asserts "0.8 g remaining" for a 0.75 difference, matching
+// this class (verified in-tree by the coordinator).
+
+final class RemainingTextTests: XCTestCase {
+
+    // Screenshot values: 2650 - 141.2 = 2508.8 -> "2508.8";
+    // 142 - 16.5 = 125.5 -> "125.5".
+    func testRemainingTextScreenshotValuesUseOneDecimal() {
+        XCTAssertEqual(
+            remainingText(consumed: 141.2, top: 2650, unit: "calories"),
+            "2508.8 calories remaining")
+        XCTAssertEqual(
+            remainingText(consumed: 16.5, top: 142, unit: "g"),
+            "125.5 g remaining")
+    }
+
+    // Over: 1800 - 1770 = 30 (whole); 101.26 - 100 = 1.26 -> "1.3".
+    func testRemainingTextOverCase() {
+        XCTAssertEqual(
+            remainingText(consumed: 1800, top: 1770, unit: "cal"),
+            "30 cal over")
+        XCTAssertEqual(
+            remainingText(consumed: 101.26, top: 100, unit: "g"),
+            "1.3 g over")
+    }
+
+    // Exactly at the top keeps the exact "0 <unit> remaining" text.
+    func testRemainingTextExactTopCase() {
+        XCTAssertEqual(
+            remainingText(consumed: 1770, top: 1770, unit: "cal"),
+            "0 cal remaining")
+        XCTAssertEqual(
+            remainingText(consumed: 142, top: 142, unit: "g"),
+            "0 g remaining")
+    }
+
+    // Two-decimal differences round to one decimal, as `cleanNumber`
+    // does: 100 - 99.25 = 0.75 -> "0.8" (NOT "0.75");
+    // 1.26 - 0 = 1.26 -> "1.3"; 100 - 87.66 = 12.34 -> "12.3".
+    func testRemainingTextTwoDecimalDifferencesRoundToOneDecimal() {
+        XCTAssertEqual(
+            remainingText(consumed: 99.25, top: 100, unit: "g"),
+            "0.8 g remaining")
+        XCTAssertEqual(
+            remainingText(consumed: 0, top: 1.26, unit: "g"),
+            "1.3 g remaining")
+        XCTAssertEqual(
+            remainingText(consumed: 87.66, top: 100, unit: "g"),
+            "12.3 g remaining")
+    }
+
+    // Tiny difference: 100 - 99.996 = 0.004 -> `%.1f` is "0.0",
+    // so `cleanNumber` gives "0.0", NOT "0". (The Patch 22 task
+    // brief's example "0.004 -> 0" does not hold under
+    // `cleanNumber`; see Sweep 10 §4, which records clean "0.0"
+    // for 0.004. If "0" is wanted, `cleanNumber` itself — used
+    // at ~60 call sites — must change, which is out of scope.)
+    func testRemainingTextTinyDifferenceFormatsAsZeroPointZero() {
+        XCTAssertEqual(
+            remainingText(consumed: 99.996, top: 100, unit: "g"),
+            "0.0 g remaining")
+    }
+}
+
 // MARK: - FoodItem optionality (M-9)
 
 final class FoodItemOptionalMacrosTests: XCTestCase {

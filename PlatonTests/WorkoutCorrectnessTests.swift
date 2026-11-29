@@ -301,4 +301,98 @@ final class WorkoutCorrectnessTests: XCTestCase {
         // A different count is a different block.
         XCTAssertFalse(isReviewConsumed(workoutName: name, count: 8))
     }
+
+    // MARK: Region substring collisions (Patch 22, F1)
+
+    // "Hip abductors" contains "ab"; "tensor fasciae latae"
+    // contains "lat"; "biceps femoris" contains "bicep";
+    // "ankle stabilisers" contains "ab" in "stabilisers".
+    // Specific checks must run before the generic ones, and
+    // "lateral" must not put deltoids/triceps on the torso.
+    func testRegionMappingsForSubstringCollisions() {
+        XCTAssertEqual(region(for: "Hip abductors")?.figure, .back)
+        XCTAssertEqual(region(for: "tensor fasciae latae")?.figure, .front)
+        XCTAssertEqual(region(for: "biceps femoris")?.figure, .back)
+        XCTAssertEqual(region(for: "ankle stabilisers")?.figure, .back)
+        XCTAssertEqual(region(for: "lateral deltoids")?.figure, .front)
+        XCTAssertEqual(region(for: "lateral delts")?.figure, .front)
+        XCTAssertEqual(region(for: "anterior/lateral deltoids")?.figure, .front)
+        XCTAssertEqual(region(for: "triceps (lateral head, contracted position)")?.figure, .back)
+        XCTAssertEqual(region(for: "brachioradialis (stabiliser)")?.figure, .front)
+        XCTAssertEqual(region(for: "biceps (stabilising)")?.figure, .front)
+    }
+
+    // MARK: Improving summary uses the global recent block (Patch 22, F2)
+
+    // 6 completions. "row" appears at indices 0, 1, 2, 5 with
+    // bests 80, 82, 84, 83 (Epley: 60x10 = 80, 61.5x10 = 82,
+    // 63x10 = 84, 62.25x10 = 83). "squat" fills indices 3, 4, 5
+    // at 100 (75x10). The global recent block is indices
+    // 2, 3, 4, 5; "row" misses 3 and 4, so plateauedExercises
+    // puts it in neither list — and the summary must not count
+    // it as improving (its own-indices split-half, prior max 82
+    // vs recent max 84, would have said so). "bench" appears in
+    // all 6: prior max 100 (75x10), recent max 110 (82.5x10),
+    // so exactly 1 exercise is clearly improving.
+    func testImprovingSummaryIgnoresExerciseMissingRecentBlock() {
+        func session(index: Int, sets: [(id: String, weight: Double)]) -> WorkoutSession {
+            WorkoutSession(
+                date: Date(timeIntervalSince1970: Double(index * 86_400)),
+                workoutName: "Test",
+                exercises: sets.map { LoggedExercise(
+                    exerciseId: $0.id, exerciseName: $0.id,
+                    sets: [LoggedSet(weight: $0.weight, reps: 10, type: .working, isComplete: true)]
+                )}
+            )
+        }
+        let sessions = [
+            session(index: 0, sets: [(id: "row", weight: 60), (id: "bench", weight: 75)]),
+            session(index: 1, sets: [(id: "row", weight: 61.5), (id: "bench", weight: 75)]),
+            session(index: 2, sets: [(id: "row", weight: 63), (id: "bench", weight: 82.5)]),
+            session(index: 3, sets: [(id: "squat", weight: 75), (id: "bench", weight: 82.5)]),
+            session(index: 4, sets: [(id: "squat", weight: 75), (id: "bench", weight: 82.5)]),
+            session(index: 5, sets: [(id: "row", weight: 62.25), (id: "squat", weight: 75), (id: "bench", weight: 82.5)]),
+        ]
+        let review = plateauReviewRows(workoutName: "Test", priorSessions: sessions, currentExercises: [], program: nil)
+        XCTAssertEqual(review.summary, "1 exercise is clearly improving. No changes needed.")
+        // Only the building-data row (squat, 3 appearances, info
+        // only) remains; "row" has no row at all.
+        XCTAssertEqual(review.rows.map(\.exerciseId), ["squat"])
+        XCTAssertFalse(review.rows[0].showsDecisionButtons)
+    }
+
+    // MARK: Zero-best exercises are never plateaued (Patch 22, N-3)
+
+    // Bodyweight work: every best is 0 (Epley of 0 lb), even
+    // though reps rose 8 -> 15. Best 1RM 0 at all 4 completions
+    // must land in neither list, not plateaued.
+    func testZeroBestExerciseIsNeverPlateaued() {
+        let completions: [[ExerciseBest]] = (0..<4).map { [(exerciseId: "pushup", bestSet1RM: 0, completionIndex: $0)] }
+        let result = plateauedExercises(completions: completions)
+        XCTAssertEqual(result, PlateauResult(plateaued: [], buildingData: []))
+        // Control: the same shape with positive bests and a flat
+        // recent half is plateaued (split-half: prior max 102,
+        // recent max 101).
+        let weighted: [[ExerciseBest]] = [
+            [(exerciseId: "bench", bestSet1RM: 100, completionIndex: 0)],
+            [(exerciseId: "bench", bestSet1RM: 102, completionIndex: 1)],
+            [(exerciseId: "bench", bestSet1RM: 101, completionIndex: 2)],
+            [(exerciseId: "bench", bestSet1RM: 99, completionIndex: 3)],
+        ]
+        XCTAssertEqual(plateauedExercises(completions: weighted).plateaued, ["bench"])
+    }
+
+    // MARK: Empty-Finish guard (Patch 22, N-7)
+
+    // Zero completed sets needs confirmation; one completed set
+    // does not; an already-confirmed empty finish does not ask
+    // again; no exercises at all is also an empty finish.
+    func testFinishNeedsEmptyConfirmation() {
+        let unticked = LoggedExercise(exerciseId: "bench", exerciseName: "Bench", sets: [LoggedSet(weight: 100, reps: 10, type: .working, isComplete: false)])
+        XCTAssertTrue(finishNeedsEmptyConfirmation(exercises: [unticked], confirmedEmptyFinish: false))
+        let ticked = LoggedExercise(exerciseId: "bench", exerciseName: "Bench", sets: [LoggedSet(weight: 100, reps: 10, type: .working, isComplete: true)])
+        XCTAssertFalse(finishNeedsEmptyConfirmation(exercises: [ticked], confirmedEmptyFinish: false))
+        XCTAssertTrue(finishNeedsEmptyConfirmation(exercises: [], confirmedEmptyFinish: false))
+        XCTAssertFalse(finishNeedsEmptyConfirmation(exercises: [unticked], confirmedEmptyFinish: true))
+    }
 }

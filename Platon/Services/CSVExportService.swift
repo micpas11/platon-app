@@ -21,7 +21,11 @@ enum CSVExportService {
         cycleStates: [CycleState] = [],
         profiles: [Profile] = [],
         customFoods: [CustomFood] = [],
-        savedMeals: [SavedMeal] = []
+        savedMeals: [SavedMeal] = [],
+        trainingPrograms: [TrainingProgram] = [],
+        favoriteFoods: [FavoriteFood] = [],
+        customDrinks: [CustomDrink] = [],
+        recipes: [Recipe] = []
     ) -> [ExportFile] {
         [
             ExportFile(filename: "weigh-ins.csv", csv: weighInsCSV(weighIns)),
@@ -35,6 +39,10 @@ enum CSVExportService {
             ExportFile(filename: "profile-targets.csv", csv: profileCSV(profiles)),
             ExportFile(filename: "custom-foods.csv", csv: customFoodsCSV(customFoods)),
             ExportFile(filename: "saved-meals.csv", csv: savedMealsCSV(savedMeals)),
+            ExportFile(filename: "training-programs.csv", csv: trainingProgramsCSV(trainingPrograms)),
+            ExportFile(filename: "favorite-foods.csv", csv: favoriteFoodsCSV(favoriteFoods)),
+            ExportFile(filename: "custom-drinks.csv", csv: customDrinksCSV(customDrinks)),
+            ExportFile(filename: "recipes.csv", csv: recipesCSV(recipes)),
         ]
     }
 
@@ -53,7 +61,7 @@ enum CSVExportService {
     }
 
     static func foodEntriesCSV(_ entries: [FoodEntry]) -> String {
-        var rows = ["date,meal,food,brand,calories,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,serving_amount,serving_unit,serving_weight_grams,is_custom"]
+        var rows = ["date,meal,food,brand,calories,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,serving_amount,serving_unit,serving_weight_grams,is_custom,food_key"]
         for entry in entries.sorted(by: { $0.date < $1.date }) {
             rows.append([
                 isoDate(entry.date),
@@ -71,6 +79,7 @@ enum CSVExportService {
                 entry.servingUnit,
                 optionalNumber(entry.servingWeightGrams),
                 entry.isCustom ? "true" : "false",
+                entry.foodKey ?? "",
             ].map(escape).joined(separator: ","))
         }
         return rows.joined(separator: "\n")
@@ -125,9 +134,24 @@ enum CSVExportService {
         return rows.joined(separator: "\n")
     }
 
+    /// Photo/tape sets: one row per tape measurement, plus one
+    /// placeholder row for a set with no tapes, so a note-only (or
+    /// photo-only) set is never lost from the export — its note
+    /// survives on the placeholder row. `photo_filenames` lists the
+    /// stored filenames joined by ";" (empty in this build: no
+    /// camera path exists, so no photo is ever stored).
     static func tapeCSV(_ photoSets: [ProgressPhotoSet]) -> String {
-        var rows = ["date,site,first,second,unit,note"]
+        var rows = ["date,site,first,second,unit,note,photo_filenames"]
         for set in photoSets.sorted(by: { $0.date < $1.date }) {
+            let filenames = set.photoFilenames.joined(separator: ";")
+            if set.tapeMeasurements.isEmpty {
+                rows.append([
+                    isoDate(set.date),
+                    "", "", "", "",
+                    set.note ?? "",
+                    filenames,
+                ].map(escape).joined(separator: ","))
+            }
             for tape in set.tapeMeasurements {
                 rows.append([
                     isoDate(set.date),
@@ -136,6 +160,7 @@ enum CSVExportService {
                     number(tape.second),
                     tape.unit,
                     set.note ?? "",
+                    filenames,
                 ].map(escape).joined(separator: ","))
             }
         }
@@ -201,7 +226,7 @@ enum CSVExportService {
     /// empty fields for values never set. One row per saved profile
     /// (normally one).
     static func profileCSV(_ profiles: [Profile]) -> String {
-        var rows = ["first_name,sex,age_years,height_inches,weight_lbs,goal,pace_lbs_per_week,activity_level,units_weight,units_length,units_distance,week_start,check_in_weekday,hydration_goal_oz,custom_calorie_center,custom_protein_top,custom_carbs_top,custom_fat_top,mesocycle_enabled,mesocycle_hard_weeks,mesocycle_deload_reps_pct,mesocycle_deload_sets_pct,mesocycle_deload_weight_pct,dexa_enabled,dexa_date,cycle_tracking_enabled,cycle_discreet_mode,health_sync_enabled,created_at"]
+        var rows = ["first_name,sex,age_years,height_inches,weight_lbs,goal,pace_lbs_per_week,activity_level,units_weight,units_length,units_distance,week_start,check_in_weekday,hydration_goal_oz,custom_calorie_center,custom_protein_top,custom_carbs_top,custom_fat_top,mesocycle_enabled,mesocycle_hard_weeks,mesocycle_deload_reps_pct,mesocycle_deload_sets_pct,mesocycle_deload_weight_pct,dexa_enabled,dexa_date,cycle_tracking_enabled,cycle_discreet_mode,health_sync_enabled,created_at,mesocycle_start_date,mesocycle_deload_extension_weeks"]
         for profile in profiles.sorted(by: { $0.createdAt < $1.createdAt }) {
             rows.append([
                 profile.firstName,
@@ -233,7 +258,125 @@ enum CSVExportService {
                 profile.cycleDiscreetMode ? "true" : "false",
                 profile.healthSyncEnabled ? "true" : "false",
                 isoDate(profile.createdAt),
+                optionalDate(profile.mesocycleStartDate),
+                optionalInt(profile.mesocycleDeloadExtensionWeeks),
             ].map(escape).joined(separator: ","))
+        }
+        return rows.joined(separator: "\n")
+    }
+
+    /// Training programs: one row per program-day exercise, plus a
+    /// placeholder row for an exercise-less day and for an
+    /// exercise-less accessory routine, so no day or routine is
+    /// lost. A program with no days and no routines still gets one
+    /// placeholder row. Days and routines keep their stored order.
+    static func trainingProgramsCSV(_ programs: [TrainingProgram]) -> String {
+        var rows = ["program_name,is_custom,is_active,created_at,day_weekday,day_workout_name,is_rest,exercise_id,exercise_sets,rep_range_lower,rep_range_upper,exercise_note,accessory_routine_name"]
+        for program in programs.sorted(by: { $0.createdAt < $1.createdAt }) {
+            var programRows: [[String]] = []
+            for day in program.days {
+                if day.exercises.isEmpty {
+                    programRows.append(programRow(program, day: day, exercise: nil, routineName: ""))
+                }
+                for exercise in day.exercises {
+                    programRows.append(programRow(program, day: day, exercise: exercise, routineName: ""))
+                }
+            }
+            for routine in program.accessoryRoutines {
+                if routine.exercises.isEmpty {
+                    programRows.append(programRow(program, day: nil, exercise: nil, routineName: routine.name))
+                }
+                for exercise in routine.exercises {
+                    programRows.append(programRow(program, day: nil, exercise: exercise, routineName: routine.name))
+                }
+            }
+            if programRows.isEmpty {
+                programRows.append(programRow(program, day: nil, exercise: nil, routineName: ""))
+            }
+            for row in programRows {
+                rows.append(row.map(escape).joined(separator: ","))
+            }
+        }
+        return rows.joined(separator: "\n")
+    }
+
+    private static func programRow(_ program: TrainingProgram, day: ProgramDay?, exercise: ProgramExercise?, routineName: String) -> [String] {
+        [
+            program.name,
+            program.isCustom ? "true" : "false",
+            program.isActive ? "true" : "false",
+            isoDate(program.createdAt),
+            day.map { String($0.weekday) } ?? "",
+            day?.workoutName ?? "",
+            day.map { $0.isRest ? "true" : "false" } ?? "",
+            exercise?.exerciseId ?? "",
+            exercise.map { String($0.sets) } ?? "",
+            exercise.map { String($0.repRangeLower) } ?? "",
+            exercise.map { String($0.repRangeUpper) } ?? "",
+            exercise?.note ?? "",
+            routineName,
+        ]
+    }
+
+    static func favoriteFoodsCSV(_ favorites: [FavoriteFood]) -> String {
+        var rows = ["food_key"]
+        for favorite in favorites.sorted(by: { $0.foodKey < $1.foodKey }) {
+            rows.append([favorite.foodKey].map(escape).joined(separator: ","))
+        }
+        return rows.joined(separator: "\n")
+    }
+
+    static func customDrinksCSV(_ drinks: [CustomDrink]) -> String {
+        var rows = ["name,default_amount_oz"]
+        for drink in drinks.sorted(by: { $0.name < $1.name }) {
+            rows.append([
+                drink.name,
+                number(drink.defaultAmountOz),
+            ].map(escape).joined(separator: ","))
+        }
+        return rows.joined(separator: "\n")
+    }
+
+    /// Recipes: one row per ingredient, with the instruction steps
+    /// joined by " | " on every row. A recipe with no ingredients
+    /// still gets one placeholder row carrying its instructions, so
+    /// the recipe itself is never lost. (No recipe UI exists in
+    /// this build and zero Recipe constructions exist in app code,
+    /// so no user recipe data can exist yet — the section is
+    /// exported so the schema type is covered if one is created.)
+    static func recipesCSV(_ recipes: [Recipe]) -> String {
+        var rows = ["recipe_name,servings,total_weight_grams,ingredient_name,calories,protein_g,carbs_g,fat_g,serving_amount,serving_unit,fiber_g,sugar_g,sodium_mg,brand,food_key,instructions"]
+        for recipe in recipes.sorted(by: { $0.name < $1.name }) {
+            let instructions = recipe.instructionSteps.joined(separator: " | ")
+            if recipe.ingredientItems.isEmpty {
+                rows.append([
+                    recipe.name,
+                    String(recipe.servings),
+                    optionalNumber(recipe.totalWeightGrams),
+                    "", "", "", "", "", "", "", "", "", "", "",
+                    instructions,
+                ].map(escape).joined(separator: ","))
+            }
+            for item in recipe.ingredientItems {
+                rows.append([
+                    recipe.name,
+                    String(recipe.servings),
+                    optionalNumber(recipe.totalWeightGrams),
+                    item.name,
+                    number(item.calories),
+                    number(item.protein),
+                    number(item.carbs),
+                    number(item.fat),
+                    number(item.servingAmount),
+                    item.servingUnit,
+                    optionalNumber(item.fiber),
+                    optionalNumber(item.sugar),
+                    optionalNumber(item.sodium),
+                    item.brand ?? "",
+                    item.foodKey ?? "",
+                    instructions,
+                ].map(escape).joined(separator: ","))
+            }
         }
         return rows.joined(separator: "\n")
     }

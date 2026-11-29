@@ -26,7 +26,7 @@ import XCTest
 //   views and their SwiftData @Query state, which no Swift
 //   toolchain on this box can execute (CI is the gate).
 // - The Logic underneath is already covered by LogicTests.swift
-//   (73 tests, never executed locally): `daysUntil` returns
+//   (77 tests, never executed locally): `daysUntil` returns
 //   negatives for past dates by design (Dashboard presentation
 //   handles that, DEXALogic is unchanged), `blendedTDEE` falls
 //   back to picker-only when measured activity is nil, and

@@ -23,10 +23,14 @@ enum FoodSearchTab: String, CaseIterable {
 /// (Models.swift / PlatonApp.swift) is owned by another worker and
 /// needs a migration decision, so this file only drops the tab and
 /// its dead UI.
+///
+/// The detail sheet (Add Food) is presented from THIS view, not
+/// from NutritionView: dismissing Add Food returns to the search
+/// sheet with the query and results intact, so several foods log
+/// fast without retyping the query.
 struct FoodSearchView: View {
     var meal: Meal
     var date: Date = Date()
-    var onSelect: (FoodItem) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -45,6 +49,24 @@ struct FoodSearchView: View {
     @State private var showDescribe = false
     @State private var showQuickLog = false
     @State private var showAddCustom = false
+    /// The food Add Food is open for, presented over this sheet.
+    @State private var selectedFood: FoodItem?
+    /// Prefilled name for the custom-food sheet when opened from
+    /// a not-found search (empty for the toolbar/barcode paths).
+    @State private var customFoodPrefillName = ""
+    /// Saved meal awaiting relog confirmation (tap a row to
+    /// confirm, instead of logging immediately with no check).
+    @State private var mealPendingRelog: SavedMeal?
+    /// One-line confirmation after a one-tap quick log, cleared
+    /// when the query changes.
+    @State private var justLoggedMessage: String?
+
+    /// The query with surrounding whitespace removed. A
+    /// whitespace-only query is empty: it shows recents/hint text
+    /// and never fires a live lookup.
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     private var favoriteKeys: [String] {
         favorites.map(\.foodKey)
@@ -87,6 +109,117 @@ struct FoodSearchView: View {
         return Array(seen.prefix(20))
     }
 
+    /// A stored custom food as a searchable `FoodItem`, with the
+    /// same "Custom food" source the favorites key formula uses,
+    /// so a custom food's favorite key is "Custom food:<name>".
+    private func customFoodItem(_ custom: CustomFood) -> FoodItem {
+        FoodItem(
+            name: custom.name, brand: custom.brand,
+            serving: custom.servingAmount, servingUnit: custom.servingUnit,
+            calories: custom.calories, protein: custom.protein,
+            carbs: custom.carbs, fat: custom.fat,
+            fiber: custom.fiber, sugar: custom.sugar, sodium: custom.sodium,
+            barcode: custom.barcode, source: "Custom food",
+            servingWeightGrams: custom.servingWeightGrams
+        )
+    }
+
+    /// Recents: foods logged most recently, most recent first,
+    /// resolved to bundled/custom records by name. A clearly
+    /// labelled section of its own, never mixed into the
+    /// favorites -> generics -> rest ranking tiers. Name-only
+    /// matching can surface the wrong same-name variant (see
+    /// N20); foods logged from live lookup that match no bundled
+    /// or custom record do not appear here.
+    private var recentItems: [FoodItem] {
+        let bundled = FoodDatabase.loadAll()
+        var seen = Set<String>()
+        var items: [FoodItem] = []
+        for name in oftenLoggedNames {
+            if let item = bundled.first(where: { $0.name == name }), seen.insert(item.id).inserted {
+                items.append(item)
+                continue
+            }
+            if let custom = customFoods.first(where: { $0.name == name }) {
+                let item = customFoodItem(custom)
+                if seen.insert(item.id).inserted { items.append(item) }
+            }
+        }
+        return items
+    }
+
+    /// Opens the detail sheet over this search sheet. Dismissing
+    /// Add Food returns here with the query intact.
+    private func openFoodDetail(_ item: FoodItem) {
+        selectedFood = item
+    }
+
+    /// The last-used amount for a result, when one exists and the
+    /// amount converts exactly for this food. Nil means no
+    /// one-tap Log button: the row itself still opens Add Food.
+    private func quickLogServing(for item: FoodItem) -> LastUsedServing? {
+        guard let lastUsed = loadLastUsedServing(foodKey: item.foodKey, from: .standard) else { return nil }
+        let scale = scaleForAmount(
+            amount: lastUsed.amount,
+            selectedUnit: lastUsed.unit,
+            serving: item.serving,
+            servingUnit: item.servingUnit,
+            servingWeightGrams: item.servingWeightGrams,
+            gramsPerUnit: gramsPerMassUnit(lastUsed.unit)
+        )
+        return scale == nil ? nil : lastUsed
+    }
+
+    /// One-tap log at the last-used amount, using the same exact
+    /// scaling Add Food uses (never a guessed conversion). The
+    /// search sheet stays open with the query intact, and a
+    /// confirmation line names what was logged.
+    private func quickLog(_ item: FoodItem, serving: LastUsedServing) {
+        guard let scale = scaleForAmount(
+            amount: serving.amount,
+            selectedUnit: serving.unit,
+            serving: item.serving,
+            servingUnit: item.servingUnit,
+            servingWeightGrams: item.servingWeightGrams,
+            gramsPerUnit: gramsPerMassUnit(serving.unit)
+        ) else { return }
+        let entry = FoodEntry(
+            date: date, meal: meal, foodName: item.name, brand: item.brand,
+            calories: scale * item.calories, protein: scale * item.protein,
+            carbs: item.carbs.map { scale * $0 } ?? 0,
+            fat: item.fat.map { scale * $0 } ?? 0,
+            fiber: item.fiber.map { scale * $0 },
+            sugar: item.sugar.map { scale * $0 },
+            sodium: item.sodium.map { scale * $0 },
+            servingAmount: serving.amount, servingUnit: serving.unit,
+            servingWeightGrams: item.servingWeightGrams,
+            foodKey: item.foodKey
+        )
+        modelContext.insert(entry)
+        try? modelContext.save()
+        justLoggedMessage = "Logged \(item.name) — \(serving.amount.cleanNumber) \(serving.unit)."
+    }
+
+    /// Relogs a saved meal after confirmation, restoring every
+    /// field the snapshot carries: brand, foodKey, micros and
+    /// serving weight, not just name/macros/amount.
+    private func relogSavedMeal(_ savedMeal: SavedMeal) {
+        for item in savedMeal.snapshotEntries {
+            modelContext.insert(FoodEntry(
+                date: date, meal: meal, foodName: item.name, brand: item.brand,
+                calories: item.calories, protein: item.protein,
+                carbs: item.carbs, fat: item.fat,
+                fiber: item.fiber, sugar: item.sugar, sodium: item.sodium,
+                servingAmount: item.servingAmount, servingUnit: item.servingUnit,
+                servingWeightGrams: item.servingWeightGrams,
+                foodKey: item.foodKey
+            ))
+        }
+        try? modelContext.save()
+        mealPendingRelog = nil
+        dismiss()
+    }
+
     var body: some View {
         PlatonSheet {
             NavigationStack {
@@ -101,23 +234,59 @@ struct FoodSearchView: View {
                     if tab == .food {
                         searchTiles
                         SearchBar(query: $query, onSearch: runSearch)
-                            .onChange(of: query) { _, _ in scheduleSearch() }
+                            .onChange(of: query) { _, _ in
+                                justLoggedMessage = nil
+                                scheduleSearch()
+                            }
                         if liveLookupStatus == .unavailable {
                             Text("Live lookup unavailable — showing the built-in database only")
                                 .font(.system(size: PlatonType.sub))
                                 .foregroundStyle(.secondary)
                         }
-                        if query.isEmpty {
-                            Text("Search the built-in food database, or use a tile above.")
+                        if let justLoggedMessage {
+                            Text(justLoggedMessage)
                                 .font(.system(size: PlatonType.sub))
                                 .foregroundStyle(.secondary)
+                        }
+                        if trimmedQuery.isEmpty {
+                            if recentItems.isEmpty {
+                                Text("Search the built-in food database, or use a tile above.")
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                recentsList
+                            }
                         } else if results.isEmpty {
                             PlatonEmptyState(message: emptyResultsMessage, systemImage: "magnifyingglass")
+                            // A genuine not-found (live lookup ran
+                            // and found nothing) offers the
+                            // existing custom-food entry point,
+                            // prefilled with the searched name.
+                            if liveLookupStatus == .notFound {
+                                Button("Add \"\(trimmedQuery)\" as a custom food") {
+                                    customFoodPrefillName = trimmedQuery
+                                    showAddCustom = true
+                                }
+                                .platonSecondary()
+                            }
                         } else {
                             foodResultsList
                         }
                     } else {
                         savedMealsList
+                            .alert(
+                                "Log this saved meal?",
+                                isPresented: Binding(
+                                    get: { mealPendingRelog != nil },
+                                    set: { if !$0 { mealPendingRelog = nil } }
+                                ),
+                                presenting: mealPendingRelog
+                            ) { savedMeal in
+                                Button("Log") { relogSavedMeal(savedMeal) }
+                                Button("Cancel", role: .cancel) { mealPendingRelog = nil }
+                            } message: { savedMeal in
+                                Text("\(savedMeal.snapshotEntries.count) items will be logged into \(meal.label) with the amounts saved.")
+                            }
                     }
                     Spacer()
                 }
@@ -131,14 +300,30 @@ struct FoodSearchView: View {
                         Button("Cancel") { dismiss() }
                     }
                     ToolbarItem(placement: .primaryAction) {
-                        Button("Custom food") { showAddCustom = true }
+                        Button("Custom food") {
+                            customFoodPrefillName = ""
+                            showAddCustom = true
+                        }
                     }
                 }
-                .sheet(isPresented: $showBarcode) { BarcodeSheet(meal: meal, onSelect: onSelect) }
+                .sheet(isPresented: $showBarcode) {
+                    BarcodeSheet(meal: meal, onSelect: openFoodDetail, onAddCustom: {
+                        customFoodPrefillName = ""
+                        showAddCustom = true
+                    })
+                }
                 .sheet(isPresented: $showAIScan) { AIScanSheet() }
-                .sheet(isPresented: $showDescribe) { DescribeSheet(onSelect: onSelect) }
+                .sheet(isPresented: $showDescribe) { DescribeSheet(onSelect: openFoodDetail) }
                 .sheet(isPresented: $showQuickLog) { QuickLogSheet(meal: meal, date: date) }
-                .sheet(isPresented: $showAddCustom) { CustomFoodSheet(meal: meal, date: date) }
+                .sheet(isPresented: $showAddCustom) { CustomFoodSheet(meal: meal, date: date, initialName: customFoodPrefillName) }
+                .sheet(isPresented: Binding(
+                    get: { selectedFood != nil },
+                    set: { if !$0 { selectedFood = nil } }
+                )) {
+                    if let selectedFood {
+                        AddFoodView(food: selectedFood, meal: meal, date: date)
+                    }
+                }
                 .onAppear { runSearch() }
             }
         }
@@ -156,17 +341,58 @@ struct FoodSearchView: View {
         }
     }
 
-    private var foodResultsList: some View {
-        List(results, id: \.id) { item in
+    /// One result row: tap the food to open Add Food (confirm
+    /// screen whenever the amount/unit is not already known);
+    /// a "Log" button appears only when a last-used amount exists
+    /// for the food and converts exactly. A star marks favorites,
+    /// so the favorites-first ranking is visible in the list.
+    private func foodRow(_ item: FoodItem) -> some View {
+        HStack {
             Button {
-                onSelect(item)
+                openFoodDetail(item)
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.name).font(.system(size: PlatonType.body, weight: .medium))
+                    HStack(spacing: 4) {
+                        Text(item.name).font(.system(size: PlatonType.body, weight: .medium))
+                        if favoriteKeys.contains(item.foodKey) {
+                            Image(systemName: "star.fill")
+                                .font(.system(size: PlatonType.caption))
+                                .foregroundStyle(PlatonColor.accent)
+                                .accessibilityLabel("Favorite")
+                        }
+                    }
                     Text("\(item.brand ?? item.source) · \(item.serving.cleanNumber) \(item.servingUnit) · \(item.calories.cleanNumber) cal")
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(.secondary)
                 }
+            }
+            .buttonStyle(.plain)
+            Spacer()
+            if let serving = quickLogServing(for: item) {
+                Button("Log") { quickLog(item, serving: serving) }
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .accessibilityLabel("Log \(item.name), \(serving.amount.cleanNumber) \(serving.unit)")
+            }
+        }
+    }
+
+    private var recentsList: some View {
+        List {
+            Section {
+                ForEach(recentItems, id: \.id) { item in
+                    foodRow(item)
+                }
+            } header: {
+                Text("Recents")
+            }
+        }
+        .listStyle(.plain)
+    }
+
+    private var foodResultsList: some View {
+        List {
+            ForEach(results, id: \.id) { item in
+                foodRow(item)
             }
         }
         .listStyle(.plain)
@@ -179,26 +405,11 @@ struct FoodSearchView: View {
             } else {
                 List(savedMeals) { meal in
                     Button {
-                        // Insert every snapshot item as its own entry.
-                        // SEAM (Models.swift is owned by another
-                        // worker): SavedMealItem has no brand,
-                        // foodKey, fiber/sugar/sodium, or
-                        // servingWeightGrams, so relogged entries
-                        // cannot restore them; a nil foodKey falls
-                        // back to the rebuilt key on edit, as before.
-                        // See the seam note on saveMealAsSavedMeal in
-                        // NutritionView.swift for the exact fields
-                        // to add and the code to use them here.
-                        for item in meal.snapshotEntries {
-                            modelContext.insert(FoodEntry(
-                                date: date, meal: self.meal, foodName: item.name,
-                                calories: item.calories, protein: item.protein,
-                                carbs: item.carbs, fat: item.fat,
-                                servingAmount: item.servingAmount, servingUnit: item.servingUnit
-                            ))
-                        }
-                        try? modelContext.save()
-                        dismiss()
+                        // Confirmation first (alert in the body):
+                        // relogging inserts every snapshot item
+                        // with its saved amounts, restoring brand,
+                        // foodKey, micros and serving weight.
+                        mealPendingRelog = meal
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(meal.name).font(.system(size: PlatonType.body, weight: .medium))
@@ -228,43 +439,36 @@ struct FoodSearchView: View {
         // Reset the live-lookup status on EVERY new query, so a
         // failure banner never sticks across queries.
         liveLookupStatus = .idle
-        var found = FoodDatabase.search(query, favorites: Set(favoriteKeys), oftenLogged: oftenLoggedNames)
+        let searched = trimmedQuery
+        var found = FoodDatabase.search(searched, favorites: Set(favoriteKeys), oftenLogged: oftenLoggedNames)
         // Custom foods live in SwiftData, not the bundled database:
         // merge the ones matching the query so foods the user created
         // are findable again instead of write-only. Their position
         // comes from the ranking order below, not from being merged
         // in front: custom foods must not outrank favorites.
-        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // Duplicate custom records with the same name/brand derive
+        // the same id and are merged once, keeping the first.
+        if !searched.isEmpty {
+            let q = searched.lowercased()
             let customs = customFoods
                 .filter { $0.name.lowercased().contains(q) || ($0.brand?.lowercased().contains(q) ?? false) }
-                .map { custom in
-                    FoodItem(
-                        name: custom.name, brand: custom.brand,
-                        serving: custom.servingAmount, servingUnit: custom.servingUnit,
-                        calories: custom.calories, protein: custom.protein,
-                        carbs: custom.carbs, fat: custom.fat,
-                        fiber: custom.fiber, sugar: custom.sugar, sodium: custom.sodium,
-                        barcode: custom.barcode, source: "Custom food",
-                        servingWeightGrams: custom.servingWeightGrams
-                    )
-                }
-            let bundledIds = Set(found.map(\.id))
-            let newCustoms = customs.filter { !bundledIds.contains($0.id) }
-            found = orderSearchResults(found + newCustoms, query: query, favoriteKeys: Set(favoriteKeys))
+                .map { customFoodItem($0) }
+            let newCustoms = mergeCustomFoods(customs, into: found)
+            found = orderSearchResults(found + newCustoms, query: searched, favoriteKeys: Set(favoriteKeys))
         }
         results = found
         // Live lookup is attempted in the background; a failure only
         // sets the honest fallback message, never fabricates results.
-        if !query.isEmpty {
+        // A whitespace-only query never fires it (see trimmedQuery).
+        if !searched.isEmpty {
             // Guard against stale responses: a lookup started for an
             // earlier query must not append its items to the results
             // of the query the user has since typed.
-            let searchedQuery = query
+            let searchedQuery = searched
             liveLookupStatus = .pending
             Task {
-                let live = await OpenFoodFactsService.search(query)
-                guard searchedQuery == query else { return }
+                let live = await OpenFoodFactsService.search(searchedQuery)
+                guard searchedQuery == trimmedQuery else { return }
                 switch live {
                 case .success(let items):
                     if items.isEmpty {
@@ -284,6 +488,9 @@ struct FoodSearchView: View {
                         // a tier the existing order is preserved, so
                         // bundled results stay ahead of live ones.
                         results = orderSearchResults(results + deduped, query: searchedQuery, favoriteKeys: Set(favoriteKeys))
+                        // A successful merge leaves no stale pending
+                        // status for any future reader of the state.
+                        liveLookupStatus = .idle
                     }
                 case .failure:
                     liveLookupStatus = .unavailable
@@ -346,12 +553,17 @@ private struct SearchBar: View {
 private struct BarcodeSheet: View {
     var meal: Meal
     var onSelect: (FoodItem) -> Void
+    /// Opens the custom-food sheet in the parent (for a barcode
+    /// the live lookup genuinely did not find). Nil when the
+    /// parent offers no such path.
+    var onAddCustom: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @State private var barcode = ""
     @State private var message: String?
     @State private var found: FoodItem?
+    @State private var barcodeNotFound = false
     @State private var scanning = true
     @State private var scanSession = 0
     @State private var cameraDenied = false
@@ -386,6 +598,7 @@ private struct BarcodeSheet: View {
                         Button("Scan again") {
                             found = nil
                             message = nil
+                            barcodeNotFound = false
                             scanSession += 1
                             scanning = true
                         }
@@ -417,6 +630,13 @@ private struct BarcodeSheet: View {
                         }
                         .platonSecondary()
                     }
+                    if barcodeNotFound, let onAddCustom {
+                        Button("Add as a custom food") {
+                            onAddCustom()
+                            dismiss()
+                        }
+                        .platonSecondary()
+                    }
                     Spacer()
                 }
                 .padding(PlatonLayout.margin)
@@ -438,16 +658,14 @@ private struct BarcodeSheet: View {
         // FoodDatabase.lookupBarcode (which trims and compares
         // against stored barcodes) instead of scanning the whole
         // database inline. The live fallback receives the trimmed
-        // code, and its failure still conflates "not found" with
-        // "unavailable": the service returns a single
-        // LookupError.unavailable for both, so the view cannot
-        // distinguish them without a service change (see the SEAM
-        // note at the end of this file).
+        // code, and the service now distinguishes "not found"
+        // from "unavailable", so each gets its own message.
         let code = barcode.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !code.isEmpty else { return }
         if let bundled = FoodDatabase.lookupBarcode(code) {
             found = bundled
             message = nil
+            barcodeNotFound = false
             return
         }
         Task {
@@ -456,8 +674,14 @@ private struct BarcodeSheet: View {
             case .success(let item):
                 found = item
                 message = nil
-            case .failure:
+                barcodeNotFound = false
+            case .failure(.notFound):
                 found = nil
+                barcodeNotFound = true
+                message = "No match for this barcode in the built-in or live database."
+            case .failure(.unavailable):
+                found = nil
+                barcodeNotFound = false
                 message = "Live lookup unavailable — showing the built-in database only. No match in the built-in database for this barcode."
             }
         }
@@ -624,34 +848,48 @@ private struct DescribeSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Query private var favorites: [FavoriteFood]
+    @Query private var customFoods: [CustomFood]
     @State private var description = ""
     @State private var results: [FoodItem] = []
+    @State private var didSearch = false
 
     var body: some View {
         PlatonSheet {
             NavigationStack {
                 VStack(spacing: PlatonLayout.gap) {
-                    Text("Describe the food in words. Results are keyword matches from the built-in database.")
+                    Text("Describe the food in words. Results match all the words you type, in any order, from the built-in database and your custom foods.")
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(.secondary)
                     TextField("For example: grilled chicken sandwich", text: $description, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
                     Button("Search") {
-                        // The same user-decided ranking order as the
-                        // main search: favorites, then generics, then
-                        // everything else.
-                        let favoriteKeys = Set(favorites.map(\.foodKey))
-                        results = orderSearchResults(
-                            FoodDatabase.search(description, favorites: favoriteKeys, oftenLogged: []),
-                            query: description,
-                            favoriteKeys: favoriteKeys
-                        )
+                        search()
                     }
                     .platonPrimary()
+                    if didSearch && results.isEmpty && !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("No foods matched all those words. Try fewer words.")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                    }
                     List(results, id: \.id) { item in
-                        Button(item.name) {
+                        Button {
                             onSelect(item)
                             dismiss()
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 4) {
+                                    Text(item.name).font(.system(size: PlatonType.body, weight: .medium))
+                                    if favoriteKeys.contains(item.foodKey) {
+                                        Image(systemName: "star.fill")
+                                            .font(.system(size: PlatonType.caption))
+                                            .foregroundStyle(PlatonColor.accent)
+                                            .accessibilityLabel("Favorite")
+                                    }
+                                }
+                                Text("\(item.brand ?? item.source) · \(item.serving.cleanNumber) \(item.servingUnit) · \(item.calories.cleanNumber) cal")
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                     .listStyle(.plain)
@@ -670,6 +908,40 @@ private struct DescribeSheet: View {
             }
         }
     }
+
+    private var favoriteKeys: Set<String> {
+        Set(favorites.map(\.foodKey))
+    }
+
+    /// Token matching over bundled foods plus custom foods
+    /// (custom foods were invisible here before). No live
+    /// lookup: the copy promises only the databases on the
+    /// device. Ranking is the same user order as main search:
+    /// favorites, then generics, then everything else.
+    private func search() {
+        didSearch = true
+        let tokens = descriptionTokens(description)
+        guard !tokens.isEmpty else {
+            results = []
+            return
+        }
+        let bundled = FoodDatabase.searchByTokens(description, favorites: favoriteKeys, oftenLogged: [])
+        let customs = customFoods
+            .filter { matchesDescriptionTokens(name: $0.name, brand: $0.brand, tokens: tokens) }
+            .map { custom in
+                FoodItem(
+                    name: custom.name, brand: custom.brand,
+                    serving: custom.servingAmount, servingUnit: custom.servingUnit,
+                    calories: custom.calories, protein: custom.protein,
+                    carbs: custom.carbs, fat: custom.fat,
+                    fiber: custom.fiber, sugar: custom.sugar, sodium: custom.sodium,
+                    barcode: custom.barcode, source: "Custom food",
+                    servingWeightGrams: custom.servingWeightGrams
+                )
+            }
+        let newCustoms = mergeCustomFoods(customs, into: bundled)
+        results = orderSearchResults(bundled + newCustoms, query: description, favoriteKeys: favoriteKeys)
+    }
 }
 
 // MARK: - Quick Log and Custom Food
@@ -687,10 +959,17 @@ private struct QuickLogSheet: View {
     @State private var fatText = ""
 
     /// Validation message, or nil when the form is valid: the name
-    /// must be non-empty after trimming and calories must parse to
-    /// a value greater than 0.
+    /// must be non-empty after trimming, calories must parse to
+    /// a value greater than 0, and any macro entered must parse
+    /// to a value of 0 or more — negatives and garbage text are
+    /// errors, never silently stored as 0. A blank macro stays 0
+    /// in storage only because FoodEntry's fields are
+    /// non-optional (see the save comment below).
     private var quickLogErrorMessage: String? {
-        quickLogValidationError(name: name, caloriesText: caloriesText)
+        quickLogValidationError(
+            name: name, caloriesText: caloriesText,
+            proteinText: proteinText, carbsText: carbsText, fatText: fatText
+        )
     }
 
     var body: some View {
@@ -719,24 +998,31 @@ private struct QuickLogSheet: View {
                     Button("Log") {
                         guard quickLogErrorMessage == nil,
                               let calories = Double(caloriesText.trimmingCharacters(in: .whitespacesAndNewlines)),
-                              calories > 0 else { return }
+                              calories > 0,
+                              let protein = nonNegativeMacroValue(proteinText),
+                              let carbs = nonNegativeMacroValue(carbsText),
+                              let fat = nonNegativeMacroValue(fatText) else { return }
                         // Blank macros stay 0 in storage: FoodEntry's
                         // protein/carbs/fat are non-optional Doubles
-                        // (Models.swift), as are FoodItem's, so there
-                        // is no nil/"not listed" value to store. The
-                        // 0 is never presented as listed data: no
-                        // per-entry macro display in this app shows
-                        // it, and day totals sum it as nothing.
+                        // (Models.swift), so there is no nil/"not
+                        // listed" value to store. The 0 is never
+                        // presented as listed data: no per-entry
+                        // macro display in this app shows it, and
+                        // day totals sum it as nothing.
                         // Making the macro fields optional is a model
                         // change owned by another worker (see the
                         // SEAM note at the end of this file).
+                        // foodKey stays nil here: a Quick Log entry
+                        // has no searchable counterpart, so no
+                        // stable favorite key exists for it (see N7).
+                        // Inventing one would fragment favorites.
                         let entry = FoodEntry(
                             date: date, meal: meal,
                             foodName: name.trimmingCharacters(in: .whitespacesAndNewlines),
                             calories: calories,
-                            protein: Double(proteinText) ?? 0,
-                            carbs: Double(carbsText) ?? 0,
-                            fat: Double(fatText) ?? 0,
+                            protein: protein,
+                            carbs: carbs,
+                            fat: fat,
                             servingAmount: 1, servingUnit: "serving",
                             isCustom: true
                         )
@@ -766,9 +1052,13 @@ private struct QuickLogSheet: View {
 private struct CustomFoodSheet: View {
     var meal: Meal
     var date: Date
+    /// Name prefilled when opened from a not-found search; empty
+    /// for the toolbar/barcode paths.
+    var initialName: String = ""
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Query private var allCustomFoods: [CustomFood]
     @State private var name = ""
     @State private var brand = ""
     @State private var servingAmount = ""
@@ -778,20 +1068,50 @@ private struct CustomFoodSheet: View {
     @State private var protein = ""
     @State private var carbs = ""
     @State private var fat = ""
+    @State private var fiber = ""
+    @State private var sugar = ""
+    @State private var sodium = ""
+
+    /// The unit picker uses the same unit set Add Food offers
+    /// (the serving unit first, then the mass/volume units), so
+    /// a custom food's unit is always one Add Food can convert
+    /// from — no free-text synonyms like "grams" vs "g".
+    private var unitOptions: [String] {
+        var list = ["serving"]
+        for unit in ["g", "oz", "lb", "kg", "ml", "fl oz", "cup", "tbsp", "tsp"] where !list.contains(unit) {
+            list.append(unit)
+        }
+        return list
+    }
+
+    /// A custom food with the same trimmed name and brand already
+    /// exists (case-insensitive): creating another would show
+    /// the same food twice in search. The existing record is
+    /// findable in search instead.
+    private var isDuplicateCustomFood: Bool {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let trimmedBrand = brand.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmedName.isEmpty else { return false }
+        return allCustomFoods.contains {
+            $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == trimmedName
+                && ($0.brand ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == trimmedBrand
+        }
+    }
 
     /// Validation message, or nil when the form is valid. Serving
-    /// size and calories must be greater than 0, the serving unit
-    /// must be non-empty (there is no unit picker here, so text is
-    /// required; the field starts at "serving"), and non-numeric
-    /// serving-weight text is an error rather than silently becoming
-    /// nil — a blank serving weight stays nil / "not listed".
+    /// size and calories must be greater than 0, serving weight
+    /// is blank or a number greater than 0 (never guessed), and
+    /// every macro/micro entered must parse to 0 or more —
+    /// negatives and garbage text are errors, never silently 0.
     private var customFoodErrorMessage: String? {
         customFoodValidationError(
             name: name,
             servingAmount: servingAmount,
             servingUnit: servingUnit,
             servingWeight: servingWeight,
-            calories: calories
+            calories: calories,
+            proteinText: protein, carbsText: carbs, fatText: fat,
+            fiberText: fiber, sugarText: sugar, sodiumText: sodium
         )
     }
 
@@ -804,7 +1124,19 @@ private struct CustomFoodSheet: View {
                         TextField("Brand", text: $brand).textFieldStyle(.roundedBorder)
                         TextField("Serving size", text: $servingAmount)
                             .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
-                        TextField("Serving unit", text: $servingUnit).textFieldStyle(.roundedBorder)
+                        HStack {
+                            Text("Serving unit")
+                                .font(.system(size: PlatonType.body))
+                            Spacer()
+                            Picker("Serving unit", selection: $servingUnit) {
+                                ForEach(unitOptions, id: \.self) { unit in
+                                    Text(unit).tag(unit)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .labelsHidden()
+                            .tint(PlatonColor.accent)
+                        }
                         TextField("Serving weight in grams (leave blank if not listed)", text: $servingWeight)
                             .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
                         Text("Serving weight is never guessed. Leave it blank when it is not listed.")
@@ -817,60 +1149,32 @@ private struct CustomFoodSheet: View {
                             .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
                         TextField("Fat (g)", text: $fat)
                             .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
+                        TextField("Fiber (g)", text: $fiber)
+                            .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
+                        TextField("Sugar (g)", text: $sugar)
+                            .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
+                        TextField("Sodium (mg)", text: $sodium)
+                            .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
+                        if isDuplicateCustomFood {
+                            Text("A custom food with this name and brand already exists. Find it in search instead of creating a duplicate.")
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(PlatonColor.danger)
+                        }
                         if let message = customFoodErrorMessage {
                             Text(message)
                                 .font(.system(size: PlatonType.sub))
                                 .foregroundStyle(PlatonColor.danger)
                         }
-                        Button("Save custom food") {
-                            guard customFoodErrorMessage == nil,
-                                  let amount = Double(servingAmount.trimmingCharacters(in: .whitespacesAndNewlines)),
-                                  amount > 0,
-                                  let caloriesValue = Double(calories.trimmingCharacters(in: .whitespacesAndNewlines)),
-                                  caloriesValue > 0 else { return }
-                            let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                            let trimmedBrand = brand.trimmingCharacters(in: .whitespacesAndNewlines)
-                            let trimmedUnit = servingUnit.trimmingCharacters(in: .whitespacesAndNewlines)
-                            let trimmedWeight = servingWeight.trimmingCharacters(in: .whitespacesAndNewlines)
-                            // Blank serving weight is nil ("not
-                            // listed", never guessed); non-blank text
-                            // reaching here parsed cleanly, because
-                            // invalid text is a validation error.
-                            let weightGrams: Double? = trimmedWeight.isEmpty ? nil : Double(trimmedWeight)
-                            // Blank macros stay 0 in storage: CustomFood
-                            // and FoodEntry macro fields are
-                            // non-optional Doubles (Models.swift) — see
-                            // the model seam note at the end of this
-                            // file. The 0 is never shown as listed data.
-                            let custom = CustomFood(
-                                name: trimmedName,
-                                brand: trimmedBrand.isEmpty ? nil : trimmedBrand,
-                                servingAmount: amount,
-                                servingUnit: trimmedUnit,
-                                servingWeightGrams: weightGrams,
-                                calories: caloriesValue,
-                                protein: Double(protein) ?? 0,
-                                carbs: Double(carbs) ?? 0,
-                                fat: Double(fat) ?? 0
-                            )
-                            modelContext.insert(custom)
-                            let entry = FoodEntry(
-                                date: date, meal: meal, foodName: trimmedName,
-                                brand: trimmedBrand.isEmpty ? nil : trimmedBrand,
-                                calories: caloriesValue,
-                                protein: Double(protein) ?? 0,
-                                carbs: Double(carbs) ?? 0,
-                                fat: Double(fat) ?? 0,
-                                servingAmount: amount, servingUnit: trimmedUnit,
-                                servingWeightGrams: weightGrams,
-                                isCustom: true
-                            )
-                            modelContext.insert(entry)
-                            try? modelContext.save()
-                            dismiss()
-                        }
-                        .platonPrimary()
-                        .disabled(customFoodErrorMessage != nil)
+                        // "Save" keeps the food for later without
+                        // logging it; "Save & log" is the previous
+                        // behaviour (record + entry). Both validate
+                        // identically.
+                        Button("Save") { saveCustomFood(logEntry: false) }
+                            .platonSecondary()
+                            .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood)
+                        Button("Save & log") { saveCustomFood(logEntry: true) }
+                            .platonPrimary()
+                            .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood)
                     }
                     .padding(PlatonLayout.margin)
                 }
@@ -883,8 +1187,80 @@ private struct CustomFoodSheet: View {
                         Button("Cancel") { dismiss() }
                     }
                 }
+                .onAppear {
+                    if name.isEmpty, !initialName.isEmpty {
+                        name = initialName
+                    }
+                }
             }
         }
+    }
+
+    /// Builds the custom-food record (and, when `logEntry`, the
+    /// logged entry) from the validated fields. Blank micros
+    /// stay nil on the record — never guessed, never zero-filled
+    /// as listed data — while the entry stores 0 for them only
+    /// because FoodEntry's fields are non-optional. The entry
+    /// carries the same favorite key as the searchable custom
+    /// food ("Custom food:<name>"), so favouriting it lifts the
+    /// custom food in search ranking.
+    private func saveCustomFood(logEntry: Bool) {
+        guard customFoodErrorMessage == nil, !isDuplicateCustomFood,
+              let amount = Double(servingAmount.trimmingCharacters(in: .whitespacesAndNewlines)),
+              amount > 0,
+              let caloriesValue = Double(calories.trimmingCharacters(in: .whitespacesAndNewlines)),
+              caloriesValue > 0,
+              let proteinValue = nonNegativeMacroValue(protein),
+              let carbsValue = nonNegativeMacroValue(carbs),
+              let fatValue = nonNegativeMacroValue(fat),
+              let fiberValue = nonNegativeMacroValue(fiber),
+              let sugarValue = nonNegativeMacroValue(sugar),
+              let sodiumValue = nonNegativeMacroValue(sodium) else { return }
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedBrand = brand.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedUnit = servingUnit.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedWeight = servingWeight.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Blank serving weight is nil ("not listed", never
+        // guessed); non-blank text reaching here parsed cleanly
+        // and is greater than 0, because invalid text is a
+        // validation error.
+        let weightGrams: Double? = trimmedWeight.isEmpty ? nil : Double(trimmedWeight)
+        // Blank micros stay nil on the record (unlisted), while
+        // the entry below stores 0 for them (schema-forced).
+        let fiberListed: Double? = fiber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : fiberValue
+        let sugarListed: Double? = sugar.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : sugarValue
+        let sodiumListed: Double? = sodium.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : sodiumValue
+        let custom = CustomFood(
+            name: trimmedName,
+            brand: trimmedBrand.isEmpty ? nil : trimmedBrand,
+            servingAmount: amount,
+            servingUnit: trimmedUnit,
+            servingWeightGrams: weightGrams,
+            calories: caloriesValue,
+            protein: proteinValue,
+            carbs: carbsValue,
+            fat: fatValue,
+            fiber: fiberListed, sugar: sugarListed, sodium: sodiumListed
+        )
+        modelContext.insert(custom)
+        if logEntry {
+            let entry = FoodEntry(
+                date: date, meal: meal, foodName: trimmedName,
+                brand: trimmedBrand.isEmpty ? nil : trimmedBrand,
+                calories: caloriesValue,
+                protein: proteinValue,
+                carbs: carbsValue,
+                fat: fatValue,
+                fiber: fiberListed, sugar: sugarListed, sodium: sodiumListed,
+                servingAmount: amount, servingUnit: trimmedUnit,
+                servingWeightGrams: weightGrams,
+                isCustom: true,
+                foodKey: "Custom food:\(trimmedName)"
+            )
+            modelContext.insert(entry)
+        }
+        try? modelContext.save()
+        dismiss()
     }
 }
 
@@ -948,37 +1324,97 @@ func orderSearchResults(_ items: [FoodItem], query: String, favoriteKeys: Set<St
 /// (`OpenFoodFactsService` builds them with `UUID().uuidString`),
 /// while bundled ids are the barcode or "name|brand", so deduping by
 /// id never matched and the same product appeared twice. Items with
-/// a barcode dedupe on the barcode string (including duplicates
-/// among the live items themselves); barcode-less items fall back
-/// to id dedupe. Items whose barcode is empty are treated as
-/// barcode-less.
+/// a barcode dedupe on the trimmed barcode string (including
+/// duplicates among the live items themselves). Barcode-less items
+/// dedupe on normalised name + brand + calories + protein: the
+/// same barcode-less product twice in one response is one product,
+/// while a same-name food with different calories/protein is kept
+/// (assistant-chosen identity, flagged — it can only merge two
+/// distinct products that share name, brand, calories and
+/// protein exactly). Items whose barcode is empty/whitespace are
+/// treated as barcode-less.
 func dedupeLiveResults(_ live: [FoodItem], against existing: [FoodItem]) -> [FoodItem] {
     var seenBarcodes = Set(existing.compactMap { barcodeOrNil($0.barcode) })
-    var seenIds = Set(existing.map(\.id))
+    var seenBarcodeLess = Set(existing.filter { barcodeOrNil($0.barcode) == nil }.map(barcodeLessIdentity))
     var kept: [FoodItem] = []
     for item in live {
         if let barcode = barcodeOrNil(item.barcode) {
             guard !seenBarcodes.contains(barcode) else { continue }
             seenBarcodes.insert(barcode)
         } else {
-            guard !seenIds.contains(item.id) else { continue }
+            let identity = barcodeLessIdentity(item)
+            guard !seenBarcodeLess.contains(identity) else { continue }
+            seenBarcodeLess.insert(identity)
         }
-        seenIds.insert(item.id)
         kept.append(item)
     }
     return kept
 }
 
+/// Normalised identity for a barcode-less food: lowercased,
+/// whitespace-collapsed name and brand, plus the exact calories
+/// and protein (the two values live lookup always carries).
+private func barcodeLessIdentity(_ item: FoodItem) -> String {
+    func normalised(_ text: String) -> String {
+        text.lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+    return "\(normalised(item.name))|\(normalised(item.brand ?? ""))|\(item.calories)|\(item.protein)"
+}
+
 private func barcodeOrNil(_ barcode: String?) -> String? {
-    guard let barcode, !barcode.isEmpty else { return nil }
-    return barcode
+    guard let barcode else { return nil }
+    let trimmed = barcode.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? nil : trimmed
+}
+
+/// Custom foods not already present in `existing`, deduped among
+/// themselves by id (two records with the same name/brand derive
+/// the same id), keeping the first occurrence.
+func mergeCustomFoods(_ customs: [FoodItem], into existing: [FoodItem]) -> [FoodItem] {
+    var seen = Set(existing.map(\.id))
+    var kept: [FoodItem] = []
+    for item in customs where seen.insert(item.id).inserted {
+        kept.append(item)
+    }
+    return kept
+}
+
+/// A macro/micro field value: blank means 0 (the schema-forced
+/// storage for "not listed" on non-optional fields); a non-blank
+/// value must parse to a finite number of 0 or more. Nil means
+/// the text is garbage or negative and must be rejected, never
+/// silently zero-filled.
+func nonNegativeMacroValue(_ text: String) -> Double? {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { return 0 }
+    guard let value = Double(trimmed), value.isFinite, value >= 0 else { return nil }
+    return value
+}
+
+/// Validation message for one optional macro/micro field, or nil
+/// when it is blank or a valid non-negative number.
+func macroFieldError(_ text: String, fieldName: String) -> String? {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { return nil }
+    guard let value = Double(trimmed), value.isFinite else {
+        return "\(fieldName) must be a number, or leave it blank."
+    }
+    guard value >= 0 else { return "\(fieldName) must be 0 or more." }
+    return nil
 }
 
 /// Validation message for Quick Log, or nil when valid: trimmed
-/// non-empty name and calories parsing to a value greater than 0
+/// non-empty name, calories parsing to a value greater than 0
 /// (zero and negative calories are rejected, not just unparseable
-/// text).
-func quickLogValidationError(name: String, caloriesText: String) -> String? {
+/// text), and any macro entered parsing to 0 or more (negatives
+/// and garbage are errors, never silently stored as 0).
+func quickLogValidationError(
+    name: String,
+    caloriesText: String,
+    proteinText: String = "",
+    carbsText: String = "",
+    fatText: String = ""
+) -> String? {
     if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         return "Enter a food name."
     }
@@ -988,19 +1424,31 @@ func quickLogValidationError(name: String, caloriesText: String) -> String? {
     guard calories > 0 else {
         return "Calories must be greater than 0."
     }
+    if let error = macroFieldError(proteinText, fieldName: "Protein") { return error }
+    if let error = macroFieldError(carbsText, fieldName: "Carbs") { return error }
+    if let error = macroFieldError(fatText, fieldName: "Fat") { return error }
     return nil
 }
 
 /// Validation message for Custom Food, or nil when valid: trimmed
 /// non-empty name, serving size greater than 0, non-empty serving
-/// unit, serving weight either blank or numeric (invalid text is an
-/// error, never silently nil), and calories greater than 0.
+/// unit (always true with the unit picker, kept as a guard),
+/// serving weight either blank or a number greater than 0
+/// (invalid text and 0/negative weights are errors, never
+/// silently nil or stored), calories greater than 0, and every
+/// macro/micro entered parsing to 0 or more.
 func customFoodValidationError(
     name: String,
     servingAmount: String,
     servingUnit: String,
     servingWeight: String,
-    calories: String
+    calories: String,
+    proteinText: String = "",
+    carbsText: String = "",
+    fatText: String = "",
+    fiberText: String = "",
+    sugarText: String = "",
+    sodiumText: String = ""
 ) -> String? {
     if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         return "Enter a name."
@@ -1012,44 +1460,54 @@ func customFoodValidationError(
         return "Enter a serving unit."
     }
     let weightText = servingWeight.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !weightText.isEmpty, Double(weightText) == nil {
-        return "Serving weight must be a number, or leave it blank."
+    if !weightText.isEmpty {
+        guard let weight = Double(weightText), weight > 0 else {
+            return "Serving weight must be greater than 0, or leave it blank."
+        }
     }
     guard let caloriesValue = Double(calories.trimmingCharacters(in: .whitespacesAndNewlines)), caloriesValue > 0 else {
         return "Enter calories greater than 0."
     }
+    if let error = macroFieldError(proteinText, fieldName: "Protein") { return error }
+    if let error = macroFieldError(carbsText, fieldName: "Carbs") { return error }
+    if let error = macroFieldError(fatText, fieldName: "Fat") { return error }
+    if let error = macroFieldError(fiberText, fieldName: "Fiber") { return error }
+    if let error = macroFieldError(sugarText, fieldName: "Sugar") { return error }
+    if let error = macroFieldError(sodiumText, fieldName: "Sodium") { return error }
     return nil
 }
 
 // MARK: - SEAM notes for the coordinator (service / model changes this file must not make)
 //
-// 1. OpenFoodFactsService (owned by another worker) — needed for the
-//    M-18 view fixes to be complete:
-//    a. Live items need a stable identity: set `FoodItem.id` to the
-//       barcode when one is known (else keep the UUID), so view
-//       dedupe can rely on `id` as well as the barcode string.
-//    b. Distinct lookup errors: add `LookupError.notFound` (product
-//       JSON parsed but no product / empty search) separate from
-//       `.unavailable` (network/HTTP failure), so barcode lookup can
-//       say "not found" instead of conflating it with "unavailable".
-//    c. HTTP handling: check the HTTP status code and send a
-//       User-Agent header (Open Food Facts requires one); today the
-//       service uses `URLSession.shared.data(from:)` and ignores the
-//       response entirely.
-//    d. Numeric product codes: `product["code"] as? String` yields
-//       nil when OFF returns a numeric code, leaving `barcode` nil
-//       and defeating barcode dedupe for those items; accept
-//       NSNumber codes too.
-//    e. Macro zero-fill: the service's "missing nutrients stay nil"
-//       comment is contradicted by `?? 0` for calories/protein/carbs/
-//       fat — structurally forced because `FoodItem`'s macro fields
-//       are non-optional (see seam 2). Do not "fix" the comment
-//       without the model change.
+// 1. OpenFoodFactsService — M-18 remainders FIXED in Patch 22
+//    (this worker owns the service file in this patch):
+//    b. Distinct lookup errors: `LookupError.notFound` now exists
+//       (product JSON parsed but no product) separate from
+//       `.unavailable` (network/HTTP failure); barcode lookup
+//       says "not found" instead of conflating it.
+//    c. HTTP handling: status codes are checked (2xx only) and a
+//       User-Agent header ("Platon/1.0") is sent.
+//    d. Numeric product codes: already handled before this patch
+//       (`codeString` accepts NSNumber); codes are now also
+//       trimmed, which barcode dedupe needs.
+//    a. Stable live-item identity: NOT done and no longer
+//       required — dedupe works on trimmed barcode plus
+//       normalised name/brand/calories/protein for barcode-less
+//       items, so the random UUID ids are harmless.
+//    e. Macro zero-fill: narrowed — only calories/protein still
+//       default to 0 when OFF omits them (structurally forced
+//       because `FoodItem` stores them non-optionally; see seam
+//       2). Carbs/fat/fiber/sugar/sodium stay nil. Do not "fix"
+//       the comment without the model change.
 // 2. FoodItem / FoodEntry macro optionality (Models.swift /
-//    FoodDatabase.swift, owned by other workers): `protein`, `carbs`,
-//    and `fat` are non-optional Doubles on both types (34 bundled
-//    entries with null carbs/fat are dropped at decode for the same
-//    reason). Until they become optional like fiber/sugar/sodium,
-//    Quick Log and Custom Food must store 0 for blank macros, and
-//    live lookup must zero-fill missing macros. No view-layer change
-//    can represent "not listed" for macros without this model change.
+//    FoodDatabase.swift, owned by other workers): `FoodItem`
+//    carbs/fat are now optional Doubles and the 34 bundled
+//    entries with null carbs/fat decode (M-9). `FoodItem`
+//    calories/protein and all four `FoodEntry` macros remain
+//    non-optional Doubles. Until they become optional like
+//    fiber/sugar/sodium, Quick Log and Custom Food must store 0
+//    for blank macros, live lookup must zero-fill missing
+//    calories/protein, and a custom food's blank carbs/fat read
+//    as listed 0 g in Add Food. No view-layer change can
+//    represent "not listed" for macros without this model change
+//    (SCHEMA DECISION, flagged for the user).

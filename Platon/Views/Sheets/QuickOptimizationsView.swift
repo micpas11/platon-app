@@ -35,11 +35,15 @@ struct OptimizationRow: Identifiable {
 /// "Keep as is" leaves the exercise untouched. Confirmed changes
 /// apply to the saved program, so the next session of the workout
 /// carries them; with no saved program, Confirm only records the
-/// decision and the header says so.
+/// decision and the sheet says so (see `hasSavedProgram`).
 struct QuickOptimizationsView: View {
     var workoutName: String
     var summary: String?
     var rows: [OptimizationRow]
+    /// Whether a saved program exists for confirmed changes to
+    /// apply to. False renders the no-program line below, so
+    /// Confirm is never read as changing anything.
+    var hasSavedProgram: Bool = true
     var onDecision: (OptimizationRow, Bool) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -57,6 +61,11 @@ struct QuickOptimizationsView: View {
                         Text("Suggestions for \(workoutName). Nothing changes unless you confirm it.")
                             .font(.system(size: PlatonType.sub))
                             .foregroundStyle(.secondary)
+                        if !hasSavedProgram {
+                            Text("No program is saved, so confirming a suggestion changes nothing — it only records your decision.")
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(.secondary)
+                        }
 
                     if rows.isEmpty {
                         PlatonEmptyState(message: "No optimizations to suggest right now.", systemImage: "checkmark.circle")
@@ -161,7 +170,7 @@ func plateauReviewRows(
         rows.append(OptimizationRow(exerciseId: exerciseId, exerciseName: name, suggestion: text, change: change))
     }
     // Building-data counts use RECENT completions only (the last 4
-    // blocks, matching the plateau definition), not the exercise's
+    // completions, matching the plateau definition), not the exercise's
     // all-time total: an exercise absent recently must not read as
     // "6 of the last 10".
     let recentIndices = Set((0..<completions.count).suffix(4))
@@ -192,15 +201,30 @@ func plateauReviewRows(
         } else {
             summary = "\(improving) exercise\(improving == 1 ? " is" : "s are") clearly improving. \(result.plateaued.count) could use a little attention."
         }
+        // Exactly 4 completions: the verdict is the split-half
+        // early signal (first half = benchmark, second half =
+        // recent), so label it as such in the UI text rather
+        // than presenting it as a full-block comparison.
+        if completions.count == 4, let text = summary {
+            summary = "Early signal: " + text
+        }
     }
     return (summary, rows)
 }
 
 /// Whether an exercise's recent best beat its prior benchmark,
-/// mirroring `plateauedExercises` exactly: full recent block of 4
-/// present, prior block when one exists, otherwise the exactly-4
-/// split-half comparison (first half = benchmark, second half =
-/// recent). Anything else is not "clearly improving".
+/// mirroring `plateauedExercises` exactly: the recent block is
+/// the four highest completion indices across ALL exercises
+/// (the global union), the exercise must appear in all four,
+/// the prior block is everything before them when one exists,
+/// otherwise the exactly-4 split-half comparison (first half =
+/// benchmark, second half = recent). Anything else is not
+/// "clearly improving" — in particular an exercise with four
+/// appearances of its own that missed recent completions is
+/// not improving under the plateau rule, and must not be
+/// counted here. (The union is built from bests only, exactly
+/// as in `plateauedExercises`: a completion with no completed
+/// working/drop bests contributes no index to either.)
 private func recentBestBeatsPriorBenchmark(exerciseId: String, completions: [[ExerciseBest]]) -> Bool {
     var byIndex: [Int: Double] = [:]
     for completion in completions {
@@ -209,7 +233,7 @@ private func recentBestBeatsPriorBenchmark(exerciseId: String, completions: [[Ex
         }
     }
     guard byIndex.count >= 4 else { return false }
-    let allIndices = Set(byIndex.keys)
+    let allIndices = Set(completions.flatMap { $0 }.map(\.completionIndex))
     let recentIndices = Set(allIndices.sorted().suffix(4))
     guard recentIndices.count == 4, recentIndices.allSatisfy({ byIndex[$0] != nil }) else { return false }
     let recentMax = recentIndices.compactMap { byIndex[$0] }.max() ?? 0
@@ -251,6 +275,13 @@ private func templateExercise(for exerciseId: String, workoutName: String, progr
 /// weekday fallback), the row says so visibly instead of the
 /// Confirm silently changing nothing.
 func optimizationSuggestion(for exerciseId: String, workoutName: String, program: TrainingProgram?, weekday: Int? = nil) -> (String, OptimizationChange) {
+    // No saved program: the suggestion is advice only. Say so in
+    // the row itself (the sheet's no-program line says so too),
+    // instead of promising a template change that Confirm
+    // cannot make.
+    if program == nil {
+        return ("Add a set next time. No program is saved, so confirming only records your decision and changes nothing.", .addSet)
+    }
     let template = templateExercise(for: exerciseId, workoutName: workoutName, program: program, weekday: weekday)
     if program != nil, template == nil {
         return ("No matching program template for this workout — the day may have been renamed. Confirm only records the decision; nothing will change.", .addSet)
@@ -293,9 +324,15 @@ func alternativeExercise(for current: ExerciseEntry) -> String? {
 /// back to the workout name. Add-a-set never pushes a template
 /// past 5 sets, and a tempo pause APPENDS to an existing note
 /// instead of overwriting it (re-confirming never stacks the
-/// same cue twice).
-func applyOptimizationChange(_ change: OptimizationChange, row: OptimizationRow, workoutName: String, program: TrainingProgram?, context: ModelContext, weekday: Int? = nil) {
-    guard let program else { return }
+/// same cue twice). Returns whether a change was actually
+/// applied, so callers mark a review block consumed only when
+/// something changed: a no-match Confirm must not consume the
+/// block. A variation swap carries the new exercise's default
+/// rep range (when it has one), instead of keeping the old
+/// exercise's range on the new variation.
+@discardableResult
+func applyOptimizationChange(_ change: OptimizationChange, row: OptimizationRow, workoutName: String, program: TrainingProgram?, context: ModelContext, weekday: Int? = nil) -> Bool {
+    guard let program else { return false }
     var days = program.days
     var dayIndex: Int?
     if let weekday {
@@ -309,7 +346,8 @@ func applyOptimizationChange(_ change: OptimizationChange, row: OptimizationRow,
     }
     guard let dayIndex,
           let exerciseIndex = days[dayIndex].exercises.firstIndex(where: { $0.exerciseId == row.exerciseId })
-    else { return }
+    else { return false }
+    let before = days[dayIndex].exercises[exerciseIndex]
     switch change {
     case .addSet:
         days[dayIndex].exercises[exerciseIndex].sets = min(5, days[dayIndex].exercises[exerciseIndex].sets + 1)
@@ -323,6 +361,11 @@ func applyOptimizationChange(_ change: OptimizationChange, row: OptimizationRow,
         if let current = ExerciseLibrary.loadAll().first(where: { $0.id == row.exerciseId }),
            let alternative = alternativeExercise(for: current) {
             days[dayIndex].exercises[exerciseIndex].exerciseId = alternative
+            if let replacement = ExerciseLibrary.loadAll().first(where: { $0.id == alternative }),
+               let range = defaultRepRange(for: replacement) {
+                days[dayIndex].exercises[exerciseIndex].repRangeLower = range.lowerBound
+                days[dayIndex].exercises[exerciseIndex].repRangeUpper = range.upperBound
+            }
         }
     case .tempoPause:
         let cue = "Add a 2-second pause at the hardest point of each rep."
@@ -333,8 +376,14 @@ func applyOptimizationChange(_ change: OptimizationChange, row: OptimizationRow,
             days[dayIndex].exercises[exerciseIndex].note = existing + " " + cue
         }
     }
+    // Nothing changed (at the add-set cap, no variation found, no
+    // rep range for the replacement, cue already present, or a
+    // shift that floors to the same range): do not save, and
+    // report not-applied so the block stays unconsumed.
+    guard days[dayIndex].exercises[exerciseIndex] != before else { return false }
     program.days = days
     try? context.save()
+    return true
 }
 
 // MARK: - Review-consumed markers (C-5 seam)
@@ -349,6 +398,15 @@ func applyOptimizationChange(_ change: OptimizationChange, row: OptimizationRow,
 // free functions; the key namespace is `platon.reviewConsumed…`
 // either way. These helpers only record/check; the callers decide
 // when a block counts as consumed.
+//
+// Known limitation (flagged, not redesigned): the key is global
+// by workout name + count — it carries no program identity and
+// survives program/session deletion, so a same-named workout in
+// a different program (or after a fresh start) can read as
+// already reviewed. Renaming a workout defeats the marker the
+// other way. Per-row consumption is likewise impossible under
+// this scheme: the first applied Confirm consumes the whole
+// block. Any per-program/per-row scheme needs a key change.
 
 private let reviewConsumedDefaultsKey = "platon.reviewConsumedBlockKeys"
 

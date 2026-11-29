@@ -46,6 +46,11 @@ struct ProgramSetupWizardView: View {
             return answers.daysPerWeek >= 2 && answers.daysPerWeek <= answers.availableWeekdays.count
         case .split:
             return !splitId.isEmpty
+        case .equipment:
+            // Custom with nothing checked would generate a
+            // barbell program via the relaxed fallback: require
+            // at least one item, mirroring the injuries step.
+            return !answers.customEquipmentTags.isEmpty
         case .injuries:
             // "Yes" with no part selected is not an answer: it must
             // never silently become "No" at generation time.
@@ -286,6 +291,11 @@ struct ProgramSetupWizardView: View {
                     }
                 ))
             }
+            if answers.customEquipmentTags.isEmpty {
+                Text("Pick at least one item to continue.")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -445,6 +455,8 @@ struct ProgramsView: View {
                         programToDelete = nil
                     }
                     Button("Cancel", role: .cancel) { programToDelete = nil }
+                } message: {
+                    Text("If this was the active program, the newest remaining program becomes active.")
                 }
             }
         }
@@ -752,7 +764,13 @@ struct ProgramExercisePickerView: View {
     @State private var selected: [ExerciseEntry] = []
 
     private var entries: [ExerciseEntry] {
-        let all = ExerciseLibrary.loadAll().filter { $0.group != "CARDIO" && $0.group != "RECOVERY" }
+        // FUNCTIONAL entries carry no rep range
+        // (defaultRepRange returns nil for them), so the picker
+        // excludes them like CARDIO/RECOVERY rather than
+        // assigning the 8...12 fallback to a timed/skill
+        // movement. Timed holds in other groups can still reach
+        // the fallback — flagged as a limitation.
+        let all = ExerciseLibrary.loadAll().filter { $0.group != "CARDIO" && $0.group != "RECOVERY" && $0.group != "FUNCTIONAL" }
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return all }
         let needle = query.lowercased()
         return all.filter {
@@ -849,7 +867,14 @@ struct ProgressReviewsView: View {
 
     private var grouped: [(name: String, count: Int)] {
         var counts: [String: Int] = [:]
-        for session in sessions { counts[session.workoutName, default: 0] += 1 }
+        // Review counts follow the same date rule as the live
+        // review path: sessions dated after today never count
+        // toward a block (a backdated finish must not be
+        // treated as the newest completion).
+        let todayStart = Calendar.current.startOfDay(for: Date())
+        for session in sessions where Calendar.current.startOfDay(for: session.date) <= todayStart {
+            counts[session.workoutName, default: 0] += 1
+        }
         return counts.map { (name: $0.key, count: $0.value) }.sorted { $0.name < $1.name }
     }
 
@@ -987,16 +1012,35 @@ struct ProgressReviewsView: View {
     /// computation (kept in a helper so the sheet builder stays a
     /// single view expression). A consumed block reopens read-only:
     /// its rows carry no decision buttons, so Confirm cannot run
-    /// again and stack changes. Marking happens only on Confirm
-    /// (Keep never consumes), and only when an active program
-    /// exists to apply to — with no program, nothing was applied
-    /// and the block stays ready.
+    /// again and stack changes. Marking happens only when a change
+    /// was actually applied (assistant-chosen, Patch 22): a
+    /// no-match Confirm that changed nothing must not make the
+    /// review vanish, and "Keep as is" never consumes. The
+    /// weekday of the sessions under review (most common;
+    /// earliest wins ties) is passed through, so template
+    /// matching follows the program day for that weekday even
+    /// after the day was renamed. Per-row consumption is
+    /// impossible under the name+count marker scheme — the first
+    /// applied Confirm consumes the whole block (flagged as a
+    /// known limitation in QuickOptimizationsView.swift).
     private func reviewView(for name: String) -> some View {
-        let prior = sessions.filter { $0.workoutName == name }.sorted { $0.date < $1.date }
+        let todayStart = Calendar.current.startOfDay(for: Date())
+        let prior = sessions.filter { $0.workoutName == name && Calendar.current.startOfDay(for: $0.date) <= todayStart }.sorted { $0.date < $1.date }
         let count = prior.count
+        var weekdayCounts: [Int: Int] = [:]
+        var reviewWeekday: Int?
+        var bestWeekdayCount = 0
+        for session in prior {
+            let weekday = Calendar.current.component(.weekday, from: session.date)
+            weekdayCounts[weekday, default: 0] += 1
+            if weekdayCounts[weekday]! > bestWeekdayCount {
+                bestWeekdayCount = weekdayCounts[weekday]!
+                reviewWeekday = weekday
+            }
+        }
         let blockKey = reviewBlockKey(workoutName: name, count: count)
         let alreadyConsumed = isReviewConsumed(workoutName: name, count: count)
-        let review = plateauReviewRows(workoutName: name, priorSessions: prior, currentExercises: [], program: activeProgram)
+        let review = plateauReviewRows(workoutName: name, priorSessions: prior, currentExercises: [], program: activeProgram, weekday: reviewWeekday)
         let rows: [OptimizationRow] = alreadyConsumed
             ? review.rows.map {
                 OptimizationRow(
@@ -1008,12 +1052,13 @@ struct ProgressReviewsView: View {
         let summary: String? = alreadyConsumed
             ? "Review applied." + (review.summary.map { " \($0)" } ?? "")
             : review.summary
-        return QuickOptimizationsView(workoutName: name, summary: summary, rows: rows) { row, confirmed in
+        return QuickOptimizationsView(workoutName: name, summary: summary, rows: rows, hasSavedProgram: activeProgram != nil) { row, confirmed in
             if confirmed {
+                var applied = false
                 if let change = row.change {
-                    applyOptimizationChange(change, row: row, workoutName: name, program: activeProgram, context: modelContext)
+                    applied = applyOptimizationChange(change, row: row, workoutName: name, program: activeProgram, context: modelContext, weekday: reviewWeekday)
                 }
-                if activeProgram != nil {
+                if applied {
                     markReviewConsumed(workoutName: name, count: count)
                 }
             }
@@ -1105,6 +1150,7 @@ struct AccessoryWorkoutsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
+    @Query private var profiles: [Profile]
 
     @State private var showEditor = false
     @State private var editingRoutine: AccessoryRoutine?
@@ -1219,19 +1265,30 @@ struct AccessoryWorkoutsView: View {
 
     /// The live workout for an accessory routine, built from its
     /// template (kept in a helper so the sheet builder stays a
-    /// single view expression).
+    /// single view expression). The profile is passed through —
+    /// a nil profile would hide the mesocycle card, deload
+    /// guidance, and Peak guidance entirely — and deload weeks
+    /// seed the deload set count, exactly as program-day
+    /// workouts do in `templateExercises` (same helpers, judged
+    /// on today, the day an accessory workout opens).
     private func liveWorkoutView(for routine: AccessoryRoutine) -> some View {
         let library = ExerciseLibrary.loadAll()
+        let profile = profiles.first
+        let isDeloadWeek: Bool = {
+            guard let profile, profile.mesocycleEnabled, let start = profile.mesocycleStartDate else { return false }
+            return phase(startDate: start, today: Date(), hardWeeks: profile.mesocycleHardWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) == .deload
+        }()
+        let setsPct = profile?.mesocycleDeloadSetsPct ?? 1
         return LiveWorkoutView(
             workoutName: routine.name,
             date: Date(),
             existingSession: nil,
-            profile: nil,
+            profile: profile,
             templateExercises: routine.exercises.map { item in
                 LoggedExercise(
                     exerciseId: item.exerciseId,
                     exerciseName: library.first { $0.id == item.exerciseId }?.name ?? item.exerciseId,
-                    sets: Array(repeating: LoggedSet(), count: max(1, item.sets))
+                    sets: Array(repeating: LoggedSet(), count: isDeloadWeek ? deloadSetCount(programSets: item.sets, setsPct: setsPct) : max(1, item.sets))
                 )
             }
         )
@@ -1265,7 +1322,11 @@ struct AccessoryRoutineEditorView: View {
                             .platonSecondary()
                         Button("Save routine") { save() }
                             .platonPrimary()
-                            .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || exercises.isEmpty)
+                            // An emptied routine can be saved (like
+                            // an empty day in the day editor): the
+                            // user may clear every exercise without
+                            // losing the routine or its name.
+                            .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                     .padding(PlatonLayout.margin)
                     .padding(.bottom, PlatonLayout.bottomClearance)

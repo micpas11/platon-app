@@ -207,6 +207,43 @@ final class TDEETests: XCTestCase {
         XCTAssertEqual(measured, 300, accuracy: 0.001)
     }
 
+    // Negative entries are ignored (Patch 22). Each of 7 days has
+    // two cardio entries stamped at 09:00 (+300) and 18:00 (-100):
+    // ignoring the negative entry leaves 300/day, so measured is
+    // 300. (Summing verbatim first would give 200/day.) Steps behave
+    // the same way: 10,000 at 09:00 and -4,000 at 18:00 leaves
+    // 10,000/day = 10,000 * 0.0004 * 68.04 = 272.16 kcal/day at
+    // 150 lb. A day whose only record is negative never counts as
+    // active: 7 days of -50 cardio alone give nil.
+    func testMeasuredActivityIgnoresNegativeEntries() throws {
+        let end = try makeTestDate(year: 2026, month: 11, day: 28)
+        var cardio: [Date: Double] = [:]
+        var steps: [Date: Int] = [:]
+        for offset in 0..<7 {
+            let day = try addingDays(end, -offset)
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: "America/New_York") ?? calendar.timeZone
+            let morning = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
+            let evening = calendar.date(bySettingHour: 18, minute: 0, second: 0, of: day) ?? day
+            cardio[morning] = 300
+            cardio[evening] = -100
+            steps[morning] = 10_000
+            steps[evening] = -4_000
+        }
+        let cardioOnly = try XCTUnwrap(measuredActivityCalories(
+            cardioCaloriesByDay: cardio, stepsByDay: [:], weightLbs: 150, endDate: end, windowDays: 7))
+        XCTAssertEqual(cardioOnly, 300, accuracy: 0.001)
+        let stepsOnly = try XCTUnwrap(measuredActivityCalories(
+            cardioCaloriesByDay: [:], stepsByDay: steps, weightLbs: 150, endDate: end, windowDays: 7))
+        XCTAssertEqual(stepsOnly, 272.16, accuracy: 0.01)
+        var negativeOnly: [Date: Double] = [:]
+        for offset in 0..<7 {
+            negativeOnly[try addingDays(end, -offset)] = -50
+        }
+        XCTAssertNil(measuredActivityCalories(
+            cardioCaloriesByDay: negativeOnly, stepsByDay: [:], weightLbs: 150, endDate: end, windowDays: 7))
+    }
+
     // Calorie centres, rounded to the nearest 10.
     // Lose fat: 2626.11 - 500 * 1.0 = 2126.11 -> 2130.
     // Maintain: 2626.11 -> 2630. Lean bulk: 2626.11 + 500 * 0.5 = 2876.11 -> 2880.
@@ -225,6 +262,38 @@ final class TDEETests: XCTestCase {
         XCTAssertEqual(macros.protein, 105...150)
         XCTAssertEqual(macros.fat, 45...68)
         XCTAssertEqual(macros.carbs, 197...294)
+    }
+
+    // Floor at 0 (Patch 22): extreme inputs must never yield a
+    // negative bound. Centre 500, weight 200 lb: protein 140...200,
+    // fat 60...90. Raw carbs low = (500 - 800 - 810) / 4 = -277.5
+    // -> -278; raw carbs high = (500 - 560 - 540) / 4 = -150.
+    // Both floor to 0. Centre 1500, same weight: raw carbs low =
+    // (1500 - 1610) / 4 = -27.5 -> -28, floored to 0; raw carbs
+    // high = (1500 - 1100) / 4 = 100, unchanged. A normal case is
+    // unchanged by the floor: centre 2000 at 150 lb still gives
+    // 105...150 / 45...68 / 197...294 (same arithmetic as
+    // testMacroTargets). A non-positive weight floors protein/fat
+    // to 0...0 instead of producing negative bounds (which would
+    // also invert the range); carbs then come from the centre
+    // alone: 2000 / 4 = 500.
+    func testMacroTargetsFloorsNegativeBoundsAtZero() {
+        let tiny = macroTargets(calorieCenter: 500, weightLbs: 200)
+        XCTAssertEqual(tiny.protein, 140...200)
+        XCTAssertEqual(tiny.fat, 60...90)
+        XCTAssertEqual(tiny.carbs, 0...0)
+        let mixed = macroTargets(calorieCenter: 1500, weightLbs: 200)
+        XCTAssertEqual(mixed.protein, 140...200)
+        XCTAssertEqual(mixed.fat, 60...90)
+        XCTAssertEqual(mixed.carbs, 0...100)
+        let normal = macroTargets(calorieCenter: 2000, weightLbs: 150)
+        XCTAssertEqual(normal.protein, 105...150)
+        XCTAssertEqual(normal.fat, 45...68)
+        XCTAssertEqual(normal.carbs, 197...294)
+        let negativeWeight = macroTargets(calorieCenter: 2000, weightLbs: -50)
+        XCTAssertEqual(negativeWeight.protein, 0...0)
+        XCTAssertEqual(negativeWeight.fat, 0...0)
+        XCTAssertEqual(negativeWeight.carbs, 500...500)
     }
 }
 
@@ -630,7 +699,29 @@ final class BarsAndConversionsTests: XCTestCase {
         XCTAssertEqual(remainingText(consumed: 1700, top: 1770, unit: "cal"), "70 cal remaining")
         XCTAssertEqual(remainingText(consumed: 1770, top: 1770, unit: "cal"), "0 cal remaining")
         XCTAssertEqual(remainingText(consumed: 100.5, top: 100, unit: "g"), "0.5 g over")
-        XCTAssertEqual(remainingText(consumed: 99.25, top: 100, unit: "g"), "0.75 g remaining")
+        // Patch 22: remainingText now formats via Double.cleanNumber
+        // (whole or one decimal), verified in BarsAndConversions.swift
+        // in-tree: 100 - 99.25 = 0.75 -> "0.8", not "0.75".
+        XCTAssertEqual(remainingText(consumed: 99.25, top: 100, unit: "g"), "0.8 g remaining")
+    }
+
+    // Direct coverage for mlPerVolumeUnit (Patch 22; Sweep 10 F13
+    // correction — previously 0 direct tests). Millilitres in one
+    // unit: ml 1, fl oz 29.5735, cup 236.588, tbsp 14.7868,
+    // tsp 4.92892. Non-volume units return nil: weight units (g, oz,
+    // kg), a count/empty string, and a long-form name the switch
+    // does not carry ("millilitre").
+    func testMlPerVolumeUnit() {
+        XCTAssertEqual(mlPerVolumeUnit("ml") ?? 0, 1, accuracy: 0.001)
+        XCTAssertEqual(mlPerVolumeUnit("fl oz") ?? 0, 29.5735, accuracy: 0.0001)
+        XCTAssertEqual(mlPerVolumeUnit("cup") ?? 0, 236.588, accuracy: 0.001)
+        XCTAssertEqual(mlPerVolumeUnit("tbsp") ?? 0, 14.7868, accuracy: 0.0001)
+        XCTAssertEqual(mlPerVolumeUnit("tsp") ?? 0, 4.92892, accuracy: 0.00001)
+        XCTAssertNil(mlPerVolumeUnit("g"))
+        XCTAssertNil(mlPerVolumeUnit("oz"))
+        XCTAssertNil(mlPerVolumeUnit("kg"))
+        XCTAssertNil(mlPerVolumeUnit(""))
+        XCTAssertNil(mlPerVolumeUnit("millilitre"))
     }
 
     func testConversions() {
@@ -983,5 +1074,82 @@ final class ProgramGenerationTests: XCTestCase {
         let days = blankProgram()
         XCTAssertEqual(days.count, 7)
         XCTAssertTrue(days.allSatisfy { $0.isRest })
+    }
+}
+
+// MARK: - Combined 30-day end-to-end (Patch 22)
+
+final class CombinedEndToEndTests: XCTestCase {
+
+    // 30 consecutive days, Fri Oct 30 - Sat Nov 28 2026, one weigh-in
+    // per day falling 0.1 lb/day from 150.0 (Oct 30) to 147.1
+    // (Nov 28), 300 kcal cardio every day, every day logged.
+    // Hand-computed, chaining only existing Logic functions:
+    // - Rolling 7-day average ending Nov 28 (Nov 22-28: 147.7 down
+    //   to 147.1): mean 147.4.
+    // - Monday-start weekly averages: Oct 26 week (Oct 30-31:
+    //   150.0, 149.9) 149.95; Nov 2 week 149.4; Nov 9 week 148.7;
+    //   Nov 16 week 148.0; Nov 23 week (Nov 23-28: 147.6 down to
+    //   147.1) 147.35. Last two weeks are adjacent (starts 7 days
+    //   apart), rate = 147.35 - 148.0 = -0.65 vs target -1.0:
+    //   0.35 from target, beyond the 0.2 tolerance, and slower
+    //   than target -> decreaseCalories.
+    // - Weight confidence, 30-day window: coverage 30/30 -> 40;
+    //   longest gap 1 -> 20; recency 0 -> 20; MAD vs trailing-7
+    //   trend is 0.3 (each day sits 0.3 above its trailing-7 mean
+    //   once 7 days exist; earlier deviations 0, 0.05, 0.1, 0.15,
+    //   0.2, 0.25; median of the 30 deviations is 0.3) -> 20.
+    //   Score 100, High, 7 segments, gap 1, recency 0.
+    // - Streaks over all 30 logged days: current 30, best 30.
+    // - TDEE: measured 300/day over the trailing 28 days; BMR for
+    //   male 30y / 73 in / 150 lb = 1694.26, picker 1.55 ->
+    //   2626.11; blend = 1694.26 + 465.93 + 150 = 2310.19.
+    func testThirtyDayCombinedEndToEnd() throws {
+        let start = try makeTestDate(year: 2026, month: 10, day: 30)
+        let end = try makeTestDate(year: 2026, month: 11, day: 28)
+        var weighIns: [(date: Date, weightLbs: Double)] = []
+        var cardio: [Date: Double] = [:]
+        var logged: Set<Date> = []
+        for offset in 0..<30 {
+            let day = try addingDays(start, offset)
+            weighIns.append((date: day, weightLbs: 150.0 - 0.1 * Double(offset)))
+            cardio[day] = 300
+            logged.insert(day)
+        }
+
+        let rolling = try XCTUnwrap(rollingAverage(weighIns: weighIns, endDate: end, days: 7))
+        XCTAssertEqual(rolling, 147.4, accuracy: 0.001)
+
+        let weeks = datedWeeklyAverages(weighIns: weighIns, weekStart: .monday)
+        XCTAssertEqual(weeks.count, 5)
+        XCTAssertEqual(weeks[0].averageLbs, 149.95, accuracy: 0.001)
+        XCTAssertEqual(weeks[1].averageLbs, 149.4, accuracy: 0.001)
+        XCTAssertEqual(weeks[2].averageLbs, 148.7, accuracy: 0.001)
+        XCTAssertEqual(weeks[3].averageLbs, 148.0, accuracy: 0.001)
+        XCTAssertEqual(weeks[4].averageLbs, 147.35, accuracy: 0.001)
+        XCTAssertTrue(areAdjacentWeeks(weeks[3].weekStart, weeks[4].weekStart))
+        let verdict = checkInVerdict(
+            lastWeekAvg: weeks[4].averageLbs,
+            priorWeekAvg: weeks[3].averageLbs,
+            targetRateLbsPerWeek: -1.0)
+        XCTAssertEqual(verdict, .decreaseCalories)
+
+        let confidence = weightConfidence(weighIns: weighIns, endDate: end, windowDays: 30)
+        XCTAssertEqual(confidence.score, 100, accuracy: 0.001)
+        XCTAssertEqual(confidence.band, .high)
+        XCTAssertEqual(confidence.segments, 7)
+        XCTAssertEqual(confidence.coverage, 1.0, accuracy: 0.001)
+        XCTAssertEqual(confidence.longestGapDays, 1)
+        XCTAssertEqual(confidence.recencyDays, 0)
+
+        XCTAssertEqual(currentStreak(loggedDays: logged, today: end), 30)
+        XCTAssertEqual(bestStreak(loggedDays: logged), 30)
+
+        let measured = try XCTUnwrap(measuredActivityCalories(
+            cardioCaloriesByDay: cardio, stepsByDay: [:], weightLbs: 150, endDate: end))
+        XCTAssertEqual(measured, 300, accuracy: 0.001)
+        let blend = blendedTDEE(bmr: 1694.26, pickerFactor: 1.55, measured: measured)
+        XCTAssertEqual(blend.tdee, 2310.19, accuracy: 1)
+        XCTAssertTrue(blend.usedBlend)
     }
 }

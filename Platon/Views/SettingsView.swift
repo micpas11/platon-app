@@ -10,10 +10,12 @@ struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Query private var profiles: [Profile]
+    @Query private var cycleStates: [CycleState]
 
     @AppStorage("platonAppearance") private var appearanceRaw: String = PlatonAppearance.light.rawValue
 
     @State private var showProfileSetup = false
+    @State private var showCycle = false
     @State private var showExport = false
     @State private var legalDocument: LegalView.Document?
     @State private var detail: SettingsDetail?
@@ -60,7 +62,7 @@ struct SettingsView: View {
                                 icon: "calendar",
                                 title: "DEXA",
                                 subtitle: profile.dexaEnabled
-                                    ? "Countdown to \(dexaDateText(profile))"
+                                    ? dexaSubtitle(profile)
                                     : "Off — no countdown on the Dashboard",
                                 toggle: Binding(
                                     get: { profile.dexaEnabled },
@@ -123,7 +125,7 @@ struct SettingsView: View {
                             settingsRow(
                                 icon: "square.and.arrow.down",
                                 title: "Export your data",
-                                subtitle: "Download your logged data as CSV files"
+                                subtitle: "Share your logged data as CSV files"
                             ) { showExport = true }
                         }
 
@@ -277,30 +279,52 @@ struct SettingsView: View {
                                             get: { profile.mesocycleHardWeeks },
                                             set: { profile.mesocycleHardWeeks = $0; try? modelContext.save() }
                                         ), in: 1...12)
+                                        .font(.system(size: PlatonType.body))
+                                        Divider()
                                         DatePicker("Start date", selection: Binding(
                                             get: { profile.mesocycleStartDate ?? Date() },
                                             set: { profile.mesocycleStartDate = $0; try? modelContext.save() }
                                         ), displayedComponents: .date)
+                                        .font(.system(size: PlatonType.body))
                                         // Deload controls bound to the SAME
                                         // Profile fields the Workout-tab
                                         // Mesocycle sheet edits, with the
                                         // same ranges and 5% steps, so
-                                        // there is one source of truth.
-                                        // Settings controls save on
-                                        // change, like every other
-                                        // control in this sheet.
+                                        // there is one source of truth
+                                        // for the values. The sheets
+                                        // still diverge in gating and
+                                        // save timing (this sheet gates
+                                        // controls behind the toggle and
+                                        // saves on change; the Workout
+                                        // sheet shows all controls and
+                                        // saves only on Done) — that
+                                        // cross-file divergence is
+                                        // flagged for the coordinator;
+                                        // this file cannot fix the
+                                        // other sheet. Deload weight at
+                                        // 100% sits at the range cap
+                                        // (0.50...1.00), so SwiftUI
+                                        // greys its + button by
+                                        // standard Stepper behaviour;
+                                        // that is not a bug.
+                                        Divider()
                                         Stepper("Deload weight: \(Int(profile.mesocycleDeloadWeightPct * 100))%", value: Binding(
                                             get: { profile.mesocycleDeloadWeightPct },
                                             set: { profile.mesocycleDeloadWeightPct = $0; try? modelContext.save() }
                                         ), in: 0.50...1.00, step: 0.05)
+                                        .font(.system(size: PlatonType.body))
+                                        Divider()
                                         Stepper("Deload reps: \(Int(profile.mesocycleDeloadRepsPct * 100))%", value: Binding(
                                             get: { profile.mesocycleDeloadRepsPct },
                                             set: { profile.mesocycleDeloadRepsPct = $0; try? modelContext.save() }
                                         ), in: 0.40...1.00, step: 0.05)
+                                        .font(.system(size: PlatonType.body))
+                                        Divider()
                                         Stepper("Deload sets: \(Int(profile.mesocycleDeloadSetsPct * 100))%", value: Binding(
                                             get: { profile.mesocycleDeloadSetsPct },
                                             set: { profile.mesocycleDeloadSetsPct = $0; try? modelContext.save() }
                                         ), in: 0.30...1.00, step: 0.05)
+                                        .font(.system(size: PlatonType.body))
                                     }
                                 }
                             }
@@ -321,6 +345,15 @@ struct SettingsView: View {
                                             get: { profile.dexaDate ?? Date() },
                                             set: { profile.dexaDate = $0; try? modelContext.save() }
                                         ), displayedComponents: .date)
+                                        if let dexaDate = profile.dexaDate, daysUntil(from: Date(), to: dexaDate) < 0 {
+                                            Text("This DEXA date has passed. Set a new date — the Dashboard shows “DEXA date passed” until you do.")
+                                                .font(.system(size: PlatonType.sub))
+                                                .foregroundStyle(PlatonColor.danger)
+                                        } else if profile.dexaDate == nil {
+                                            Text("No date set yet. Pick a date above — the Dashboard countdown appears once a date is set.")
+                                                .font(.system(size: PlatonType.sub))
+                                                .foregroundStyle(.secondary)
+                                        }
                                     }
                                 }
                             }
@@ -422,6 +455,25 @@ struct SettingsView: View {
                                         Text("Discreet mode hides phase details on the Dashboard.")
                                             .font(.system(size: PlatonType.sub))
                                             .foregroundStyle(.secondary)
+                                        // Assistant-chosen entry point:
+                                        // when Discreet is on and
+                                        // periods are already logged,
+                                        // the Dashboard pill and the
+                                        // first-log card are both
+                                        // hidden, so without this
+                                        // button there is no on-screen
+                                        // path to the Cycle sheet at
+                                        // all. The neutral label shows
+                                        // no phase detail, and the
+                                        // pill stays hidden.
+                                        if profile.cycleDiscreetMode,
+                                           let starts = cycleStates.first?.periodStarts, !starts.isEmpty {
+                                            Divider()
+                                            Button("Open cycle tracking") { showCycle = true }
+                                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                                .foregroundStyle(PlatonColor.accent)
+                                                .accessibilityLabel("Open cycle tracking")
+                                        }
                                     }
                                 }
                             }
@@ -454,6 +506,20 @@ struct SettingsView: View {
                             if case .nutrition = detail, nutritionOverrideDirty {
                                 showNutritionDiscardAlert = true
                             } else {
+                                // The Start date picker displays
+                                // today when no start is stored, but
+                                // displays are not saves: an enabled
+                                // mesocycle with no stored start
+                                // would stay "Not started" despite
+                                // showing a date. Store the displayed
+                                // date (today) on Done, so what was
+                                // shown is what is stored.
+                                if case .mesocycle = detail,
+                                   profile.mesocycleEnabled,
+                                   profile.mesocycleStartDate == nil {
+                                    profile.mesocycleStartDate = Calendar.current.startOfDay(for: Date())
+                                    try? modelContext.save()
+                                }
                                 self.detail = nil
                             }
                         }
@@ -469,7 +535,28 @@ struct SettingsView: View {
                     Text("Your nutrition override edits have not been saved.")
                 }
                 .onDisappear { nutritionOverrideDirty = false }
+                // Assistant-chosen: single-card detail sheets may
+                // present at medium or large; the long Nutrition
+                // override sheet stays large-only. Without a
+                // selection binding the system picks the initial
+                // detent, so the rendered height on device is
+                // unproven here — parity/device check needed.
+                .presentationDetents(detailDetents(detail))
+                .sheet(isPresented: $showCycle) {
+                    CycleViews()
+                }
             }
+        }
+    }
+
+    /// Detents for a Settings detail sheet: every detail except
+    /// Nutrition is a single card (plus an explainer line), so it
+    /// may sit at medium height; Nutrition is a long form and
+    /// stays large-only.
+    private func detailDetents(_ detail: SettingsDetail) -> Set<PresentationDetent> {
+        switch detail {
+        case .nutrition: return [.large]
+        default: return [.medium, .large]
         }
     }
 
@@ -563,6 +650,19 @@ struct SettingsView: View {
         return date.formatted(date: .abbreviated, time: .omitted)
     }
 
+    /// Settings DEXA row subtitle: no "Countdown to No date set",
+    /// and a past date reads as passed (matching the Dashboard
+    /// tile), never as a countdown.
+    private func dexaSubtitle(_ profile: Profile) -> String {
+        guard let date = profile.dexaDate else {
+            return "On — no date set yet"
+        }
+        if daysUntil(from: Date(), to: date) < 0 {
+            return "DEXA date passed — set a new date"
+        }
+        return "Countdown to \(dexaDateText(profile))"
+    }
+
     private func weekdayName(_ weekday: Int) -> String {
         let symbols = Calendar.current.weekdaySymbols
         guard weekday >= 1, weekday <= symbols.count else { return "Sunday" }
@@ -641,7 +741,7 @@ struct NutritionTargetsDetailView: View {
 
     private func parsed(_ text: String) -> Double? {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty, let value = Double(trimmed), value > 0 else { return nil }
+        guard !trimmed.isEmpty, let value = Double(trimmed), value.isFinite, value > 0 else { return nil }
         return value
     }
 
@@ -707,7 +807,7 @@ struct NutritionTargetsDetailView: View {
     }
 
     private var saveHint: String? {
-        if hasInvalid { return "Check the highlighted values — enter numbers greater than zero, or leave a field blank. Decimals are accepted." }
+        if hasInvalid { return "Check the values — enter numbers greater than zero, or leave a field blank. Decimals are accepted." }
         if allBlank && !hasOverride {
             return "No override is set. Enter values above to set one, or complete your profile to see a recommendation."
         }
@@ -734,6 +834,15 @@ struct NutritionTargetsDetailView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Recommendation")
                         .font(.system(size: PlatonType.title3, weight: .semibold))
+                    // Picker-only: this recommendation is computed
+                    // from the profile and the activity-level picker
+                    // alone. Live targets elsewhere blend in logged
+                    // cardio activity, so the two numbers can differ
+                    // for the same profile — the label says which
+                    // one this is.
+                    Text("Picker-only estimate — from your profile and activity level, before any logged cardio activity.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
                     if let center = recommendationCenter, let macros = recommendationMacros {
                         Text("\(Int(center.rounded())) calories · \(Int(macros.protein.rounded()))g protein · \(Int(macros.carbs.rounded()))g carbs · \(Int(macros.fat.rounded()))g fat")
                             .font(.system(size: PlatonType.body))
@@ -796,6 +905,8 @@ struct NutritionTargetsDetailView: View {
                     .frame(maxWidth: .infinity)
             }
             .platonPrimary()
+            .accessibilityLabel("Save changes, press and hold")
+            .accessibilityHint("Press and hold for 0.8 seconds to save your nutrition override. A single tap does nothing, so an accidental tap cannot change your targets.")
             .disabled(!canSave)
             .onLongPressGesture(minimumDuration: 0.8, pressing: { pressing in
                 isHolding = pressing

@@ -315,4 +315,61 @@ public enum FoodDatabase {
             $0.barcode?.trimmingCharacters(in: .whitespacesAndNewlines) == wanted
         }
     }
+
+    /// Token search over the bundled database (Describe flow):
+    /// every word of the query must appear in the food's name or
+    /// brand, in any order. See `tokenMatchingItems` for the
+    /// matching rule and its tests.
+    public static func searchByTokens(_ query: String, favorites: Set<String>, oftenLogged: [String]) -> [FoodItem] {
+        tokenMatchingItems(cachedItems, query: query, favorites: favorites, oftenLogged: oftenLogged)
+    }
+}
+
+/// Words of a free-text food description, for token matching:
+/// lowercased, split on non-alphanumerics, with small joining
+/// words dropped (they carry no food meaning and would make an
+/// all-words match fail on "chicken with rice"). Assistant-chosen
+/// stopword set, flagged: and, or, with, the, a, an, of, for.
+/// An "or" query ("chicken or beef") is therefore read as "both
+/// words", not as either/or — the Describe copy states the
+/// all-words rule so the behaviour is not misread.
+func descriptionTokens(_ query: String) -> [String] {
+    let stopwords: Set<String> = ["and", "or", "with", "the", "a", "an", "of", "for"]
+    return query.lowercased()
+        .components(separatedBy: CharacterSet.alphanumerics.inverted)
+        .filter { !$0.isEmpty && !stopwords.contains($0) }
+}
+
+/// Whether every token appears (as a substring) in the food's
+/// name or brand. Substring matching, so "egg" finds "Eggs" and
+/// "grilled" finds "Grilled" regardless of word order.
+func matchesDescriptionTokens(name: String, brand: String?, tokens: [String]) -> Bool {
+    guard !tokens.isEmpty else { return false }
+    let haystack = "\(name) \(brand ?? "")".lowercased()
+    return tokens.allSatisfy { haystack.contains($0) }
+}
+
+/// Items matching all description tokens, ordered like
+/// `FoodDatabase.search`'s tie-breaks: favorites first, then
+/// often-logged (in the order given), then alphabetical by name.
+/// Pure over the given items (no bundle access) so it is testable
+/// without `foods.json`; `searchByTokens` is the thin bundle
+/// wrapper used by the Describe sheet.
+func tokenMatchingItems(_ items: [FoodItem], query: String, favorites: Set<String>, oftenLogged: [String]) -> [FoodItem] {
+    let tokens = descriptionTokens(query)
+    guard !tokens.isEmpty else { return [] }
+    let oftenIndex: [String: Int] = Dictionary(
+        oftenLogged.enumerated().map { ($0.element, $0.offset) },
+        uniquingKeysWith: { first, _ in first }
+    )
+    let matched = items.filter { matchesDescriptionTokens(name: $0.name, brand: $0.brand, tokens: tokens) }
+    return Array(matched.sorted {
+        let aFav = favorites.contains($0.foodKey)
+        let bFav = favorites.contains($1.foodKey)
+        if aFav != bFav { return aFav }
+        let aOften = oftenIndex[$0.name] ?? Int.max
+        let bOften = oftenIndex[$1.name] ?? Int.max
+        if aOften != bOften { return aOften < bOften }
+        return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+    }.prefix(100))
 }

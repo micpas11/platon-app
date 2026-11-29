@@ -34,7 +34,12 @@ struct WrapUpView: View {
                         PlatonCard {
                             VStack(alignment: .leading) {
                                 Text("Working volume").font(.system(size: PlatonType.caption)).foregroundStyle(.secondary)
-                                Text("\(workingVolume.cleanNumber) lb")
+                                // Volume is weight x reps, so the
+                                // unit is lb x reps, not lb: "lb"
+                                // alone would read as a weight.
+                                // Weights are entered in lb
+                                // throughout the live workout.
+                                Text("\(workingVolume.cleanNumber) lb·reps")
                                     .font(.system(size: PlatonType.title2, weight: .semibold))
                             }
                         }

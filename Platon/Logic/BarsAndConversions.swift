@@ -22,24 +22,29 @@ public func barFill(value: Double, topOfRange: Double) -> Double {
     return min(max(value / topOfRange, 0), 1)
 }
 
+/// Amount text for `remainingText`: the same `Double.cleanNumber`
+/// formatting every other number in the app uses — whole numbers
+/// without a decimal part, otherwise one decimal place
+/// ("30", "0.5", "125.5"). `cleanNumber` is defined in
+/// `Platon/Design/Design.swift` in the same module; delegating to
+/// it keeps this text identical to the neighbouring numbers on the
+/// Nutrition cards instead of a second formatting rule drifting
+/// apart from them.
+///
+/// DESIGN-CONSISTENCY decision (Patch 22, coordinator decision —
+/// not an accidental-bug fix): the previous two-decimal format
+/// ("2508.82", "0.75") was deliberate formatting, but it diverged
+/// from `cleanNumber` on the same cards.
 private func barAmountText(_ value: Double) -> String {
-    // Two decimals, then trailing zeros and a trailing point are
-    // stripped, so whole numbers print without a decimal part
-    // ("30", not "30.00") and halves print compactly ("0.5").
-    var text = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), value)
-    while text.hasSuffix("0") {
-        text.removeLast()
-    }
-    if text.hasSuffix(".") {
-        text.removeLast()
-    }
-    return text
+    value.cleanNumber
 }
 
 /// Remaining/over text for a consumed amount against the top of its
 /// target range. Over the top: "<over> <unit> over". Under the top:
 /// "<remaining> <unit> remaining". Exactly at the top:
-/// "0 <unit> remaining".
+/// "0 <unit> remaining". Amounts use `Double.cleanNumber` (whole or
+/// one decimal) via `barAmountText`, matching every other number
+/// on the Nutrition cards.
 public func remainingText(consumed: Double, top: Double, unit: String) -> String {
     if consumed > top {
         return "\(barAmountText(consumed - top)) \(unit) over"

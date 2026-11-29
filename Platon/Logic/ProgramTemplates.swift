@@ -196,10 +196,15 @@ public struct SplitOption: Identifiable {
 /// — full-body-only, targeted-only, and no-preference, for 2–6
 /// days — has exactly one Recommended option.
 public func splitOptions(daysPerWeek: Int, workoutType: ProgramWorkoutType) -> [SplitOption] {
+    // Out-of-range day counts clamp to the wizard's 2...6 range
+    // instead of silently serving 6-day splits (the old
+    // `default:` branch). The wizard stepper already enforces
+    // 2...6; this guards direct callers.
+    let clampedDays = min(max(daysPerWeek, 2), 6)
     let fullBodyOnly = workoutType == .fullBody
     let targetedOnly = workoutType == .targeted
     var options: [SplitOption] = []
-    switch daysPerWeek {
+    switch clampedDays {
     case 2:
         if !targetedOnly {
             options.append(SplitOption(id: "fb2", title: "2-Day Full Body", shortTitle: "Full Body", kinds: [.fullBodyA, .fullBodyB], recommended: true))
@@ -284,7 +289,11 @@ private let pools: [WorkoutKind: [String]] = [
 /// "belt/band optional") are dropped before keyword matching, so
 /// optional kit never excludes an exercise from a gym that lacks
 /// it. The pull-up therefore needs only the pullup tag (the bar),
-/// not a band tag.
+/// not a band tag. Two further keyword traps are handled below:
+/// "Cable machine" wording is a cable station, not a fixed
+/// machine, and "t-bar" must be a standalone token (it appears
+/// inside "straight-bar" and "deadlift-barbell" without meaning
+/// T-bar work).
 public func equipmentTags(for entry: ExerciseEntry) -> Set<String> {
     let requiredEquipment = entry.equipment
         .components(separatedBy: ";")
@@ -296,10 +305,17 @@ public func equipmentTags(for entry: ExerciseEntry) -> Set<String> {
     if text.contains("cable") { tags.insert("cable") }
     if text.contains("dumbbell") { tags.insert("dumbbell") }
     if text.contains("barbell") || text.contains("ez-bar") || text.contains("ez bar")
-        || text.contains("t-bar") || text.contains("landmine") { tags.insert("barbell") }
-    if text.contains("machine") || text.contains("selectorized") || text.contains("gravitron")
-        || text.contains("pec deck") || text.contains("ghd") || text.contains("ab coaster")
-        || text.contains("captain") { tags.insert("machine") }
+        || containsStandaloneTBar(text) || text.contains("landmine") { tags.insert("barbell") }
+    // Strip the "cable machine" phrase before the machine check:
+    // a cable station is not a fixed machine, and Limited gyms
+    // grant `cable` but not `machine` — deriving `machine` from
+    // the phrase silently removed all cable work from Limited
+    // programs. Genuine machines still match via "machine"
+    // itself or the selectorized/pec-deck/etc. keywords.
+    let machineText = text.replacingOccurrences(of: "cable machine", with: "cable")
+    if machineText.contains("machine") || machineText.contains("selectorized") || machineText.contains("gravitron")
+        || machineText.contains("pec deck") || machineText.contains("ghd") || machineText.contains("ab coaster")
+        || machineText.contains("captain") { tags.insert("machine") }
     if text.contains("kettlebell") { tags.insert("kettlebell") }
     if text.contains("band") { tags.insert("band") }
     if text.contains("pull-up") || text.contains("chin-up") || text.contains("parallel bars")
@@ -312,6 +328,25 @@ public func equipmentTags(for entry: ExerciseEntry) -> Set<String> {
     if text.contains("trx") { tags.insert("trx") }
     if text.contains("sled") { tags.insert("sled") }
     return tags
+}
+
+/// Whether "t-bar" appears as a standalone token in the
+/// lowercased id/name/equipment text. The bare substring also
+/// fires inside "straight-bar" (the preceding letter belongs to
+/// "straight") and "deadlift-barbell" (inside "t-barbell"), so
+/// both neighbours must be non-letters/digits (or the string
+/// edges) for the match to count as T-bar work.
+private func containsStandaloneTBar(_ text: String) -> Bool {
+    var searchFrom = text.startIndex
+    while let range = text.range(of: "t-bar", range: searchFrom..<text.endIndex) {
+        let beforeChar: Character? = range.lowerBound == text.startIndex ? nil : text[text.index(before: range.lowerBound)]
+        let afterChar: Character? = range.upperBound == text.endIndex ? nil : text[range.upperBound]
+        let beforeOK = beforeChar.map { !$0.isLetter && !$0.isNumber } ?? true
+        let afterOK = afterChar.map { !$0.isLetter && !$0.isNumber } ?? true
+        if beforeOK && afterOK { return true }
+        searchFrom = range.upperBound
+    }
+    return false
 }
 
 /// Tags a gym type makes available. "Limited" is everything except

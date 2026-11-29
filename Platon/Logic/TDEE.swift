@@ -93,8 +93,14 @@ public func activityFactor(_ level: ActivityLevel) -> Double {
 ///
 /// Dictionary keys are normalised with startOfDay, so entries stamped
 /// at different times on the same day are merged (cardio calories and
-/// steps are summed within the day). Negative cardio/step values are
-/// clamped to zero and never count a day as active.
+/// steps are summed within the day). Negative cardio/step entries are
+/// ignored (clamped to zero before summing within the day), so a
+/// stored negative record can neither cancel a positive record on
+/// the same day nor flip that day inactive, and never counts a day
+/// as active on its own. (Patch 22: this guard lives here because
+/// the grouping helper in NutritionView.swift sums values verbatim
+/// and is owned by another file; guarding here covers grouped and
+/// ungrouped callers alike.)
 public func measuredActivityCalories(
     cardioCaloriesByDay: [Date: Double],
     stepsByDay: [Date: Int],
@@ -107,12 +113,14 @@ public func measuredActivityCalories(
     var cardioByDay: [Date: Double] = [:]
     for (date, value) in cardioCaloriesByDay {
         let day = tdeeCalendar.startOfDay(for: date)
-        cardioByDay[day, default: 0] += value
+        // Ignore negative entries before summing: a negative record
+        // must not cancel a positive record stamped the same day.
+        cardioByDay[day, default: 0] += max(0, value)
     }
     var stepsByDayNormalized: [Date: Int] = [:]
     for (date, value) in stepsByDay {
         let day = tdeeCalendar.startOfDay(for: date)
-        stepsByDayNormalized[day, default: 0] += value
+        stepsByDayNormalized[day, default: 0] += max(0, value)
     }
 
     let weightKg = weightLbs * 0.45359237
@@ -195,20 +203,26 @@ public func calorieTargetCenter(tdee: Double, goal: Goal, paceLbsPerWeek: Double
 /// fat at their HIGH ends, the high end uses them at their LOW ends:
 ///   carbsLow  = (centre - proteinHigh * 4 - fatHigh * 9) / 4
 ///   carbsHigh = (centre - proteinLow * 4 - fatLow * 9) / 4
-/// both rounded to the nearest whole gram. No clamping is applied; a
-/// centre too small for the protein/fat floors can yield a negative
-/// carb bound, which callers must handle at the UI layer.
+/// both rounded to the nearest whole gram. Every bound is floored
+/// at 0: a centre too small for the protein/fat floors (or a
+/// non-positive weight, which would make the protein/fat bounds
+/// negative) yields a 0 bound instead of a negative one, and
+/// protein/fat are floored before carbs are derived from them so
+/// carbsLow can never exceed carbsHigh. Normal-case values are
+/// unchanged: the floor only binds on extreme inputs. (Patch 22:
+/// previously no clamping was applied and the doc told callers to
+/// handle negative carb bounds at the UI layer; no caller did.)
 public func macroTargets(
     calorieCenter: Int,
     weightLbs: Double
 ) -> (protein: ClosedRange<Int>, fat: ClosedRange<Int>, carbs: ClosedRange<Int>) {
-    let proteinLow = Int((0.7 * weightLbs).rounded())
-    let proteinHigh = Int((1.0 * weightLbs).rounded())
-    let fatLow = Int((0.3 * weightLbs).rounded())
-    let fatHigh = Int((0.45 * weightLbs).rounded())
+    let proteinLow = max(0, Int((0.7 * weightLbs).rounded()))
+    let proteinHigh = max(0, Int((1.0 * weightLbs).rounded()))
+    let fatLow = max(0, Int((0.3 * weightLbs).rounded()))
+    let fatHigh = max(0, Int((0.45 * weightLbs).rounded()))
     let centre = Double(calorieCenter)
-    let carbsLow = Int(((centre - Double(proteinHigh) * 4 - Double(fatHigh) * 9) / 4).rounded())
-    let carbsHigh = Int(((centre - Double(proteinLow) * 4 - Double(fatLow) * 9) / 4).rounded())
+    let carbsLow = max(0, Int(((centre - Double(proteinHigh) * 4 - Double(fatHigh) * 9) / 4).rounded()))
+    let carbsHigh = max(0, Int(((centre - Double(proteinLow) * 4 - Double(fatLow) * 9) / 4).rounded()))
     return (
         protein: proteinLow...proteinHigh,
         fat: fatLow...fatHigh,

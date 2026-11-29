@@ -9,11 +9,13 @@ struct PhotoTapeStubView: View {
     @Query(sort: \ProgressPhotoSet.date, order: .reverse) private var photoSets: [ProgressPhotoSet]
 
     @State private var note = ""
+    @State private var entryDate = Date()
     @State private var tapeSite = ""
     @State private var tapeFirst = ""
     @State private var tapeSecond = ""
     @State private var tapeUnit = "in"
     @State private var tapes: [TapeMeasurement] = []
+    @State private var tapeError: String?
     @State private var setPendingDelete: ProgressPhotoSet?
 
     var body: some View {
@@ -82,13 +84,16 @@ struct PhotoTapeStubView: View {
                                 .font(.system(size: PlatonType.title3, weight: .semibold))
                             TextField("Site (for example: waist)", text: $tapeSite)
                                 .textFieldStyle(.roundedBorder)
+                                .font(.system(size: PlatonType.body))
                             HStack(spacing: PlatonLayout.gap) {
                                 TextField("First", text: $tapeFirst)
                                     .keyboardType(.decimalPad)
                                     .textFieldStyle(.roundedBorder)
+                                    .font(.system(size: PlatonType.body))
                                 TextField("Second", text: $tapeSecond)
                                     .keyboardType(.decimalPad)
                                     .textFieldStyle(.roundedBorder)
+                                    .font(.system(size: PlatonType.body))
                                 Picker("Unit", selection: $tapeUnit) {
                                     Text("in").tag("in")
                                     Text("cm").tag("cm")
@@ -97,15 +102,42 @@ struct PhotoTapeStubView: View {
                                 .frame(width: 110)
                             }
                             Button("Add measurement") {
-                                guard let first = Double(tapeFirst),
-                                      let second = Double(tapeSecond),
-                                      !tapeSite.isEmpty else { return }
-                                tapes.append(TapeMeasurement(site: tapeSite, first: first, second: second, unit: tapeUnit))
+                                // Validation is surfaced, never
+                                // silent: the old guard returned
+                                // with no feedback at all. Site is
+                                // trimmed (whitespace-only fails),
+                                // readings must be finite, positive,
+                                // and within a sane range for a tape
+                                // reading (assistant-chosen bounds,
+                                // flagged: 0–120 in / 0–300 cm).
+                                let site = tapeSite.trimmingCharacters(in: .whitespacesAndNewlines)
+                                guard !site.isEmpty else {
+                                    tapeError = "Enter a measurement site (for example: waist)."
+                                    return
+                                }
+                                guard let first = Double(tapeFirst.trimmingCharacters(in: .whitespaces)),
+                                      let second = Double(tapeSecond.trimmingCharacters(in: .whitespaces)),
+                                      first.isFinite, second.isFinite else {
+                                    tapeError = "Enter two numbers for the readings."
+                                    return
+                                }
+                                let maxReading = tapeUnit == "cm" ? 300.0 : 120.0
+                                guard first > 0, second > 0, first <= maxReading, second <= maxReading else {
+                                    tapeError = "Readings must be greater than 0 and no more than \(tapeUnit == "cm" ? "300 cm" : "120 in")."
+                                    return
+                                }
+                                tapeError = nil
+                                tapes.append(TapeMeasurement(site: site, first: first, second: second, unit: tapeUnit))
                                 tapeSite = ""
                                 tapeFirst = ""
                                 tapeSecond = ""
                             }
                             .platonSecondary()
+                            if let tapeError {
+                                Text(tapeError)
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(PlatonColor.danger)
+                            }
                             ForEach(tapes) { tape in
                                 tapeRow(tape)
                             }
@@ -117,8 +149,16 @@ struct PhotoTapeStubView: View {
                         }
                     }
 
+                    // Entry date: entries can be backdated (a
+                    // measurement taken earlier, logged late), and
+                    // future dates are bounded out. Previously every
+                    // entry was stamped with the save moment.
+                    DatePicker("Entry date", selection: $entryDate, in: ...Date(), displayedComponents: .date)
+                        .font(.system(size: PlatonType.body))
+
                     TextField("Note", text: $note, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
+                        .font(.system(size: PlatonType.body))
 
                     Button("Save entry") {
                         // No camera capture exists in this build, so
@@ -127,7 +167,7 @@ struct PhotoTapeStubView: View {
                         // the note below are the real values entered.
                         let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
                         let set = ProgressPhotoSet(
-                            date: Date(),
+                            date: entryDate,
                             photoFilenames: [],
                             tapeMeasurements: tapes,
                             note: trimmedNote.isEmpty ? nil : trimmedNote
@@ -154,7 +194,7 @@ struct PhotoTapeStubView: View {
                                         Spacer()
                                         Button("Delete") { setPendingDelete = set }
                                             .font(.system(size: PlatonType.sub))
-                                            .foregroundStyle(.red)
+                                            .foregroundStyle(PlatonColor.danger)
                                     }
                                     ForEach(set.tapeMeasurements) { tape in
                                         tapeRow(tape)
@@ -213,7 +253,7 @@ struct PhotoTapeStubView: View {
             if tapeNeedsRemeasure(tape) {
                 Text("Re-measure: readings differ by more than \(tape.unit == "cm" ? "1.3 cm" : "0.5 in").")
                     .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(PlatonColor.amber)
             }
         }
     }
