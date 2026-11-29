@@ -120,11 +120,23 @@ jobs:
           APP_DEST="Payload/$(basename "$APP_PATH")"
           echo "--- app contents as built by Xcode ---"
           ls "$APP_DEST"
-          # Proof the launch-screen fix is IN the binary: the built
-          # Info.plist must name the storyboard and require fullscreen.
-          # If these lines are missing from the log, the app will still
-          # launch letterboxed — do not ship that build.
-          plutil -p "$APP_DEST/Info.plist" | grep -Ei 'UILaunchStoryboardName|UIRequiresFullScreen|CFBundleIcons' || echo "LAUNCH KEYS MISSING FROM BUILT Info.plist"
+          # PATCH 11 (run #14 finding): Xcode's plist processing DROPS
+          # keys from the source Info.plist — the built plist had neither
+          # UILaunchStoryboardName nor UIRequiresFullScreen even though
+          # the source file and the INFOPLIST_KEY_ setting both carry
+          # them, and the compiled storyboard was present but unpointed-at.
+          # Inject both keys directly into the SHIPPED plist with
+          # PlistBuddy (same technique as the icon merge below), then
+          # dump the whole plist and FAIL the build if either key is
+          # absent — a letterboxed IPA must never ship silently again.
+          /usr/libexec/PlistBuddy -c "Delete :UILaunchStoryboardName" "$APP_DEST/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Add :UILaunchStoryboardName string LaunchScreen" "$APP_DEST/Info.plist"
+          /usr/libexec/PlistBuddy -c "Delete :UIRequiresFullScreen" "$APP_DEST/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Add :UIRequiresFullScreen bool true" "$APP_DEST/Info.plist"
+          echo "--- full built Info.plist after launch-key injection ---"
+          plutil -p "$APP_DEST/Info.plist"
+          plutil -p "$APP_DEST/Info.plist" | grep -q 'UILaunchStoryboardName' || { echo "ERROR: UILaunchStoryboardName missing from shipped Info.plist" >&2; exit 1; }
+          plutil -p "$APP_DEST/Info.plist" | grep -q 'UIRequiresFullScreen' || { echo "ERROR: UIRequiresFullScreen missing from shipped Info.plist" >&2; exit 1; }
           # Explicit resource copy: run #9's .app shipped with NO bundle
           # resources (no foods.json, no exercises.json, no thumbnails, no
           # Assets.car) even though project.yml lists them under
