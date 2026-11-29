@@ -146,7 +146,7 @@ struct DashboardView: View {
                             ChecklistRow(
                                 title: "Weight",
                                 subline: weighedInToday
-                                    ? "Logged for \(selectedDay, style: .date)"
+                                    ? "Logged for \(selectedDay.formatted(date: .abbreviated, time: .omitted))"
                                     : "Not logged yet",
                                 isDone: weighedInToday
                             ) {

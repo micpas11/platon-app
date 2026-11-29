@@ -657,7 +657,7 @@ struct LiveWorkoutView: View {
         let currentPhase = profile.mesocycleStartDate.map {
             phase(startDate: $0, today: Date(), hardWeeks: profile.mesocycleHardWeeks)
         }
-        let phaseText = currentPhase.map { mesocyclePhaseLabel(startDate: profile.mesocycleStartDate ?? Date(), today: Date(), hardWeeks: profile.mesocycleHardWeeks) } ?? "Not started"
+        let phaseText = currentPhase.map { _ in mesocyclePhaseLabel(startDate: profile.mesocycleStartDate ?? Date(), today: Date(), hardWeeks: profile.mesocycleHardWeeks) } ?? "Not started"
         let isDeload = currentPhase == .deload
         let isPeak = currentPhase == .peak
         return PlatonCard {

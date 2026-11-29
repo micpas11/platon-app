@@ -137,9 +137,9 @@ enum CSVExportService {
 
     private static func number(_ value: Double) -> String { String(value) }
     private static func optionalNumber(_ value: Double?) -> String {
-        value.map(String.init) ?? ""
+        value.map { String(describing: $0) } ?? ""
     }
     private static func optionalInt(_ value: Int?) -> String {
-        value.map(String.init) ?? ""
+        value.map { String(describing: $0) } ?? ""
     }
 }

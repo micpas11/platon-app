@@ -419,9 +419,9 @@ final class WorkoutSession {
     /// Working volume, matching Logic's workingVolume: working and
     /// drop sets only. Warmup and deload sets are excluded.
     var workingVolume: Double {
-        exercises.flatMap { $0.sets }
-            .filter { $0.type == .working || $0.type == .drop }
-            .reduce(0) { $0 + $1.weight * Double($1.reps) }
+        let allSets: [LoggedSet] = exercises.flatMap { $0.sets }
+        let counting = allSets.filter { $0.type == .working || $0.type == .drop }
+        return counting.reduce(0) { $0 + $1.weight * Double($1.reps) }
     }
 }
 

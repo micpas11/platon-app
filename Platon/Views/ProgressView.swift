@@ -36,7 +36,7 @@ struct ProgressView: View {
     }
 
     private var rollingAverage: Double? {
-        rollingAverage(
+        Platón.rollingAverage(
             weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
             endDate: Date(),
             days: 7
@@ -68,7 +68,7 @@ struct ProgressView: View {
     /// weigh-ins, change nil for the earliest week.
     private var weeklyAverages: [(weekLabel: String, averageLbs: Double, changeVsPrior: Double?)] {
         guard let profile else { return [] }
-        return weeklyAverages(
+        return Platón.weeklyAverages(
             weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
             weekStart: profile.weekStart
         )
