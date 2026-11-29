@@ -22,12 +22,12 @@ jobs:
     runs-on: macos-26
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Pin Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: "16.4"
+          xcode-version: "latest-stable"
 
       - name: Show toolchain
         run: |
@@ -84,7 +84,7 @@ jobs:
           ls -la platon-app-unsigned.ipa
 
       - name: Upload unsigned IPA
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: platon-app-unsigned-ipa
           path: platon-app-unsigned.ipa
@@ -105,7 +105,7 @@ jobs:
 #    needs: build-unsigned-ipa
 #    if: false  # <-- keep disabled until the paid-account prerequisites exist
 #    steps:
-#      - uses: actions/checkout@v4
+#      - uses: actions/checkout@v5
 #      - name: Import signing certificate + provisioning profile from secrets
 #        run: |
 #          echo "$IOS_DIST_CERT_P12" | base64 --decode > cert.p12
