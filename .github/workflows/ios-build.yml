@@ -38,7 +38,7 @@ jobs:
         run: brew install xcodegen
 
       - name: Generate project
-        bash ./generate.sh
+        run: bash ./generate.sh
 
       - name: Build (no code signing)
         run: |
