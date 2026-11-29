@@ -5,9 +5,11 @@
 # unsigned build. Install the .ipa on an iPhone with AltStore (free Apple ID).
 # See README.md for the full Windows runbook.
 #
-# Xcode version is PINNED below. If GitHub retires that Xcode on the runner
-# image, this workflow fails loudly at the setup step — bump `xcode-version`
-# to a version the runner image carries (see the setup-xcode action docs).
+# Xcode version follows the runner image's newest stable release below.
+# macos-26 ships Xcode 26.x — pinning an older Xcode (e.g. 16.4) fails
+# loudly at the setup step because that version is not on the image.
+# If a future runner image breaks the build, pin `xcode-version` to a
+# version that image carries (see the setup-xcode action docs).
 
 name: iOS unsigned build
 
@@ -22,12 +24,12 @@ jobs:
     runs-on: macos-26
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Pin Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: "16.4"
+          xcode-version: "latest-stable"
 
       - name: Show toolchain
         run: |
@@ -37,8 +39,21 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      - name: Show checked-out files
+        run: |
+          pwd
+          ls -la
+          echo "--- Platon ---"
+          ls Platon PlatonTests || true
+          echo "--- Resources ---"
+          ls Platon/Resources || true
+          echo "--- file count ---"
+          find . -type f -not -path './.git/*' | wc -l
+
       - name: Generate project
-        run: ./generate.sh
+        # `bash` (not ./generate.sh) so the step works even if the file
+        # lost its executable bit through a zip/web upload.
+        run: bash ./generate.sh
 
       - name: Build (no code signing)
         run: |
@@ -84,7 +99,7 @@ jobs:
           ls -la platon-app-unsigned.ipa
 
       - name: Upload unsigned IPA
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: platon-app-unsigned-ipa
           path: platon-app-unsigned.ipa

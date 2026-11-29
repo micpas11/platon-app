@@ -21,10 +21,25 @@ targets:
   Platon:
     type: application
     platform: iOS
+    # Sources are listed folder-by-folder (not one big `Platon` path) so a
+    # missing or misnamed folder fails on the exact folder, and the
+    # Resources folder is never also scanned as sources.
     sources:
-      - path: Platon
+      - path: Platon/App
+      - path: Platon/Data
+      - path: Platon/Design
+      - path: Platon/Logic
+      - path: Platon/Models
+      - path: Platon/Services
+      - path: Platon/Views
     resources:
-      - path: Platon/Resources
+      - path: Platon/Resources/Assets.xcassets
+      - path: Platon/Resources/beverages.json
+      - path: Platon/Resources/exercises.json
+      - path: Platon/Resources/foods.json
+      - path: Platon/Resources/thumbnailMap.json
+      - path: Platon/Resources/Legal
+      - path: Platon/Resources/Thumbnails
     info:
       properties:
         CFBundleDisplayName: Platón
