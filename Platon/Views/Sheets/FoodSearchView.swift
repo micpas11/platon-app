@@ -487,7 +487,7 @@ private struct BarcodeScannerView: UIViewRepresentable {
             output.setMetadataObjectsDelegate(self, queue: .main)
             // Only types this camera actually offers: setting an
             // unsupported type throws.
-            output.metadataObjectTypes = [.ean8, .ean13, .upcE, .code39, .code128]
+            output.metadataObjectTypes = [.ean8, .ean13, .upce, .code39, .code128]
                 .filter { output.availableMetadataObjectTypes.contains($0) }
             view.previewLayer.session = session
             view.previewLayer.videoGravity = .resizeAspectFill
