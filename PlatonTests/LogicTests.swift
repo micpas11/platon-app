@@ -1,0 +1,891 @@
+import XCTest
+
+@testable import Platon
+
+// MARK: - Test helpers
+//
+// All dates are built at noon in America/New_York with a Gregorian
+// calendar, so daylight-saving transitions cannot move a date across
+// a day boundary. No Swift toolchain exists on this Linux box, so
+// these tests were written but never run; see the handoff report.
+// The module name Platon comes from the XcodeGen target name in
+// project.yml (target: Platon).
+
+private enum TestDateError: Error {
+    case invalidComponents
+}
+
+private func makeTestDate(year: Int, month: Int, day: Int, hour: Int = 12, minute: Int = 0) throws -> Date {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "America/New_York") ?? calendar.timeZone
+    var components = DateComponents()
+    components.year = year
+    components.month = month
+    components.day = day
+    components.hour = hour
+    components.minute = minute
+    guard let date = calendar.date(from: components) else {
+        throw TestDateError.invalidComponents
+    }
+    return date
+}
+
+private func addingDays(_ date: Date, _ days: Int) throws -> Date {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "America/New_York") ?? calendar.timeZone
+    guard let result = calendar.date(byAdding: .day, value: days, to: date) else {
+        throw TestDateError.invalidComponents
+    }
+    return result
+}
+
+// MARK: - TDEE
+
+final class TDEETests: XCTestCase {
+
+    // Dataset: male, 30 years, 73 in, 180 lb.
+    // Arithmetic: weightKg = 180 * 0.45359237 = 81.6466; heightCm = 73 * 2.54 = 185.42.
+    // BMR = 10 * 81.6466 + 6.25 * 185.42 - 5 * 30 + 5
+    //     = 816.47 + 1158.88 - 150 + 5 = 1830.35.
+    func testBmrMifflinMale() {
+        let bmr = bmrMifflin(sex: .male, ageYears: 30, heightInches: 73, weightLbs: 180)
+        XCTAssertEqual(bmr, 1830.35, accuracy: 0.5)
+    }
+
+    // Dataset: female, 30 years, 65 in, 140 lb.
+    // Arithmetic: weightKg = 140 * 0.45359237 = 63.5029; heightCm = 65 * 2.54 = 165.10.
+    // BMR = 10 * 63.5029 + 6.25 * 165.10 - 150 - 161
+    //     = 635.03 + 1031.88 - 311 = 1355.90.
+    func testBmrMifflinFemale() {
+        let bmr = bmrMifflin(sex: .female, ageYears: 30, heightInches: 65, weightLbs: 140)
+        XCTAssertEqual(bmr, 1355.90, accuracy: 0.5)
+    }
+
+    func testActivityFactors() {
+        XCTAssertEqual(activityFactor(.sedentary), 1.2, accuracy: 0.001)
+        XCTAssertEqual(activityFactor(.light), 1.375, accuracy: 0.001)
+        XCTAssertEqual(activityFactor(.moderate), 1.55, accuracy: 0.001)
+        XCTAssertEqual(activityFactor(.active), 1.725, accuracy: 0.001)
+        XCTAssertEqual(activityFactor(.veryActive), 1.9, accuracy: 0.001)
+    }
+
+    // Picker-only blend: BMR 1694.26, moderate factor 1.55.
+    // pickerTDEE = 1694.26 * 1.55 = 2626.11. Measured is nil, so the
+    // picker value is returned and usedBlend is false.
+    func testBlendedTDEEPickerOnly() {
+        let blend = blendedTDEE(bmr: 1694.26, pickerFactor: 1.55, measured: nil)
+        XCTAssertEqual(blend.tdee, 2626.11, accuracy: 0.5)
+        XCTAssertFalse(blend.usedBlend)
+    }
+
+    // Dataset: 28 days x 300 kcal cardio, weight 150 lb, ending Nov 28 2026.
+    // Every day has the same value, so the recency weights cancel and
+    // measured = 300/day. Blend = 1694.26 + 0.5 * (2626.11 - 1694.26)
+    // + 0.5 * 300 = 1694.26 + 465.93 + 150 = 2310.19.
+    func testMeasuredActivityUniformCardioAndBlend() throws {
+        let end = try makeTestDate(year: 2026, month: 11, day: 28)
+        var cardio: [Date: Double] = [:]
+        for offset in 0..<28 {
+            cardio[try addingDays(end, -offset)] = 300
+        }
+        let measured = try XCTUnwrap(measuredActivityCalories(
+            cardioCaloriesByDay: cardio, stepsByDay: [:], weightLbs: 150, endDate: end))
+        XCTAssertEqual(measured, 300, accuracy: 0.001)
+        let blend = blendedTDEE(bmr: 1694.26, pickerFactor: 1.55, measured: measured)
+        XCTAssertEqual(blend.tdee, 2310.19, accuracy: 1)
+        XCTAssertTrue(blend.usedBlend)
+    }
+
+    // Dataset: 28 days x 10,000 steps, weight 150 lb (= 68.04 kg).
+    // Steps calories = 10,000 * 0.0004 * 68.04 = 272.16/day.
+    // Blend = 1694.26 + 465.93 + 0.5 * 272.16 = 2296.26.
+    func testMeasuredActivityStepsAndBlend() throws {
+        let end = try makeTestDate(year: 2026, month: 11, day: 28)
+        var steps: [Date: Int] = [:]
+        for offset in 0..<28 {
+            steps[try addingDays(end, -offset)] = 10_000
+        }
+        let measured = try XCTUnwrap(measuredActivityCalories(
+            cardioCaloriesByDay: [:], stepsByDay: steps, weightLbs: 150, endDate: end))
+        XCTAssertEqual(measured, 272.16, accuracy: 0.01)
+        let blend = blendedTDEE(bmr: 1694.26, pickerFactor: 1.55, measured: measured)
+        XCTAssertEqual(blend.tdee, 2296.26, accuracy: 1)
+        XCTAssertTrue(blend.usedBlend)
+    }
+
+    // Cap: 28 days x 3000 kcal. Unclamped blend = 1694.26 + 465.93
+    // + 1500 = 3660.19, above the +15% cap of 2626.11 * 1.15 = 3020.02.
+    func testBlendedTDEEUpperCap() throws {
+        let end = try makeTestDate(year: 2026, month: 11, day: 28)
+        var cardio: [Date: Double] = [:]
+        for offset in 0..<28 {
+            cardio[try addingDays(end, -offset)] = 3000
+        }
+        let measured = try XCTUnwrap(measuredActivityCalories(
+            cardioCaloriesByDay: cardio, stepsByDay: [:], weightLbs: 150, endDate: end))
+        let blend = blendedTDEE(bmr: 1694.26, pickerFactor: 1.55, measured: measured)
+        XCTAssertEqual(blend.tdee, 3020.02, accuracy: 1)
+        XCTAssertTrue(blend.usedBlend)
+    }
+
+    // Lower cap: 28 days x 250 steps at 68.04 kg = 6.80 kcal/day.
+    // Unclamped blend = 1694.26 + 465.93 + 3.40 = 2163.59, below the
+    // -15% floor of 2626.11 * 0.85 = 2232.19, so the floor applies.
+    func testBlendedTDEELowerCap() throws {
+        let end = try makeTestDate(year: 2026, month: 11, day: 28)
+        var steps: [Date: Int] = [:]
+        for offset in 0..<28 {
+            steps[try addingDays(end, -offset)] = 250
+        }
+        let measured = try XCTUnwrap(measuredActivityCalories(
+            cardioCaloriesByDay: [:], stepsByDay: steps, weightLbs: 150, endDate: end))
+        let blend = blendedTDEE(bmr: 1694.26, pickerFactor: 1.55, measured: measured)
+        XCTAssertEqual(blend.tdee, 2232.19, accuracy: 1)
+        XCTAssertTrue(blend.usedBlend)
+    }
+
+    // Fallback: only 6 active days in a 28-day window is below the
+    // 7-active-day minimum, so measured is nil and the blend is
+    // picker-only.
+    func testMeasuredActivityFallbackWithSixActiveDays() throws {
+        let end = try makeTestDate(year: 2026, month: 11, day: 28)
+        var cardio: [Date: Double] = [:]
+        for offset in 0..<6 {
+            cardio[try addingDays(end, -offset)] = 300
+        }
+        let measured = measuredActivityCalories(
+            cardioCaloriesByDay: cardio, stepsByDay: [:], weightLbs: 150, endDate: end)
+        XCTAssertNil(measured)
+        let blend = blendedTDEE(bmr: 1694.26, pickerFactor: 1.55, measured: measured)
+        XCTAssertEqual(blend.tdee, 2626.11, accuracy: 0.5)
+        XCTAssertFalse(blend.usedBlend)
+    }
+
+    // Recency: the same multiset of daily values in swapped positions.
+    // Recent block (offsets 0-6) weights sum to 6.4167; oldest block
+    // (offsets 21-27) weights sum to 2.3333. Scenario A (700 recent,
+    // 100 oldest): (700 * 6.4167 + 100 * 2.3333) / 8.75 = 540.
+    // Scenario B (100 recent, 700 oldest): 260. Difference = 280.
+    func testMeasuredActivityRecencyWeighting() throws {
+        let end = try makeTestDate(year: 2026, month: 11, day: 28)
+        var recentHigh: [Date: Double] = [:]
+        var oldestHigh: [Date: Double] = [:]
+        for offset in 0..<7 {
+            recentHigh[try addingDays(end, -offset)] = 700
+            oldestHigh[try addingDays(end, -offset)] = 100
+        }
+        for offset in 21..<28 {
+            recentHigh[try addingDays(end, -offset)] = 100
+            oldestHigh[try addingDays(end, -offset)] = 700
+        }
+        let recent = try XCTUnwrap(measuredActivityCalories(
+            cardioCaloriesByDay: recentHigh, stepsByDay: [:], weightLbs: 150, endDate: end))
+        let oldest = try XCTUnwrap(measuredActivityCalories(
+            cardioCaloriesByDay: oldestHigh, stepsByDay: [:], weightLbs: 150, endDate: end))
+        XCTAssertEqual(recent, 540, accuracy: 1)
+        XCTAssertEqual(oldest, 260, accuracy: 1)
+        XCTAssertGreaterThan(recent - oldest, 100)
+    }
+
+    // Same-day merging: two cardio entries stamped at 09:00 and 18:00
+    // on each of 7 days (100 + 200) merge to 300/day, giving a
+    // measured value of 300.
+    func testMeasuredActivityMergesSameDayEntries() throws {
+        var cardio: [Date: Double] = [:]
+        for offset in 0..<7 {
+            let day = try addingDays(try makeTestDate(year: 2026, month: 11, day: 28), -offset)
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: "America/New_York") ?? calendar.timeZone
+            let morning = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
+            let evening = calendar.date(bySettingHour: 18, minute: 0, second: 0, of: day) ?? day
+            cardio[morning] = 100
+            cardio[evening] = 200
+        }
+        let end = try makeTestDate(year: 2026, month: 11, day: 28)
+        let measured = try XCTUnwrap(measuredActivityCalories(
+            cardioCaloriesByDay: cardio, stepsByDay: [:], weightLbs: 150, endDate: end, windowDays: 7))
+        XCTAssertEqual(measured, 300, accuracy: 0.001)
+    }
+
+    // Calorie centres, rounded to the nearest 10.
+    // Lose fat: 2626.11 - 500 * 1.0 = 2126.11 -> 2130.
+    // Maintain: 2626.11 -> 2630. Lean bulk: 2626.11 + 500 * 0.5 = 2876.11 -> 2880.
+    func testCalorieTargetCenter() {
+        XCTAssertEqual(calorieTargetCenter(tdee: 2626.11, goal: .loseFat, paceLbsPerWeek: 1.0), 2130)
+        XCTAssertEqual(calorieTargetCenter(tdee: 2626.11, goal: .maintain, paceLbsPerWeek: 1.0), 2630)
+        XCTAssertEqual(calorieTargetCenter(tdee: 2626.11, goal: .leanBulk, paceLbsPerWeek: 0.5), 2880)
+    }
+
+    // Macros at centre 2000, weight 150 lb. Protein: 0.7 * 150 = 105
+    // to 1.0 * 150 = 150. Fat: 0.3 * 150 = 45 to 0.45 * 150 = 67.5 -> 68.
+    // Carbs low = (2000 - 150 * 4 - 68 * 9) / 4 = 788 / 4 = 197.
+    // Carbs high = (2000 - 105 * 4 - 45 * 9) / 4 = 1175 / 4 = 293.75 -> 294.
+    func testMacroTargets() {
+        let macros = macroTargets(calorieCenter: 2000, weightLbs: 150)
+        XCTAssertEqual(macros.protein, 105...150)
+        XCTAssertEqual(macros.fat, 45...68)
+        XCTAssertEqual(macros.carbs, 197...294)
+    }
+}
+
+// MARK: - Weight logic
+
+final class WeightLogicTests: XCTestCase {
+
+    // Hand-built 3-week dataset (all noon, America/New_York).
+    // Week of Mon Nov 2 2026: Nov 2: 150.0, Nov 4: 149.0,
+    //   Nov 6: 148.0 and 148.6 (two readings, one day).
+    // Week of Mon Nov 9 2026: no weigh-ins (gap week, omitted).
+    // Week of Mon Nov 16 2026: Nov 17: 147.0, Nov 19: 146.0.
+    private func threeWeekWeighIns() throws -> [(date: Date, weightLbs: Double)] {
+        return [
+            (date: try makeTestDate(year: 2026, month: 11, day: 2), weightLbs: 150.0),
+            (date: try makeTestDate(year: 2026, month: 11, day: 4), weightLbs: 149.0),
+            (date: try makeTestDate(year: 2026, month: 11, day: 6, hour: 8), weightLbs: 148.0),
+            (date: try makeTestDate(year: 2026, month: 11, day: 6, hour: 20), weightLbs: 148.6),
+            (date: try makeTestDate(year: 2026, month: 11, day: 17), weightLbs: 147.0),
+            (date: try makeTestDate(year: 2026, month: 11, day: 19), weightLbs: 146.0),
+        ]
+    }
+
+    // Rolling average is the mean of READINGS in the window.
+    // Nov 2-8 (7 days ending Nov 8): (150 + 149 + 148 + 148.6) / 4 = 148.9.
+    // Nov 6-8 (3 days ending Nov 8): (148 + 148.6) / 2 = 148.3.
+    func testRollingAverage() throws {
+        let weighIns = try threeWeekWeighIns()
+        let end = try makeTestDate(year: 2026, month: 11, day: 8)
+        let sevenDay = try XCTUnwrap(rollingAverage(weighIns: weighIns, endDate: end, days: 7))
+        XCTAssertEqual(sevenDay, 148.9, accuracy: 0.001)
+        let threeDay = try XCTUnwrap(rollingAverage(weighIns: weighIns, endDate: end, days: 3))
+        XCTAssertEqual(threeDay, 148.3, accuracy: 0.001)
+    }
+
+    // Readings after endDate are excluded: 7 days ending Nov 4 sees
+    // only Nov 2 and Nov 4: (150 + 149) / 2 = 149.5.
+    func testRollingAverageExcludesFutureReadings() throws {
+        let weighIns = try threeWeekWeighIns()
+        let end = try makeTestDate(year: 2026, month: 11, day: 4)
+        let average = try XCTUnwrap(rollingAverage(weighIns: weighIns, endDate: end, days: 7))
+        XCTAssertEqual(average, 149.5, accuracy: 0.001)
+    }
+
+    // No readings in the window (gap week Nov 9-15) returns nil.
+    func testRollingAverageNilWhenEmpty() throws {
+        let weighIns = try threeWeekWeighIns()
+        let end = try makeTestDate(year: 2026, month: 11, day: 15)
+        XCTAssertNil(rollingAverage(weighIns: weighIns, endDate: end, days: 7))
+    }
+
+    // Weekly averages average multiple readings within a day first.
+    // Week Nov 2: daily values 150, 149, (148 + 148.6) / 2 = 148.3;
+    //   average = (150 + 149 + 148.3) / 3 = 149.1.
+    // Week Nov 16: (147 + 146) / 2 = 146.5; change = 146.5 - 149.1 = -2.6.
+    // The gap week produces no entry; the earliest week has nil change.
+    func testWeeklyAverages() throws {
+        let weighIns = try threeWeekWeighIns()
+        let weeks = weeklyAverages(weighIns: weighIns, weekStart: .monday)
+        guard weeks.count == 2 else {
+            XCTFail("Expected 2 weeks, got \(weeks.count)")
+            return
+        }
+        XCTAssertEqual(weeks[0].weekLabel, "Nov 2")
+        XCTAssertEqual(weeks[0].averageLbs, 149.1, accuracy: 0.001)
+        XCTAssertNil(weeks[0].changeVsPrior)
+        XCTAssertEqual(weeks[1].weekLabel, "Nov 16")
+        XCTAssertEqual(weeks[1].averageLbs, 146.5, accuracy: 0.001)
+        XCTAssertEqual(weeks[1].changeVsPrior ?? 0, -2.6, accuracy: 0.001)
+    }
+
+    // The same Monday reading belongs to the week starting Sunday
+    // Nov 1 under a Sunday start, and Monday Nov 2 under a Monday start.
+    func testWeeklyAveragesWeekStartLabels() throws {
+        let weighIns = [(date: try makeTestDate(year: 2026, month: 11, day: 2), weightLbs: 150.0)]
+        let sundayWeeks = weeklyAverages(weighIns: weighIns, weekStart: .sunday)
+        let mondayWeeks = weeklyAverages(weighIns: weighIns, weekStart: .monday)
+        XCTAssertEqual(sundayWeeks.first?.weekLabel, "Nov 1")
+        XCTAssertEqual(mondayWeeks.first?.weekLabel, "Nov 2")
+    }
+
+    func testWeeklyAveragesEmpty() {
+        XCTAssertTrue(weeklyAverages(weighIns: [], weekStart: .monday).isEmpty)
+    }
+
+    // Dense set: 30 consecutive days ending Nov 28 2026, weights
+    // alternating 150.0 / 150.2. Coverage 30/30 = 1.0 -> 40 points.
+    // Longest gap 1 -> 20. Recency 0 -> 20. MAD vs trailing-7 trend
+    // is about 0.09 (<= 0.4) -> 20. Score = 100, High, 7 segments.
+    func testWeightConfidenceDenseHigh() throws {
+        let end = try makeTestDate(year: 2026, month: 11, day: 28)
+        var weighIns: [(date: Date, weightLbs: Double)] = []
+        for offset in 0..<30 {
+            let day = try addingDays(end, -offset)
+            weighIns.append((date: day, weightLbs: offset % 2 == 0 ? 150.2 : 150.0))
+        }
+        let confidence = weightConfidence(weighIns: weighIns, endDate: end, windowDays: 30)
+        XCTAssertEqual(confidence.score, 100, accuracy: 0.001)
+        XCTAssertEqual(confidence.band, .high)
+        XCTAssertEqual(confidence.segments, 7)
+        XCTAssertEqual(confidence.coverage, 1.0, accuracy: 0.001)
+        XCTAssertEqual(confidence.longestGapDays, 1)
+        XCTAssertEqual(confidence.recencyDays, 0)
+    }
+
+    // Sparse set: Oct 30: 150, Nov 8: 145, Nov 18: 155; end Nov 28.
+    // Coverage 3/30 = 0.1 -> 4 points. Gaps 9 and 10 days, longest
+    // 10 -> 0. Recency 10 days -> 0. Each daily value is alone in its
+    // trailing 7-day window, so trend = itself, deviations are all 0,
+    // MAD = 0 -> 20. Score = 4 + 0 + 0 + 20 = 24, Low, 2 segments.
+    func testWeightConfidenceSparseLow() throws {
+        let end = try makeTestDate(year: 2026, month: 11, day: 28)
+        let weighIns: [(date: Date, weightLbs: Double)] = [
+            (date: try makeTestDate(year: 2026, month: 10, day: 30), weightLbs: 150.0),
+            (date: try makeTestDate(year: 2026, month: 11, day: 8), weightLbs: 145.0),
+            (date: try makeTestDate(year: 2026, month: 11, day: 18), weightLbs: 155.0),
+        ]
+        let confidence = weightConfidence(weighIns: weighIns, endDate: end, windowDays: 30)
+        XCTAssertEqual(confidence.score, 24, accuracy: 0.001)
+        XCTAssertEqual(confidence.band, .low)
+        XCTAssertEqual(confidence.segments, 2)
+        XCTAssertEqual(confidence.coverage, 0.1, accuracy: 0.001)
+        XCTAssertEqual(confidence.longestGapDays, 10)
+        XCTAssertEqual(confidence.recencyDays, 10)
+    }
+
+    func testWeightConfidenceEmpty() throws {
+        let end = try makeTestDate(year: 2026, month: 11, day: 28)
+        let confidence = weightConfidence(weighIns: [], endDate: end, windowDays: 30)
+        XCTAssertEqual(confidence.band, .low)
+        XCTAssertEqual(confidence.coverage, 0, accuracy: 0.001)
+    }
+}
+
+// MARK: - Streaks
+
+final class StreaksTests: XCTestCase {
+
+    // Today Nov 28 2026, logged Nov 24-28: streak 5.
+    func testCurrentStreakEndingToday() throws {
+        var logged: Set<Date> = []
+        for day in 24...28 {
+            logged.insert(try makeTestDate(year: 2026, month: 11, day: day))
+        }
+        let today = try makeTestDate(year: 2026, month: 11, day: 28)
+        XCTAssertEqual(currentStreak(loggedDays: logged, today: today), 5)
+    }
+
+    // Today unlogged but yesterday logged (Nov 24-27): streak 4,
+    // counted through yesterday.
+    func testCurrentStreakEndingYesterday() throws {
+        var logged: Set<Date> = []
+        for day in 24...27 {
+            logged.insert(try makeTestDate(year: 2026, month: 11, day: day))
+        }
+        let today = try makeTestDate(year: 2026, month: 11, day: 28)
+        XCTAssertEqual(currentStreak(loggedDays: logged, today: today), 4)
+    }
+
+    // Neither today nor yesterday logged: 0, even with older runs.
+    func testCurrentStreakZeroWhenBroken() throws {
+        var logged: Set<Date> = []
+        for day in 20...22 {
+            logged.insert(try makeTestDate(year: 2026, month: 11, day: day))
+        }
+        let today = try makeTestDate(year: 2026, month: 11, day: 28)
+        XCTAssertEqual(currentStreak(loggedDays: logged, today: today), 0)
+    }
+
+    // A gap breaks the run: Nov 20-22 plus Nov 25-28 gives a
+    // current streak of 4, not 8.
+    func testCurrentStreakStopsAtGap() throws {
+        var logged: Set<Date> = []
+        for day in [20, 21, 22, 25, 26, 27, 28] {
+            logged.insert(try makeTestDate(year: 2026, month: 11, day: day))
+        }
+        let today = try makeTestDate(year: 2026, month: 11, day: 28)
+        XCTAssertEqual(currentStreak(loggedDays: logged, today: today), 4)
+    }
+
+    // Times of day are normalised: Nov 28 at 15:30 and Nov 27 count.
+    func testCurrentStreakNormalisesTimes() throws {
+        let logged: Set<Date> = [
+            try makeTestDate(year: 2026, month: 11, day: 28, hour: 15, minute: 30),
+            try makeTestDate(year: 2026, month: 11, day: 27, hour: 8),
+        ]
+        let today = try makeTestDate(year: 2026, month: 11, day: 28)
+        XCTAssertEqual(currentStreak(loggedDays: logged, today: today), 2)
+    }
+
+    // Best streak: runs of 3 (Nov 10-12) and 5 (Nov 20-24): best 5.
+    func testBestStreak() throws {
+        var logged: Set<Date> = []
+        for day in [10, 11, 12, 20, 21, 22, 23, 24] {
+            logged.insert(try makeTestDate(year: 2026, month: 11, day: day))
+        }
+        XCTAssertEqual(bestStreak(loggedDays: logged), 5)
+    }
+
+    func testBestStreakEmptyAndSingle() throws {
+        XCTAssertEqual(bestStreak(loggedDays: []), 0)
+        let single: Set<Date> = [try makeTestDate(year: 2026, month: 11, day: 28)]
+        XCTAssertEqual(bestStreak(loggedDays: single), 1)
+        XCTAssertEqual(currentStreak(loggedDays: [], today: try makeTestDate(year: 2026, month: 11, day: 28)), 0)
+    }
+}
+
+// MARK: - Overload
+
+final class OverloadTests: XCTestCase {
+
+    func testEstimated1RM() {
+        // 100 x 10: 100 * (1 + 10/30) = 133.33.
+        XCTAssertEqual(estimated1RM(weight: 100, reps: 10), 133.33, accuracy: 0.01)
+        // 200 x 5: 200 * (1 + 5/30) = 233.33.
+        XCTAssertEqual(estimated1RM(weight: 200, reps: 5), 233.33, accuracy: 0.01)
+        // Reps 1 (and 0) return the weight itself.
+        XCTAssertEqual(estimated1RM(weight: 100, reps: 1), 100, accuracy: 0.001)
+        XCTAssertEqual(estimated1RM(weight: 100, reps: 0), 100, accuracy: 0.001)
+    }
+
+    // Above range on a machine: 13 reps vs 8...12 -> +5, reps to 12.
+    func testOverloadAboveRangeMachine() {
+        guard let suggestion = overloadSuggestion(previousReps: 13, repRange: 8...12, kind: .machine, weight: 100) else {
+            XCTFail("Expected a suggestion")
+            return
+        }
+        XCTAssertEqual(suggestion.weight, 105, accuracy: 0.001)
+        XCTAssertEqual(suggestion.reps, 12)
+    }
+
+    // Below range with a dumbbell: 6 reps vs 8...12 -> -2.5, reps to 12.
+    func testOverloadBelowRangeDumbbell() {
+        guard let suggestion = overloadSuggestion(previousReps: 6, repRange: 8...12, kind: .dumbbell, weight: 50) else {
+            XCTFail("Expected a suggestion")
+            return
+        }
+        XCTAssertEqual(suggestion.weight, 47.5, accuracy: 0.001)
+        XCTAssertEqual(suggestion.reps, 12)
+    }
+
+    // Below-range decrease floors at 0: 2.0 - 2.5 -> 0.
+    func testOverloadBelowRangeFloorsAtZero() {
+        guard let suggestion = overloadSuggestion(previousReps: 6, repRange: 8...12, kind: .dumbbell, weight: 2) else {
+            XCTFail("Expected a suggestion")
+            return
+        }
+        XCTAssertEqual(suggestion.weight, 0, accuracy: 0.001)
+        XCTAssertEqual(suggestion.reps, 12)
+    }
+
+    // In range (inclusive bounds) returns nil, for barbell and at
+    // both bounds.
+    func testOverloadInRangeNil() {
+        XCTAssertNil(overloadSuggestion(previousReps: 10, repRange: 8...12, kind: .barbell, weight: 100))
+        XCTAssertNil(overloadSuggestion(previousReps: 8, repRange: 8...12, kind: .barbell, weight: 100))
+        XCTAssertNil(overloadSuggestion(previousReps: 12, repRange: 8...12, kind: .barbell, weight: 100))
+    }
+
+    // Bodyweight above range: weight unchanged, reps to the top.
+    // Bodyweight in range: nil.
+    func testOverloadBodyweight() {
+        guard let suggestion = overloadSuggestion(previousReps: 15, repRange: 8...12, kind: .bodyweight, weight: 0) else {
+            XCTFail("Expected a reps-only suggestion")
+            return
+        }
+        XCTAssertEqual(suggestion.weight, 0, accuracy: 0.001)
+        XCTAssertEqual(suggestion.reps, 12)
+        XCTAssertNil(overloadSuggestion(previousReps: 10, repRange: 8...12, kind: .bodyweight, weight: 0))
+    }
+
+    // Scripted session: 50x10 warmup + 110x10 + 110x9 + 90x12 drop
+    // + 60x10 deload. Volume = 1100 + 990 + 1080 = 3170 (warmup and
+    // deload excluded). Best set by Epley 1RM: 110x10 = 146.67, vs
+    // 110x9 = 143.00 and 90x12 = 126.00.
+    func testWorkingVolumeAndBestWorkingSet() {
+        let sets: [(weight: Double, reps: Int, type: SetType)] = [
+            (weight: 50, reps: 10, type: .warmup),
+            (weight: 110, reps: 10, type: .working),
+            (weight: 110, reps: 9, type: .working),
+            (weight: 90, reps: 12, type: .drop),
+            (weight: 60, reps: 10, type: .deload),
+        ]
+        XCTAssertEqual(workingVolume(sets: sets), 3170, accuracy: 0.001)
+        guard let best = bestWorkingSet(sets: sets) else {
+            XCTFail("Expected a best working set")
+            return
+        }
+        XCTAssertEqual(best.weight, 110, accuracy: 0.001)
+        XCTAssertEqual(best.reps, 10)
+    }
+
+    func testWorkingVolumeEmptyAndWarmupOnly() {
+        XCTAssertEqual(workingVolume(sets: []), 0, accuracy: 0.001)
+        let warmupOnly: [(weight: Double, reps: Int, type: SetType)] = [
+            (weight: 50, reps: 10, type: .warmup),
+        ]
+        XCTAssertEqual(workingVolume(sets: warmupOnly), 0, accuracy: 0.001)
+        XCTAssertNil(bestWorkingSet(sets: warmupOnly))
+    }
+}
+
+// MARK: - Mesocycle
+
+final class MesocycleTests: XCTestCase {
+
+    // Start Mon Mar 1 2027, 5 hard weeks. US spring-forward is
+    // Sun Mar 14 2027 (a 23-hour day). Mar 15 is 14 calendar days
+    // after Mar 1, so it is still build week 3 under calendar-day
+    // math; raw hour division would risk an off-by-one here.
+    // Weeks: Mar 1-7 build 1, Mar 8-14 build 2, Mar 15-21 build 3,
+    // Mar 22-28 build 4, Mar 29-Apr 4 peak, Apr 5-11 deload, Apr 12+ off.
+    func testPhaseAcrossSpringForwardDST() throws {
+        let start = try makeTestDate(year: 2027, month: 3, day: 1)
+        XCTAssertEqual(phase(startDate: start, today: try makeTestDate(year: 2027, month: 3, day: 14), hardWeeks: 5), .build(week: 2))
+        XCTAssertEqual(phase(startDate: start, today: try makeTestDate(year: 2027, month: 3, day: 15), hardWeeks: 5), .build(week: 3))
+    }
+
+    func testPhaseBoundaries() throws {
+        let start = try makeTestDate(year: 2027, month: 3, day: 1)
+        XCTAssertEqual(phase(startDate: start, today: try makeTestDate(year: 2027, month: 3, day: 1), hardWeeks: 5), .build(week: 1))
+        XCTAssertEqual(phase(startDate: start, today: try makeTestDate(year: 2027, month: 4, day: 1), hardWeeks: 5), .peak)
+        XCTAssertEqual(phase(startDate: start, today: try makeTestDate(year: 2027, month: 4, day: 7), hardWeeks: 5), .deload)
+        XCTAssertEqual(phase(startDate: start, today: try makeTestDate(year: 2027, month: 4, day: 12), hardWeeks: 5), .off)
+        XCTAssertEqual(phase(startDate: start, today: try makeTestDate(year: 2027, month: 2, day: 28), hardWeeks: 5), .off)
+        XCTAssertEqual(phase(startDate: start, today: try makeTestDate(year: 2027, month: 3, day: 15), hardWeeks: 0), .off)
+    }
+
+    // One hard week: the single hard week is the peak week, and the
+    // next week is the deload week.
+    func testPhaseSingleHardWeek() throws {
+        let start = try makeTestDate(year: 2027, month: 3, day: 1)
+        XCTAssertEqual(phase(startDate: start, today: try makeTestDate(year: 2027, month: 3, day: 3), hardWeeks: 1), .peak)
+        XCTAssertEqual(phase(startDate: start, today: try makeTestDate(year: 2027, month: 3, day: 9), hardWeeks: 1), .deload)
+    }
+
+    // Deload reps: 8...12 at 60% -> lower round(4.8) = 5, upper
+    // round(7.2) = 7. At 100% the range is unchanged. 6...10 at 50%
+    // -> 3...5. A tiny percentage floors at 1...1, never inverted.
+    func testDeloadReps() {
+        XCTAssertEqual(deloadReps(repRange: 8...12, repsPct: 0.6), 5...7)
+        XCTAssertEqual(deloadReps(repRange: 8...12, repsPct: 1.0), 8...12)
+        XCTAssertEqual(deloadReps(repRange: 6...10, repsPct: 0.5), 3...5)
+        XCTAssertEqual(deloadReps(repRange: 2...3, repsPct: 0.1), 1...1)
+    }
+
+    func testFatigueSuggestion() {
+        XCTAssertEqual(fatigueSuggestion(soreness: 4, sleepPoor: true, inDeloadWeek: true), .extendDeload)
+        XCTAssertEqual(fatigueSuggestion(soreness: 5, sleepPoor: true, inDeloadWeek: true), .extendDeload)
+        XCTAssertEqual(fatigueSuggestion(soreness: 4, sleepPoor: true, inDeloadWeek: false), .bringDeloadForward)
+        XCTAssertNil(fatigueSuggestion(soreness: 3, sleepPoor: true, inDeloadWeek: false))
+        XCTAssertNil(fatigueSuggestion(soreness: 4, sleepPoor: false, inDeloadWeek: false))
+        XCTAssertNil(fatigueSuggestion(soreness: 2, sleepPoor: false, inDeloadWeek: true))
+    }
+}
+
+// MARK: - Check-in
+
+final class CheckInTests: XCTestCase {
+
+    // Rate = last - prior (negative = losing).
+    // -1.4 vs target -1.0: losing faster -> increase.
+    // -1.0 vs -1.0: on target -> keep.
+    // -0.6 vs -1.0: losing slower -> decrease.
+    func testCheckInVerdicts() {
+        XCTAssertEqual(checkInVerdict(lastWeekAvg: 142.0, priorWeekAvg: 143.4, targetRateLbsPerWeek: -1.0), .increaseCalories)
+        XCTAssertEqual(checkInVerdict(lastWeekAvg: 142.4, priorWeekAvg: 143.4, targetRateLbsPerWeek: -1.0), .keep)
+        XCTAssertEqual(checkInVerdict(lastWeekAvg: 142.8, priorWeekAvg: 143.4, targetRateLbsPerWeek: -1.0), .decreaseCalories)
+    }
+
+    // Boundary: a rate 0.2 from target still keeps. Note 0.2 is not
+    // exactly representable in binary floating point, so the pair
+    // (140.0, 141.2) was chosen because its computed rate,
+    // -1.1999999999999886, differs from -1.0 by just under 0.2.
+    // (The pair 142.2 / 143.4 computes just OVER 0.2 and must not
+    // be used for this boundary case.)
+    func testCheckInBoundaryKeeps() {
+        XCTAssertEqual(checkInVerdict(lastWeekAvg: 140.0, priorWeekAvg: 141.2, targetRateLbsPerWeek: -1.0), .keep)
+    }
+
+    func testCheckInNotEnoughData() {
+        XCTAssertEqual(checkInVerdict(lastWeekAvg: nil, priorWeekAvg: 143.4, targetRateLbsPerWeek: -1.0), .notEnoughData)
+        XCTAssertEqual(checkInVerdict(lastWeekAvg: 142.0, priorWeekAvg: nil, targetRateLbsPerWeek: -1.0), .notEnoughData)
+        XCTAssertEqual(checkInVerdict(lastWeekAvg: nil, priorWeekAvg: nil, targetRateLbsPerWeek: -1.0), .notEnoughData)
+    }
+}
+
+// MARK: - Bars and conversions
+
+final class BarsAndConversionsTests: XCTestCase {
+
+    func testBarFill() {
+        XCTAssertEqual(barFill(value: 50, topOfRange: 100), 0.5, accuracy: 0.001)
+        XCTAssertEqual(barFill(value: 150, topOfRange: 100), 1, accuracy: 0.001)
+        XCTAssertEqual(barFill(value: -10, topOfRange: 100), 0, accuracy: 0.001)
+        XCTAssertEqual(barFill(value: 0, topOfRange: 100), 0, accuracy: 0.001)
+        XCTAssertEqual(barFill(value: 50, topOfRange: 0), 0, accuracy: 0.001)
+        XCTAssertEqual(barFill(value: 50, topOfRange: -10), 0, accuracy: 0.001)
+    }
+
+    func testRemainingText() {
+        XCTAssertEqual(remainingText(consumed: 1800, top: 1770, unit: "cal"), "30 cal over")
+        XCTAssertEqual(remainingText(consumed: 1700, top: 1770, unit: "cal"), "70 cal remaining")
+        XCTAssertEqual(remainingText(consumed: 1770, top: 1770, unit: "cal"), "0 cal remaining")
+        XCTAssertEqual(remainingText(consumed: 100.5, top: 100, unit: "g"), "0.5 g over")
+        XCTAssertEqual(remainingText(consumed: 99.25, top: 100, unit: "g"), "0.75 g remaining")
+    }
+
+    func testConversions() {
+        XCTAssertEqual(lbsToKg(180), 81.6466, accuracy: 0.0001)
+        XCTAssertEqual(kgToLbs(81.6466), 180, accuracy: 0.001)
+        XCTAssertEqual(inchesToCm(73), 185.42, accuracy: 0.001)
+        XCTAssertEqual(cmToInches(185.42), 73, accuracy: 0.001)
+        XCTAssertEqual(milesToKm(1), 1.60934, accuracy: 0.00001)
+        XCTAssertEqual(ozToMl(1), 29.5735, accuracy: 0.0001)
+        XCTAssertEqual(cupsToMl(1), 236.588, accuracy: 0.001)
+        XCTAssertEqual(tbspToMl(1), 14.7868, accuracy: 0.0001)
+        XCTAssertEqual(tspToMl(1), 4.92892, accuracy: 0.00001)
+        XCTAssertEqual(flOzToMl(1), 29.5735, accuracy: 0.0001)
+        // Round trips.
+        XCTAssertEqual(kgToLbs(lbsToKg(150)), 150, accuracy: 0.001)
+        XCTAssertEqual(cmToInches(inchesToCm(70)), 70, accuracy: 0.001)
+    }
+
+    // Serving-weight bridge: 2 servings at 30 g = 60 g; 60 g at
+    // 30 g per serving = 2 servings. Nil, zero, and negative serving
+    // weights return nil: the weight is never guessed.
+    func testServingWeightBridge() throws {
+        let grams = try XCTUnwrap(gramsForServings(2, servingWeightGrams: 30))
+        XCTAssertEqual(grams, 60, accuracy: 0.001)
+        let servings = try XCTUnwrap(servingsForGrams(60, servingWeightGrams: 30))
+        XCTAssertEqual(servings, 2, accuracy: 0.001)
+        XCTAssertNil(gramsForServings(2, servingWeightGrams: nil))
+        XCTAssertNil(servingsForGrams(60, servingWeightGrams: nil))
+        XCTAssertNil(gramsForServings(2, servingWeightGrams: 0))
+        XCTAssertNil(servingsForGrams(60, servingWeightGrams: 0))
+        XCTAssertNil(gramsForServings(2, servingWeightGrams: -5))
+        XCTAssertNil(servingsForGrams(60, servingWeightGrams: -5))
+    }
+}
+
+// MARK: - Micros
+
+final class MicrosTests: XCTestCase {
+
+    private func microValue(_ averages: [MicroKey: Double?], _ key: MicroKey) -> Double? {
+        averages[key].flatMap { $0 }
+    }
+
+    // Two entries, 2 logged days. Fiber: (10 + 20) / 2 = 15. Sugar:
+    // listed once (5) / 2 logged days = 2.5. Sodium: 400 / 2 = 200.
+    // Calcium: 300 / 2 = 150. Iron, potassium, vitamin C, vitamin D:
+    // listed by no entry -> nil (not listed, never zero).
+    func testMicroAverage() {
+        let entries: [(fiber: Double?, sugar: Double?, sodium: Double?, calcium: Double?, iron: Double?, potassium: Double?, vitaminC: Double?, vitaminD: Double?)] = [
+            (fiber: 10, sugar: nil, sodium: 400, calcium: nil, iron: nil, potassium: nil, vitaminC: nil, vitaminD: nil),
+            (fiber: 20, sugar: 5, sodium: nil, calcium: 300, iron: nil, potassium: nil, vitaminC: nil, vitaminD: nil),
+        ]
+        let averages = microAverage(entries: entries, loggedDays: 2)
+        XCTAssertEqual(Set(averages.keys), Set(MicroKey.allCases))
+        XCTAssertEqual(microValue(averages, .fiber) ?? 0, 15, accuracy: 0.001)
+        XCTAssertEqual(microValue(averages, .sugar) ?? 0, 2.5, accuracy: 0.001)
+        XCTAssertEqual(microValue(averages, .sodium) ?? 0, 200, accuracy: 0.001)
+        XCTAssertEqual(microValue(averages, .calcium) ?? 0, 150, accuracy: 0.001)
+        XCTAssertNil(microValue(averages, .iron))
+        XCTAssertNil(microValue(averages, .potassium))
+        XCTAssertNil(microValue(averages, .vitaminC))
+        XCTAssertNil(microValue(averages, .vitaminD))
+    }
+
+    // Denominator is loggedDays, not the listing count: calcium
+    // listed once (30) over 3 logged days = 10, not 30.
+    func testMicroAverageDenominatorIsLoggedDays() {
+        let entries: [(fiber: Double?, sugar: Double?, sodium: Double?, calcium: Double?, iron: Double?, potassium: Double?, vitaminC: Double?, vitaminD: Double?)] = [
+            (fiber: nil, sugar: nil, sodium: nil, calcium: 30, iron: nil, potassium: nil, vitaminC: nil, vitaminD: nil),
+            (fiber: nil, sugar: nil, sodium: nil, calcium: nil, iron: nil, potassium: nil, vitaminC: nil, vitaminD: nil),
+            (fiber: nil, sugar: nil, sodium: nil, calcium: nil, iron: nil, potassium: nil, vitaminC: nil, vitaminD: nil),
+        ]
+        let averages = microAverage(entries: entries, loggedDays: 3)
+        XCTAssertEqual(microValue(averages, .calcium) ?? 0, 10, accuracy: 0.001)
+    }
+
+    func testMicroAverageEmptyAndZeroDays() {
+        let empty = microAverage(entries: [], loggedDays: 2)
+        XCTAssertNil(microValue(empty, .fiber))
+        let zeroDays = microAverage(
+            entries: [(fiber: 10, sugar: nil, sodium: nil, calcium: nil, iron: nil, potassium: nil, vitaminC: nil, vitaminD: nil)],
+            loggedDays: 0)
+        XCTAssertNil(microValue(zeroDays, .fiber))
+    }
+}
+
+// MARK: - Quick optimizations
+
+final class QuickOptimizationsTests: XCTestCase {
+
+    // Six completions (index = position). Bench: prior max 102
+    // (100, 102), recent-4 max 102 (100, 101, 102, 99) -> plateaued
+    // (102 <= 102). Squat improves every block -> neither list. Curl
+    // appears twice -> building data. Row appears 4 times but misses
+    // recent completions 3 and 4 -> neither list.
+    func testPlateauedExercises() {
+        let completions: [[ExerciseBest]] = [
+            [(exerciseId: "bench", bestSet1RM: 100, completionIndex: 0),
+             (exerciseId: "squat", bestSet1RM: 100, completionIndex: 0),
+             (exerciseId: "row", bestSet1RM: 80, completionIndex: 0)],
+            [(exerciseId: "bench", bestSet1RM: 102, completionIndex: 1),
+             (exerciseId: "squat", bestSet1RM: 110, completionIndex: 1),
+             (exerciseId: "row", bestSet1RM: 82, completionIndex: 1)],
+            [(exerciseId: "bench", bestSet1RM: 100, completionIndex: 2),
+             (exerciseId: "squat", bestSet1RM: 115, completionIndex: 2),
+             (exerciseId: "row", bestSet1RM: 84, completionIndex: 2)],
+            [(exerciseId: "bench", bestSet1RM: 101, completionIndex: 3),
+             (exerciseId: "squat", bestSet1RM: 116, completionIndex: 3)],
+            [(exerciseId: "bench", bestSet1RM: 102, completionIndex: 4),
+             (exerciseId: "squat", bestSet1RM: 117, completionIndex: 4),
+             (exerciseId: "curl", bestSet1RM: 50, completionIndex: 4)],
+            [(exerciseId: "bench", bestSet1RM: 99, completionIndex: 5),
+             (exerciseId: "squat", bestSet1RM: 118, completionIndex: 5),
+             (exerciseId: "row", bestSet1RM: 83, completionIndex: 5),
+             (exerciseId: "curl", bestSet1RM: 52, completionIndex: 5)],
+        ]
+        let result = plateauedExercises(completions: completions)
+        XCTAssertEqual(result, PlateauResult(plateaued: ["bench"], buildingData: ["curl"]))
+    }
+
+    // Duplicate entries in one completion use the best (max) value:
+    // completion 0 lists bench at 105 and 90, so the prior max is
+    // 105; recent values of 95 do not beat it -> plateaued. Taking
+    // the last (90) instead would wrongly report no plateau.
+    func testPlateauedExercisesUsesMaxWithinACompletion() {
+        let completions: [[ExerciseBest]] = [
+            [(exerciseId: "bench", bestSet1RM: 105, completionIndex: 0),
+             (exerciseId: "bench", bestSet1RM: 90, completionIndex: 0)],
+            [(exerciseId: "bench", bestSet1RM: 95, completionIndex: 1)],
+            [(exerciseId: "bench", bestSet1RM: 95, completionIndex: 2)],
+            [(exerciseId: "bench", bestSet1RM: 95, completionIndex: 3)],
+            [(exerciseId: "bench", bestSet1RM: 95, completionIndex: 4)],
+        ]
+        let result = plateauedExercises(completions: completions)
+        XCTAssertEqual(result, PlateauResult(plateaued: ["bench"], buildingData: []))
+    }
+
+    func testPlateauedExercisesEmptyAndTooFewCompletions() {
+        XCTAssertEqual(plateauedExercises(completions: []), PlateauResult(plateaued: [], buildingData: []))
+        let few: [[ExerciseBest]] = [
+            [(exerciseId: "bench", bestSet1RM: 100, completionIndex: 0)],
+            [(exerciseId: "bench", bestSet1RM: 100, completionIndex: 1)],
+            [(exerciseId: "bench", bestSet1RM: 100, completionIndex: 2)],
+        ]
+        XCTAssertEqual(plateauedExercises(completions: few), PlateauResult(plateaued: [], buildingData: ["bench"]))
+    }
+}
+
+// MARK: - Cycle logic
+
+final class CycleLogicTests: XCTestCase {
+
+    // 28-day cycle, last period start Sun Nov 1 2026. Ovulation day
+    // = 28 - 14 = 14, ovulation window days 13-15, follicular 6-12.
+    // Day 1 = Nov 1, day 2 = Nov 2, day 10 = Nov 10, day 13 = Nov 13,
+    // day 14 = Nov 14, day 20 = Nov 20.
+    func testPhaseForCycleTwentyEightDayCycle() throws {
+        let start = try makeTestDate(year: 2026, month: 11, day: 1)
+        let day1 = try XCTUnwrap(phaseForCycle(lastPeriodStart: start, averageCycleLengthDays: 28, today: start))
+        XCTAssertEqual(day1.phase, .period)
+        XCTAssertEqual(day1.cycleDay, 1)
+        let day2 = try XCTUnwrap(phaseForCycle(lastPeriodStart: start, averageCycleLengthDays: 28, today: try makeTestDate(year: 2026, month: 11, day: 2)))
+        XCTAssertEqual(day2.phase, .period)
+        XCTAssertEqual(day2.cycleDay, 2)
+        let day10 = try XCTUnwrap(phaseForCycle(lastPeriodStart: start, averageCycleLengthDays: 28, today: try makeTestDate(year: 2026, month: 11, day: 10)))
+        XCTAssertEqual(day10.phase, .follicular)
+        XCTAssertEqual(day10.cycleDay, 10)
+        let day13 = try XCTUnwrap(phaseForCycle(lastPeriodStart: start, averageCycleLengthDays: 28, today: try makeTestDate(year: 2026, month: 11, day: 13)))
+        XCTAssertEqual(day13.phase, .ovulation)
+        let day14 = try XCTUnwrap(phaseForCycle(lastPeriodStart: start, averageCycleLengthDays: 28, today: try makeTestDate(year: 2026, month: 11, day: 14)))
+        XCTAssertEqual(day14.phase, .ovulation)
+        XCTAssertEqual(day14.cycleDay, 14)
+        let day20 = try XCTUnwrap(phaseForCycle(lastPeriodStart: start, averageCycleLengthDays: 28, today: try makeTestDate(year: 2026, month: 11, day: 20)))
+        XCTAssertEqual(day20.phase, .luteal)
+        XCTAssertEqual(day20.cycleDay, 20)
+    }
+
+    // No average length: the 28-day default applies (day 2 -> period).
+    // A cycle day beyond the average length stays luteal. Today
+    // before the start, and a non-positive length, return nil.
+    func testPhaseForCycleDefaultsAndNilCases() throws {
+        let start = try makeTestDate(year: 2026, month: 11, day: 1)
+        let defaulted = try XCTUnwrap(phaseForCycle(lastPeriodStart: start, averageCycleLengthDays: nil, today: try makeTestDate(year: 2026, month: 11, day: 2)))
+        XCTAssertEqual(defaulted.phase, .period)
+        let beyond = try XCTUnwrap(phaseForCycle(lastPeriodStart: start, averageCycleLengthDays: 28, today: try makeTestDate(year: 2026, month: 11, day: 30)))
+        XCTAssertEqual(beyond.phase, .luteal)
+        XCTAssertEqual(beyond.cycleDay, 30)
+        XCTAssertNil(phaseForCycle(lastPeriodStart: start, averageCycleLengthDays: 28, today: try makeTestDate(year: 2026, month: 10, day: 31)))
+        XCTAssertNil(phaseForCycle(lastPeriodStart: start, averageCycleLengthDays: 0, today: try makeTestDate(year: 2026, month: 11, day: 2)))
+    }
+
+    // Prediction: starts Oct 4 and Nov 1 2026 are 28 days apart, so
+    // the next start is Nov 1 + 28 = Nov 29. Order of input does not
+    // matter. One start (or none) returns nil.
+    func testPredictedNextStart() throws {
+        let first = try makeTestDate(year: 2026, month: 10, day: 4)
+        let second = try makeTestDate(year: 2026, month: 11, day: 1)
+        let expected = try makeTestDate(year: 2026, month: 11, day: 29)
+        XCTAssertEqual(try XCTUnwrap(predictedNextStart(starts: [first, second])), expected)
+        XCTAssertEqual(try XCTUnwrap(predictedNextStart(starts: [second, first])), expected)
+        XCTAssertNil(predictedNextStart(starts: [first]))
+        XCTAssertNil(predictedNextStart(starts: []))
+    }
+
+    // Irregular intervals average: Oct 1 -> Oct 29 = 28 days,
+    // Oct 29 -> Nov 28 = 30 days; average 29 days; Nov 28 + 29 = Dec 27.
+    func testPredictedNextStartAveragesIntervals() throws {
+        let starts = [
+            try makeTestDate(year: 2026, month: 10, day: 1),
+            try makeTestDate(year: 2026, month: 10, day: 29),
+            try makeTestDate(year: 2026, month: 11, day: 28),
+        ]
+        let expected = try makeTestDate(year: 2026, month: 12, day: 27)
+        XCTAssertEqual(try XCTUnwrap(predictedNextStart(starts: starts)), expected)
+    }
+
+    // Period days are offsets 0-4 from a logged start: Nov 1-5 true,
+    // Nov 6 false, Oct 31 (before the start) false. The predicted
+    // window is NOT counted: Nov 29-30 (around the predicted Nov 29
+    // start from Oct 4 / Nov 1) are false under the logged-only rule.
+    func testIsPeriodDayLoggedStartsOnly() throws {
+        let start = try makeTestDate(year: 2026, month: 11, day: 1)
+        XCTAssertTrue(isPeriodDay(date: try makeTestDate(year: 2026, month: 11, day: 3), starts: [start], averageLength: 28))
+        XCTAssertTrue(isPeriodDay(date: try makeTestDate(year: 2026, month: 11, day: 5), starts: [start], averageLength: 28))
+        XCTAssertFalse(isPeriodDay(date: try makeTestDate(year: 2026, month: 11, day: 6), starts: [start], averageLength: 28))
+        XCTAssertFalse(isPeriodDay(date: try makeTestDate(year: 2026, month: 10, day: 31), starts: [start], averageLength: 28))
+        let starts = [try makeTestDate(year: 2026, month: 10, day: 4), start]
+        XCTAssertFalse(isPeriodDay(date: try makeTestDate(year: 2026, month: 11, day: 29), starts: starts, averageLength: 28))
+        XCTAssertFalse(isPeriodDay(date: try makeTestDate(year: 2026, month: 11, day: 30), starts: starts, averageLength: 28))
+    }
+}
+
+// MARK: - DEXA logic
+
+final class DEXALogicTests: XCTestCase {
+
+    // Nov 28 -> Dec 19 2026 = 21 days.
+    func testDaysUntil() throws {
+        let from = try makeTestDate(year: 2026, month: 11, day: 28)
+        let to = try makeTestDate(year: 2026, month: 12, day: 19)
+        XCTAssertEqual(daysUntil(from: from, to: to), 21)
+    }
+
+    func testDaysUntilSameDayAndPast() throws {
+        let day = try makeTestDate(year: 2026, month: 11, day: 28)
+        XCTAssertEqual(daysUntil(from: day, to: day), 0)
+        let to = try makeTestDate(year: 2026, month: 12, day: 19)
+        XCTAssertEqual(daysUntil(from: to, to: day), -21)
+    }
+
+    // Across US spring-forward 2027 (Mar 14 is a 23-hour day):
+    // Mar 13 -> Mar 15 is still 2 calendar days.
+    func testDaysUntilAcrossSpringForward() throws {
+        let from = try makeTestDate(year: 2027, month: 3, day: 13)
+        let to = try makeTestDate(year: 2027, month: 3, day: 15)
+        XCTAssertEqual(daysUntil(from: from, to: to), 2)
+    }
+}

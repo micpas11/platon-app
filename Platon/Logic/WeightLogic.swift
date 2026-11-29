@@ -1,0 +1,306 @@
+import Foundation
+
+// MARK: - Weight logic
+//
+// Rolling averages, weekly averages (the Weight Change table), and the
+// Weight Confidence score. Foundation only: no SwiftUI, no SwiftData,
+// no persistence, no user data.
+//
+// Shared contract type defined in this file: WeekStart, plus Band (the
+// confidence band returned by weightConfidence).
+//
+// Calendar: a Gregorian calendar is used for all day math. Dates are
+// normalised with startOfDay and moved with date(byAdding: .day), so
+// no raw time-interval division is used anywhere in this file.
+//
+// ASSUMPTION (flagged): the confidence point tables below are an
+// assumption. The prototype only published the endpoints (score, band,
+// segments, coverage, longest gap, recency); the internal tables for
+// gapPoints, recencyPoints, and fluctuationPoints, and the edge rules
+// for degenerate inputs, were not recoverable from the spec files and
+// are defined and documented here.
+
+public enum WeekStart: String, Codable {
+    case sunday
+    case monday
+}
+
+/// Confidence band for the Weight Confidence score.
+public enum Band: String, Codable, Equatable {
+    case high
+    case medium
+    case low
+}
+
+private let weightCalendar = Calendar(identifier: .gregorian)
+
+private func weightDaysBetween(_ from: Date, _ to: Date) -> Int {
+    let start = weightCalendar.startOfDay(for: from)
+    let end = weightCalendar.startOfDay(for: to)
+    return weightCalendar.dateComponents([.day], from: start, to: end).day ?? 0
+}
+
+/// Mean of the logged readings whose day falls in the last `days`
+/// calendar days ending on `endDate` (inclusive of both ends), or nil
+/// when there are no readings in the window. Readings after `endDate`
+/// are excluded.
+///
+/// Documented: this is the mean of logged READINGS, not a per-day mean.
+/// A day with two readings contributes both readings. (weeklyAverages,
+/// by contrast, averages multiple readings within a day first.)
+public func rollingAverage(
+    weighIns: [(date: Date, weightLbs: Double)],
+    endDate: Date,
+    days: Int = 7
+) -> Double? {
+    guard days >= 1 else { return nil }
+    let endStart = weightCalendar.startOfDay(for: endDate)
+    guard let windowStart = weightCalendar.date(byAdding: .day, value: -(days - 1), to: endStart) else { return nil }
+    var sum = 0.0
+    var count = 0
+    for weighIn in weighIns {
+        let day = weightCalendar.startOfDay(for: weighIn.date)
+        if day >= windowStart, day <= endStart {
+            sum += weighIn.weightLbs
+            count += 1
+        }
+    }
+    guard count > 0 else { return nil }
+    return sum / Double(count)
+}
+
+private func weightWeekStart(for date: Date, weekStart: WeekStart) -> Date {
+    let start = weightCalendar.startOfDay(for: date)
+    let weekday = weightCalendar.component(.weekday, from: start) // 1 = Sunday ... 7 = Saturday
+    let firstWeekday = weekStart == .sunday ? 1 : 2
+    let daysBack = (weekday - firstWeekday + 7) % 7
+    return weightCalendar.date(byAdding: .day, value: -daysBack, to: start) ?? start
+}
+
+/// Weekly averages for the Weight Change table, oldest week first.
+///
+/// Weigh-ins are grouped by the week containing their day, per
+/// `weekStart`. Only weeks with at least one weigh-in appear. Within a
+/// week, days WITH weigh-ins only contribute: multiple readings on one
+/// day are averaged first (one value per day), then the daily values
+/// are averaged. `changeVsPrior` is the current week's average minus
+/// the previous listed week's average, and is nil for the earliest
+/// week. `weekLabel` is "MMM d" (for example "Nov 2") of the week
+/// start, formatted with an en_US_POSIX locale for stable English
+/// month abbreviations.
+public func weeklyAverages(
+    weighIns: [(date: Date, weightLbs: Double)],
+    weekStart: WeekStart
+) -> [(weekLabel: String, averageLbs: Double, changeVsPrior: Double?)] {
+    // One value per day: average multiple readings on the same day.
+    var readingsByDay: [Date: [Double]] = [:]
+    for weighIn in weighIns {
+        let day = weightCalendar.startOfDay(for: weighIn.date)
+        readingsByDay[day, default: []].append(weighIn.weightLbs)
+    }
+    var dailyValues: [Date: Double] = [:]
+    for (day, readings) in readingsByDay {
+        dailyValues[day] = readings.reduce(0, +) / Double(readings.count)
+    }
+
+    // Group daily values by week start.
+    var valuesByWeek: [Date: [Double]] = [:]
+    for (day, value) in dailyValues {
+        let start = weightWeekStart(for: day, weekStart: weekStart)
+        valuesByWeek[start, default: []].append(value)
+    }
+
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = weightCalendar.timeZone
+    formatter.dateFormat = "MMM d"
+
+    var result: [(weekLabel: String, averageLbs: Double, changeVsPrior: Double?)] = []
+    var priorAverage: Double?
+    for start in valuesByWeek.keys.sorted() {
+        let values = valuesByWeek[start] ?? []
+        guard !values.isEmpty else { continue }
+        let average = values.reduce(0, +) / Double(values.count)
+        let change: Double?
+        if let priorAverage = priorAverage {
+            change = average - priorAverage
+        } else {
+            change = nil
+        }
+        result.append((weekLabel: formatter.string(from: start), averageLbs: average, changeVsPrior: change))
+        priorAverage = average
+    }
+    return result
+}
+
+/// Weight Confidence: how much the recent weigh-in record can be trusted.
+///
+/// score = coverage * 40 + gapPoints + recencyPoints + fluctuationPoints
+/// (maximum 100). Bands: score >= 75 High, 45-74 Medium, below 45 Low.
+/// segments = round(score / 100 * 7), clamped to 0...7.
+/// coverage = days with weigh-ins / windowDays, over the trailing
+/// `windowDays` calendar days ending on `endDate` (inclusive).
+///
+/// Point tables (ASSUMPTION, see the file-header note):
+/// - gapPoints, from longestGapDays, the longest calendar-day gap
+///   between consecutive distinct weigh-in days inside the window:
+///   gap <= 1 -> 20; gap == 2 -> 15; gap 3-4 -> 10; gap 5-6 -> 5;
+///   gap >= 7 -> 0. When fewer than two distinct days fall inside the
+///   window there is no interior gap; longestGapDays is then reported
+///   as windowDays (so gapPoints is 0 for any window of 7+ days).
+/// - recencyPoints, from recencyDays, the calendar days from the most
+///   recent weigh-in on or before `endDate` to `endDate` (any history,
+///   not only the window; windowDays when there is no such weigh-in):
+///   0 -> 20; 1 -> 15; 2-3 -> 10; 4-6 -> 5; >= 7 -> 0.
+/// - fluctuationPoints, from the MAD (median absolute deviation) of
+///   daily weights against their trailing 7-day rolling trend. Each
+///   daily weight (one value per day, multiple readings averaged) is
+///   compared with the mean of the daily values in the trailing 7
+///   calendar days ending on that day (available days only); MAD is the
+///   median of those absolute deviations. MAD <= 0.4 -> 20;
+///   <= 0.8 -> 15; <= 1.2 -> 10; <= 1.6 -> 5; above 1.6 -> 0. With
+///   fewer than 2 daily values there is no meaningful fluctuation, so
+///   fluctuationPoints is 0.
+/// A degenerate window (windowDays < 1) returns a zero score.
+public func weightConfidence(
+    weighIns: [(date: Date, weightLbs: Double)],
+    endDate: Date,
+    windowDays: Int = 30
+) -> (score: Double, band: Band, segments: Int, coverage: Double, longestGapDays: Int, recencyDays: Int) {
+    guard windowDays >= 1 else {
+        return (score: 0, band: .low, segments: 0, coverage: 0, longestGapDays: 0, recencyDays: 0)
+    }
+    let endStart = weightCalendar.startOfDay(for: endDate)
+    let windowStart = weightCalendar.date(byAdding: .day, value: -(windowDays - 1), to: endStart) ?? endStart
+
+    // Distinct days with weigh-ins inside the window, and daily values.
+    var readingsByDay: [Date: [Double]] = [:]
+    for weighIn in weighIns {
+        let day = weightCalendar.startOfDay(for: weighIn.date)
+        if day >= windowStart, day <= endStart {
+            readingsByDay[day, default: []].append(weighIn.weightLbs)
+        }
+    }
+    let windowDaysSorted = readingsByDay.keys.sorted()
+    let coverage = Double(windowDaysSorted.count) / Double(windowDays)
+
+    // Longest interior gap between consecutive weigh-in days in the window.
+    let longestGapDays: Int
+    if windowDaysSorted.count < 2 {
+        longestGapDays = windowDays
+    } else {
+        var longest = 0
+        for index in 1..<windowDaysSorted.count {
+            let gap = weightDaysBetween(windowDaysSorted[index - 1], windowDaysSorted[index])
+            longest = max(longest, gap)
+        }
+        longestGapDays = longest
+    }
+    let gapPoints: Int
+    switch longestGapDays {
+    case ...1:
+        gapPoints = 20
+    case 2:
+        gapPoints = 15
+    case 3...4:
+        gapPoints = 10
+    case 5...6:
+        gapPoints = 5
+    default:
+        gapPoints = 0
+    }
+
+    // Recency: days from the latest weigh-in on or before endDate.
+    let latestDay = weighIns
+        .map { weightCalendar.startOfDay(for: $0.date) }
+        .filter { $0 <= endStart }
+        .max()
+    let recencyDays: Int
+    if let latestDay = latestDay {
+        recencyDays = weightDaysBetween(latestDay, endStart)
+    } else {
+        recencyDays = windowDays
+    }
+    let recencyPoints: Int
+    switch recencyDays {
+    case 0:
+        recencyPoints = 20
+    case 1:
+        recencyPoints = 15
+    case 2...3:
+        recencyPoints = 10
+    case 4...6:
+        recencyPoints = 5
+    default:
+        recencyPoints = 0
+    }
+
+    // Fluctuation: MAD of daily weights vs trailing 7-day trend.
+    var dailyValues: [(day: Date, weight: Double)] = []
+    for day in windowDaysSorted {
+        let readings = readingsByDay[day] ?? []
+        guard !readings.isEmpty else { continue }
+        dailyValues.append((day: day, weight: readings.reduce(0, +) / Double(readings.count)))
+    }
+    let fluctuationPoints: Int
+    if dailyValues.count < 2 {
+        fluctuationPoints = 0
+    } else {
+        var deviations: [Double] = []
+        for entry in dailyValues {
+            var trendValues: [Double] = []
+            for other in dailyValues {
+                let back = weightDaysBetween(other.day, entry.day)
+                if back >= 0, back <= 6 {
+                    trendValues.append(other.weight)
+                }
+            }
+            guard !trendValues.isEmpty else { continue }
+            let trend = trendValues.reduce(0, +) / Double(trendValues.count)
+            deviations.append(abs(entry.weight - trend))
+        }
+        let mad: Double
+        if deviations.isEmpty {
+            mad = 0
+        } else {
+            let sorted = deviations.sorted()
+            let middle = sorted.count / 2
+            if sorted.count % 2 == 1 {
+                mad = sorted[middle]
+            } else {
+                mad = (sorted[middle - 1] + sorted[middle]) / 2
+            }
+        }
+        switch mad {
+        case ...0.4:
+            fluctuationPoints = 20
+        case ...0.8:
+            fluctuationPoints = 15
+        case ...1.2:
+            fluctuationPoints = 10
+        case ...1.6:
+            fluctuationPoints = 5
+        default:
+            fluctuationPoints = 0
+        }
+    }
+
+    let score = coverage * 40 + Double(gapPoints + recencyPoints + fluctuationPoints)
+    let band: Band
+    if score >= 75 {
+        band = .high
+    } else if score >= 45 {
+        band = .medium
+    } else {
+        band = .low
+    }
+    let segments = min(7, max(0, Int((score / 100 * 7).rounded())))
+    return (
+        score: score,
+        band: band,
+        segments: segments,
+        coverage: coverage,
+        longestGapDays: longestGapDays,
+        recencyDays: recencyDays
+    )
+}

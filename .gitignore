@@ -1,0 +1,7 @@
+# Platón — build artifacts and local tooling
+DerivedData/
+build/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+.DS_Store

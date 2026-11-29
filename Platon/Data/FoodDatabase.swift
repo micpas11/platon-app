@@ -1,0 +1,282 @@
+import Foundation
+
+/// A single bundled food entry, decoded from `foods.json`.
+///
+/// The bundled JSON has no `id` field: `id` is derived on decode —
+/// the barcode when present, otherwise `"name|brand"`.
+/// `servingWeightGrams` is `nil` for bundled entries; the app fills it
+/// in only for user-created custom foods.
+public struct FoodItem: Codable, Identifiable, Hashable {
+    public var id: String
+    public var name: String
+    public var brand: String?
+    public var serving: Double
+    public var servingUnit: String
+    public var calories: Double
+    public var protein: Double
+    public var carbs: Double
+    public var fat: Double
+    public var fiber: Double?
+    public var sugar: Double?
+    public var sodium: Double?
+    public var barcode: String?
+    public var source: String
+    public var servingWeightGrams: Double?
+
+    public init(
+        id: String,
+        name: String,
+        brand: String?,
+        serving: Double,
+        servingUnit: String,
+        calories: Double,
+        protein: Double,
+        carbs: Double,
+        fat: Double,
+        fiber: Double?,
+        sugar: Double?,
+        sodium: Double?,
+        barcode: String?,
+        source: String,
+        servingWeightGrams: Double?
+    ) {
+        self.id = id
+        self.name = name
+        self.brand = brand
+        self.serving = serving
+        self.servingUnit = servingUnit
+        self.calories = calories
+        self.protein = protein
+        self.carbs = carbs
+        self.fat = fat
+        self.fiber = fiber
+        self.sugar = sugar
+        self.sodium = sodium
+        self.barcode = barcode
+        self.source = source
+        self.servingWeightGrams = servingWeightGrams
+    }
+
+    /// Convenience initialiser that derives `id` the same way decoding does.
+    public init(
+        name: String,
+        brand: String?,
+        serving: Double,
+        servingUnit: String,
+        calories: Double,
+        protein: Double,
+        carbs: Double,
+        fat: Double,
+        fiber: Double?,
+        sugar: Double?,
+        sodium: Double?,
+        barcode: String?,
+        source: String,
+        servingWeightGrams: Double?
+    ) {
+        let derivedID: String
+        if let barcode, !barcode.isEmpty {
+            derivedID = barcode
+        } else {
+            derivedID = "\(name)|\(brand ?? "")"
+        }
+        self.init(
+            id: derivedID,
+            name: name,
+            brand: brand,
+            serving: serving,
+            servingUnit: servingUnit,
+            calories: calories,
+            protein: protein,
+            carbs: carbs,
+            fat: fat,
+            fiber: fiber,
+            sugar: sugar,
+            sodium: sodium,
+            barcode: barcode,
+            source: source,
+            servingWeightGrams: servingWeightGrams
+        )
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case brand
+        case serving
+        case servingUnit
+        case calories
+        case protein
+        case carbs
+        case fat
+        case fiber
+        case sugar
+        case sodium
+        case barcode
+        case source
+        case servingWeightGrams
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let name = try container.decode(String.self, forKey: .name)
+        let brand = try container.decodeIfPresent(String.self, forKey: .brand)
+        let serving = try container.decode(Double.self, forKey: .serving)
+        let servingUnit = try container.decode(String.self, forKey: .servingUnit)
+        let calories = try container.decode(Double.self, forKey: .calories)
+        let protein = try container.decode(Double.self, forKey: .protein)
+        let carbs = try container.decode(Double.self, forKey: .carbs)
+        let fat = try container.decode(Double.self, forKey: .fat)
+        let fiber = try container.decodeIfPresent(Double.self, forKey: .fiber)
+        let sugar = try container.decodeIfPresent(Double.self, forKey: .sugar)
+        let sodium = try container.decodeIfPresent(Double.self, forKey: .sodium)
+        let barcode = try container.decodeIfPresent(String.self, forKey: .barcode)
+        let source = try container.decode(String.self, forKey: .source)
+        let servingWeightGrams = try container.decodeIfPresent(Double.self, forKey: .servingWeightGrams)
+        // `id` is derived, never trusted from the file: barcode wins, else "name|brand".
+        let derivedID: String
+        if let barcode, !barcode.isEmpty {
+            derivedID = barcode
+        } else {
+            derivedID = "\(name)|\(brand ?? "")"
+        }
+        self.init(
+            id: derivedID,
+            name: name,
+            brand: brand,
+            serving: serving,
+            servingUnit: servingUnit,
+            calories: calories,
+            protein: protein,
+            carbs: carbs,
+            fat: fat,
+            fiber: fiber,
+            sugar: sugar,
+            sodium: sodium,
+            barcode: barcode,
+            source: source,
+            servingWeightGrams: servingWeightGrams
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encodeIfPresent(brand, forKey: .brand)
+        try container.encode(serving, forKey: .serving)
+        try container.encode(servingUnit, forKey: .servingUnit)
+        try container.encode(calories, forKey: .calories)
+        try container.encode(protein, forKey: .protein)
+        try container.encode(carbs, forKey: .carbs)
+        try container.encode(fat, forKey: .fat)
+        try container.encodeIfPresent(fiber, forKey: .fiber)
+        try container.encodeIfPresent(sugar, forKey: .sugar)
+        try container.encodeIfPresent(sodium, forKey: .sodium)
+        try container.encodeIfPresent(barcode, forKey: .barcode)
+        try container.encode(source, forKey: .source)
+        try container.encodeIfPresent(servingWeightGrams, forKey: .servingWeightGrams)
+    }
+}
+
+/// Access to the bundled food database (`foods.json`).
+///
+/// Note: the XcodeGen project must include `Platon/Resources` as a
+/// resource bundle so `Bundle.main` can find `foods.json` at runtime.
+public enum FoodDatabase {
+
+    private static let cachedItems: [FoodItem] = {
+        guard let url = Bundle.main.url(forResource: "foods", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let items = try? JSONDecoder().decode([FoodItem].self, from: data)
+        else {
+            return []
+        }
+        return items
+    }()
+
+    /// All bundled foods, in file order. Returns `[]` if the bundle
+    /// resource is missing or undecodable — never crashes.
+    public static func loadAll() -> [FoodItem] {
+        cachedItems
+    }
+
+    /// Ranked food search (capped at 100 results).
+    ///
+    /// - Empty query: favorites first (bundle order), then often-logged
+    ///   ids in the order given, then everything else in bundle order.
+    /// - Non-empty query: rank by exact name match, then name
+    ///   starts-with, then name contains, then brand contains. Within
+    ///   each rank, favorites come first, then often-logged (in the
+    ///   order given), then alphabetical by name.
+    public static func search(_ query: String, favorites: Set<String>, oftenLogged: [String]) -> [FoodItem] {
+        let all = cachedItems
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if trimmed.isEmpty {
+            var seen = Set<String>()
+            var ordered: [FoodItem] = []
+            for item in all where favorites.contains(item.id) && seen.insert(item.id).inserted {
+                ordered.append(item)
+            }
+            for id in oftenLogged where seen.insert(id).inserted {
+                if let item = all.first(where: { $0.id == id }) {
+                    ordered.append(item)
+                }
+            }
+            for item in all where seen.insert(item.id).inserted {
+                ordered.append(item)
+            }
+            return Array(ordered.prefix(100))
+        }
+
+        let q = trimmed.lowercased()
+        let oftenIndex: [String: Int] = Dictionary(
+            oftenLogged.enumerated().map { ($0.element, $0.offset) },
+            uniquingKeysWith: { first, _ in first }
+        )
+
+        struct Ranked {
+            let item: FoodItem
+            let rank: Int
+        }
+        var ranked: [Ranked] = []
+        ranked.reserveCapacity(all.count)
+        for item in all {
+            let name = item.name.lowercased()
+            let rank: Int
+            if name == q {
+                rank = 0
+            } else if name.hasPrefix(q) {
+                rank = 1
+            } else if name.contains(q) {
+                rank = 2
+            } else if let brand = item.brand?.lowercased(), brand.contains(q) {
+                rank = 3
+            } else {
+                continue
+            }
+            ranked.append(Ranked(item: item, rank: rank))
+        }
+        ranked.sort {
+            if $0.rank != $1.rank { return $0.rank < $1.rank }
+            let aFav = favorites.contains($0.item.id)
+            let bFav = favorites.contains($1.item.id)
+            if aFav != bFav { return aFav }
+            let aOften = oftenIndex[$0.item.id] ?? Int.max
+            let bOften = oftenIndex[$1.item.id] ?? Int.max
+            if aOften != bOften { return aOften < bOften }
+            return $0.item.name.localizedCaseInsensitiveCompare($1.item.name) == .orderedAscending
+        }
+        return Array(ranked.prefix(100).map(\.item))
+    }
+
+    /// The first bundled food whose barcode matches `code`
+    /// (whitespace-trimmed comparison), or `nil`.
+    public static func lookupBarcode(_ code: String) -> FoodItem? {
+        let wanted = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        return cachedItems.first {
+            $0.barcode?.trimmingCharacters(in: .whitespacesAndNewlines) == wanted
+        }
+    }
+}
