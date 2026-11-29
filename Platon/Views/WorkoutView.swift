@@ -966,7 +966,7 @@ private struct FatigueCheckInView: View {
         // the one that identifies this application (UM-21).
         if let key = dismissalKey { appliedCondition = key }
         // Applying clears any stored dismissal for this condition.
-        dismissedCondition = "" ""
+        dismissedCondition = ""
         switch suggestion {
         case .extendDeload:
             profile.mesocycleDeloadExtensionWeeks = (profile.mesocycleDeloadExtensionWeeks ?? 0) + 1
