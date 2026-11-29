@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit
 
 /// Shared first-run setup / profile edit sheet.
 /// Step 1: sex (Female/Male only, required), age, height, current weight.
@@ -29,15 +30,20 @@ struct ProfileSetupView: View {
     var body: some View {
         PlatonSheet {
             NavigationStack {
-                VStack(spacing: PlatonLayout.gap) {
-                    if step == 1 {
-                        stepOne
-                    } else {
-                        stepTwo
+                // ScrollView (not a plain VStack): when the keyboard
+                // opens, the form scrolls instead of sliding up under the
+                // large title and hiding Continue behind the keyboard.
+                ScrollView {
+                    VStack(spacing: PlatonLayout.gap) {
+                        if step == 1 {
+                            stepOne
+                        } else {
+                            stepTwo
+                        }
                     }
-                    Spacer()
+                    .padding(PlatonLayout.margin)
                 }
-                .padding(PlatonLayout.margin)
+                .scrollDismissesKeyboard(.interactively)
                 .navigationTitle(step == 1 ? "Your profile" : "Your goal")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -47,17 +53,31 @@ struct ProfileSetupView: View {
                             Button("Cancel") { dismiss() }
                         }
                     }
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button("Done") { dismissKeyboard() }
+                    }
                 }
             }
         }
         .onAppear { loadFromProfile() }
     }
 
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
     private var stepOne: some View {
         Group {
-            TextField("First name", text: $firstName)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: PlatonType.body))
+            // First name: label above, EMPTY box (no placeholder text),
+            // per the standing design rule.
+            VStack(alignment: .leading, spacing: 8) {
+                Text("First name")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                TextField("", text: $firstName)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: PlatonType.body))
+            }
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Sex")
