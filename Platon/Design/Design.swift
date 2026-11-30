@@ -147,42 +147,17 @@ enum PlatonConversion {
 
 // MARK: - Tab bar (Patch 48)
 
-/// Apple outline for the Nutrition tab item. There is NO SF Symbol
+/// Apple outline for the Nutrition tab button. There is NO SF Symbol
 /// for an apple, so the glyph is drawn here as a stroke-only
 /// shape: a two-lobed body with a centre dimple, a stem, and a
 /// leaf. Coordinates are authored in a 26pt box and scaled to
 /// the rect, so the glyph matches the SF tab icons (~26pt) at
-/// the 1.8pt stroke the tab bar image below renders with. The
+/// the 1.8pt stroke the custom tab bar draws it with. The
 /// shape is stroke-only on purpose — never filled — so it reads
 /// at the same visual weight as the outline SF symbols beside
-/// it. Whether the stock tab bar renders it at the intended
-/// weight is device-only to verify (see `tabBarTemplateImage`).
+/// it. The custom tab bar (`PlatonFloatingTabBar`) strokes it
+/// directly as a `Shape` view; it is never rasterised.
 struct AppleOutlineShape: Shape {
-    /// Template image for the Nutrition `.tabItem`: the stock
-    /// tab bar extracts an `Image` from a `Label` icon, and only
-    /// an image (not an arbitrary view such as this shape used
-    /// directly) can become a `UITabBarItem` image, so the
-    /// shape's path is rasterised once, at 26pt with a 1.8pt
-    /// stroke, into an always-template image. Template rendering
-    /// lets the tab bar tint it: volt green when selected, the
-    /// slate `unselectedItemColor` when not — the same tinting
-    /// the SF symbols get. The black stroke colour is inert
-    /// under template rendering; only its alpha matters.
-    static let tabBarTemplateImage: UIImage = {
-        let size = CGSize(width: 26, height: 26)
-        let renderer = UIGraphicsImageRenderer(size: size)
-        let image = renderer.image { context in
-            let cgContext = context.cgContext
-            cgContext.addPath(AppleOutlineShape().path(in: CGRect(origin: .zero, size: size)).cgPath)
-            cgContext.setStrokeColor(UIColor.black.cgColor)
-            cgContext.setLineWidth(1.8)
-            cgContext.setLineCap(.round)
-            cgContext.setLineJoin(.round)
-            cgContext.strokePath()
-        }
-        return image.withRenderingMode(.alwaysTemplate)
-    }()
-
     func path(in rect: CGRect) -> Path {
         let sx = rect.width / 26
         let sy = rect.height / 26
@@ -215,57 +190,61 @@ struct AppleOutlineShape: Shape {
     }
 }
 
-/// Stock-tab-bar styling values for the reference tab bar
-/// (Patch 48). Dark mode has NO reference: the bar and pill
-/// colours below are built from the existing glass tokens in
-/// `PlatonColor`, and dark mode as a whole is flagged for a
-/// device check. The slate unselected colour is an
-/// assistant-chosen slate grey-blue (no hex was specified);
-/// the selected colour is the volt token, matching `.tint`.
-enum PlatonTabBarStyle {
-    /// White rounded pill (Light) / glass pill (Dark) drawn
-    /// behind the selected tab item. A 56x40 capsule with
-    /// 20pt cap insets, stretched by the tab bar to the item
-    /// width while its ends stay round. Light: opaque white,
-    /// the reference pill. Dark: white at 0.16 alpha — the
-    /// `PlatonCard` border token's dark value — over the glass
-    /// bar, so the pill reads as glass rather than a white
-    /// block; whether it reads strongly enough on device is
-    /// part of the dark-mode check.
-    static func selectionIndicatorImage(isDark: Bool) -> UIImage {
-        let size = CGSize(width: 56, height: 40)
-        let renderer = UIGraphicsImageRenderer(size: size)
-        let image = renderer.image { _ in
-            let pill = UIBezierPath(
-                roundedRect: CGRect(origin: .zero, size: size),
-                cornerRadius: size.height / 2
-            )
-            (isDark ? UIColor(white: 1.0, alpha: 0.16) : UIColor.white).setFill()
-            pill.fill()
-        }
-        return image.resizableImage(
-            withCapInsets: UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20),
-            resizingMode: .stretch
-        )
-    }
-
-    /// Translucent glass bar background: the `surfaceSecondary`
-    /// token values, over the default blur. Light: white at
-    /// 0.58. Dark: the token's blue-grey at 0.13.
-    static func barBackgroundColor(isDark: Bool) -> UIColor {
-        isDark
-            ? UIColor(red: 0.549, green: 0.706, blue: 0.922, alpha: 0.13)
-            : UIColor(white: 1.0, alpha: 0.58)
-    }
-
+/// Styling values for the custom floating tab bar
+/// (`PlatonFloatingTabBar` in MainTabView.swift), matching the
+/// reference crop: pale glass capsule, white active pill, slate
+/// inactive items. Dark mode has NO reference: the bar
+/// background, border, and shadow mirror the `PlatonCard`
+/// glass tokens, and the pill is white at 0.16 alpha over the
+/// glass bar — dark mode as a whole is flagged for a device
+/// check. The slate inactive colour and the pill values are
+/// carried over from the Patch 48 stock-bar attempt
+/// (`PlatonTabBarStyle`, removed with the system bar). The
+/// selected colour is the volt token.
+enum PlatonFloatingTabBarStyle {
     /// Inactive icon + label colour: slate grey-blue.
     /// Assistant-chosen (no hex specified): light #5C6E82,
     /// dark a lighter slate so it stays readable on the deep
     /// blue field.
-    static func unselectedItemColor(isDark: Bool) -> UIColor {
+    static func inactiveColor(isDark: Bool) -> Color {
         isDark
-            ? UIColor(red: 0.62, green: 0.70, blue: 0.79, alpha: 1)
-            : UIColor(red: 0.36, green: 0.43, blue: 0.51, alpha: 1)
+            ? Color(red: 0.62, green: 0.70, blue: 0.79)
+            : Color(red: 0.36, green: 0.43, blue: 0.51)
+    }
+
+    /// Active pill fill: opaque white in Light (the reference
+    /// pill); white at 0.16 alpha in Dark, the `PlatonCard`
+    /// border token's dark value, so the pill reads as glass
+    /// rather than a white block.
+    static func activePillColor(isDark: Bool) -> Color {
+        isDark ? Color(white: 1.0, alpha: 0.16) : Color.white
+    }
+
+    /// Bar background: the `PlatonCard` translucent white-glass
+    /// gradient (165deg), so the bar reads as part of the same
+    /// glass system as the cards.
+    static func barBackground(isDark: Bool) -> LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: Color.white.opacity(isDark ? 0.10 : 0.52), location: 0),
+                .init(color: Color.white.opacity(isDark ? 0.05 : 0.40), location: 0.55),
+                .init(color: Color.white.opacity(isDark ? 0.035 : 0.34), location: 1),
+            ],
+            startPoint: UnitPoint(x: 0.35, y: 0),
+            endPoint: UnitPoint(x: 0.65, y: 1)
+        )
+    }
+
+    /// Bar border: the `PlatonCard` border token.
+    static func borderColor(isDark: Bool) -> Color {
+        Color.white.opacity(isDark ? 0.16 : 0.65)
+    }
+
+    /// Bar shadow: the `PlatonCard` shadow token.
+    static func shadowColor(isDark: Bool) -> Color {
+        isDark
+            ? Color.black.opacity(0.35)
+            : Color(red: 0.122, green: 0.306, blue: 0.549).opacity(0.13)
     }
 }
 

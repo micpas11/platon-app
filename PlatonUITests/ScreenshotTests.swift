@@ -119,11 +119,11 @@ final class ScreenshotTests: XCTestCase {
         // Minimal assertions only: the app launched and the tab bar
         // exists. Everything else is a resilient walk, not a check.
         XCTAssertTrue(app.state == .runningForeground, "App did not reach the running state.")
-        XCTAssertTrue(app.tabBars.buttons["Dashboard"].exists, "Dashboard tab button is missing.")
-        XCTAssertTrue(app.tabBars.buttons["Hydration"].exists, "Hydration tab button is missing.")
-        XCTAssertTrue(app.tabBars.buttons["Nutrition"].exists, "Nutrition tab button is missing.")
-        XCTAssertTrue(app.tabBars.buttons["Workout"].exists, "Workout tab button is missing.")
-        XCTAssertTrue(app.tabBars.buttons["Progress"].exists, "Progress tab button is missing.")
+        XCTAssertTrue(app.buttons["Dashboard"].exists, "Dashboard tab button is missing.")
+        XCTAssertTrue(app.buttons["Hydration"].exists, "Hydration tab button is missing.")
+        XCTAssertTrue(app.buttons["Nutrition"].exists, "Nutrition tab button is missing.")
+        XCTAssertTrue(app.buttons["Workout"].exists, "Workout tab button is missing.")
+        XCTAssertTrue(app.buttons["Progress"].exists, "Progress tab button is missing.")
 
         dismissAlertIfPresent(app)
         waitPastLaunchScreen(app)
@@ -142,7 +142,7 @@ final class ScreenshotTests: XCTestCase {
 
         // Settings (pushed from Dashboard) and the Peloton detail
         // page in its not-connected state: 10 Settings, 11 Peloton.
-        _ = tapElement(app, app.tabBars.buttons["Dashboard"], step: "return to Dashboard tab")
+        _ = tapElement(app, app.buttons["Dashboard"], step: "return to Dashboard tab")
         guard tapElement(app, app.buttons["Settings"], step: "open Settings") else {
             print("SCREENSHOT-WALK: Settings unavailable; pushed-page screenshots skipped")
             return
@@ -174,7 +174,7 @@ final class ScreenshotTests: XCTestCase {
         _ = exitSettings(app)
 
         // 13: Hydration -> Add Beverage pushed page.
-        _ = tapElement(app, app.tabBars.buttons["Hydration"], step: "Hydration tab for Add Beverage")
+        _ = tapElement(app, app.buttons["Hydration"], step: "Hydration tab for Add Beverage")
         if tapElement(app, app.buttons["Add a drink"], step: "open Add Beverage") {
             capture(app, name: "\(namePrefix)13-add-beverage.png")
             _ = goBack(app, step: "back from Add Beverage")
@@ -183,7 +183,7 @@ final class ScreenshotTests: XCTestCase {
         }
 
         // 14: Nutrition -> Full Breakdown pushed page.
-        _ = tapElement(app, app.tabBars.buttons["Nutrition"], step: "Nutrition tab for Full Breakdown")
+        _ = tapElement(app, app.buttons["Nutrition"], step: "Nutrition tab for Full Breakdown")
         if tapElement(app, app.buttons["Full Breakdown"], step: "open Full Breakdown") {
             capture(app, name: "\(namePrefix)14-full-breakdown.png")
             _ = goBack(app, step: "back from Full Breakdown")
@@ -193,7 +193,7 @@ final class ScreenshotTests: XCTestCase {
 
         // 15: Workout -> Exercise Library pushed page. Never tap
         // anything that starts a workout.
-        _ = tapElement(app, app.tabBars.buttons["Workout"], step: "Workout tab for Exercise Library")
+        _ = tapElement(app, app.buttons["Workout"], step: "Workout tab for Exercise Library")
         if tapElement(app, app.buttons["Exercise library"], step: "open Exercise Library") {
             capture(app, name: "\(namePrefix)15-exercise-library.png")
             _ = goBack(app, step: "back from Exercise Library")
@@ -203,7 +203,7 @@ final class ScreenshotTests: XCTestCase {
 
         // 16: Progress -> Goal pushed page (via the Goal card's
         // "Change" button). Nothing is changed or saved here.
-        _ = tapElement(app, app.tabBars.buttons["Progress"], step: "Progress tab for Goal page")
+        _ = tapElement(app, app.buttons["Progress"], step: "Progress tab for Goal page")
         if tapElement(app, app.buttons["Change"], step: "open Goal page") {
             capture(app, name: "\(namePrefix)16-goal.png")
             _ = goBack(app, step: "back from Goal page")
@@ -334,7 +334,7 @@ final class ScreenshotTests: XCTestCase {
         // 20-21: Philosopher page + one answered question. The
         // Training chip fills the question; Ask runs the local
         // keyword match (no network, no AI).
-        _ = tapElement(app, app.tabBars.buttons["Dashboard"], step: "Dashboard tab for Philosopher")
+        _ = tapElement(app, app.buttons["Dashboard"], step: "Dashboard tab for Philosopher")
         if tapElement(app, app.buttons["Ask the philosopher"], step: "open Philosopher") {
             capture(app, name: "\(namePrefix)20-philosopher.png")
             _ = tapElement(app, app.buttons["Training"], step: "Philosopher Training chip")
@@ -367,7 +367,7 @@ final class ScreenshotTests: XCTestCase {
         }
 
         // 33: Hydration goal page. "Save goal" is never tapped.
-        _ = tapElement(app, app.tabBars.buttons["Hydration"], step: "Hydration tab for Goal page")
+        _ = tapElement(app, app.buttons["Hydration"], step: "Hydration tab for Goal page")
         if tapElement(app, app.buttons["Goal · Edit"], step: "open Hydration goal") {
             capture(app, name: "\(namePrefix)33-hydration-goal.png")
             _ = goBack(app, step: "back from Hydration goal")
@@ -378,7 +378,7 @@ final class ScreenshotTests: XCTestCase {
         // 34-37: Nutrition display settings + the three copy/save
         // pages behind the copy popover. The popover is reopened
         // for each page; nothing is copied or saved.
-        _ = tapElement(app, app.tabBars.buttons["Nutrition"], step: "Nutrition tab for display settings")
+        _ = tapElement(app, app.buttons["Nutrition"], step: "Nutrition tab for display settings")
         if tapElement(app, app.buttons["Display settings"], step: "open Display settings") {
             capture(app, name: "\(namePrefix)34-display-settings.png")
             _ = goBack(app, step: "back from Display settings")
@@ -403,7 +403,7 @@ final class ScreenshotTests: XCTestCase {
         // 38-39: expanded schedule day, live workout, Add activity.
         // Opening the live workout enters no data, so Cancel
         // dismisses it with no discard alert and nothing is saved.
-        _ = tapElement(app, app.tabBars.buttons["Workout"], step: "Workout tab for schedule day")
+        _ = tapElement(app, app.buttons["Workout"], step: "Workout tab for schedule day")
         if expandFirstScheduleDay(app) {
             if tapElement(app, app.buttons["Open workout"], step: "open live workout") {
                 capture(app, name: "\(namePrefix)38-live-workout.png")
@@ -533,7 +533,7 @@ final class ScreenshotTests: XCTestCase {
     }
 
     private func captureTab(_ app: XCUIApplication, name: String, tab: String) {
-        _ = tapElement(app, app.tabBars.buttons[tab], step: "tab \(tab)")
+        _ = tapElement(app, app.buttons[tab], step: "tab \(tab)")
         capture(app, name: name)
     }
 
@@ -697,7 +697,7 @@ final class ScreenshotTests: XCTestCase {
         let start = Date()
         var didSkipTap = false
         while Date().timeIntervalSince(start) < 6 {
-            if app.buttons["Male"].isHittable || app.tabBars.buttons["Dashboard"].isHittable {
+            if app.buttons["Male"].isHittable || app.buttons["Dashboard"].isHittable {
                 return
             }
             if !didSkipTap, Date().timeIntervalSince(start) > 1.5 {
