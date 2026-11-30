@@ -3580,7 +3580,10 @@ private struct SetTypeBadgeButton: View {
     }
 
     private var badgeWeight: Font.Weight {
-        set.type == .working ? .bold : .heavy
+        switch set.type {
+        case .working: return .bold
+        default: return .heavy
+        }
     }
 
     private var badgeFill: Color {
