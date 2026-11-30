@@ -183,6 +183,16 @@ struct DropletOutlineShape: Shape {
         path.addCurve(to: pt(16.65, 9.8), control1: pt(14.4, 14.15), control2: pt(16.65, 12.2))
         path.addCurve(to: pt(11, 1.85), control1: pt(16.65, 7.0), control2: pt(13.0, 4.5))
         path.closeSubpath()
+        // Inner highlight: the small reflection curve inside the
+        // lower-left wall (Patch 56, from the user's crop of the
+        // saving-build bar, where the droplet carries this
+        // detail). Measured as fractions of that droplet's own
+        // box — left 32%, top 55% to right 44%, bottom 77% —
+        // and placed by the same fractions of this droplet's
+        // box, bowing left of its chord. Stroked at the same
+        // 1.3pt as the outline, as a separate subpath.
+        path.move(to: pt(9.0, 8.6))
+        path.addQuadCurve(to: pt(10.3, 11.3), control: pt(8.9, 10.0))
         return path
     }
 }
@@ -208,45 +218,45 @@ struct GridOutlineShape: Shape {
     }
 }
 
-/// Apple outline for the Nutrition tab button. There is NO SF Symbol
-/// for an apple, so the glyph is drawn here as a stroke-only
-/// shape: a two-lobed body with a centre dimple, a stem, and a
-/// leaf. Coordinates are the Patch 49 26pt-box original mapped
-/// into the shared 22x16pt box at the reference apple's
-/// measured 14.0x11.0pt span (x: 4.0 + (x - 2.4) x 14.0/21.2;
-/// y: 2.5 + (y - 0.6) x 11.0/22.2), drawn at the 1.3pt
-/// reference stroke. The shape is stroke-only on purpose —
-/// never filled.
-struct AppleOutlineShape: Shape {
+/// Fork-and-knife pair for the Nutrition tab button, drawn as
+/// a stroke-only shape in the shared 22x16pt box. The user
+/// prefers the saving build's fork-and-knife over the apple.
+/// Measured from the user's crop of that bar (3x pixels / 3):
+/// pair span 12.3x17.3pt — two 4.0pt-wide utensils with a
+/// 4.3pt gap; the fork has two 1.7pt tines joined by a U-bend
+/// into a 1.7pt handle stem, and the knife has a 1.7pt handle
+/// stem with a curved blade edge sweeping out to 4.0pt wide
+/// and back to the handle. Authored 14.2pt tall, centred in
+/// the frame (the crop pair is 17.3pt tall against its own
+/// 18.7pt droplet; scaled to this bar's 12.3pt droplet rhythm
+/// while preserving the measured 12.3:17.3 width:height
+/// ratio). Stroke-only at the 1.3pt bar language — never
+/// filled. Replaces `AppleOutlineShape` (Patch 56); the apple
+/// had no other use in the tree.
+struct ForkKnifeOutlineShape: Shape {
     func path(in rect: CGRect) -> Path {
         let sx = rect.width / 22
         let sy = rect.height / 16
         func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: rect.minX + (4.0 + (x - 2.4) * 0.6604) * sx,
-                    y: rect.minY + (2.5 + (y - 0.6) * 0.4955) * sy)
+            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
         }
         var path = Path()
-        // Body: top-centre dimple, left lobe, left side, bottom
-        // cheeks with a shallow centre crease, mirrored right.
-        path.move(to: pt(13, 6.0))
-        path.addCurve(to: pt(6.8, 4.6), control1: pt(10.8, 3.4), control2: pt(8.8, 3.4))
-        path.addCurve(to: pt(2.6, 11.5), control1: pt(4.2, 6.2), control2: pt(2.4, 8.4))
-        path.addCurve(to: pt(6.0, 20.0), control1: pt(2.8, 14.6), control2: pt(3.6, 17.8))
-        path.addCurve(to: pt(13, 21.8), control1: pt(8.4, 22.8), control2: pt(10.6, 22.4))
-        path.addCurve(to: pt(20.0, 20.0), control1: pt(15.4, 22.4), control2: pt(17.6, 22.8))
-        path.addCurve(to: pt(23.4, 11.5), control1: pt(22.4, 17.8), control2: pt(23.2, 14.6))
-        path.addCurve(to: pt(19.2, 4.6), control1: pt(23.6, 8.4), control2: pt(21.8, 6.2))
-        path.addCurve(to: pt(13, 6.0), control1: pt(17.2, 3.4), control2: pt(15.2, 3.4))
-        path.closeSubpath()
-        // Stem: out of the dimple, up and to the right.
-        path.move(to: pt(13, 6.0))
-        path.addQuadCurve(to: pt(15.8, 1.9), control: pt(14.2, 3.6))
-        // Leaf: small pointed oval above the right lobe, off the
-        // top of the stem.
-        path.move(to: pt(15.6, 2.8))
-        path.addQuadCurve(to: pt(21.8, 1.6), control: pt(18.6, 0.6))
-        path.addQuadCurve(to: pt(15.6, 2.8), control: pt(18.4, 3.6))
-        path.closeSubpath()
+        // Fork: left tine down, U-bend into the handle stem,
+        // handle down; right tine down into the bend.
+        path.move(to: pt(6.2, 0.5))
+        path.addLine(to: pt(6.2, 5.2))
+        path.addQuadCurve(to: pt(8.0, 5.7), control: pt(6.2, 5.7))
+        path.addLine(to: pt(8.0, 14.7))
+        path.move(to: pt(8.0, 0.5))
+        path.addLine(to: pt(8.0, 5.4))
+        // Knife: handle stem, then the blade edge — tip at the
+        // top of the handle, sweeping out left and back to the
+        // handle below mid-height.
+        path.move(to: pt(15.5, 0.5))
+        path.addLine(to: pt(15.5, 14.7))
+        path.move(to: pt(15.2, 0.5))
+        path.addCurve(to: pt(12.9, 5.4), control1: pt(14.3, 1.8), control2: pt(13.2, 3.6))
+        path.addCurve(to: pt(15.5, 8.9), control1: pt(12.9, 7.0), control2: pt(14.0, 8.4))
         return path
     }
 }
@@ -279,26 +289,34 @@ struct DumbbellShape: Shape {
     }
 }
 
-/// Bar-chart glyph for the Progress tab button, drawn as a
-/// FILLED shape in the shared 22x16pt box. The reference
-/// renders four solid ascending bars with NO baseline (Patch
-/// 52's three stroke-only U-bars over a baseline read stubby):
-/// heights 5.7 / 8.0 / 8.0 / 10.3pt, 1.4pt wide, flat feet on
-/// one baseline. Measured span 13.7x10.3pt. Filled, never
-/// stroked.
-struct ChartShape: Shape {
+/// Line-chart glyph for the Progress tab button, drawn as a
+/// stroke-only shape in the shared 22x16pt box. The user
+/// prefers the saving build's line chart over the filled bars.
+/// Measured from the user's crop of that bar (3x pixels / 3):
+/// span 16.0x14.0pt — an L-shaped axis (stem at the left,
+/// foot along the bottom) with a separate rising zigzag
+/// polyline: low-left start, peak, shallow valley, high-right
+/// end, the polyline never touching the axis. Stroke-only at
+/// the 1.3pt bar language — never filled. Replaces
+/// `ChartShape` (Patch 56); the filled bars had no other use
+/// in the tree.
+struct LineChartOutlineShape: Shape {
     func path(in rect: CGRect) -> Path {
         let sx = rect.width / 22
         let sy = rect.height / 16
-        func rrect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
-            CGRect(x: rect.minX + x * sx, y: rect.minY + y * sy, width: w * sx, height: h * sy)
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
         }
         var path = Path()
-        // Bars, ascending left to right; feet all at y 13.15.
-        path.addRoundedRect(in: rrect(4.15, 7.45, 1.4, 5.7), cornerSize: CGSize(width: 0.6 * sx, height: 0.6 * sy))
-        path.addRoundedRect(in: rrect(8.15, 5.15, 1.4, 8.0), cornerSize: CGSize(width: 0.6 * sx, height: 0.6 * sy))
-        path.addRoundedRect(in: rrect(13.15, 5.15, 1.4, 8.0), cornerSize: CGSize(width: 0.6 * sx, height: 0.6 * sy))
-        path.addRoundedRect(in: rrect(16.45, 2.85, 1.4, 10.3), cornerSize: CGSize(width: 0.6 * sx, height: 0.6 * sy))
+        // Axis: stem down, foot right along the bottom.
+        path.move(to: pt(3.8, 1.0))
+        path.addLine(to: pt(3.8, 14.0))
+        path.addLine(to: pt(18.7, 14.0))
+        // Polyline: start low-left, peak, valley, end high-right.
+        path.move(to: pt(7.3, 11.0))
+        path.addLine(to: pt(11.0, 6.7))
+        path.addLine(to: pt(13.7, 8.7))
+        path.addLine(to: pt(18.0, 4.3))
         return path
     }
 }
