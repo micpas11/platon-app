@@ -253,12 +253,14 @@ struct DashboardView: View {
     }
 
     /// Trailing status label for a checklist row (Patch 59,
-    /// D16). Completed rows read "Done"; the FIRST incomplete
-    /// row reads "Next"; every other incomplete row reads
-    /// "Open". FLAG: the reference gives only the class names
-    /// (`.done`/`.next`/`.open`) — no assignment rule exists
-    /// in v.126 — so this first-incomplete mapping is the
-    /// brief's rule, documented here for a one-word veto.
+    /// D16). Completed rows render NO label — the checked box
+    /// conveys done (user decision Nov 30); the FIRST
+    /// incomplete row reads "Next"; every other incomplete
+    /// row reads "Open". FLAG: the reference gives only the
+    /// class names (`.done`/`.next`/`.open`) — no assignment
+    /// rule exists in v.126 — so this first-incomplete
+    /// mapping is the brief's rule, documented here for a
+    /// one-word veto.
     private func checklistStatus(isDone: Bool, index: Int) -> ChecklistStatus {
         if isDone { return .done }
         return index == firstIncompleteChecklistIndex ? .next : .open
@@ -946,11 +948,16 @@ private struct ChecklistRow: View {
                         .foregroundStyle(PlatonColor.faint)
                 }
                 Spacer()
-                // Patch 59 (D16): trailing status label.
-                Text(status.label)
-                    .lineLimit(1)
-                    .font(.system(size: PlatonType.footnote, weight: .semibold))
-                    .foregroundStyle(status.color)
+                // Patch 59 (D16): trailing status label — shown
+                // only for incomplete rows. Completed rows show
+                // NO word: the checked box already says done
+                // (user decision Nov 30 — "Done" is redundant).
+                if status != .done {
+                    Text(status.label)
+                        .lineLimit(1)
+                        .font(.system(size: PlatonType.footnote, weight: .semibold))
+                        .foregroundStyle(status.color)
+                }
                 // No chevron: the reference rows have none, and
                 // the whole row is the Button — removing the
                 // chevron removes no tap target or affordance.
