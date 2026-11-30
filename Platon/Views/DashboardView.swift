@@ -23,6 +23,22 @@ struct DashboardView: View {
     @State private var selectedDay: Date = Date()
     @State private var showProfileSetup = false
     @State private var setupOffered = false
+
+    /// TEMPORARY — Patch 44 (Nov 29, 2026): first-run setup is
+    /// DISABLED while the parity pass runs. The setup wizard's
+    /// step-2 rows are untappable in the simulator walk (Patches
+    /// 37/42/43 did not fix it), and the user deferred the setup
+    /// fix until the five tabs match the reference. While this
+    /// flag is true, a fresh launch goes straight to the tabs
+    /// with the blank profile `ensureProfile` inserts — honest
+    /// empty states, nothing seeded. The program wizard never
+    /// appears either: its flag is only set when setup finishes.
+    /// REVERT (when the setup fix lands): delete this flag and
+    /// restore the plain `if !setupOffered, ...` condition below.
+    /// The no-skip-on-first-launch rule still stands for the
+    /// finished app; this bypass exists only to unblock the
+    /// parity loop. Settings → Profile editing is unaffected.
+    private static let setupTemporarilyDisabled = true
     /// First-run program wizard (Patch 24 contract with Worker A):
     /// Worker A sets `platon.firstRunNeedsProgram` when first-run
     /// macros are confirmed, then dismisses setup. This flag is
@@ -565,7 +581,10 @@ struct DashboardView: View {
                 // selected day never survives a tab switch.
                 selectedDay = Date()
                 // First run with no profile data: offer setup once.
-                if !setupOffered,
+                // Patch 44: temporarily disabled (see
+                // `setupTemporarilyDisabled` above).
+                if !Self.setupTemporarilyDisabled,
+                   !setupOffered,
                    let profile, profile.sex == nil, profile.firstName.isEmpty {
                     setupOffered = true
                     showProfileSetup = true
