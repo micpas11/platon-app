@@ -89,6 +89,19 @@ struct FoodSearchView: View {
     @State private var results: [FoodItem] = []
     @State private var liveLookupStatus: LiveLookupStatus = .idle
     @State private var searchTask: Task<Void, Never>?
+    /// The in-flight live-lookup request for the current query, if
+    /// any: a new query cancels it so stale requests never pile up
+    /// behind typing.
+    @State private var liveLookupTask: Task<Void, Never>?
+    /// Session-only cache of live-lookup results by folded query:
+    /// repeat searches never re-hit the network. Successes only
+    /// (including empty successes); failures are never cached.
+    @State private var liveLookupCache: [String: [FoodItem]] = [:]
+    /// Monotonic generation of `runSearch` invocations: a detached
+    /// bundled scan that finishes after a newer search started is
+    /// stale and must not publish, even if its query string happens
+    /// to match the current query again.
+    @State private var searchGeneration = 0
     /// Push destinations inside this flow's single NavigationStack
     /// (PATCH24-MENU): one sheet per flow, detail pages push, never
     /// a second sheet. Empty means the search page itself is showing.
@@ -505,9 +518,13 @@ struct FoodSearchView: View {
 
     /// Search as the user types (debounced 0.3s), so results appear
     /// without waiting for the Return key and the live lookup is not
-    /// fired on every keystroke.
+    /// fired on every keystroke. A new keystroke also retires the
+    /// previous query's live lookup immediately: its request must
+    /// not keep running behind typing.
     private func scheduleSearch() {
         searchTask?.cancel()
+        liveLookupTask?.cancel()
+        liveLookupTask = nil
         searchTask = Task {
             try? await Task.sleep(nanoseconds: 300_000_000)
             guard !Task.isCancelled else { return }
@@ -515,69 +532,115 @@ struct FoodSearchView: View {
         }
     }
 
+    /// Runs the search for the current query. SPEED-FIRST: the
+    /// bundled scan runs off the main thread and the results
+    /// publish the moment it returns; live lookup never blocks
+    /// either — it merges in afterward, or not at all.
     private func runSearch() {
         // Reset the live-lookup status on EVERY new query, so a
         // failure banner never sticks across queries.
         liveLookupStatus = .idle
         let searched = trimmedQuery
-        var found = FoodDatabase.search(searched, favorites: Set(favoriteKeys), oftenLogged: oftenLoggedNames)
-        // Custom foods live in SwiftData, not the bundled database:
-        // merge the ones matching the query so foods the user created
-        // are findable again instead of write-only. Their position
-        // comes from the ranking order below, not from being merged
-        // in front: custom foods must not outrank favorites.
-        // Exact-duplicate custom records merge once; distinct
-        // records sharing a name/brand are all kept (see
-        // `mergeCustomFoods`).
-        if !searched.isEmpty {
-            let q = searched.lowercased()
-            let customs = customFoods
-                .filter { $0.name.lowercased().contains(q) || ($0.brand?.lowercased().contains(q) ?? false) }
-                .map { customFoodItem($0) }
-            let newCustoms = mergeCustomFoods(customs, into: found)
-            found = orderSearchResults(found + newCustoms, query: searched, favoriteKeys: Set(favoriteKeys))
+        // A lookup started for an earlier query is retired: its
+        // request must not keep running, and its results must not
+        // land on this query.
+        liveLookupTask?.cancel()
+        liveLookupTask = nil
+        searchGeneration += 1
+        let generation = searchGeneration
+        guard !searched.isEmpty else {
+            // An empty query shows recents/hint text, never the
+            // results list: no scan, no lookup.
+            results = []
+            return
         }
-        results = found
-        // Live lookup is attempted in the background; a failure only
-        // sets the honest fallback message, never fabricates results.
-        // A whitespace-only query never fires it (see trimmedQuery).
-        if !searched.isEmpty {
-            // Guard against stale responses: a lookup started for an
-            // earlier query must not append its items to the results
-            // of the query the user has since typed.
-            let searchedQuery = searched
-            liveLookupStatus = .pending
-            Task {
-                let live = await OpenFoodFactsService.search(searchedQuery)
-                guard searchedQuery == trimmedQuery else { return }
-                switch live {
-                case .success(let items):
-                    if items.isEmpty {
-                        // "Not found" is distinct from "unavailable":
-                        // the lookup succeeded and returned nothing.
-                        // Only meaningful when nothing else matched.
-                        if results.isEmpty {
-                            liveLookupStatus = .notFound
-                        } else {
-                            liveLookupStatus = .idle
-                        }
-                    } else {
-                        let deduped = dedupeLiveResults(items, against: results)
-                        // Re-apply the user's ranking order to the
-                        // combined list, so live generics and
-                        // favorites tier with bundled results. Within
-                        // a tier the existing order is preserved, so
-                        // bundled results stay ahead of live ones.
-                        results = orderSearchResults(results + deduped, query: searchedQuery, favoriteKeys: Set(favoriteKeys))
-                        // A successful merge leaves no stale pending
-                        // status for any future reader of the state.
-                        liveLookupStatus = .idle
-                    }
-                case .failure:
-                    liveLookupStatus = .unavailable
+        let favoriteSet = Set(favoriteKeys)
+        let often = oftenLoggedNames
+        // Custom foods live in SwiftData, not the bundled database:
+        // snapshot them on the main thread (small N) so the detached
+        // scan below never touches @Query state.
+        let customsSnapshot = customFoods.map { customFoodItem($0) }
+        // The bundled scan (23k items + sort) runs detached, off
+        // the main thread: typing must never wait on filtering.
+        // The `await` suspends without blocking; publishing back
+        // to `results` resumes on the main actor. The generation
+        // guard discards scans overtaken by a newer search.
+        Task {
+            let found = await Task.detached(priority: .userInitiated) {
+                FoodDatabase.search(searched, favorites: favoriteSet, oftenLogged: often)
+            }.value
+            guard generation == searchGeneration, searched == trimmedQuery else { return }
+            // Merge the custom foods matching the query so foods
+            // the user created are findable again instead of
+            // write-only. Their position comes from the ranking
+            // order below, not from being merged in front: custom
+            // foods must not outrank favorites. Exact-duplicate
+            // custom records merge once; distinct records sharing
+            // a name/brand are all kept (see `mergeCustomFoods`).
+            // Matching is folded like the bundled search, so
+            // diacritics do not hide a custom food.
+            let q = normalizedSearchText(searched)
+            let customs = customsSnapshot
+                .filter {
+                    normalizedSearchText($0.name).contains(q)
+                        || normalizedSearchText($0.brand ?? "").contains(q)
                 }
+            let newCustoms = mergeCustomFoods(customs, into: found)
+            results = orderSearchResults(found + newCustoms, query: searched, favoriteKeys: favoriteSet)
+            startLiveLookup(for: searched, favorites: favoriteSet)
+        }
+    }
+
+    /// Fires the live Open Food Facts lookup for one query. The
+    /// bundled results are already on screen: this only ever ADDS
+    /// live items afterward, and a failure only sets the honest
+    /// fallback message, never fabricates results. The request is
+    /// cancellable (a new query retires it) and its results are
+    /// cached per query for the session, so a repeat search never
+    /// re-hits the network.
+    private func startLiveLookup(for searchedQuery: String, favorites favoriteSet: Set<String>) {
+        let cacheKey = normalizedSearchText(searchedQuery)
+        // Cache hit: merge immediately, no network, no pending flicker.
+        if let cached = liveLookupCache[cacheKey] {
+            applyLiveResults(cached, for: searchedQuery, favorites: favoriteSet)
+            return
+        }
+        liveLookupStatus = .pending
+        liveLookupTask = Task {
+            let live = await OpenFoodFactsService.search(searchedQuery)
+            // Retired (a newer query cancelled this task) or stale
+            // (the query moved on): never touch this query's list.
+            guard !Task.isCancelled, searchedQuery == trimmedQuery else { return }
+            switch live {
+            case .success(let items):
+                // Cache successes only, including empty successes
+                // (a known miss stays a known miss for the session);
+                // failures are never cached, so a retry can succeed.
+                liveLookupCache[cacheKey] = items
+                applyLiveResults(items, for: searchedQuery, favorites: favoriteSet)
+            case .failure:
+                liveLookupStatus = .unavailable
             }
         }
+    }
+
+    /// Merges live-lookup items into the current results: dedupe
+    /// against what is already shown, then re-apply the user's
+    /// ranking order so live generics and favorites tier with
+    /// bundled results. Within a tier the existing order is
+    /// preserved, so bundled results stay ahead of live ones.
+    /// "Not found" (the lookup succeeded but returned nothing) is
+    /// only meaningful when nothing else matched; a successful
+    /// merge leaves no stale pending status.
+    private func applyLiveResults(_ items: [FoodItem], for searchedQuery: String, favorites favoriteSet: Set<String>) {
+        guard searchedQuery == trimmedQuery else { return }
+        if items.isEmpty {
+            liveLookupStatus = results.isEmpty ? .notFound : .idle
+            return
+        }
+        let deduped = dedupeLiveResults(items, against: results)
+        results = orderSearchResults(results + deduped, query: searchedQuery, favoriteKeys: favoriteSet)
+        liveLookupStatus = .idle
     }
 }
 
@@ -1456,23 +1519,6 @@ private struct CustomFoodPage: View {
 }
 
 // MARK: - Pure helpers (unit-tested in NutritionHydrationTests.swift)
-
-/// Whether a food counts as generic for search ranking. The marker
-/// is the one the data actually carries, verified against all 23,216
-/// bundled entries in `foods.json`: the `brand` field is always
-/// present, and exactly 4,031 entries carry brand "Generic" (the only
-/// brand value containing "generic" in any case). The comparison is
-/// trimmed and case-insensitive so a " generic " variant would still
-/// match. A missing or blank brand (possible only for constructed
-/// items — custom foods and live-lookup items, whose brand is
-/// optional) means the food is unbranded, and is treated the same
-/// way. The `source` field carries no generic flag and is not used.
-func isGenericFood(_ item: FoodItem) -> Bool {
-    guard let brand = item.brand?.trimmingCharacters(in: .whitespacesAndNewlines), !brand.isEmpty else {
-        return true
-    }
-    return brand.lowercased() == "generic"
-}
 
 /// Search ranking order, decided by the user (Nov 29, 2026) and
 /// implemented exactly, in the view layer only — the sort lives in

@@ -436,6 +436,92 @@ final class NutritionHydrationTests: XCTestCase {
         XCTAssertTrue(tokenMatchingItems([other], query: "   ", favorites: [], oftenLogged: []).isEmpty)
     }
 
+    // MARK: - Indexed search (Patch 51, speed-first)
+
+    func testRankSearchIndexWordOrderMatches() {
+        let items = [
+            nhFoodItem(name: "Grilled Chicken Breast", brand: "Generic"),
+            nhFoodItem(name: "Chicken Soup", brand: "Generic"),
+            nhFoodItem(name: "Beef Steak", brand: "Generic"),
+        ]
+        let matched = rankSearchIndex(
+            items.map { IndexedFood(item: $0) },
+            query: "chicken breast grilled",
+            favorites: [],
+            oftenLogged: []
+        )
+        XCTAssertEqual(matched.map(\.name), ["Grilled Chicken Breast"])
+    }
+
+    func testRankSearchIndexBagelShapeExactFirst() {
+        let items = [
+            nhFoodItem(name: "Sesame Seed Bagels", brand: "Generic"),
+            nhFoodItem(name: "Egg Bagels", brand: "Deli"),
+            nhFoodItem(name: "Bagel", brand: "Big Y"),
+        ]
+        let matched = rankSearchIndex(
+            items.map { IndexedFood(item: $0) },
+            query: "bagel",
+            favorites: [],
+            oftenLogged: []
+        )
+        XCTAssertEqual(matched.map(\.name), ["Bagel", "Egg Bagels", "Sesame Seed Bagels"])
+    }
+
+    func testRankSearchIndexDiacritics() {
+        let items = [
+            nhFoodItem(name: "Café au Lait", brand: "Generic"),
+            nhFoodItem(name: "Coffee", brand: "Generic"),
+        ]
+        let matched = rankSearchIndex(
+            items.map { IndexedFood(item: $0) },
+            query: "cafe",
+            favorites: [],
+            oftenLogged: []
+        )
+        XCTAssertEqual(matched.map(\.name), ["Café au Lait"])
+        XCTAssertEqual(descriptionTokens("café"), ["cafe"])
+        XCTAssertTrue(matchesDescriptionTokens(name: "Café au Lait", brand: nil, tokens: ["cafe"]))
+    }
+
+    func testRankSearchIndexEmptyQueryReturnsEmpty() {
+        let items = [nhFoodItem(name: "Eggs", brand: "Generic")]
+        let index = items.map { IndexedFood(item: $0) }
+        XCTAssertTrue(rankSearchIndex(index, query: "", favorites: [], oftenLogged: []).isEmpty)
+        XCTAssertTrue(rankSearchIndex(index, query: "   ", favorites: [], oftenLogged: []).isEmpty)
+    }
+
+    func testRankSearchIndexRankBeatsFavoriteTieBreak() {
+        // Rank wins across ranks; favorites only break ties within
+        // a rank. (The view re-tiers by favorites via
+        // orderSearchResults; this pins the index layer's order.)
+        let exact = nhFoodItem(name: "Grilled Chicken", brand: "Deli")
+        let favorite = nhFoodItem(name: "Chicken Soup, Grilled", brand: "Deli")
+        let matched = rankSearchIndex(
+            [favorite, exact].map { IndexedFood(item: $0) },
+            query: "grilled chicken",
+            favorites: [favorite.foodKey],
+            oftenLogged: []
+        )
+        XCTAssertEqual(matched.map(\.name), ["Grilled Chicken", "Chicken Soup, Grilled"])
+    }
+
+    func testTokenMatchingItemsGenericsTier() {
+        let favorite = nhFoodItem(name: "Chicken Salad, Grilled", brand: "Deli")
+        let generic = nhFoodItem(name: "Grilled Chicken Sandwich", brand: "Generic")
+        let branded = nhFoodItem(name: "Grilled Chicken Wrap", brand: "Deli")
+        let matched = tokenMatchingItems(
+            [branded, generic, favorite],
+            query: "grilled chicken",
+            favorites: [favorite.foodKey],
+            oftenLogged: []
+        )
+        XCTAssertEqual(
+            matched.map(\.name),
+            ["Chicken Salad, Grilled", "Grilled Chicken Sandwich", "Grilled Chicken Wrap"]
+        )
+    }
+
     // MARK: - Live dedupe and custom merge (Patch 22)
 
     func testDedupeLiveResultsBarcodeLessNameBrandIdentity() {

@@ -228,6 +228,11 @@ public enum FoodDatabase {
         }
     }
 
+    /// Precomputed folded search text for every bundled item, built
+    /// once alongside `cachedItems` so a search never re-folds all
+    /// 23k names per keystroke (the old scan's main-thread cost).
+    private static let searchIndex: [IndexedFood] = cachedItems.map { IndexedFood(item: $0) }
+
     /// All bundled foods, in file order. Returns `[]` if the bundle
     /// resource is missing or undecodable — never crashes.
     public static func loadAll() -> [FoodItem] {
@@ -238,10 +243,13 @@ public enum FoodDatabase {
     ///
     /// - Empty query: favorites first (bundle order), then often-logged
     ///   ids in the order given, then everything else in bundle order.
-    /// - Non-empty query: rank by exact name match, then name
-    ///   starts-with, then name contains, then brand contains. Within
-    ///   each rank, favorites come first, then often-logged (in the
-    ///   order given), then alphabetical by name.
+    /// - Non-empty query: ranked by `rankSearchIndex` over the
+    ///   precomputed search index — exact name, name starts-with,
+    ///   every query token in the name, every token in name+brand,
+    ///   then the whole query as a substring (stopword fallback).
+    ///   Matching is token-based (word order does not matter) and
+    ///   diacritic-insensitive, so "chicken breast grilled" finds
+    ///   "Grilled Chicken Breast" and "cafe" finds "Café".
     public static func search(_ query: String, favorites: Set<String>, oftenLogged: [String]) -> [FoodItem] {
         let all = cachedItems
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -265,46 +273,7 @@ public enum FoodDatabase {
             return Array(ordered.prefix(100))
         }
 
-        let q = trimmed.lowercased()
-        let oftenIndex: [String: Int] = Dictionary(
-            oftenLogged.enumerated().map { ($0.element, $0.offset) },
-            uniquingKeysWith: { first, _ in first }
-        )
-
-        struct Ranked {
-            let item: FoodItem
-            let rank: Int
-        }
-        var ranked: [Ranked] = []
-        ranked.reserveCapacity(all.count)
-        for item in all {
-            let name = item.name.lowercased()
-            let rank: Int
-            if name == q {
-                rank = 0
-            } else if name.hasPrefix(q) {
-                rank = 1
-            } else if name.contains(q) {
-                rank = 2
-            } else if let brand = item.brand?.lowercased(), brand.contains(q) {
-                rank = 3
-            } else {
-                continue
-            }
-            ranked.append(Ranked(item: item, rank: rank))
-        }
-        ranked.sort {
-            if $0.rank != $1.rank { return $0.rank < $1.rank }
-            let aFav = favorites.contains($0.item.foodKey)
-            let bFav = favorites.contains($1.item.foodKey)
-            if aFav != bFav { return aFav }
-            // `oftenLogged` holds food NAMES.
-            let aOften = oftenIndex[$0.item.name] ?? Int.max
-            let bOften = oftenIndex[$1.item.name] ?? Int.max
-            if aOften != bOften { return aOften < bOften }
-            return $0.item.name.localizedCaseInsensitiveCompare($1.item.name) == .orderedAscending
-        }
-        return Array(ranked.prefix(100).map(\.item))
+        return rankSearchIndex(searchIndex, query: trimmed, favorites: favorites, oftenLogged: oftenLogged)
     }
 
     /// The first bundled food whose barcode matches `code`
@@ -325,6 +294,124 @@ public enum FoodDatabase {
     }
 }
 
+/// Diacritic- and case-folded text for search matching, so
+/// "cafe" finds "Café" and "YOGURT" finds "yogurt". Folding is
+/// done once per string (at index build time / query time), never
+/// per item per keystroke.
+func normalizedSearchText(_ text: String) -> String {
+    text.folding(options: .diacriticInsensitive, locale: nil).lowercased()
+}
+
+/// Whether a food counts as generic for search ranking. The marker
+/// is the one the data actually carries, verified against all 23,216
+/// bundled entries in `foods.json`: the `brand` field is always
+/// present, and exactly 4,031 entries carry brand "Generic" (the only
+/// brand value containing "generic" in any case). The comparison is
+/// trimmed and case-insensitive so a " generic " variant would still
+/// match. A missing or blank brand (possible only for constructed
+/// items — custom foods and live-lookup items, whose brand is
+/// optional) means the food is unbranded, and is treated the same
+/// way. The `source` field carries no generic flag and is not used.
+func isGenericFood(_ item: FoodItem) -> Bool {
+    guard let brand = item.brand?.trimmingCharacters(in: .whitespacesAndNewlines), !brand.isEmpty else {
+        return true
+    }
+    return brand.lowercased() == "generic"
+}
+
+/// One food item with its precomputed folded search text. Built
+/// once for the whole bundle (`FoodDatabase.searchIndex`) so the
+/// hot path never allocates a lowercased copy of all 23k names
+/// per keystroke: matching runs `contains` over these stored
+/// strings only.
+struct IndexedFood {
+    let item: FoodItem
+    /// Folded + lowercased name.
+    let name: String
+    /// Folded + lowercased brand ("" when the brand is nil).
+    let brand: String
+    /// `"\(name) \(brand)"`, for all-tokens-in-name-or-brand checks.
+    let haystack: String
+
+    init(item: FoodItem) {
+        self.item = item
+        self.name = normalizedSearchText(item.name)
+        self.brand = normalizedSearchText(item.brand ?? "")
+        self.haystack = "\(name) \(brand)"
+    }
+}
+
+/// Ranked matches over a prebuilt index (capped at 100).
+///
+/// Ranks: exact name, then name starts-with, then every query
+/// token in the name, then every token in name+brand, then the
+/// whole query as a substring of name or brand (the stopword-only
+/// fallback: tokenization drops stopwords, so a query of only
+/// stopwords still matches "with" names the old way). Token
+/// matching means word order does not matter: "chicken breast
+/// grilled" finds "Grilled Chicken Breast".
+///
+/// Within a rank: favorites first, then often-logged order, then
+/// alphabetical on the folded name with plain `<` — the names are
+/// already folded, so no locale-aware comparator runs per
+/// comparison (the old `localizedCaseInsensitiveCompare` sort
+/// over 1,500+ matches was the main-thread cost). An empty query
+/// returns []: `hasPrefix("")`/`contains("")` are true for every
+/// string, so the guard is load-bearing, not cosmetic.
+/// Pure over the given index (no bundle access) so it is testable
+/// without `foods.json`; `FoodDatabase.search` is the thin bundle
+/// wrapper that passes the cached `searchIndex`.
+func rankSearchIndex(_ index: [IndexedFood], query: String, favorites: Set<String>, oftenLogged: [String]) -> [FoodItem] {
+    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return [] }
+    let q = normalizedSearchText(trimmed)
+    guard !q.isEmpty else { return [] }
+    let tokens = descriptionTokens(trimmed)
+    let oftenIndex: [String: Int] = Dictionary(
+        oftenLogged.enumerated().map { ($0.element, $0.offset) },
+        uniquingKeysWith: { first, _ in first }
+    )
+    struct Ranked {
+        let item: FoodItem
+        let rank: Int
+        let sortName: String
+        let favorite: Bool
+        let often: Int
+    }
+    var ranked: [Ranked] = []
+    ranked.reserveCapacity(index.count)
+    for entry in index {
+        let rank: Int
+        if entry.name == q {
+            rank = 0
+        } else if entry.name.hasPrefix(q) {
+            rank = 1
+        } else if !tokens.isEmpty, tokens.allSatisfy({ entry.name.contains($0) }) {
+            rank = 2
+        } else if !tokens.isEmpty, tokens.allSatisfy({ entry.haystack.contains($0) }) {
+            rank = 3
+        } else if entry.name.contains(q) || entry.brand.contains(q) {
+            rank = 4
+        } else {
+            continue
+        }
+        ranked.append(Ranked(
+            item: entry.item,
+            rank: rank,
+            sortName: entry.name,
+            favorite: favorites.contains(entry.item.foodKey),
+            often: oftenIndex[entry.item.name] ?? Int.max
+        ))
+    }
+    ranked.sort {
+        if $0.rank != $1.rank { return $0.rank < $1.rank }
+        if $0.favorite != $1.favorite { return $0.favorite }
+        if $0.often != $1.often { return $0.often < $1.often }
+        return $0.sortName < $1.sortName
+    }
+    return Array(ranked.prefix(100).map(\.item))
+}
+
 /// Words of a free-text food description, for token matching:
 /// lowercased, split on non-alphanumerics, with small joining
 /// words dropped (they carry no food meaning and would make an
@@ -335,7 +422,7 @@ public enum FoodDatabase {
 /// all-words rule so the behaviour is not misread.
 func descriptionTokens(_ query: String) -> [String] {
     let stopwords: Set<String> = ["and", "or", "with", "the", "a", "an", "of", "for"]
-    return query.lowercased()
+    return normalizedSearchText(query)
         .components(separatedBy: CharacterSet.alphanumerics.inverted)
         .filter { !$0.isEmpty && !stopwords.contains($0) }
 }
@@ -345,13 +432,14 @@ func descriptionTokens(_ query: String) -> [String] {
 /// "grilled" finds "Grilled" regardless of word order.
 func matchesDescriptionTokens(name: String, brand: String?, tokens: [String]) -> Bool {
     guard !tokens.isEmpty else { return false }
-    let haystack = "\(name) \(brand ?? "")".lowercased()
+    let haystack = normalizedSearchText("\(name) \(brand ?? "")")
     return tokens.allSatisfy { haystack.contains($0) }
 }
 
-/// Items matching all description tokens, ordered like
-/// `FoodDatabase.search`'s tie-breaks: favorites first, then
-/// often-logged (in the order given), then alphabetical by name.
+/// Items matching all description tokens, ordered by the user's
+/// search ranking: favorites first, then generics, then
+/// everything else; within a tier, often-logged (in the order
+/// given), then alphabetical by name.
 /// Pure over the given items (no bundle access) so it is testable
 /// without `foods.json`; `searchByTokens` is the thin bundle
 /// wrapper used by the Describe sheet.
@@ -367,6 +455,9 @@ func tokenMatchingItems(_ items: [FoodItem], query: String, favorites: Set<Strin
         let aFav = favorites.contains($0.foodKey)
         let bFav = favorites.contains($1.foodKey)
         if aFav != bFav { return aFav }
+        let aGeneric = isGenericFood($0)
+        let bGeneric = isGenericFood($1)
+        if aGeneric != bGeneric { return aGeneric }
         let aOften = oftenIndex[$0.name] ?? Int.max
         let bOften = oftenIndex[$1.name] ?? Int.max
         if aOften != bOften { return aOften < bOften }
