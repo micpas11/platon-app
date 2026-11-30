@@ -190,6 +190,70 @@ struct AppleOutlineShape: Shape {
     }
 }
 
+/// Dumbbell outline for the Workout tab button, drawn as a
+/// stroke-only shape in the same 26pt box and 1.8pt stroke
+/// language as `AppleOutlineShape`: two short vertical plates
+/// joined by a thin bar. The SF `dumbbell` symbol rendered with
+/// heavy filled plates in this bar (Patch 49 device check), so
+/// the glyph is drawn by hand and never relies on a symbol
+/// weight variant.
+struct DumbbellOutlineShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 26
+        let sy = rect.height / 26
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+        }
+        func rrect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
+            CGRect(x: rect.minX + x * sx, y: rect.minY + y * sy, width: w * sx, height: h * sy)
+        }
+        var path = Path()
+        // Left and right plates: short vertical rounded bars.
+        path.addRoundedRect(in: rrect(3.5, 7, 4, 12), cornerSize: CGSize(width: 2 * sx, height: 2 * sy))
+        path.addRoundedRect(in: rrect(18.5, 7, 4, 12), cornerSize: CGSize(width: 2 * sx, height: 2 * sy))
+        // Connector: plate edge to plate edge, centre height.
+        path.move(to: pt(7.5, 13))
+        path.addLine(to: pt(18.5, 13))
+        return path
+    }
+}
+
+/// Bar-chart outline for the Progress tab button, drawn as a
+/// stroke-only shape in the same 26pt box and 1.8pt stroke
+/// language as `AppleOutlineShape`: three ascending bars over a
+/// baseline. The SF `chart.bar` symbol rendered with heavy
+/// filled bars in this bar (Patch 49 device check), so the
+/// glyph is drawn by hand and never relies on a symbol weight
+/// variant. Each bar is an open-bottom U so its foot meets the
+/// baseline in a single stroke, never a doubled one.
+struct ChartOutlineShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 26
+        let sy = rect.height / 26
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+        }
+        var path = Path()
+        // Bars: U shapes, ascending left to right.
+        path.move(to: pt(5, 21))
+        path.addLine(to: pt(5, 15))
+        path.addLine(to: pt(8.5, 15))
+        path.addLine(to: pt(8.5, 21))
+        path.move(to: pt(11.25, 21))
+        path.addLine(to: pt(11.25, 11))
+        path.addLine(to: pt(14.75, 11))
+        path.addLine(to: pt(14.75, 21))
+        path.move(to: pt(17.5, 21))
+        path.addLine(to: pt(17.5, 7))
+        path.addLine(to: pt(21, 7))
+        path.addLine(to: pt(21, 21))
+        // Baseline, closing the bars' feet.
+        path.move(to: pt(3, 21))
+        path.addLine(to: pt(23, 21))
+        return path
+    }
+}
+
 /// Styling values for the custom floating tab bar
 /// (`PlatonFloatingTabBar` in MainTabView.swift), matching the
 /// reference crop: pale glass capsule, white active pill, slate
