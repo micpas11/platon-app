@@ -161,6 +161,15 @@ public func mesocyclePreset(for template: MesocycleTemplate) -> MesocyclePreset 
 /// this set leaves no chip selected until the user taps one.
 public let mesocycleDeloadRepChipOptions: [Double] = [0.60, 0.70, 0.80]
 
+/// Deload-weight chips on the detail page, as on the web page
+/// (80 / 90 / 100%). Same rule as the reps chips: a stored
+/// weight % outside this set leaves no chip selected until the
+/// user taps one.
+/// Deload-sets chips on the detail page, as on the web page
+/// (50 / 67 / 75 / 100%). Same rule as the reps chips.
+public let mesocycleDeloadWeightChipOptions: [Double] = [0.80, 0.90, 1.00]
+public let mesocycleDeloadSetsChipOptions: [Double] = [0.50, 0.67, 0.75, 1.00]
+
 /// The start date a Done commit stores, or nil when nothing is
 /// stored. Rules (unified from the two divergent pre-Patch-24
 /// sheets): disabling never clears a stored start date (re-enabling

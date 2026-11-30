@@ -124,6 +124,9 @@ jobs:
           find build/DerivedData/Logs/Test -type f -iname '*.png' -exec cp {} screenshots/ \; || true
           echo "--- screenshots/ contents ---"
           find screenshots -type f || true
+          echo "--- screenshot dimensions (Patch 39: the downloaded PNGs arrive cropped to 960x1440; this logs each file's true stored size so the run log settles whether the capture itself is clipped) ---"
+          ls -la screenshots/ || true
+          file screenshots/* 2>/dev/null || true
           SCREENSHOT_COUNT="$(find screenshots -type f | wc -l | tr -d ' ')"
           if [ "${SCREENSHOT_COUNT}" = "0" ]; then
             echo "NO SCREENSHOTS RECOVERED: no screenshot files were found by either export attempt on this run."

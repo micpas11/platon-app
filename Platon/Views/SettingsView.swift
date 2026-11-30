@@ -830,6 +830,25 @@ struct MesocycleDetailView: View {
         }
     }
 
+    /// One equal-width pill row (Patch 40): every pill gets the
+    /// same cell, labels stay on one line via the shared style,
+    /// so nothing wraps mid-word. Used for all three deload
+    /// groups and only there.
+    private func deloadChipRow(options: [Double], selection: Binding<Double>) -> some View {
+        HStack(spacing: PlatonLayout.gap) {
+            ForEach(options, id: \.self) { option in
+                Button {
+                    selection.wrappedValue = option
+                } label: {
+                    Text("\(Int(option * 100))%")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(PlatonCompactButtonStyle(isPrimary: selection.wrappedValue == option))
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
     var body: some View {
         ScrollView {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
@@ -837,23 +856,28 @@ struct MesocycleDetailView: View {
                 .font(.system(size: PlatonType.title3, weight: .semibold))
             PlatonCard {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    // Patch 31 (UM-17): chip rows wrap via an
-                    // adaptive grid instead of one crowded HStack,
-                    // so large Dynamic Type cannot crowd them.
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 104), spacing: PlatonLayout.gap)],
-                        spacing: PlatonLayout.gap
-                    ) {
+                    // Patch 40: ONE equal-width row, never a
+                    // wrapping grid. The adaptive grid gave the
+                    // long "Hypertrophy" label a 104pt cell, so
+                    // it wrapped mid-word on device ("Hypertrop
+                    // hy"). Equal cells + the style's one-line
+                    // rule keep every label whole, as on the web
+                    // reference page.
+                    HStack(spacing: PlatonLayout.gap) {
                         ForEach(MesocycleTemplate.allCases, id: \.self) { template in
-                            Button(template.label) {
+                            Button {
                                 let preset = mesocyclePreset(for: template)
                                 hardWeeks = preset.hardWeeks
                                 deloadWeightPct = preset.deloadWeightPct
                                 deloadRepsPct = preset.deloadRepsPct
                                 deloadSetsPct = preset.deloadSetsPct
                                 selectedTemplate = template
+                            } label: {
+                                Text(template.label)
+                                    .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(PlatonCompactButtonStyle(isPrimary: selectedTemplate == template))
+                            .frame(maxWidth: .infinity)
                         }
                     }
                     Text("Templates set the cycle and deload values below.")
@@ -890,27 +914,29 @@ struct MesocycleDetailView: View {
 
                 Text("Deload week")
                     .font(.system(size: PlatonType.title3, weight: .semibold))
+                Text("During the deload week, every exercise in the workout shows its scaled targets — reps, sets and weight.")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
                 PlatonCard {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        Stepper("Deload weight: \(Int(deloadWeightPct * 100))%", value: $deloadWeightPct, in: 0.50...1.00, step: 0.05)
-                            .font(.system(size: PlatonType.body))
+                        // Patch 40: pill groups for all three, as
+                        // on the web reference page — the steppers
+                        // for weight/sets are gone. Option sets
+                        // come from Mesocycle.swift; a stored %
+                        // outside a set leaves no pill selected
+                        // until the user taps one (same rule the
+                        // reps chips already had).
+                        Text("Reps — % of usual")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                        deloadChipRow(options: mesocycleDeloadRepChipOptions, selection: $deloadRepsPct)
                         Divider()
-                        Text("Deload reps: \(Int(deloadRepsPct * 100))%")
-                            .font(.system(size: PlatonType.body))
-                        // Patch 31 (UM-17): wraps like the template
-                        // chips above — no single crowded row.
-                        LazyVGrid(
-                            columns: [GridItem(.adaptive(minimum: 80), spacing: PlatonLayout.gap)],
-                            spacing: PlatonLayout.gap
-                        ) {
-                            ForEach(mesocycleDeloadRepChipOptions, id: \.self) { option in
-                                Button("\(Int(option * 100))%") { deloadRepsPct = option }
-                                    .buttonStyle(PlatonCompactButtonStyle(isPrimary: deloadRepsPct == option))
-                            }
-                        }
+                        Text("Sets — % of usual")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                        deloadChipRow(options: mesocycleDeloadSetsChipOptions, selection: $deloadSetsPct)
                         Divider()
-                        Stepper("Deload sets: \(Int(deloadSetsPct * 100))%", value: $deloadSetsPct, in: 0.30...1.00, step: 0.05)
-                            .font(.system(size: PlatonType.body))
+                        Text("Weight — % of usual")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                        deloadChipRow(options: mesocycleDeloadWeightChipOptions, selection: $deloadWeightPct)
                     }
                 }
             } else {

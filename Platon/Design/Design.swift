@@ -335,7 +335,14 @@ struct PlatonCompactButtonStyle: ButtonStyle {
     var isPrimary: Bool
 
     func makeBody(configuration: Configuration) -> some View {
+        // Patch 40: a compact button's label never wraps. The
+        // adaptive grids that used this style gave long labels
+        // ("Hypertrophy") a narrow cell and the word broke
+        // mid-word on device. One line + shrink-to-fit is the
+        // app-wide safety net; call sites own the widths.
         configuration.label
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
             .font(.system(size: PlatonType.body, weight: .semibold))
             .frame(minHeight: 36)
             .padding(.horizontal, 16)
@@ -374,6 +381,7 @@ struct PlatonChip: View {
 
     var body: some View {
         Text(text)
+            .lineLimit(1) // Patch 40: a chip's label never wraps.
             .font(.system(size: PlatonType.caption, weight: .semibold))
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
