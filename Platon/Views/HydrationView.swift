@@ -152,15 +152,34 @@ private enum HydrationColor {
         light: UIColor(white: 1.0, alpha: 0.65),
         dark: UIColor(white: 1.0, alpha: 0.16)
     )
+    /// Day-pager circle fill (`--surface`, resolved from the v.126
+    /// code in Patch 58): Light rgba(255,255,255,0.42), Dark
+    /// rgba(140,180,235,0.08). Distinct from `--surface-2`
+    /// (`PlatonColor.surfaceSecondary`), which the "+" button uses.
+    static let surface = dynamic(
+        light: UIColor(white: 1.0, alpha: 0.42),
+        dark: UIColor(red: 0.549, green: 0.706, blue: 0.922, alpha: 0.08)
+    )
+    /// Goal-pill fill (`--link-soft`): Light rgba(15,111,214,0.12),
+    /// Dark rgba(109,179,242,0.16).
+    static let linkSoft = dynamic(
+        light: UIColor(red: 0.059, green: 0.435, blue: 0.839, alpha: 0.12),
+        dark: UIColor(red: 0.427, green: 0.702, blue: 0.949, alpha: 0.16)
+    )
 }
 
 /// Web token `fs-footnote` (12px). No 12pt size exists in
 /// `PlatonType` (hero 34 / title 26 / title2 20 / title3 18 /
 /// body 16 / sub 14 / caption 11 / micro 10), so the 12px
-/// elements (pager date, goal pill, row sublines) use this
-/// Hydration-local value instead of changing a shared token.
+/// elements (pager date, row sublines) use this Hydration-local
+/// value instead of changing a shared token.
 private enum HydrationType {
     static let footnote: CGFloat = 12
+    /// Goal-pill text (`--badge-fs` → `--fs-caption` → 0.6875rem
+    /// = 11px at the 16px root, weight 700; resolved from the
+    /// v.126 code in Patch 58 — Patch 57 built 12/semibold
+    /// from a screenshot estimate).
+    static let badge: CGFloat = 11
 }
 
 /// Large-title appearance (Patch 57): the reference title is 26pt
@@ -238,30 +257,40 @@ struct HydrationView: View {
                     // "of goal · to go" line, bar, axis labels.
                     // Values and math are unchanged: ozToGo is the
                     // existing max(0, goal - total), so over goal
-                    // still reads "0 oz to go".
+                    // still reads "0 oz to go". Gaps are the code's
+                    // (Patch 58): header→hero 12 (`.card-head`
+                    // margin-bottom), hero→subline 6 (`.unit`
+                    // margin-top), subline→bar 16 (`.hyd-bar`
+                    // margin-top), bar→scale 8 (`.hyd-scale`
+                    // margin-top) — hence spacing 0 plus explicit
+                    // top paddings, not a uniform VStack spacing.
                     PlatonCard {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 0) {
                             HStack {
                                 Text(relativeDayLabel)
                                     .font(.system(size: PlatonType.body, weight: .bold))
+                                    .tracking(-0.24)
                                     .foregroundStyle(HydrationColor.ink)
                                 Spacer()
                                 // Reference form (Patch 45): a LIGHT
                                 // pill with blue text — not the solid
                                 // blue pill this was. Opens the goal
                                 // dialog (an overlay, not a push).
-                                // Size (Patch 57): v.126 goal control
-                                // text measures ~12px (no dedicated
-                                // rule in the code; screenshot
-                                // cap height 24px) — footnote, not sub.
+                                // Exact `.hyd-goal-btn` values (Patch
+                                // 58, from the v.126 code): 11px/700,
+                                // padding 4px 9px, radius 99px,
+                                // min-height 32px, `--link-soft`
+                                // fill, `--link` text, no
+                                // letter-spacing.
                                 Button { showingGoalDialog = true } label: {
                                     Text("Goal \(goalOz.cleanNumber) oz/day · Edit")
-                                        .font(.system(size: HydrationType.footnote, weight: .semibold))
+                                        .font(.system(size: HydrationType.badge, weight: .bold))
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.8)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 6)
-                                        .background(PlatonColor.accent.opacity(0.14))
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 4)
+                                        .frame(minHeight: 32)
+                                        .background(HydrationColor.linkSoft)
                                         .foregroundStyle(PlatonColor.accent)
                                         .clipShape(Capsule())
                                 }
@@ -269,16 +298,23 @@ struct HydrationView: View {
                             }
                             HStack(alignment: .lastTextBaseline, spacing: 4) {
                                 Text("\(totalOz.cleanNumber)")
-                                    .font(.system(size: PlatonType.hero, weight: .bold))
+                                    .font(.system(size: PlatonType.hero, weight: .bold).monospacedDigit())
+                                    .tracking(-0.68)
                                     .foregroundStyle(HydrationColor.ink)
                                 Text("oz")
                                     .font(.system(size: PlatonType.sub, weight: .semibold))
+                                    .tracking(-0.28)
                                     .foregroundStyle(HydrationColor.muted)
                             }
+                            .padding(.top, 12)
                             Text("of \(goalOz.cleanNumber) oz goal · \(ozToGo.cleanNumber) oz to go")
                                 .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(HydrationColor.muted)
-                            PlatonBar(value: totalOz, topOfRange: goalOz, fillColor: PlatonColor.aqua, height: 12)
+                                .padding(.top, 6)
+                            // Fill rule (v.126 code): aqua, volt once
+                            // the goal is reached (`.bar i.hyd.goal`).
+                            PlatonBar(value: totalOz, topOfRange: goalOz, fillColor: totalOz >= goalOz ? PlatonColor.volt : PlatonColor.aqua, height: 10)
+                                .padding(.top, 16)
                             HStack {
                                 Text("0 oz")
                                     .font(.system(size: PlatonType.caption, weight: .semibold))
@@ -288,7 +324,16 @@ struct HydrationView: View {
                                     .font(.system(size: PlatonType.caption, weight: .semibold))
                                     .foregroundStyle(HydrationColor.faint)
                             }
+                            .padding(.top, 8)
                         }
+                        // Card-padding override (Patch 58, local
+                        // only): `PlatonCard` pads 16 on all sides,
+                        // but the code's card padding is 14px
+                        // vertical / 16px horizontal. The shared
+                        // component is NOT changed (every tab uses
+                        // it); -2pt vertical here makes Hydration's
+                        // own cards read 14pt top/bottom.
+                        .padding(.vertical, -2)
                     }
 
                     // Drinks log, collapsed by default. Header row
@@ -297,15 +342,22 @@ struct HydrationView: View {
                     // it is a SIBLING button (not nested in the
                     // toggle label) opening the same Add Beverage
                     // page the old full-width button opened.
+                    // Gaps are the code's (Patch 58):
+                    // `.hyd-drinks-head` gap 8px, toggle gap 8px,
+                    // header margin-bottom 0, rows gap 9px
+                    // (`.swipe + .swipe`), footer margin-top 14px
+                    // (inline style) — hence spacing 0 plus
+                    // explicit gaps, not a uniform VStack spacing.
                     PlatonCard {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            HStack(spacing: 8) {
                                 Button {
                                     drinksExpanded.toggle()
                                 } label: {
-                                    HStack(spacing: 6) {
+                                    HStack(spacing: 8) {
                                         Text("Drinks")
                                             .font(.system(size: PlatonType.body, weight: .bold))
+                                            .tracking(-0.24)
                                             .foregroundStyle(HydrationColor.ink)
                                         Image(systemName: drinksExpanded ? "chevron.up" : "chevron.down")
                                             .font(.system(size: PlatonType.sub))
@@ -347,11 +399,17 @@ struct HydrationView: View {
                                             .foregroundStyle(HydrationColor.faint)
                                     }
                                     .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 8)
+                                    // `.drink-empty-note` padding:
+                                    // 20px top, 8px sides, 10px bottom.
+                                    .padding(.top, 20)
+                                    .padding(.horizontal, 8)
+                                    .padding(.bottom, 10)
                                 } else {
-                                    ForEach(dayEntries) { entry in
-                                        HydrationRow(entry: entry) {
-                                            path.append(.editEntry(entry.persistentModelID))
+                                    VStack(spacing: 9) {
+                                        ForEach(dayEntries) { entry in
+                                            HydrationRow(entry: entry) {
+                                                path.append(.editEntry(entry.persistentModelID))
+                                            }
                                         }
                                     }
                                 }
@@ -361,8 +419,13 @@ struct HydrationView: View {
                                 Text(dayEntries.count == 1 ? "1 drink logged" : "\(dayEntries.count) drinks logged")
                                     .font(.system(size: PlatonType.sub, weight: .medium))
                                     .foregroundStyle(HydrationColor.faint)
+                                    .padding(.top, 14)
                             }
                         }
+                        // Same 14pt-vertical card-padding override as
+                        // the hero card above; `PlatonCard` itself is
+                        // untouched (shared by every tab).
+                        .padding(.vertical, -2)
                     }
 
                     // The Drinks log is the single log for the day:
@@ -478,7 +541,7 @@ struct HydrationView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(HydrationColor.ink)
                     .frame(width: 44, height: 44)
-                    .background(PlatonColor.surfaceSecondary)
+                    .background(HydrationColor.surface)
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)
@@ -491,9 +554,10 @@ struct HydrationView: View {
             // full-strength ink; the tap is a harmless no-op
             // while already on today.
             Button { selectedDate = Date() } label: {
-                VStack(spacing: 2) {
+                VStack(spacing: 1) {
                     Text(relativeDayLabel)
                         .font(.system(size: PlatonType.body, weight: .bold))
+                        .tracking(-0.16)
                         .foregroundStyle(HydrationColor.ink)
                     Text(shortDayDate)
                         .font(.system(size: HydrationType.footnote, weight: .semibold))
@@ -507,7 +571,7 @@ struct HydrationView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(isToday ? HydrationColor.faint : HydrationColor.ink)
                     .frame(width: 44, height: 44)
-                    .background(PlatonColor.surfaceSecondary)
+                    .background(HydrationColor.surface)
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)
@@ -604,7 +668,7 @@ private struct HydrationRow: View {
                 // the same value, as on the picker rows.
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(entry.amountOz.cleanNumber) oz")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .font(.system(size: PlatonType.sub, weight: .semibold).monospacedDigit())
                         .foregroundStyle(HydrationColor.ink)
                     Text("\(entry.amountOz.cleanNumber) oz")
                         .font(.system(size: HydrationType.footnote, weight: .medium))
