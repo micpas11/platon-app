@@ -668,13 +668,18 @@ struct PlatonUnitPill: View {
 struct PlatonSearchField: View {
     var placeholder: String
     @Binding var text: String
+    /// Magnifier ink. Nil (default) keeps the shared grey used by
+    /// food and exercise search; the beverage picker passes the
+    /// accent blue, matching the reference's blue magnifier
+    /// (Patch 45), without changing any other search field.
+    var iconColor: Color? = nil
 
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(iconColor ?? .secondary)
             TextField(placeholder, text: $text)
                 .font(.system(size: PlatonType.body))
                 .textInputAutocapitalization(.never)
