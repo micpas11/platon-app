@@ -60,32 +60,33 @@ struct MainTabView: View {
 }
 
 /// Custom floating tab bar matching the reference crop: a pale
-/// glass capsule with side margins, an opaque white pill behind
-/// the selected item, volt-green outline icon + label when
-/// selected, slate outline icon + label otherwise. Icons are
-/// the outline set — `drop`, the stroke-only
-/// `AppleOutlineShape` (there is no SF Symbol apple),
-/// `square.grid.2x2`, and the hand-drawn stroke-only
-/// `DumbbellOutlineShape` / `ChartOutlineShape` (the SF
-/// `dumbbell` / `chart.bar` symbols rendered with heavy filled
-/// plates/bars in this bar, so those two are drawn by hand
-/// like the apple) — all at 26pt with a 1.8pt stroke weight.
-/// Geometry follows the reference crop, measured in Patch 52:
-/// 26pt icon + 3pt gap + 11pt label + 6pt pill padding = 54pt
-/// pill, + 4pt bar padding = 62pt bar; the 11pt label leaves
-/// "Dashboard" (53.7pt in the reference crop) fitting its
-/// 61.6pt budget with ~8pt slack. Dark mode has NO reference:
-/// the glass, border, shadow, and pill values come from
-/// `PlatonFloatingTabBarStyle` and are flagged for a device
-/// check. Tapping a button only sets the selection — no other
-/// behaviour.
+/// near-opaque capsule with side margins, a near-white pill
+/// behind the selected item, volt-green icon + label when
+/// selected, slate icon + label otherwise. Icons are all
+/// hand-drawn in one shared 22x16pt box
+/// (`DropletOutlineShape`, `AppleOutlineShape`,
+/// `GridOutlineShape` stroked at 1.3pt; `DumbbellShape` and
+/// `ChartShape` filled — the reference renders those two
+/// solid), each at its measured size and vertically centred:
+/// droplet 11.3x12.3, apple 14.0x11.0, grid 15.3x15.3,
+/// dumbbell 16.3x10.0, chart 13.7x10.3. Geometry follows the
+/// reference crop, measured in Patch 55: 16pt icon frame + 3pt
+/// gap + 11pt label (~13pt line) + 11pt pill padding x 2 =
+/// 54pt pill, + 4pt bar padding = 62pt bar; the 11pt label
+/// leaves "Dashboard" (53.7pt in the reference crop) fitting
+/// its 61.6pt budget with ~8pt slack. Dark mode has NO
+/// reference: the glass, border, shadow, and pill values come
+/// from `PlatonFloatingTabBarStyle` and are flagged for a
+/// device check. Tapping a button only sets the selection — no
+/// other behaviour.
 private struct PlatonFloatingTabBar: View {
     @Binding var selection: Int
     @Environment(\.colorScheme) private var colorScheme
 
     private enum TabIcon {
-        case system(String)
+        case droplet
         case apple
+        case grid
         case dumbbell
         case chart
     }
@@ -97,9 +98,9 @@ private struct PlatonFloatingTabBar: View {
     }
 
     private let items: [TabItem] = [
-        TabItem(tag: 0, label: "Hydration", icon: .system("drop")),
+        TabItem(tag: 0, label: "Hydration", icon: .droplet),
         TabItem(tag: 1, label: "Nutrition", icon: .apple),
-        TabItem(tag: 2, label: "Dashboard", icon: .system("square.grid.2x2")),
+        TabItem(tag: 2, label: "Dashboard", icon: .grid),
         TabItem(tag: 3, label: "Workout", icon: .dumbbell),
         TabItem(tag: 4, label: "Progress", icon: .chart),
     ]
@@ -152,7 +153,12 @@ private struct PlatonFloatingTabBar: View {
             .foregroundStyle(color)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            // Patch 55 padding equation: (54pt pill - 16pt icon
+            // frame - 3pt VStack spacing - ~13pt label line) / 2
+            // = 11pt. The reference pill carries large padding
+            // around small icons; Patch 52's 6pt padding belonged
+            // to the oversized 26pt icons.
+            .padding(.vertical, 11)
             .background(
                 isSelected ? PlatonFloatingTabBarStyle.activePillColor(isDark: isDark) : .clear,
                 in: Capsule()
@@ -166,22 +172,26 @@ private struct PlatonFloatingTabBar: View {
     @ViewBuilder
     private func tabIcon(_ icon: TabIcon, color: Color) -> some View {
         switch icon {
-        case .system(let name):
-            Image(systemName: name)
-                .symbolVariant(.none)
-                .font(.system(size: 26, weight: .regular))
+        case .droplet:
+            DropletOutlineShape()
+                .stroke(color, lineWidth: 1.3)
+                .frame(width: 22, height: 16)
         case .apple:
             AppleOutlineShape()
-                .stroke(color, lineWidth: 1.8)
-                .frame(width: 26, height: 26)
+                .stroke(color, lineWidth: 1.3)
+                .frame(width: 22, height: 16)
+        case .grid:
+            GridOutlineShape()
+                .stroke(color, lineWidth: 1.3)
+                .frame(width: 22, height: 16)
         case .dumbbell:
-            DumbbellOutlineShape()
-                .stroke(color, lineWidth: 1.8)
-                .frame(width: 26, height: 26)
+            DumbbellShape()
+                .fill(color)
+                .frame(width: 22, height: 16)
         case .chart:
-            ChartOutlineShape()
-                .stroke(color, lineWidth: 1.8)
-                .frame(width: 26, height: 26)
+            ChartShape()
+                .fill(color)
+                .frame(width: 22, height: 16)
         }
     }
 }
