@@ -595,6 +595,18 @@ struct PlatonOptionRowStyle: ButtonStyle {
             .padding(.horizontal, 10)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
+            // Patch 42: the label is an HStack with a Spacer, and
+            // without an explicit content shape the Spacer middle
+            // of the row never hit-tests — taps (and XCTest's
+            // center-point hittability check) land on dead space,
+            // so the row looks tappable but never fires. The
+            // rectangle makes the whole row rect tappable. This
+            // is the actual root cause behind the setup rows never
+            // selecting (Patch 37's rebuild kept the same label,
+            // so it kept the dead zone; the sim walk's own log
+            // proved it: both step-2 rows "unavailable" —
+            // present but never hittable).
+            .contentShape(Rectangle())
             .background(isSelected ? PlatonColor.accent.opacity(0.12) : PlatonColor.surfaceSecondary)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .opacity(configuration.isPressed ? 0.8 : 1)
