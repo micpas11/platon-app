@@ -88,11 +88,9 @@ struct DashboardView: View {
     ///   day exists for the weekday.
     /// - Label: "Rest" for rest days (WorkoutView's wording),
     ///   else the recorded session's name, else the scheduled
-    ///   program day's name, else empty (rendered as a blank
-    ///   label row so the columns stay aligned — no copy
-    ///   invented). FLAG: the `.what` label itself is
-    ///   CSS-only in v.126 (the JS week strip renders none) —
-    ///   see fix log; veto in one word.
+    ///   program day's name, else empty. Computed but NOT
+    ///   rendered: the v.126 JS week strip renders no label
+    ///   (clean week rule) — removed per user decision Nov 30.
     private func weekDayState(for day: Date) -> (isDone: Bool, isRest: Bool, whatLabel: String) {
         let weekday = Calendar.current.component(.weekday, from: day)
         let session = sessions.first { $0.date.isSameDay(as: day) }
@@ -858,18 +856,6 @@ private struct DayCircle: View {
                     .foregroundStyle(ballTextColor)
             }
             .frame(width: 40, height: 40)
-            // D09: the `.what` label under every ball — 11/600,
-            // muted; volt when done; faint when rest. The text
-            // is the day's scheduled-workout name / "Rest" from
-            // native data; an empty name renders as a blank
-            // row (a single space) so all seven columns keep
-            // the same height — no copy is invented. FLAG: the
-            // label is CSS-only in v.126 (the JS strip renders
-            // no label) — see fix log; veto in one word.
-            Text(whatLabel.isEmpty ? " " : whatLabel)
-                .lineLimit(1)
-                .font(.system(size: PlatonType.caption, weight: .semibold))
-                .foregroundStyle(whatColor)
         }
         .padding(.top, 6)
         .padding(.bottom, 2)
@@ -898,12 +884,6 @@ private struct DayCircle: View {
         if isRest { return PlatonColor.faint }
         if isDone { return PlatonColor.volt }
         return PlatonColor.text
-    }
-
-    private var whatColor: Color {
-        if isRest { return PlatonColor.faint }
-        if isDone { return PlatonColor.volt }
-        return PlatonColor.muted
     }
 }
 
