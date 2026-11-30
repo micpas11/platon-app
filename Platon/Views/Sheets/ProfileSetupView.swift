@@ -374,7 +374,14 @@ struct ProfileSetupView: View {
                     Text("Goal")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                     ForEach([Goal.loseFat, Goal.maintain, Goal.leanBulk], id: \.self) { option in
-                        PlatonOptionRow(label: option.label, isSelected: goal == option) {
+                        // Patch 43: plain Button + PlatonButtonStyle —
+                        // the exact construction proven working on
+                        // step 1's sex buttons. PlatonOptionRow never
+                        // registered a tap on device or in the
+                        // simulator walk (Patches 37 + 42 did not fix
+                        // it), so the rows use the working pattern
+                        // until the row component itself is proven.
+                        Button {
                             goal = option
                             if option == .maintain {
                                 // Clear the in-sheet pace too, so a
@@ -384,7 +391,16 @@ struct ProfileSetupView: View {
                                 paceError = nil
                                 paceClampMessage = nil
                             }
+                        } label: {
+                            HStack {
+                                Text(option.label)
+                                Spacer()
+                                if goal == option {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
                         }
+                        .buttonStyle(PlatonButtonStyle(isPrimary: goal == option))
                     }
                     if goal == .maintain {
                         Text("Maintain has no weekly pace — your calorie target is your estimated daily burn.")
@@ -435,10 +451,21 @@ struct ProfileSetupView: View {
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(.secondary)
                     ForEach(ActivityLevel.allCases, id: \.self) { option in
-                        PlatonOptionRow(label: option.label, isSelected: activityLevel == option) {
+                        // Patch 43: same proven construction as the
+                        // goal rows above (see that comment).
+                        Button {
                             activityLevel = option
                             activityError = nil
+                        } label: {
+                            HStack {
+                                Text(option.label)
+                                Spacer()
+                                if activityLevel == option {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
                         }
+                        .buttonStyle(PlatonButtonStyle(isPrimary: activityLevel == option))
                     }
                     if let activityError {
                         Text(activityError)
