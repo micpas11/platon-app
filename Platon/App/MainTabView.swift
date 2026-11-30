@@ -64,12 +64,13 @@ struct MainTabView: View {
 /// behind the selected item, volt-green icon + label when
 /// selected, slate icon + label otherwise. Icons are all
 /// hand-drawn in one shared 22x16pt box
-/// (`DropletOutlineShape`, `AppleOutlineShape`,
-/// `GridOutlineShape` stroked at 1.3pt; `DumbbellShape` and
-/// `ChartShape` filled — the reference renders those two
+/// (`DropletOutlineShape`, `ForkKnifeOutlineShape`,
+/// `GridOutlineShape`, `LineChartOutlineShape` stroked at
+/// 1.3pt; `DumbbellShape` filled — the reference renders it
 /// solid), each at its measured size and vertically centred:
-/// droplet 11.3x12.3, apple 14.0x11.0, grid 15.3x15.3,
-/// dumbbell 16.3x10.0, chart 13.7x10.3. Geometry follows the
+/// droplet 11.3x12.3 (plus inner highlight), fork-and-knife
+/// 10.6x14.2, grid 15.3x15.3, dumbbell 16.3x10.0, line chart
+/// 16.0x14.0. Geometry follows the
 /// reference crop, measured in Patch 55: 16pt icon frame + 3pt
 /// gap + 11pt label (~13pt line) + 11pt pill padding x 2 =
 /// 54pt pill, + 4pt bar padding = 62pt bar; the 11pt label
@@ -85,10 +86,10 @@ private struct PlatonFloatingTabBar: View {
 
     private enum TabIcon {
         case droplet
-        case apple
+        case forkKnife
         case grid
         case dumbbell
-        case chart
+        case lineChart
     }
 
     private struct TabItem {
@@ -99,10 +100,10 @@ private struct PlatonFloatingTabBar: View {
 
     private let items: [TabItem] = [
         TabItem(tag: 0, label: "Hydration", icon: .droplet),
-        TabItem(tag: 1, label: "Nutrition", icon: .apple),
+        TabItem(tag: 1, label: "Nutrition", icon: .forkKnife),
         TabItem(tag: 2, label: "Dashboard", icon: .grid),
         TabItem(tag: 3, label: "Workout", icon: .dumbbell),
-        TabItem(tag: 4, label: "Progress", icon: .chart),
+        TabItem(tag: 4, label: "Progress", icon: .lineChart),
     ]
 
     var body: some View {
@@ -176,8 +177,8 @@ private struct PlatonFloatingTabBar: View {
             DropletOutlineShape()
                 .stroke(color, lineWidth: 1.3)
                 .frame(width: 22, height: 16)
-        case .apple:
-            AppleOutlineShape()
+        case .forkKnife:
+            ForkKnifeOutlineShape()
                 .stroke(color, lineWidth: 1.3)
                 .frame(width: 22, height: 16)
         case .grid:
@@ -188,9 +189,9 @@ private struct PlatonFloatingTabBar: View {
             DumbbellShape()
                 .fill(color)
                 .frame(width: 22, height: 16)
-        case .chart:
-            ChartShape()
-                .fill(color)
+        case .lineChart:
+            LineChartOutlineShape()
+                .stroke(color, lineWidth: 1.3)
                 .frame(width: 22, height: 16)
         }
     }
