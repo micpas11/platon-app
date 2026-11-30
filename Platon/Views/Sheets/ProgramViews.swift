@@ -142,35 +142,62 @@ struct ProgramSetupWizardView: View {
     /// `saveProgram`.
     private var wizardContent: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            // Header rhythm from the reference flow (v.126
+            // L2958–L2961, L1082): steps bar (margin-top 16,
+            // bottom margin 4, collapsing with the title's
+            // margin-top 14 into a 14pt gap), title `.pgm-q`
+            // (20/700, tracking −0.3pt), subtitle `.set-note`
+            // (faint, 14/500, margin 0 0 14px — no gap above it,
+            // 14pt below it, which the step content's top
+            // padding carries), step content (margin-top 14),
+            // footer `.pgm-foot` (gap 10, margin-top 22).
+            // Spacing is 0 with explicit top paddings so no gap
+            // is double-counted. Line-height 1.45/1.55 is quoted
+            // but not rendered: no verifiable pt conversion
+            // exists, and no precedent in the codebase.
+            VStack(alignment: .leading, spacing: 0) {
+                stepsBar
+                    .padding(.top, 16)
                 Text(stepTitle)
-                    .font(.system(size: PlatonType.title2, weight: .semibold))
+                    .font(.system(size: PlatonType.title2, weight: .bold))
+                    .tracking(-0.3)
+                    .foregroundStyle(PlatonColor.text)
+                    .padding(.top, 14)
                 Text(stepSubtitle)
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
-
-                switch step {
-                case .trainingDays: trainingDaysStep
-                case .prioritize: prioritizeStep
-                case .emphasis: emphasisStep
-                case .workoutType: workoutTypeStep
-                case .split: splitStep
-                case .gym: gymStep
-                case .injuries: injuriesStep
-                case .summary: summaryStep
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.faint)
+                Group {
+                    switch step {
+                    case .trainingDays: trainingDaysStep
+                    case .prioritize: prioritizeStep
+                    case .emphasis: emphasisStep
+                    case .workoutType: workoutTypeStep
+                    case .split: splitStep
+                    case .gym: gymStep
+                    case .injuries: injuriesStep
+                    case .summary: summaryStep
+                    }
                 }
+                .padding(.top, 14)
 
-                HStack(spacing: PlatonLayout.gap) {
+                HStack(spacing: 10) {
                     if stepIndex > 0 {
+                        // RETAINED on the summary step: the
+                        // reference hides the whole foot there,
+                        // but Back is the only way back to the
+                        // injuries step, so removing it would
+                        // strand the user.
                         Button("Back") { stepIndex -= 1 }
-                            .buttonStyle(PlatonButtonStyle(isPrimary: false))
+                            .buttonStyle(PgmGhostButtonStyle(minHeight: 52))
+                            .frame(width: 110)
                     }
                     if step != .summary {
                         Button("Continue") { advance() }
-                            .buttonStyle(PlatonButtonStyle(isPrimary: true))
+                            .platonPrimary()
                             .disabled(!canContinue)
                     }
                 }
+                .padding(.top, 22)
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
@@ -184,6 +211,21 @@ struct ProgramSetupWizardView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
+            }
+        }
+    }
+
+    /// `.pgm-steps` (v.126 L2958–L2960, L42989): 8 segments
+    /// (the native step count), gap 6, height 4, radius 99,
+    /// surface-2 bg, link fill for completed/current
+    /// (index ≤ stepIndex).
+    private var stepsBar: some View {
+        HStack(spacing: 6) {
+            ForEach(steps.indices, id: \.self) { index in
+                RoundedRectangle(cornerRadius: 99)
+                    .fill(index <= stepIndex ? PlatonColor.accent : PlatonColor.surface2)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 4)
             }
         }
     }
@@ -256,48 +298,71 @@ struct ProgramSetupWizardView: View {
     /// there is no separate "how many days" question. 2–6 required
     /// to continue; a 7th tap is ignored (the count text says so)
     /// rather than silently dropping a day.
+    ///
+    /// Geometry (Patch 59): `.pgm-daygrid` (v.126 L2964–L2965) —
+    /// 4 columns, gap 8, `.wk-type` 12/4 centered, short weekday
+    /// labels (`DOW_SHORT` in the reference; full names cannot fit
+    /// a 4-column grid). No checkmark: selection is fill + border
+    /// only (no checkmark is quoted for these rows). The count and
+    /// hint texts are `.set-note` (faint, 14/500); the count note
+    /// carries the reference's 12pt top margin. Copy is unchanged.
     private var trainingDaysStep: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(mondayFirstWeekdays, id: \.0) { weekday, label in
-                let selected = answers.availableWeekdays.contains(weekday)
-                Button {
-                    if selected {
-                        answers.availableWeekdays.remove(weekday)
-                    } else if answers.availableWeekdays.count < 6 {
-                        answers.availableWeekdays.insert(weekday)
-                    }
-                } label: {
-                    HStack {
-                        Text(label)
-                        Spacer()
+        VStack(alignment: .leading, spacing: 0) {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4),
+                spacing: 8
+            ) {
+                ForEach(mondayFirstWeekdays, id: \.0) { weekday, label in
+                    let selected = answers.availableWeekdays.contains(weekday)
+                    Button {
                         if selected {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                            answers.availableWeekdays.remove(weekday)
+                        } else if answers.availableWeekdays.count < 6 {
+                            answers.availableWeekdays.insert(weekday)
                         }
+                    } label: {
+                        Text(label)
                     }
+                    .buttonStyle(WkTypeButtonStyle(
+                        isSelected: selected,
+                        verticalPadding: 12,
+                        horizontalPadding: 4,
+                        centered: true
+                    ))
                 }
-                .buttonStyle(PlatonButtonStyle(isPrimary: selected))
             }
             let count = answers.availableWeekdays.count
             Text("\(count) day\(count == 1 ? "" : "s") selected")
-                .font(.system(size: PlatonType.sub))
-                .foregroundStyle(.secondary)
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.faint)
+                .padding(.top, 12)
             if count < 2 {
                 Text("Pick at least 2 days to continue.")
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.faint)
             } else if count == 6 {
                 Text("That's the most — deselect a day to pick another.")
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.faint)
             }
         }
     }
 
     private var mondayFirstWeekdays: [(Int, String)] {
-        [(2, "Monday"), (3, "Tuesday"), (4, "Wednesday"), (5, "Thursday"), (6, "Friday"), (7, "Saturday"), (1, "Sunday")]
+        // Short weekday symbols ("Mon"), matching the reference
+        // `DOW_SHORT` labels in the day grid.
+        let symbols = Calendar.current.shortWeekdaySymbols
+        return [2, 3, 4, 5, 6, 7, 1].map { ($0, symbols[$0 - 1]) }
     }
 
+    /// One wizard option row (prioritize / emphasis / workout type /
+    /// split / gym presets): `.wk-type` geometry via
+    /// `WkTypeButtonStyle`, NOT `PlatonButtonStyle` or
+    /// `PlatonOptionRow` — no checkmark is quoted for these rows,
+    /// and the geometry differs from both shared styles. The
+    /// "Recommended" badge styling is retained as-is (caption /
+    /// semibold, muted — no quoted badge rule exists for these
+    /// rows). Row spacing comes from the step containers (8pt).
     private func optionButton<Selection: Equatable>(label: String, value: Selection, selection: Binding<Selection>, badge: String? = nil) -> some View {
         Button {
             selection.wrappedValue = value
@@ -312,7 +377,7 @@ struct ProgramSetupWizardView: View {
                 }
             }
         }
-        .buttonStyle(PlatonButtonStyle(isPrimary: selection.wrappedValue == value))
+        .buttonStyle(WkTypeButtonStyle(isSelected: selection.wrappedValue == value))
     }
 
     private var prioritizeStep: some View {
@@ -376,11 +441,10 @@ struct ProgramSetupWizardView: View {
     /// exactly the ticked tags. Generation is therefore always
     /// constrained to exactly what is ticked.
     ///
-    /// Geometry (Patch 28): the preset rows go through
-    /// `optionButton` and therefore the shared `PlatonButtonStyle`
-    /// (which now insets the label 20pt inside the capsule) — the
-    /// flush-label overflow is fixed for them the same way as every
-    /// other wizard step. The equipment `Toggle` rows below were
+    /// Geometry (Patch 59): the preset rows go through
+    /// `optionButton` and therefore the local `WkTypeButtonStyle`
+    /// (`.wk-type` geometry — surface, transparent border, radius
+    /// 18, 600/16, 15/12, min-height 52). The equipment `Toggle` rows below were
     /// measured on the Nov 29 gym screenshot, not assumed: the
     /// switches span 359–421pt on a 440pt screen, i.e. their right
     /// edge sits at the 20pt page margin, so the toggles do NOT
@@ -470,11 +534,25 @@ struct ProgramSetupWizardView: View {
 
     private var injuriesStep: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            HStack(spacing: PlatonLayout.gap) {
+            // Chip rows (`.pgm-chiprow .wk-type`, v.126 L2962):
+            // padding 10/14, gap 8, content-sized. The part
+            // Toggles and tail notes below are §10-excluded and
+            // stay verbatim.
+            HStack(spacing: 8) {
                 Button("No") { injuryAnswer = false; answers.injuries = [] }
-                    .buttonStyle(PlatonButtonStyle(isPrimary: injuryAnswer == false))
+                    .buttonStyle(WkTypeButtonStyle(
+                        isSelected: injuryAnswer == false,
+                        verticalPadding: 10,
+                        horizontalPadding: 14,
+                        fullWidth: false
+                    ))
                 Button("Yes") { injuryAnswer = true }
-                    .buttonStyle(PlatonButtonStyle(isPrimary: injuryAnswer == true))
+                    .buttonStyle(WkTypeButtonStyle(
+                        isSelected: injuryAnswer == true,
+                        verticalPadding: 10,
+                        horizontalPadding: 14,
+                        fullWidth: false
+                    ))
             }
             if injuryAnswer == true {
                 Text("Which areas?")
@@ -500,8 +578,22 @@ struct ProgramSetupWizardView: View {
         }
     }
 
+    /// Summary (Patch 59): `.pgm-sumday` / `.pgm-sumex` rows
+    /// (v.126 L2973–L2978, L43030–L43044), NOT DisclosureGroups,
+    /// and no separate "Rest days:" line — rest days render inline
+    /// in Monday-first order. Sumday top margin 16; the title row
+    /// puts `.sd-t` (700/16) and `.sd-d` (muted 600/14) on one
+    /// baseline: training days show the workout name + full
+    /// weekday name, rest days the weekday name + "Rest day".
+    /// Sumex rows: exercise name left, right "\(sets) ×
+    /// \(lower)–\(upper)" muted 600 tabular nowrap, padding 7/0,
+    /// bottom divider except after the last row of each day.
+    /// The program-name field (`.platonField()`) and the
+    /// generation notes stay verbatim. Finish buttons: Start via
+    /// `.platonPrimary()` (top margin 14) + Save via the local
+    /// ghost style (min-height 50, top margin 10).
     private var summaryStep: some View {
-        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+        VStack(alignment: .leading, spacing: 0) {
             TextField("Program name", text: $programName)
                 .platonField()
             if let generation {
@@ -509,28 +601,58 @@ struct ProgramSetupWizardView: View {
                     Text(note)
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(.secondary)
+                        .padding(.top, 12)
                 }
-                ForEach(generation.days.filter { !$0.isRest }, id: \.id) { day in
-                    DisclosureGroup("\(weekdayName(day.weekday)): \(day.workoutName)") {
-                        ForEach(day.exercises, id: \.id) { exercise in
+                ForEach(summaryDays(generation), id: \.weekday) { day in
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text(day.isRest ? weekdayName(day.weekday) : day.workoutName)
+                                .font(.system(size: PlatonType.body, weight: .bold))
+                                .foregroundStyle(PlatonColor.text)
+                            Text(day.isRest ? "Rest day" : weekdayName(day.weekday))
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                        ForEach(Array(day.exercises.enumerated()), id: \.offset) { offset, exercise in
                             let name = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }?.name ?? exercise.exerciseId
-                            Text("\(name) — \(exercise.sets) sets × \(exercise.repRangeLower)–\(exercise.repRangeUpper)")
-                                .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(.secondary)
+                            HStack(spacing: 12) {
+                                Text(name)
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(PlatonColor.text)
+                                Spacer()
+                                Text("\(exercise.sets) × \(exercise.repRangeLower)–\(exercise.repRangeUpper)")
+                                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(PlatonColor.muted)
+                                    .lineLimit(1)
+                            }
+                            .padding(.vertical, 7)
+                            if offset < day.exercises.count - 1 {
+                                Rectangle()
+                                    .fill(PlatonColor.line)
+                                    .frame(height: 1)
+                            }
                         }
                     }
+                    .padding(.top, 16)
                 }
-                Text("Rest days: \(generation.days.filter(\.isRest).map { weekdayName($0.weekday) }.joined(separator: ", "))")
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
             }
             Button("Start This Program") { saveProgram(start: true) }
-                .buttonStyle(PlatonButtonStyle(isPrimary: true))
+                .platonPrimary()
                 .disabled(programName.trimmingCharacters(in: .whitespaces).isEmpty)
+                .padding(.top, 14)
             Button("Save to Library") { saveProgram(start: false) }
-                .buttonStyle(PlatonButtonStyle(isPrimary: false))
+                .buttonStyle(PgmGhostButtonStyle(minHeight: 50))
                 .disabled(programName.trimmingCharacters(in: .whitespaces).isEmpty)
+                .padding(.top, 10)
         }
+    }
+
+    /// Generation days in Monday-first order, rest days included
+    /// (the reference summary iterates `order2 = [1, 2, 3, 4, 5, 6,
+    /// 0]`, Monday-first in JS weekday numbering).
+    private func summaryDays(_ generation: ProgramGeneration) -> [ProgramDay] {
+        generation.days.sorted { (($0.weekday + 5) % 7) < (($1.weekday + 5) % 7) }
     }
 
     private func weekdayName(_ weekday: Int) -> String {
@@ -557,6 +679,224 @@ struct ProgramSetupWizardView: View {
         try? modelContext.save()
         onFinished(program)
         dismiss()
+    }
+}
+
+// MARK: - Program local styles (Patch 59)
+//
+// The `.wk-type` / `.pgm-*` / `.exrow` / `.tm-chip` surfaces below
+// are DISTINCT surfaces with their own reference values — they are
+// deliberately NOT composed from `PlatonButtonStyle` (52pt/700),
+// `PlatonCard` (14/16 padding), or `PlatonOptionRow` (56pt, always
+// a checkmark when selected). The wizard option rows carry no
+// checkmark in the reference (selection is fill + border only),
+// and their geometry (52pt, 15/12) differs from every shared
+// component, so each surface is built locally from tokens.
+
+/// `.wk-type` (v.126 L1274–L1278): surface bg, 1px transparent
+/// border, radius 18, 600/16, padding 15/12, min-height 52;
+/// selected: glass-line border, link-soft bg, link-light text.
+/// Variants via parameters: day-grid (12/4, centered) and chip
+/// rows (10/14, content-sized). Pressed opacity 0.8.
+private struct WkTypeButtonStyle: ButtonStyle {
+    var isSelected: Bool
+    var verticalPadding: CGFloat = 15
+    var horizontalPadding: CGFloat = 12
+    var centered: Bool = false
+    var fullWidth: Bool = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: PlatonType.body, weight: .semibold))
+            .foregroundStyle(isSelected ? PlatonColor.linkLight : PlatonColor.text)
+            .multilineTextAlignment(centered ? .center : .leading)
+            .padding(.vertical, verticalPadding)
+            .padding(.horizontal, horizontalPadding)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 52, alignment: centered ? .center : .leading)
+            .background(isSelected ? PlatonColor.linkSoft : PlatonColor.surface)
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .overlay(
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                    .stroke(isSelected ? PlatonColor.glassLine : .clear, lineWidth: 1)
+            )
+            .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+/// `.pgm-ghostbtn` (v.126 L2957): full width, line border,
+/// surface-2 bg, text color, 700/16, radius 99, disabled opacity
+/// 0.45, pressed 0.8. `minHeight` is 50 for the summary Save
+/// button and 52 for the footer Back button (`.pgm-foot`
+/// L2971); call sites control width (110 for the foot Back).
+private struct PgmGhostButtonStyle: ButtonStyle {
+    var minHeight: CGFloat = 52
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: PlatonType.body, weight: .bold))
+            .foregroundStyle(PlatonColor.text)
+            .frame(maxWidth: .infinity, minHeight: minHeight)
+            .background(PlatonColor.surface2)
+            .clipShape(Capsule())
+            .overlay(Capsule().stroke(PlatonColor.line, lineWidth: 1))
+            .opacity(!isEnabled ? 0.45 : configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+/// `.ed-rest` (v.126 L2990–L2991): min-height 38, padding 0/14,
+/// radius 99, 700/12. Off: line border + surface-2 + text.
+/// On: link-soft bg + link-light text + glass-line border.
+/// Interactive in the day editor (toggles rest/training);
+/// display-only in the week editor (`action` nil).
+private struct EdRestPill: View {
+    var isRest: Bool
+    var action: (() -> Void)? = nil
+
+    var body: some View {
+        Group {
+            if let action {
+                Button(action: action) { label }
+                    .buttonStyle(.plain)
+            } else {
+                label
+            }
+        }
+    }
+
+    private var label: some View {
+        Text(isRest ? "Rest day" : "Training")
+            .font(.system(size: PlatonType.footnote, weight: .bold))
+            .foregroundStyle(isRest ? PlatonColor.linkLight : PlatonColor.text)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 38)
+            .background(isRest ? PlatonColor.linkSoft : PlatonColor.surface2)
+            .clipShape(Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(isRest ? PlatonColor.glassLine : PlatonColor.line, lineWidth: 1)
+            )
+    }
+}
+
+/// `.pgm-badge` (v.126 L2982): link-bg gradient + link-ink,
+/// 12/700, padding 3/9, radius 99. Not `PlatonChip` (11/700
+/// uppercase, different geometry).
+private struct PgmBadge: View {
+    var text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: PlatonType.footnote, weight: .bold))
+            .foregroundStyle(PlatonColor.buttonInk)
+            .padding(.vertical, 3)
+            .padding(.horizontal, 9)
+            .background(PlatonGradient.primaryButton)
+            .clipShape(Capsule())
+    }
+}
+
+/// `.pgm-cardbtns button` (v.126 L2983–L2986): flex 1,
+/// min-width 86, min-height 44, radius 99, 700/14; normal =
+/// line border + surface-2 + text; primary = link-bg/link-ink,
+/// no border; danger = same geometry, danger text.
+private struct PgmCardButtonStyle: ButtonStyle {
+    enum Variant {
+        case normal
+        case primary
+        case danger
+    }
+
+    var variant: Variant = .normal
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: PlatonType.sub, weight: .bold))
+            .foregroundStyle(foreground)
+            .frame(minWidth: 86, maxWidth: .infinity, minHeight: 44)
+            .background(background)
+            .clipShape(Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(variant == .primary ? .clear : PlatonColor.line, lineWidth: 1)
+            )
+            .opacity(!isEnabled ? 0.45 : configuration.isPressed ? 0.8 : 1)
+    }
+
+    private var foreground: Color {
+        switch variant {
+        case .normal: return PlatonColor.text
+        case .primary: return PlatonColor.buttonInk
+        case .danger: return PlatonColor.danger
+        }
+    }
+
+    @ViewBuilder
+    private var background: some View {
+        if variant == .primary {
+            PlatonGradient.primaryButton
+        } else {
+            PlatonColor.surface2
+        }
+    }
+}
+
+/// `.tm-chip` (v.126 L1324–L1334): 250 wide, card bg/border
+/// (glass-line + card shadow), radius 18, padding 12/16/12/12,
+/// gap 14; art tile 100×108, radius 12, surface-2, holding the
+/// first exercise's thumbnail for the group (no muscle-art
+/// component exists in this file — the thumbnail is the honest
+/// substitute, flagged device-only); name 600/14; meta
+/// "N% of the work" muted 12/500 tabular, margin-top 2. The
+/// card shadow is `--card-shadow` (Light rgba(31,78,140,0.13),
+/// Dark black 0.35; radius 34, y 14) — the same values Phase 1
+/// fixed for `PlatonCard`.
+private struct TargetMuscleChip: View {
+    var group: String
+    var percent: Int
+    var exerciseId: String
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(PlatonColor.surface2)
+                ExerciseThumbnailView(exerciseId: exerciseId)
+            }
+            .frame(width: 100, height: 108)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(group.capitalized)
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+                    .lineLimit(1)
+                Text("\(percent)% of the work")
+                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(PlatonColor.muted)
+                    .padding(.top, 2)
+            }
+        }
+        .frame(width: 250)
+        .padding(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 16))
+        .background(.ultraThinMaterial)
+        .background(PlatonCardBackground())
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .overlay(
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                .stroke(PlatonColor.glassLine, lineWidth: 1)
+        )
+        .shadow(color: shadowColor, radius: 34, x: 0, y: 14)
+    }
+
+    private var shadowColor: Color {
+        colorScheme == .dark
+            ? Color.black.opacity(0.35)
+            : Color(red: 0.122, green: 0.306, blue: 0.549).opacity(0.13)
     }
 }
 
@@ -662,38 +1002,59 @@ struct ProgramsView: View {
         }
     }
 
+    /// `.pgm-card` (v.126 L2979–L2986, L43138–L43142): surface
+    /// bg, line border, radius 18, padding 14/16; margin-top 12
+    /// comes from the list stack's 12pt gap — none is added here.
+    /// Title `.pc-t` (700/16) with the badge inline after the
+    /// name (no spacer — the reference puts the badge directly
+    /// after the title); subtitle `.pc-s` (muted 14/500, top
+    /// margin 3); button row `.pgm-cardbtns` (gap 8, top margin
+    /// 12) via `PgmCardButtonStyle`. The button SET and order
+    /// (View / Start / Delete) and the "Active Program" / "My
+    /// Programs" headers are unchanged — only geometry moves.
+    /// "Get a new program" / "Build program from scratch" are
+    /// untouched (no quoted values for them).
     private func programCard(_ program: TrainingProgram) -> some View {
-        PlatonCard {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(program.name)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                    Spacer()
-                    if program.isActive {
-                        PlatonChip(text: "Active", color: PlatonColor.volt)
-                    } else if program.isCustom {
-                        PlatonChip(text: "Custom", color: PlatonColor.accent)
-                    }
-                }
-                let trainingDays = program.days.filter { !$0.isRest }
-                Text("\(trainingDays.count) days a week · Created \(program.createdAt, format: .dateTime.month().day().year())")
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
-                HStack(spacing: PlatonLayout.gap) {
-                    Button("View") { viewingProgram = program }
-                        .buttonStyle(PlatonButtonStyle(isPrimary: false))
-                    if !program.isActive {
-                        Button("Start this program") { activate(program) }
-                            .buttonStyle(PlatonButtonStyle(isPrimary: true))
-                    }
-                    Button("Delete", role: .destructive) {
-                        programToDelete = program
-                        showDeleteConfirm = true
-                    }
-                    .font(.system(size: PlatonType.sub))
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(program.name)
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .foregroundStyle(PlatonColor.text)
+                if program.isActive {
+                    PgmBadge(text: "Active")
+                } else if program.isCustom {
+                    PgmBadge(text: "Custom")
                 }
             }
+            let trainingDays = program.days.filter { !$0.isRest }
+            Text("\(trainingDays.count) days a week · Created \(program.createdAt, format: .dateTime.month().day().year())")
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+                .padding(.top, 3)
+            HStack(spacing: 8) {
+                Button("View") { viewingProgram = program }
+                    .buttonStyle(PgmCardButtonStyle(variant: .normal))
+                if !program.isActive {
+                    Button("Start this program") { activate(program) }
+                        .buttonStyle(PgmCardButtonStyle(variant: .primary))
+                }
+                Button("Delete", role: .destructive) {
+                    programToDelete = program
+                    showDeleteConfirm = true
+                }
+                .buttonStyle(PgmCardButtonStyle(variant: .danger))
+            }
+            .padding(.top, 12)
         }
+        .padding(.vertical, 14)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .overlay(
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                .stroke(PlatonColor.line, lineWidth: 1)
+        )
     }
 
     private func activate(_ program: TrainingProgram) {
@@ -769,27 +1130,51 @@ struct ProgramWeekEditorView: View {
                             Button("Start this program") { activateProgram() }
                                 .platonPrimary()
                         }
-                        ForEach(mondayFirstDays) { day in
-                            Button {
-                                editingWeekday = day.weekday
-                            } label: {
-                                PlatonCard {
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(Calendar.current.weekdaySymbols[day.weekday - 1])
-                                                .font(.system(size: PlatonType.body, weight: .semibold))
-                                            Text(day.isRest ? "Rest" : "\(day.workoutName) · \(day.exercises.count) exercises")
-                                                .font(.system(size: PlatonType.sub))
-                                                .foregroundStyle(.secondary)
+                        // Bare `.pgm-edday` rows (v.126 L2987–L2991):
+                        // no card. Row gap 18 (`.pgm-edday`
+                        // margin-top 18); the 6pt top padding
+                        // composes with the outer stack's 12pt gap
+                        // to give the first row its 18pt top
+                        // margin. `.ed-dow`: short weekday label,
+                        // 700/16, 38 wide. Training detail: name
+                        // 600/16 + "· N exercises" muted 14/500.
+                        // Rest rows show the display-only `.ed-rest`
+                        // pill in its on-state instead of detail
+                        // text (the interactive control lives in
+                        // the day editor). Chevron 17pt faint.
+                        // Navigation behavior is unchanged.
+                        VStack(spacing: 18) {
+                            ForEach(mondayFirstDays) { day in
+                                Button {
+                                    editingWeekday = day.weekday
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Text(Calendar.current.shortWeekdaySymbols[day.weekday - 1])
+                                            .font(.system(size: PlatonType.body, weight: .bold))
+                                            .foregroundStyle(PlatonColor.text)
+                                            .frame(width: 38, alignment: .leading)
+                                        if day.isRest {
+                                            EdRestPill(isRest: true)
+                                        } else {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(day.workoutName)
+                                                    .font(.system(size: PlatonType.body, weight: .semibold))
+                                                    .foregroundStyle(PlatonColor.text)
+                                                Text("\(day.exercises.count) exercises")
+                                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                                    .foregroundStyle(PlatonColor.muted)
+                                            }
                                         }
                                         Spacer()
                                         Image(systemName: "chevron.right")
-                                            .foregroundStyle(.secondary)
+                                            .font(.system(size: 17))
+                                            .foregroundStyle(PlatonColor.faint)
                                     }
                                 }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
+                        .padding(.top, 6)
                     }
                     .padding(PlatonLayout.margin)
                     .padding(.bottom, PlatonLayout.bottomClearance)
@@ -861,14 +1246,26 @@ struct ProgramDayEditorView: View {
     private var dayEditorContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                Text(Calendar.current.weekdaySymbols[weekday - 1])
-                    .font(.system(size: PlatonType.title2, weight: .semibold))
-                Toggle("Rest day", isOn: $isRest)
+                // `.ed-rest` pill (v.126 L2990–L2991) replaces
+                // the Toggle: label "Rest day" when on /
+                // "Training" when off. Show/hide behavior is
+                // unchanged.
+                HStack {
+                    Text(Calendar.current.weekdaySymbols[weekday - 1])
+                        .font(.system(size: PlatonType.title2, weight: .semibold))
+                    Spacer()
+                    EdRestPill(isRest: isRest) { isRest.toggle() }
+                }
                 if !isRest {
                     TextField("Workout name (e.g. Push)", text: $workoutName)
                         .platonField()
-                    ForEach(exercises.indices, id: \.self) { index in
-                        exerciseRow(index: index)
+                    if !exercises.isEmpty {
+                        targetMusclesBlock
+                    }
+                    VStack(spacing: 8) {
+                        ForEach(exercises.indices, id: \.self) { index in
+                            exerciseRow(index: index)
+                        }
                     }
                     Button("Add exercise") { showPicker = true }
                         .platonSecondary()
@@ -913,54 +1310,162 @@ struct ProgramDayEditorView: View {
         }
     }
 
+    /// "Target Muscles" row (Patch 59, W-27 reinterpretation —
+    /// see the fix log): the reference `.tm-row` / `.tm-chip`
+    /// (v.126 L1318–L1334, `renderWoBody` L36724, `wkTargetsFor`
+    /// L36396) is the Target Muscles row of the workout-detail
+    /// sheet, NOT a templates row — no template data exists
+    /// natively, so no template entries are invented. Shares are
+    /// computed from this day's own exercises exactly per
+    /// `wkTargetsFor`: count per muscle group (the entry's
+    /// `group`), percent = count / total × 100 rounded, percent
+    /// descending with first-seen order breaking ties, top 4.
+    /// Exercises whose id is no longer in the library are skipped
+    /// (the reference would have no group for them either). The
+    /// heading is `.wo-sec` (v.126 L1311: 18/700, tracking
+    /// −0.27pt, margin 26 0 14): the 26 top is the outer 12pt
+    /// gap + 14 here, the 14 bottom is the row's top padding,
+    /// and the row's own 4/2/12 padding is carried inside the
+    /// scroll row. The horizontal scroll has no indicators;
+    /// snap behavior is not reproduced (no scroll-target API
+    /// precedent in the codebase).
+    private var targetMuscles: [(group: String, percent: Int, exerciseId: String)] {
+        var counts: [String: Int] = [:]
+        var order: [String] = []
+        var firstExercise: [String: String] = [:]
+        for exercise in exercises {
+            guard let entry = library.first(where: { $0.id == exercise.exerciseId }) else { continue }
+            if counts[entry.group] == nil {
+                order.append(entry.group)
+                firstExercise[entry.group] = entry.id
+            }
+            counts[entry.group, default: 0] += 1
+        }
+        let total = counts.values.reduce(0, +)
+        guard total > 0 else { return [] }
+        let ranked = order.enumerated().map { index, group in
+            (
+                group: group,
+                percent: Int((Double(counts[group]!) / Double(total) * 100).rounded()),
+                exerciseId: firstExercise[group]!,
+                firstIndex: index
+            )
+        }
+        .sorted {
+            if $0.percent != $1.percent { return $0.percent > $1.percent }
+            return $0.firstIndex < $1.firstIndex
+        }
+        return Array(ranked.prefix(4)).map { (group: $0.group, percent: $0.percent, exerciseId: $0.exerciseId) }
+    }
+
+    private var targetMusclesBlock: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Target Muscles")
+                .font(.system(size: PlatonType.title3, weight: .bold))
+                .tracking(-0.27)
+                .foregroundStyle(PlatonColor.text)
+                .padding(.top, 14)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(targetMuscles, id: \.group) { target in
+                        TargetMuscleChip(group: target.group, percent: target.percent, exerciseId: target.exerciseId)
+                    }
+                }
+                .padding(EdgeInsets(top: 4, leading: 2, bottom: 12, trailing: 2))
+            }
+            .padding(.top, 14)
+        }
+    }
+
+    /// `.exrow` geometry (v.126 L1342–L1361): surface bg,
+    /// transparent border, radius 24, padding 9/16, min-height
+    /// 80, 60×60 thumb tile (surface-2, line border, radius 12)
+    /// holding the 48pt `ExerciseThumbnailView` centered, name
+    /// `.exn` 600/16 tracking −0.16pt, subline `.exs` muted
+    /// 14/500 tabular ("N sets · A–B reps", the sets run
+    /// semibold in the text color), delete as a 36×36 surface-2
+    /// muted circle with a 17pt trash glyph, thumb-to-text gap
+    /// 13. The steppers are RETAINED verbatim (labels, bindings,
+    /// ranges 1...8 / 1...30, clamping, UM-26 vertical full-width
+    /// layout): the editor must keep editing, and the
+    /// `.pgm-edrow` number-input pattern is not in scope.
     private func exerciseRow(index: Int) -> some View {
         let exercise = exercises[index]
         let name = library.first { $0.id == exercise.exerciseId }?.name ?? exercise.exerciseId
-        return PlatonCard {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 13) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(PlatonColor.surface2)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(PlatonColor.line, lineWidth: 1)
+                        )
+                    ExerciseThumbnailView(exerciseId: exercise.exerciseId)
+                }
+                .frame(width: 60, height: 60)
+                VStack(alignment: .leading, spacing: 2) {
                     Text(name)
                         .font(.system(size: PlatonType.body, weight: .semibold))
-                    Spacer()
-                    Button(role: .destructive) {
-                        exercises.remove(at: index)
-                    } label: {
-                        Image(systemName: "trash")
-                    }
-                    .buttonStyle(.plain)
+                        .tracking(-0.16)
+                        .foregroundStyle(PlatonColor.text)
+                    (Text("\(exercise.sets) sets")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                     + Text(" · \(exercise.repRangeLower)–\(exercise.repRangeUpper) reps")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted))
+                        .monospacedDigit()
                 }
-                if let note = exercise.note, !note.isEmpty {
-                    Text(note)
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                Spacer()
+                Button(role: .destructive) {
+                    exercises.remove(at: index)
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 17))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(width: 36, height: 36)
+                        .background(PlatonColor.surface2)
+                        .clipShape(Circle())
                 }
-                Stepper("Sets: \(exercise.sets)", value: Binding(
-                    get: { exercises[index].sets },
-                    set: { exercises[index].sets = $0 }
-                ), in: 1...8)
-                .font(.system(size: PlatonType.sub))
-                // Vertical full-width stepper rows (UM-26):
-                // side-by-side steppers truncated each other's
-                // labels/buttons at larger Dynamic Type.
-                VStack(spacing: 4) {
-                    Stepper("From: \(exercise.repRangeLower)", value: Binding(
-                        get: { exercises[index].repRangeLower },
-                        set: {
-                            exercises[index].repRangeLower = min($0, exercises[index].repRangeUpper)
-                        }
-                    ), in: 1...30)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Stepper("To: \(exercise.repRangeUpper)", value: Binding(
-                        get: { exercises[index].repRangeUpper },
-                        set: {
-                            exercises[index].repRangeUpper = max($0, exercises[index].repRangeLower)
-                        }
-                    ), in: 1...30)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .font(.system(size: PlatonType.sub))
+                .buttonStyle(.plain)
             }
+            if let note = exercise.note, !note.isEmpty {
+                Text(note)
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
+            }
+            Stepper("Sets: \(exercise.sets)", value: Binding(
+                get: { exercises[index].sets },
+                set: { exercises[index].sets = $0 }
+            ), in: 1...8)
+            .font(.system(size: PlatonType.sub))
+            // Vertical full-width stepper rows (UM-26):
+            // side-by-side steppers truncated each other's
+            // labels/buttons at larger Dynamic Type.
+            VStack(spacing: 4) {
+                Stepper("From: \(exercise.repRangeLower)", value: Binding(
+                    get: { exercises[index].repRangeLower },
+                    set: {
+                        exercises[index].repRangeLower = min($0, exercises[index].repRangeUpper)
+                    }
+                ), in: 1...30)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Stepper("To: \(exercise.repRangeUpper)", value: Binding(
+                    get: { exercises[index].repRangeUpper },
+                    set: {
+                        exercises[index].repRangeUpper = max($0, exercises[index].repRangeLower)
+                    }
+                ), in: 1...30)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.system(size: PlatonType.sub))
         }
+        .padding(.vertical, 9)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
     }
 
     private func save() {
@@ -1018,44 +1523,77 @@ struct ProgramExercisePickerView: View {
     var body: some View {
         PlatonSheet {
             VStack(spacing: 0) {
-                    TextField("Search exercises", text: $query)
-                        .platonField()
+                    PlatonSearchField(placeholder: "Search exercises", text: $query)
                         .padding(PlatonLayout.margin)
-                    List {
-                        ForEach(entries, id: \.id) { entry in
-                            Button {
-                                if let index = selected.firstIndex(of: entry) {
-                                    selected.remove(at: index)
-                                } else {
-                                    selected.append(entry)
-                                }
-                            } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(entry.name)
-                                            .font(.system(size: PlatonType.body))
-                                        Text("\(entry.group) · \(entry.equipment)")
-                                            .font(.system(size: PlatonType.sub))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    if selected.contains(entry) {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .foregroundStyle(PlatonColor.accent)
-                                    }
-                                }
+                    // `.pgm-pickrow` rows (v.126 L3000–L3002,
+                    // L43187): gap 10, no bg/border, bottom
+                    // divider on every row, padding 11/2; name
+                    // `.pk-n` 14/600 flex-1; meta `.pk-m` muted
+                    // 12/500 — the native meta content ("group ·
+                    // equipment") is kept as the analog of the
+                    // reference's "muscle · equipment". The
+                    // selection checkmark is RETAINED as the
+                    // existing affordance (no reference
+                    // selected-state is quoted for pickrows).
+                    // The quoted empty note renders when no
+                    // entries match. `List` is replaced by a
+                    // plain scroll stack: the reference rows are
+                    // not list rows, and `List` chrome (insets,
+                    // separators) would fight the quoted
+                    // geometry. Multi-select logic is unchanged.
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            if entries.isEmpty {
+                                Text("No exercises match that search.")
+                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .foregroundStyle(PlatonColor.faint)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, PlatonLayout.margin)
+                                    .padding(.top, 12)
                             }
-                            .listRowBackground(Color.clear)
+                            ForEach(entries, id: \.id) { entry in
+                                Button {
+                                    if let index = selected.firstIndex(of: entry) {
+                                        selected.remove(at: index)
+                                    } else {
+                                        selected.append(entry)
+                                    }
+                                } label: {
+                                    VStack(spacing: 0) {
+                                        HStack(spacing: 10) {
+                                            Text(entry.name)
+                                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                                .foregroundStyle(PlatonColor.text)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                            Text("\(entry.group) · \(entry.equipment)")
+                                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                                .foregroundStyle(PlatonColor.muted)
+                                                .lineLimit(1)
+                                            if selected.contains(entry) {
+                                                Image(systemName: "checkmark.circle.fill")
+                                                    .foregroundStyle(PlatonColor.accent)
+                                            }
+                                        }
+                                        .padding(.vertical, 11)
+                                        .padding(.horizontal, 2)
+                                        Rectangle()
+                                            .fill(PlatonColor.line)
+                                            .frame(height: 1)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
-                    .scrollContentBackground(.hidden)
                     Button("Add \(selected.count) exercise\(selected.count == 1 ? "" : "s")") {
                         for entry in selected { onAdd(entry) }
                         dismiss()
                     }
                     .platonPrimary()
                     .disabled(selected.isEmpty)
-                    .padding(PlatonLayout.margin)
+                    .padding(.top, 10)
+                    .padding(.horizontal, PlatonLayout.margin)
+                    .padding(.bottom, PlatonLayout.margin)
                 }
                 .background(PlatonField())
                 .navigationTitle("Add exercise")
@@ -1653,54 +2191,87 @@ struct AccessoryRoutineEditorView: View {
     /// clamped against each other. The picker appends the honest
     /// defaults (3 sets, the exercise's default rep range); the
     /// steppers here are what make a different choice stick.
+    ///
+    /// Row geometry mirrors the day editor's `.exrow` rebuild
+    /// (Patch 59, W-18 extension — same row type, same quoted
+    /// values); the steppers are retained verbatim, as there.
     private func exerciseRow(index: Int) -> some View {
         let exercise = exercises[index]
         let entryName = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }?.name ?? exercise.exerciseId
-        return PlatonCard {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 13) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(PlatonColor.surface2)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(PlatonColor.line, lineWidth: 1)
+                        )
+                    ExerciseThumbnailView(exerciseId: exercise.exerciseId)
+                }
+                .frame(width: 60, height: 60)
+                VStack(alignment: .leading, spacing: 2) {
                     Text(entryName)
                         .font(.system(size: PlatonType.body, weight: .semibold))
-                    Spacer()
-                    Button(role: .destructive) {
-                        exercises.remove(at: index)
-                    } label: {
-                        Image(systemName: "trash")
-                    }
-                    .buttonStyle(.plain)
+                        .tracking(-0.16)
+                        .foregroundStyle(PlatonColor.text)
+                    (Text("\(exercise.sets) sets")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                     + Text(" · \(exercise.repRangeLower)–\(exercise.repRangeUpper) reps")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted))
+                        .monospacedDigit()
                 }
-                if let note = exercise.note, !note.isEmpty {
-                    Text(note)
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                Spacer()
+                Button(role: .destructive) {
+                    exercises.remove(at: index)
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 17))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(width: 36, height: 36)
+                        .background(PlatonColor.surface2)
+                        .clipShape(Circle())
                 }
-                Stepper("Sets: \(exercise.sets)", value: Binding(
-                    get: { exercises[index].sets },
-                    set: { exercises[index].sets = $0 }
-                ), in: 1...8)
-                .font(.system(size: PlatonType.sub))
-                // Vertical full-width stepper rows (UM-26):
-                // side-by-side steppers truncated each other's
-                // labels/buttons at larger Dynamic Type.
-                VStack(spacing: 4) {
-                    Stepper("From: \(exercise.repRangeLower)", value: Binding(
-                        get: { exercises[index].repRangeLower },
-                        set: {
-                            exercises[index].repRangeLower = min($0, exercises[index].repRangeUpper)
-                        }
-                    ), in: 1...30)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Stepper("To: \(exercise.repRangeUpper)", value: Binding(
-                        get: { exercises[index].repRangeUpper },
-                        set: {
-                            exercises[index].repRangeUpper = max($0, exercises[index].repRangeLower)
-                        }
-                    ), in: 1...30)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .font(.system(size: PlatonType.sub))
+                .buttonStyle(.plain)
             }
+            if let note = exercise.note, !note.isEmpty {
+                Text(note)
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
+            }
+            Stepper("Sets: \(exercise.sets)", value: Binding(
+                get: { exercises[index].sets },
+                set: { exercises[index].sets = $0 }
+            ), in: 1...8)
+            .font(.system(size: PlatonType.sub))
+            // Vertical full-width stepper rows (UM-26):
+            // side-by-side steppers truncated each other's
+            // labels/buttons at larger Dynamic Type.
+            VStack(spacing: 4) {
+                Stepper("From: \(exercise.repRangeLower)", value: Binding(
+                    get: { exercises[index].repRangeLower },
+                    set: {
+                        exercises[index].repRangeLower = min($0, exercises[index].repRangeUpper)
+                    }
+                ), in: 1...30)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Stepper("To: \(exercise.repRangeUpper)", value: Binding(
+                    get: { exercises[index].repRangeUpper },
+                    set: {
+                        exercises[index].repRangeUpper = max($0, exercises[index].repRangeLower)
+                    }
+                ), in: 1...30)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.system(size: PlatonType.sub))
         }
+        .padding(.vertical, 9)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
     }
 
     private func save() {

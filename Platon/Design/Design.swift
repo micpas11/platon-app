@@ -5,12 +5,16 @@ import UIKit
 // MARK: - Type scale (body 16pt base)
 
 enum PlatonType {
+    static let timer: CGFloat = 38
     static let hero: CGFloat = 34
     static let title: CGFloat = 26
+    static let display: CGFloat = 24
+    static let value: CGFloat = 22
     static let title2: CGFloat = 20
     static let title3: CGFloat = 18
     static let body: CGFloat = 16
     static let sub: CGFloat = 14
+    static let footnote: CGFloat = 12
     static let caption: CGFloat = 11
     static let micro: CGFloat = 10
 }
@@ -21,6 +25,14 @@ enum PlatonLayout {
     static let margin: CGFloat = 20
     static let gap: CGFloat = 12
     static let bottomClearance: CGFloat = 96
+    /// `--row-pad-v: 9px` (row-card vertical padding).
+    static let rowPadV: CGFloat = 9
+    /// `--gap-row: 8px` (row-card stack gap).
+    static let gapRow: CGFloat = 8
+    /// `--radius-row: 24px` (row-card radius).
+    static let radiusRow: CGFloat = 24
+    /// `--radius-s: 18px` (inner-tile / row radius).
+    static let radiusS: CGFloat = 18
 }
 
 // MARK: - Colors
@@ -99,9 +111,10 @@ enum PlatonColor {
         light: UIColor(red: 0.812, green: 0.271, blue: 0.149, alpha: 1),
         dark: UIColor(red: 0.941, green: 0.463, blue: 0.361, alpha: 1)
     )
-    /// Cycle pink: period markers and cycle UI.
+    /// Cycle pink: period markers and cycle UI. Light is `--cycle`
+    /// `#c2435f` (RGB 0.761, 0.263, 0.373); Dark `#ef8296`.
     static let cycle = dynamic(
-        light: UIColor(red: 0.839, green: 0.271, blue: 0.412, alpha: 1),
+        light: UIColor(red: 0.761, green: 0.263, blue: 0.373, alpha: 1),
         dark: UIColor(red: 0.937, green: 0.510, blue: 0.588, alpha: 1)
     )
     /// Opaque sheet background (full-screen sheets are solid, never
@@ -116,10 +129,219 @@ enum PlatonColor {
         dark: UIColor(red: 0.549, green: 0.706, blue: 0.922, alpha: 0.13)
     )
     /// Primary-button ink on the blue gradient (white in Light,
-    /// dark ink in Dark, per the spec).
+    /// dark ink in Dark, per the spec). Also `--link-ink`.
     static let buttonInk = dynamic(
         light: UIColor(white: 1.0, alpha: 1),
         dark: UIColor(red: 0.031, green: 0.102, blue: 0.180, alpha: 1)
+    )
+
+    // MARK: Patch 59 — missing `--*` tokens (D-46), exact §1.3
+    // Light/Dark values, converted from the v.126 hex/rgba values
+    // and double-checked (3-decimal rounding, matching the
+    // Hydration-local precedent). `--surface-2` already exists as
+    // `surfaceSecondary` above; `--link-bg` is
+    // `PlatonGradient.primaryButton`; `--bar-cal` is `calories`;
+    // `--bar-track` is `remainder`; `--link` is `accent`.
+    // Do NOT migrate `HydrationColor` locals here — Phase 2 owns
+    // HydrationView.swift.
+
+    /// Primary text (`--text`): Light #0e2a47, Dark #eef6ff.
+    static let text = dynamic(
+        light: UIColor(red: 0.055, green: 0.165, blue: 0.278, alpha: 1),
+        dark: UIColor(red: 0.933, green: 0.965, blue: 1.0, alpha: 1)
+    )
+    /// Secondary text (`--muted`): Light #47617e, Dark #a9c2dc.
+    static let muted = dynamic(
+        light: UIColor(red: 0.278, green: 0.380, blue: 0.494, alpha: 1),
+        dark: UIColor(red: 0.663, green: 0.761, blue: 0.863, alpha: 1)
+    )
+    /// Tertiary text (`--faint`): Light #6a87a5, Dark #7d97b5.
+    static let faint = dynamic(
+        light: UIColor(red: 0.416, green: 0.529, blue: 0.647, alpha: 1),
+        dark: UIColor(red: 0.490, green: 0.592, blue: 0.710, alpha: 1)
+    )
+    /// Base background (`--bg`): Light #c3def7, Dark #0a1a2f.
+    static let bg = dynamic(
+        light: UIColor(red: 0.765, green: 0.871, blue: 0.969, alpha: 1),
+        dark: UIColor(red: 0.039, green: 0.102, blue: 0.184, alpha: 1)
+    )
+    /// Translucent surface (`--surface`): Light white 0.42,
+    /// Dark rgba(140,180,235,0.08).
+    static let surface = dynamic(
+        light: UIColor(white: 1.0, alpha: 0.42),
+        dark: UIColor(red: 0.549, green: 0.706, blue: 0.922, alpha: 0.08)
+    )
+    /// Alias of `surfaceSecondary` (`--surface-2`), so the
+    /// surface / surface-2 / surface-3 set reads uniformly.
+    static let surface2 = dynamic(
+        light: UIColor(white: 1.0, alpha: 0.58),
+        dark: UIColor(red: 0.549, green: 0.706, blue: 0.922, alpha: 0.13)
+    )
+    /// Stronger translucent surface (`--surface-3`): Light white
+    /// 0.78, Dark rgba(140,180,235,0.22).
+    static let surface3 = dynamic(
+        light: UIColor(white: 1.0, alpha: 0.78),
+        dark: UIColor(red: 0.549, green: 0.706, blue: 0.922, alpha: 0.22)
+    )
+    /// Hairline divider (`--line`): Light rgba(31,78,140,0.14),
+    /// Dark rgba(147,197,253,0.16).
+    static let line = dynamic(
+        light: UIColor(red: 0.122, green: 0.306, blue: 0.549, alpha: 0.14),
+        dark: UIColor(red: 0.576, green: 0.773, blue: 0.992, alpha: 0.16)
+    )
+    /// Reusable glass hairline (`--glass-line`): white 0.65 Light,
+    /// 0.16 Dark. Previously only a `PlatonCard` border literal.
+    static let glassLine = dynamic(
+        light: UIColor(white: 1.0, alpha: 0.65),
+        dark: UIColor(white: 1.0, alpha: 0.16)
+    )
+    /// Volt ink (`--volt-ink`): white Light, #06230f Dark.
+    static let voltInk = dynamic(
+        light: UIColor(white: 1.0, alpha: 1),
+        dark: UIColor(red: 0.024, green: 0.137, blue: 0.059, alpha: 1)
+    )
+    /// Soft link tint (`--link-soft`): Light rgba(15,111,214,0.12),
+    /// Dark rgba(109,179,242,0.16).
+    static let linkSoft = dynamic(
+        light: UIColor(red: 0.059, green: 0.435, blue: 0.839, alpha: 0.12),
+        dark: UIColor(red: 0.427, green: 0.702, blue: 0.949, alpha: 0.16)
+    )
+    /// Stronger soft link tint (`--link-soft-2`): Light
+    /// rgba(15,111,214,0.20), Dark rgba(109,179,242,0.26).
+    static let linkSoft2 = dynamic(
+        light: UIColor(red: 0.059, green: 0.435, blue: 0.839, alpha: 0.20),
+        dark: UIColor(red: 0.427, green: 0.702, blue: 0.949, alpha: 0.26)
+    )
+    /// Light link text (`--link-light`): Light #3b8fe0, Dark #9cccf7.
+    static let linkLight = dynamic(
+        light: UIColor(red: 0.231, green: 0.561, blue: 0.878, alpha: 1),
+        dark: UIColor(red: 0.612, green: 0.800, blue: 0.969, alpha: 1)
+    )
+    /// Solid danger (`--danger-solid`): #e5484d in both themes,
+    /// white text on it.
+    static let dangerSolid = dynamic(
+        light: UIColor(red: 0.898, green: 0.282, blue: 0.302, alpha: 1),
+        dark: UIColor(red: 0.898, green: 0.282, blue: 0.302, alpha: 1)
+    )
+    /// Opaque surface (`--surface-solid`): Light #e8f2fc,
+    /// Dark #26374d.
+    static let surfaceSolid = dynamic(
+        light: UIColor(red: 0.910, green: 0.949, blue: 0.988, alpha: 1),
+        dark: UIColor(red: 0.149, green: 0.216, blue: 0.302, alpha: 1)
+    )
+    /// Dialog scrim (`--scrim`): Light rgba(23,54,93,0.36),
+    /// Dark rgba(3,9,18,0.55).
+    static let scrim = dynamic(
+        light: UIColor(red: 0.090, green: 0.212, blue: 0.365, alpha: 0.36),
+        dark: UIColor(red: 0.012, green: 0.035, blue: 0.071, alpha: 0.55)
+    )
+    /// Menu backdrop (`--backdrop`): Light rgba(23,54,93,0.26),
+    /// Dark rgba(3,9,18,0.40).
+    static let backdrop = dynamic(
+        light: UIColor(red: 0.090, green: 0.212, blue: 0.365, alpha: 0.26),
+        dark: UIColor(red: 0.012, green: 0.035, blue: 0.071, alpha: 0.40)
+    )
+    /// Well / inset fill (`--well`): Light rgba(31,78,140,0.10),
+    /// Dark black 0.30.
+    static let well = dynamic(
+        light: UIColor(red: 0.122, green: 0.306, blue: 0.549, alpha: 0.10),
+        dark: UIColor(white: 0.0, alpha: 0.30)
+    )
+    /// Soft cycle tint (`--cycle-soft`): Light rgba(194,67,95,0.13),
+    /// Dark rgba(239,130,150,0.16).
+    static let cycleSoft = dynamic(
+        light: UIColor(red: 0.761, green: 0.263, blue: 0.373, alpha: 0.13),
+        dark: UIColor(red: 0.937, green: 0.510, blue: 0.588, alpha: 0.16)
+    )
+    /// Anatomy-figure fill (`--fig-fill`): Light #7d93ad,
+    /// Dark #8d99a6.
+    static let figFill = dynamic(
+        light: UIColor(red: 0.490, green: 0.576, blue: 0.678, alpha: 1),
+        dark: UIColor(red: 0.553, green: 0.600, blue: 0.651, alpha: 1)
+    )
+    /// Anatomy-figure line (`--fig-line`): Light #47617e,
+    /// Dark #5d6874.
+    static let figLine = dynamic(
+        light: UIColor(red: 0.278, green: 0.380, blue: 0.494, alpha: 1),
+        dark: UIColor(red: 0.365, green: 0.408, blue: 0.455, alpha: 1)
+    )
+    /// Anatomy-figure highlight (`--fig-hi`): Light #cf4526,
+    /// Dark #f4533f.
+    static let figHi = dynamic(
+        light: UIColor(red: 0.812, green: 0.271, blue: 0.149, alpha: 1),
+        dark: UIColor(red: 0.957, green: 0.325, blue: 0.247, alpha: 1)
+    )
+    /// Work set-type color (`--st-work`): Light #0f6fd6 (= `accent`),
+    /// Dark #6db3f2.
+    static let stWork = dynamic(
+        light: UIColor(red: 0.059, green: 0.435, blue: 0.839, alpha: 1),
+        dark: UIColor(red: 0.427, green: 0.702, blue: 0.949, alpha: 1)
+    )
+    /// Solid work set-type color (`--st-work-solid`): #2f7df6
+    /// in both themes.
+    static let stWorkSolid = dynamic(
+        light: UIColor(red: 0.184, green: 0.490, blue: 0.965, alpha: 1),
+        dark: UIColor(red: 0.184, green: 0.490, blue: 0.965, alpha: 1)
+    )
+    /// Warm-up set-type color (`--st-warm`): Light #c2620d,
+    /// Dark #ffa94d.
+    static let stWarm = dynamic(
+        light: UIColor(red: 0.761, green: 0.384, blue: 0.051, alpha: 1),
+        dark: UIColor(red: 1.0, green: 0.663, blue: 0.302, alpha: 1)
+    )
+    /// Drop set-type color (`--st-drop`): Light #c2255c,
+    /// Dark #f783ac.
+    static let stDrop = dynamic(
+        light: UIColor(red: 0.761, green: 0.145, blue: 0.361, alpha: 1),
+        dark: UIColor(red: 0.969, green: 0.514, blue: 0.675, alpha: 1)
+    )
+    /// Light set-type color (`--st-light`): Light #6d4fc2,
+    /// Dark #b197fc.
+    static let stLight = dynamic(
+        light: UIColor(red: 0.427, green: 0.310, blue: 0.761, alpha: 1),
+        dark: UIColor(red: 0.694, green: 0.592, blue: 0.988, alpha: 1)
+    )
+    /// Ink on max-effort fills (`--on-max`): white Light,
+    /// #2a0f08 Dark (the `:root` value; Dark does not override it).
+    static let onMax = dynamic(
+        light: UIColor(white: 1.0, alpha: 1),
+        dark: UIColor(red: 0.165, green: 0.059, blue: 0.031, alpha: 1)
+    )
+    /// Soft protein tint (`--macro-p-soft`): Light
+    /// rgba(124,92,214,0.15), Dark rgba(189,168,232,0.15).
+    static let macroProteinSoft = dynamic(
+        light: UIColor(red: 0.486, green: 0.361, blue: 0.839, alpha: 0.15),
+        dark: UIColor(red: 0.741, green: 0.659, blue: 0.910, alpha: 0.15)
+    )
+    /// Soft carbs tint (`--macro-c-soft`): Light
+    /// rgba(20,125,116,0.14), Dark rgba(127,201,187,0.14).
+    static let macroCarbsSoft = dynamic(
+        light: UIColor(red: 0.078, green: 0.490, blue: 0.455, alpha: 0.14),
+        dark: UIColor(red: 0.498, green: 0.788, blue: 0.733, alpha: 0.14)
+    )
+    /// Soft fat tint (`--macro-f-soft`): Light
+    /// rgba(188,71,99,0.14), Dark rgba(237,160,168,0.15).
+    static let macroFatSoft = dynamic(
+        light: UIColor(red: 0.737, green: 0.278, blue: 0.388, alpha: 0.14),
+        dark: UIColor(red: 0.929, green: 0.627, blue: 0.659, alpha: 0.15)
+    )
+    /// Field glow A (`--glow-a`): Light white 0.50,
+    /// Dark rgba(96,165,250,0.22).
+    static let glowA = dynamic(
+        light: UIColor(white: 1.0, alpha: 0.50),
+        dark: UIColor(red: 0.376, green: 0.647, blue: 0.980, alpha: 0.22)
+    )
+    /// Field glow B (`--glow-b`): Light rgba(96,165,250,0.28),
+    /// Dark rgba(74,163,232,0.16).
+    static let glowB = dynamic(
+        light: UIColor(red: 0.376, green: 0.647, blue: 0.980, alpha: 0.28),
+        dark: UIColor(red: 0.290, green: 0.639, blue: 0.910, alpha: 0.16)
+    )
+    /// Field glow C (`--glow-c`): Light rgba(147,197,253,0.30),
+    /// Dark rgba(147,197,253,0.12).
+    static let glowC = dynamic(
+        light: UIColor(red: 0.576, green: 0.773, blue: 0.992, alpha: 0.30),
+        dark: UIColor(red: 0.576, green: 0.773, blue: 0.992, alpha: 0.12)
     )
 }
 
@@ -474,6 +696,26 @@ struct PlatonField: View {
 
 // MARK: - Shared components (one primary + one secondary button hierarchy everywhere; the compact row size below shares the same fills)
 
+/// The shared card gradient (`--card-bg`, §1.4) on its own, so the
+/// sheet-back circle (`PlatonSheetScaffold`) can use the exact same
+/// stops as `PlatonCard` instead of duplicating them. Shadow, border,
+/// blur, and padding live on `PlatonCard`, not here.
+struct PlatonCardBackground: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        LinearGradient(
+            stops: [
+                .init(color: Color.white.opacity(colorScheme == .dark ? 0.10 : 0.52), location: 0),
+                .init(color: Color.white.opacity(colorScheme == .dark ? 0.05 : 0.40), location: 0.55),
+                .init(color: Color.white.opacity(colorScheme == .dark ? 0.035 : 0.34), location: 1),
+            ],
+            startPoint: UnitPoint(x: 0.35, y: 0),
+            endPoint: UnitPoint(x: 0.65, y: 1)
+        )
+    }
+}
+
 struct PlatonCard<Content: View>: View {
     let content: Content
 
@@ -485,33 +727,48 @@ struct PlatonCard<Content: View>: View {
 
     var body: some View {
         content
-            .padding(16)
+            .padding(.vertical, 14)
+            .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(cardBackground)
+            // Patch 59 (D-30): backdrop-blur/material equivalent of
+            // `--card-blur: blur(22px) saturate(1.5)`. The material
+            // sits BEHIND the gradient (later backgrounds stack
+            // behind earlier ones), so the verified-clean gradient
+            // stops are unchanged and the field behind the card is
+            // blurred through them. SwiftUI has no saturate(1.5)
+            // equivalent — the material's own saturation applies.
+            // Rendered glass read is device-only to confirm; if it
+            // reads wrong, delete this one line — nothing else in
+            // the card depends on it.
+            .background(.ultraThinMaterial)
+            .background(PlatonCardBackground())
             .clipShape(RoundedRectangle(cornerRadius: 28))
-            .shadow(color: shadowColor, radius: 17, x: 0, y: 7)
+            .shadow(color: shadowColor, radius: 34, x: 0, y: 14)
+            // Patch 59 (D-30): SwiftUI has no inset shadow, so the
+            // `--card-shadow` inset `0 1px 0` highlight is a 1pt
+            // top-edge line in the inset color (white 0.75 Light /
+            // 0.14 Dark), inset horizontally by the 28pt corner
+            // radius so it spans exactly the straight top edge.
+            // It is an approximation of the target value, not a
+            // true inset shadow — device check pending.
+            .overlay(alignment: .top) {
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(insetHighlightColor)
+                    .frame(height: 1)
+                    .padding(.horizontal, 28)
+            }
             .overlay(
                 RoundedRectangle(cornerRadius: 28)
                     .stroke(borderColor, lineWidth: 1)
             )
     }
 
-    /// Translucent white glass gradient (165deg). The field shows
-    /// through the alpha, which is what makes it read as glass.
-    private var cardBackground: some View {
-        LinearGradient(
-            stops: [
-                .init(color: Color.white.opacity(colorScheme == .dark ? 0.10 : 0.52), location: 0),
-                .init(color: Color.white.opacity(colorScheme == .dark ? 0.05 : 0.40), location: 0.55),
-                .init(color: Color.white.opacity(colorScheme == .dark ? 0.035 : 0.34), location: 1),
-            ],
-            startPoint: UnitPoint(x: 0.35, y: 0),
-            endPoint: UnitPoint(x: 0.65, y: 1)
-        )
+    private var borderColor: Color {
+        PlatonColor.glassLine
     }
 
-    private var borderColor: Color {
-        Color.white.opacity(colorScheme == .dark ? 0.16 : 0.65)
+    private var insetHighlightColor: Color {
+        Color.white.opacity(colorScheme == .dark ? 0.14 : 0.75)
     }
 
     private var shadowColor: Color {
@@ -524,38 +781,59 @@ struct PlatonCard<Content: View>: View {
 struct PlatonButtonStyle: ButtonStyle {
     var isPrimary: Bool
 
+    // Patch 59 (D-31): the disabled state reads through the
+    // environment — `ButtonStyleConfiguration` carries no enabled
+    // flag. Disabled renders at 0.45 opacity (reference
+    // `:disabled`); pressed stays 0.8. CI/device must confirm the
+    // environment value reaches the style; there is no local
+    // compile check for it here.
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: PlatonType.body, weight: .semibold))
-            // Patch 28: the label inset lives INSIDE the capsule.
-            // This horizontal padding MUST stay before `.frame` /
+            .font(.system(size: PlatonType.body, weight: .bold))
+            // Patch 59 (D-31): total height is 52pt (`--btn-h`) with
+            // the padding INSIDE the frame — 14pt vertical / 20pt
+            // horizontal, then `minHeight: 52` (the 52pt floor
+            // governs: label ~21pt + 28pt padding = ~49pt). The
+            // pre-Patch-59 construction put 12pt vertical padding
+            // AFTER a 52pt frame, rendering 76pt tall. This
+            // horizontal padding MUST stay before `.frame` /
             // `.background` / `.clipShape`: it insets the label
             // within the full-width capsule (20pt each side, the
-            // page-margin token). Before this fix there was no
-            // horizontal padding at all, so a leading label and a
-            // trailing checkmark sat at the capsule's very edge
-            // and were clipped by its curved ends, even though
-            // the capsule itself sat inside the page margins.
-            // Padding added AFTER `.frame(maxWidth: .infinity)`
-            // would instead widen the button past the margins.
-            // Callers must not add a second horizontal inset on
-            // top of this style (e.g. a local option-row style
-            // wrapping `PlatonButtonStyle` adds none of its own).
+            // page-margin token). Padding added AFTER
+            // `.frame(maxWidth: .infinity)` would instead widen the
+            // button past the margins. Callers must not add a
+            // second horizontal inset on top of this style.
             .padding(.horizontal, 20)
+            .padding(.vertical, 14)
             .frame(maxWidth: .infinity, minHeight: 52)
-            .padding(.vertical, 12)
             .background(
                 Group {
                     if isPrimary {
                         PlatonGradient.primaryButton
                     } else {
-                        PlatonColor.surfaceSecondary
+                        // Patch 59 (D-31): secondary is the
+                        // `.plainbtn` / `.logbtn.ghost` pair —
+                        // surface fill + link/accent text — NOT
+                        // surface-2 + `.primary` text. The ONE
+                        // exception, Hydration's "+ Create custom
+                        // drink" button, does NOT use this style:
+                        // it uses `.platonCompactSecondary()`
+                        // (`PlatonCompactButtonStyle`, whose
+                        // surface-2 fill is unchanged), so its
+                        // surface-2/text colors are preserved
+                        // without a call-site change. Do NOT
+                        // migrate that button to
+                        // `.platonSecondary()` — it would change
+                        // its colors. Phase 2 owns the call site.
+                        PlatonColor.surface
                     }
                 }
             )
-            .foregroundStyle(isPrimary ? PlatonColor.buttonInk : .primary)
+            .foregroundStyle(isPrimary ? PlatonColor.buttonInk : PlatonColor.accent)
             .clipShape(Capsule())
-            .opacity(configuration.isPressed ? 0.8 : 1)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
     }
 }
 
@@ -583,12 +861,23 @@ struct PlatonCompactButtonStyle: ButtonStyle {
         // ("Hypertrophy") a narrow cell and the word broke
         // mid-word on device. One line + shrink-to-fit is the
         // app-wide safety net; call sites own the widths.
+        // Patch 59 (D-32): label weight 700 and horizontal padding
+        // 20, matching the unified button. Total-height arithmetic
+        // re-checked after D-31: minHeight 36 + 8pt vertical
+        // padding on each side = 52pt total, the same total as
+        // `PlatonButtonStyle` by a different route (36pt frame +
+        // outside padding here, padding inside the 52pt frame
+        // there). Fills are DELIBERATELY unchanged: the secondary
+        // fill stays surface-2 (`surfaceSecondary`) with `.primary`
+        // text — that is the preserved Hydration "+ Create custom
+        // drink" override (see `PlatonButtonStyle`); do not
+        // "align" it to the new secondary pair.
         configuration.label
             .lineLimit(1)
             .minimumScaleFactor(0.8)
-            .font(.system(size: PlatonType.body, weight: .semibold))
+            .font(.system(size: PlatonType.body, weight: .bold))
             .frame(minHeight: 36)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
             .padding(.vertical, 8)
             .background(
                 Group {
@@ -612,6 +901,14 @@ extension View {
     /// container whose descendant fields should inherit it).
     /// Added in Patch 22 as an additive helper; no existing call
     /// site was migrated.
+    ///
+    /// Patch 59 (D-38): this style is DELIBERATELY NOT restyled —
+    /// no reference field uses `.roundedBorder`. New reference
+    /// field variants are the separate `PlatonTextInput`
+    /// (`.textin`-style) and `PlatonPInput` (`.pinput`-style)
+    /// components below; Phase 2 migrates call sites per variant.
+    /// The 72 existing `platonField()` sites are unchanged by
+    /// this patch.
     func platonField() -> some View {
         font(.system(size: PlatonType.body))
             .textFieldStyle(.roundedBorder)
@@ -621,14 +918,27 @@ extension View {
 struct PlatonChip: View {
     let text: String
     var color: Color = PlatonColor.accent
+    /// Reference `.pill` is uppercase; pass `false` for labels
+    /// that must keep their case (e.g. a future non-uppercased
+    /// chip variant). Defaults to the reference behavior.
+    var uppercase: Bool = true
 
     var body: some View {
-        Text(text)
+        // Patch 59 (D-33): `.pill` geometry — 11pt/700, uppercase,
+        // 0.04em tracking (0.44pt at 11pt), 9pt horizontal padding,
+        // 4pt vertical padding, radius 99. Fill opacity 0.15 is the
+        // midpoint of the reference 0.14–0.16 tint range (volt 15%,
+        // amber 14%) — a single generic chip has no per-variant
+        // fill. This is the generic pill ONLY: do NOT add
+        // macro-chip semantics (tabular numbers, per-macro soft
+        // fills) here; those belong to a separate component.
+        Text(uppercase ? text.uppercased() : text)
             .lineLimit(1) // Patch 40: a chip's label never wraps.
-            .font(.system(size: PlatonType.caption, weight: .semibold))
-            .padding(.horizontal, 8)
+            .font(.system(size: PlatonType.caption, weight: .bold))
+            .tracking(0.44)
+            .padding(.horizontal, 9)
             .padding(.vertical, 4)
-            .background(color.opacity(0.18))
+            .background(color.opacity(0.15))
             .foregroundStyle(color)
             .clipShape(Capsule())
     }
@@ -639,16 +949,23 @@ struct PlatonSectionHeader: View {
     var trailing: String?
 
     var body: some View {
+        // Patch 59 (D-34): `.card-head` — title 16pt/700 with
+        // −0.015em tracking (−0.24pt at 16pt), trailing faint
+        // 14pt/500, 12pt bottom margin. (Hydration's section
+        // headers do not use this component; they are a separate
+        // Phase 2 site.)
         HStack {
             Text(title)
-                .font(.system(size: PlatonType.title3, weight: .semibold))
+                .font(.system(size: PlatonType.body, weight: .bold))
+                .tracking(-0.24)
             Spacer()
             if let trailing {
                 Text(trailing)
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.faint)
             }
         }
+        .padding(.bottom, 12)
     }
 }
 
@@ -667,26 +984,38 @@ struct PlatonSheet<Content: View>: View {
     }
 }
 
-/// Shared sheet chrome: one `NavigationStack` + opaque
-/// `PlatonSheet` background + inline title + opaque toolbar, with
-/// optional Cancel (leading) and Done/Save (trailing) toolbar
-/// buttons. This promotes the four-line chrome every sheet
-/// hand-rolls today into one helper so a new sheet cannot omit a
-/// piece of it.
+/// Shared sheet chrome (Patch 59, D-39 — custom chrome, DECIDED):
+/// the reference `.sheet-top` row — a 36pt back circle (card-bg
+/// gradient, glass-line border) + a centered 16pt/700 title
+/// (−0.01em tracking) — INSTEAD of the system navigation bar.
+/// The `NavigationStack` is kept (pushed content inside a sheet
+/// still needs it) but its bar is hidden (`.toolbar(.hidden)`),
+/// so no system inline title or text Cancel/Done buttons render.
 ///
-/// THE ONE PATTERN (Patch 24, menus unification): this scaffold is
-/// the ONLY sheet root. A flow has at most one sheet, built with
-/// this scaffold; every detail inside that flow is a PUSHED page
-/// in the scaffold's single NavigationStack (plain content +
-/// `.platonPageTitle(_)`), never a second sheet with its own
-/// NavigationStack. Tab roots (Hydration, Nutrition, Dashboard,
-/// Workout, Progress) each own one NavigationStack the same way.
-/// No new code hand-rolls `PlatonSheet { NavigationStack { ... } }`.
+/// Behavior preserved from the system-bar version: the back circle
+/// runs `onCancel` when one is given, otherwise `onDismiss` (the
+/// same action the old Cancel button ran). The Done/Save button
+/// appears only when BOTH `doneLabel` and `onDone` are given, as
+/// a trailing text button balancing the 36pt back circle so the
+/// title stays centered; when no Done is given, a clear 36pt
+/// spacer balances the row. The Done placement is scaffold-API
+/// preservation, not a reference value — the reference puts
+/// sheet actions in content footers. The ONLY consumer is
+/// `CycleViews.swift:256` (`CycleLogSheet`), which passes no
+/// Done label and puts its Save button in content, so it renders
+/// back circle + centered title + spacer; its Save behavior and
+/// `@Environment(\.dismiss)` handling are untouched. Content
+/// must carry its own side padding (CycleViews pads 20pt); the
+/// top row pads 20pt horizontally and 20pt on top, matching
+/// `.sheet-in` (20px + safe-area top; the system supplies the
+/// safe-area part).
 ///
 /// - `onDismiss` is the dismiss action. Cancel runs `onCancel`
 ///   when one is given and otherwise falls back to `onDismiss`.
 ///   Cancel defaults to the "Cancel" label: pass
-///   `cancelLabel: nil` for sheets with no Cancel button.
+///   `cancelLabel: nil` for sheets with no Cancel button. The
+///   label is used only as the back circle's accessibility
+///   label now ("Back" when nil) — no Cancel text renders.
 /// - The Done/Save button appears only when BOTH `doneLabel` and
 ///   `onDone` are given, so read-only sheets get no trailing
 ///   button by default. Pass e.g. `doneLabel: "Save"` for a
@@ -727,27 +1056,51 @@ struct PlatonSheetScaffold<Content: View>: View {
     var body: some View {
         PlatonSheet {
             NavigationStack {
-                content
-                    .navigationTitle(title)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                    .toolbarBackground(.visible, for: .navigationBar)
-                    .toolbar {
-                        if let cancelLabel {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button(cancelLabel) {
-                                    (onCancel ?? onDismiss)()
-                                }
-                            }
-                        }
-                        if let doneLabel, let onDone {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button(doneLabel, action: onDone)
-                            }
-                        }
-                    }
+                VStack(spacing: 0) {
+                    sheetTopRow
+                    content
+                }
+                .toolbar(.hidden, for: .navigationBar)
             }
         }
+    }
+
+    /// `.sheet-top`: 36pt back circle + centered 16/700 title.
+    /// The back glyph is the reference 19×19 left arrow (SVG,
+    /// stroke 2.2) as the SF `arrow.left` symbol at 19pt
+    /// semibold — glyph-shape equivalence is device-only. Glyph
+    /// color is muted: the later unified rule (L2625) governs
+    /// over the earlier `.sheet-back` text-color rule (L739).
+    private var sheetTopRow: some View {
+        HStack(spacing: 12) {
+            Button(action: { (onCancel ?? onDismiss)() }) {
+                Image(systemName: "arrow.left")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                    .frame(width: 36, height: 36)
+                    .background(PlatonCardBackground())
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(cancelLabel ?? "Back")
+            Text(title)
+                .font(.system(size: PlatonType.body, weight: .bold))
+                .tracking(-0.16)
+                .foregroundStyle(PlatonColor.text)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+            if let doneLabel, let onDone {
+                Button(doneLabel, action: onDone)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(minHeight: 36)
+            } else {
+                Color.clear.frame(width: 36, height: 36)
+            }
+        }
+        .padding(.horizontal, PlatonLayout.margin)
+        .padding(.top, PlatonLayout.margin)
     }
 }
 
@@ -794,10 +1147,21 @@ extension View {
 /// checkmark when selected, tinted fill when selected. Previously
 /// a local helper in ProfileSetupView; now the shared component so
 /// option rows cannot drift between pages.
+///
+/// Patch 59 (D-40): the selected-state colors are parameters with
+/// defaults matching the governing `.pg-goal-opt.sel` rule (L2432:
+/// link-soft-2 fill + link border). The reference selected state
+/// VARIES by page (theme rows: glass-line border + surface-2;
+/// sex rows: link-bg fill + volt check), so callers pass their
+/// page's pattern instead of one hard-coded style serving all.
 struct PlatonOptionRow: View {
     var label: String
     var isSelected: Bool
     var action: () -> Void
+    var selectedFill: Color = PlatonColor.linkSoft2
+    var selectedBorderColor: Color = PlatonColor.accent
+    var unselectedFill: Color = PlatonColor.surfaceSecondary
+    var checkmarkColor: Color = PlatonColor.accent
 
     var body: some View {
         Button(action: action) {
@@ -808,11 +1172,16 @@ struct PlatonOptionRow: View {
                 if isSelected {
                     Image(systemName: "checkmark")
                         .font(.system(size: PlatonType.body, weight: .semibold))
-                        .foregroundStyle(PlatonColor.accent)
+                        .foregroundStyle(checkmarkColor)
                 }
             }
         }
-        .buttonStyle(PlatonOptionRowStyle(isSelected: isSelected))
+        .buttonStyle(PlatonOptionRowStyle(
+            isSelected: isSelected,
+            selectedFill: selectedFill,
+            selectedBorderColor: selectedBorderColor,
+            unselectedFill: unselectedFill
+        ))
         .foregroundStyle(.primary)
     }
 }
@@ -832,12 +1201,26 @@ struct PlatonOptionRow: View {
 /// was the remaining suspect.)
 struct PlatonOptionRowStyle: ButtonStyle {
     var isSelected: Bool
+    /// Selected fill. Default link-soft-2 (governing L2432 rule);
+    /// pass the consuming page's pattern (e.g. surface-2 for
+    /// theme rows, link-bg for sex rows) — do not rely on one
+    /// page's selection style for all.
+    var selectedFill: Color = PlatonColor.linkSoft2
+    /// Selected border. Default link (L2432: link border + inset
+    /// link ring). The inset ring has no SwiftUI equivalent and
+    /// is NOT rendered; the 1pt border below is the approximation.
+    var selectedBorderColor: Color = PlatonColor.accent
+    var unselectedFill: Color = PlatonColor.surfaceSecondary
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .padding(.horizontal, 10)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Patch 59 (D-40): row-button geometry — min-height
+            // 56, padding 14/16, radius 18. Padding sits inside
+            // the min-height (content ~20pt + 28pt padding = ~48pt,
+            // so the 56pt floor governs).
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
             // Patch 42: the label is an HStack with a Spacer, and
             // without an explicit content shape the Spacer middle
             // of the row never hit-tests — taps (and XCTest's
@@ -850,8 +1233,12 @@ struct PlatonOptionRowStyle: ButtonStyle {
             // proved it: both step-2 rows "unavailable" —
             // present but never hittable).
             .contentShape(Rectangle())
-            .background(isSelected ? PlatonColor.accent.opacity(0.12) : PlatonColor.surfaceSecondary)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .background(isSelected ? selectedFill : unselectedFill)
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18)
+                    .stroke(isSelected ? selectedBorderColor : .clear, lineWidth: 1)
+            )
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
@@ -861,6 +1248,14 @@ struct PlatonOptionRowStyle: ButtonStyle {
 /// the local `recommendedRow` / `customMacroField` / `pickerRow`
 /// helpers in ProfileSetup/Settings, which differed only in their
 /// trailing content.
+///
+/// Patch 59 (D-41): the label defaults to 600 weight (reference
+/// `.prow` labels are 600). This component is still the bare
+/// HStack only — callers must wrap it in the `.prow` container
+/// (surface fill, radius 18, padding 14/16) or sit it inside a
+/// card/row that carries that geometry; the container was NOT
+/// added to this component, so existing call sites' geometry is
+/// unchanged.
 struct PlatonLabeledRow<Trailing: View>: View {
     var label: String
     var labelWeight: Font.Weight
@@ -868,7 +1263,7 @@ struct PlatonLabeledRow<Trailing: View>: View {
 
     init(
         label: String,
-        labelWeight: Font.Weight = .regular,
+        labelWeight: Font.Weight = .semibold,
         @ViewBuilder trailing: () -> Trailing
     ) {
         self.label = label
@@ -886,19 +1281,25 @@ struct PlatonLabeledRow<Trailing: View>: View {
     }
 }
 
-/// One shared unit pill (Patch 31, UM-32): the small capsule shown
+/// One shared unit pill (Patch 31, UM-32): the small label shown
 /// beside a field ("years", "ft", "in", "cm", "lb"/"kg").
 /// Previously a local helper in ProfileSetupView.
+///
+/// Patch 59 (D-42): `.punit` — 16pt/700, radius 10, link-colored
+/// text, surface-2 fill, padding 10/12. The ft/in variant pads
+/// 10/9: pass `horizontalPadding: 9` for ft/in pills.
 struct PlatonUnitPill: View {
     var text: String
+    var horizontalPadding: CGFloat = 12
 
     var body: some View {
         Text(text)
-            .font(.system(size: PlatonType.sub, weight: .semibold))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+            .font(.system(size: PlatonType.body, weight: .bold))
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, 10)
             .background(PlatonColor.surfaceSecondary)
-            .clipShape(Capsule())
+            .foregroundStyle(PlatonColor.accent)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -911,20 +1312,32 @@ struct PlatonUnitPill: View {
 struct PlatonSearchField: View {
     var placeholder: String
     @Binding var text: String
-    /// Magnifier ink. Nil (default) keeps the shared grey used by
-    /// food and exercise search; the beverage picker passes the
-    /// accent blue, matching the reference's blue magnifier
-    /// (Patch 45), without changing any other search field.
-    var iconColor: Color? = nil
+    /// Magnifier ink. Patch 59 (D-09): the default is now the link
+    /// color (reference `.searchbar` color), extended from the
+    /// existing accent-magnifier parameter — no second parameter
+    /// was added. The beverage picker passes the accent blue
+    /// explicitly, as before, and is unaffected. The type stays
+    /// optional so any `iconColor: nil` call site still compiles
+    /// (nil resolves to the same link color).
+    var iconColor: Color? = PlatonColor.accent
 
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        HStack(spacing: 8) {
+        // Patch 59 (D-09): `.searchbar` — surface background (not
+        // surface-2), padding 0/16 (no container vertical padding;
+        // the input carries 13pt vertical), gap 10, link-colored
+        // magnifier. The 1pt capsule stroke is KEPT (the audit
+        // fix does not call for its removal). The clear button is
+        // KEPT deliberately: it is assistant-chosen standard
+        // search-field behavior with no reference counterpart;
+        // removing it is optional and was not done.
+        HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(iconColor ?? .secondary)
+                .foregroundStyle(iconColor ?? PlatonColor.accent)
             TextField(placeholder, text: $text)
                 .font(.system(size: PlatonType.body))
+                .padding(.vertical, 13)
                 .textInputAutocapitalization(.never)
                 .disableAutocorrection(true)
             if !text.isEmpty {
@@ -936,9 +1349,8 @@ struct PlatonSearchField: View {
                 .accessibilityLabel("Clear search")
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(PlatonColor.surfaceSecondary)
+        .padding(.horizontal, 16)
+        .background(PlatonColor.surface)
         .clipShape(Capsule())
         .overlay(
             Capsule()
@@ -958,16 +1370,33 @@ struct PlatonSearchField: View {
     }
 }
 
-/// The ONE card row (Patch 24): a white-glass `PlatonCard` row
-/// with an optional star (favorites), an optional 44pt icon tile,
-/// a title + subtitle, and caller-supplied trailing content
-/// (value text, a Toggle, or a chevron via `showChevron`).
-/// Tapping anywhere except an inner control runs `onTap`.
+/// The ONE card row (Patch 24): a surface row with an optional
+/// star (favorites), an optional icon tile, a title + subtitle,
+/// and caller-supplied trailing content (value text, a Toggle, or
+/// a chevron via `showChevron`). Tapping anywhere except an inner
+/// control runs `onTap`.
 /// Inner controls (star, Toggle, trailing buttons) are sibling
-/// controls inside the card: a tap on one runs that control, not
+/// controls inside the row: a tap on one runs that control, not
 /// `onTap` — the same control-precedence the old Settings rows
 /// relied on for their toggles. That precedence is device-only
 /// to confirm for the star/trailing-button rows.
+///
+/// Patch 59 (D-35): the row is now the reference `.set-row`
+/// surface variant — surface fill, radius 18, padding 14/16,
+/// min-height 56 — NOT a 28pt glass `PlatonCard`. The three call
+/// sites (Settings rows, Hydration `DrinkRowView`, FoodSearch
+/// saved-meal rows) all use the same initializer, so all still
+/// compile unchanged; the geometry change is the intended shared
+/// fix, but Settings rows must be verified on device after it.
+/// Food/Hydration rows inherit the `.set-row` geometry (the
+/// reference `.foodrow` pads 11/12/11/8 — no separate food-row
+/// variant was built; Phase 2 may add one). Title/subtitle follow
+/// `.set-row .tn/.td`: title 16/700, −0.01em tracking; subtitle
+/// muted 14/500. The icon tile is `.set-row .ric`: 46×46, radius
+/// 14, link-soft fill, 1px glass-line border, link glyph (glyph
+/// size 20pt is carried over — no reference glyph size is quoted
+/// for `.ric`). No call site passes an icon tile except Settings,
+/// so no tile parameterization was needed.
 struct PlatonCardRow<Trailing: View>: View {
     var title: String
     var subtitle: String? = nil
@@ -1014,54 +1443,62 @@ struct PlatonCardRow<Trailing: View>: View {
     }
 
     private var card: some View {
-        PlatonCard {
-            HStack(spacing: 12) {
-                if let isStarred, let onStar {
-                    Button(action: onStar) {
-                        Image(systemName: isStarred ? "star.fill" : "star")
-                            .font(.system(size: PlatonType.title2))
-                            .foregroundStyle(isStarred ? PlatonColor.amber : .secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-                    .accessibilityLabel(isStarred ? "Unstar \(title)" : "Star \(title)")
+        HStack(spacing: 12) {
+            if let isStarred, let onStar {
+                Button(action: onStar) {
+                    Image(systemName: isStarred ? "star.fill" : "star")
+                        .font(.system(size: PlatonType.title2))
+                        .foregroundStyle(isStarred ? PlatonColor.amber : .secondary)
                 }
-                if let systemImage {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(PlatonColor.accent.opacity(0.12))
-                            .frame(width: 44, height: 44)
-                        Image(systemName: systemImage)
-                            .font(.system(size: PlatonType.title2))
-                            .foregroundStyle(PlatonColor.accent)
-                    }
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                        .foregroundStyle(.primary)
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
-                            // Long subtitles grow cleanly: wrap
-                            // without a line limit, and never let
-                            // the trailing control/chevron compress
-                            // the text column (UN-3d).
-                            .lineLimit(nil)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                trailing
-                if showChevron {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: PlatonType.title3))
-                        .foregroundStyle(.secondary)
+                .buttonStyle(.plain)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+                .accessibilityLabel(isStarred ? "Unstar \(title)" : "Star \(title)")
+            }
+            if let systemImage {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14)
+                        .fill(PlatonColor.linkSoft)
+                        .frame(width: 46, height: 46)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14)
+                                .stroke(PlatonColor.glassLine, lineWidth: 1)
+                        )
+                    Image(systemName: systemImage)
+                        .font(.system(size: PlatonType.title2))
+                        .foregroundStyle(PlatonColor.accent)
                 }
             }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .tracking(-0.16)
+                    .foregroundStyle(.primary)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        // Long subtitles grow cleanly: wrap
+                        // without a line limit, and never let
+                        // the trailing control/chevron compress
+                        // the text column (UN-3d).
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            trailing
+            if showChevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 17))
+                    .foregroundStyle(PlatonColor.faint)
+            }
         }
+        .padding(.vertical, 14)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
         .contentShape(Rectangle())
     }
 }
@@ -1096,6 +1533,21 @@ func swipeableRevealedWidth(isOpen: Bool, dragTranslation: CGFloat, actionsWidth
 /// tappable only when fully open, matching the Hydration local row.
 /// No per-row field gradient is painted here (UN-1g): the row sits
 /// on its parent's background, so no gradient seam can appear.
+///
+/// Patch 59 (D-36): the clip radius is 14 (reference `.swipe`),
+/// up from 10. The content-translate motion from the reference
+/// (content moves to reveal actions beneath) was NOT applied:
+/// the sole consumer, Nutrition's `FoodRow`, documents reliance
+/// on this overlay motion (its UH-2 comment, verified against
+/// this rewrite), and §7 scopes a translate-motion change
+/// Nutrition-local in that case. Changing the shared motion
+/// would silently change that consumer's verified behavior, so
+/// the motion stays overlay here; a Nutrition-local translate
+/// variant is a Phase 2 decision. The actions width stays
+/// caller-supplied (Nutrition passes 152; the reference width
+/// 148 is a call-site change in NutritionView, not this file).
+/// The Copy action fill stays caller-supplied (Nutrition owns
+/// the gradient) — nothing about fills changed here.
 struct SwipeableRow<Content: View, Actions: View>: View {
     var onTap: () -> Void
     var actionsWidth: CGFloat
@@ -1142,7 +1594,7 @@ struct SwipeableRow<Content: View, Actions: View>: View {
                 .offset(x: actionsWidth - revealedWidth)
                 .disabled(revealedWidth < actionsWidth)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
         .gesture(
             DragGesture(minimumDistance: 12)
                 .updating($dragTranslation) { value, state, _ in
@@ -1166,6 +1618,14 @@ struct PlatonEmptyState: View {
     let message: String
     var systemImage: String = "tray"
 
+    // Patch 59 (D-37): ONLY the message color changed — faint
+    // instead of system `.secondary`. No single reference empty
+    // state exists, so NO one geometry was forced on the 28 call
+    // sites: the icon, sizes, spacing, and padding are left
+    // exactly as they were (the icon is an assistant-chosen
+    // addition; removing icons app-wide is a product decision).
+    // Per-surface empty-state geometry is a Phase 2 / per-tab
+    // decision, not a shared-component change.
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: systemImage)
@@ -1176,12 +1636,311 @@ struct PlatonEmptyState: View {
                 .foregroundStyle(.secondary)
             Text(message)
                 .font(.system(size: PlatonType.sub))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(PlatonColor.faint)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 20)
     }
+}
+
+// MARK: - Shared field variants, switches, segment control, dialogs (Patch 59)
+//
+// New shared components from the reference §3 values. NONE of them
+// is wired to a call site by this patch — Phase 2 workers wire
+// call sites. Nothing here changes existing call sites' behavior.
+
+/// `.textin`-style field (reference §3.4, D-38): surface fill, no
+/// border, radius 14, 16pt/600 text, padding 13 vertical / 14
+/// horizontal, faint placeholder. Single-line input. This is a
+/// NEW component; `platonField()` (system `.roundedBorder`) is
+/// untouched — migrate call sites per variant, never by
+/// restyling the shared style. The `.rcp-name` variant (same +
+/// glass-line border, padding 15/16) was NOT built: no §7 item
+/// orders it; compose it from this component + a border if a
+/// call site needs it.
+struct PlatonTextInput: View {
+    var placeholder: String
+    @Binding var text: String
+    var keyboardType: UIKeyboardType = .default
+
+    var body: some View {
+        TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(PlatonColor.faint))
+            .font(.system(size: PlatonType.body, weight: .semibold))
+            .foregroundStyle(PlatonColor.text)
+            .keyboardType(keyboardType)
+            .padding(.vertical, 13)
+            .padding(.horizontal, 14)
+            .background(PlatonColor.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+/// `.pinput`-style field (reference §3.4, D-38): surface-2 fill,
+/// radius 10, link-colored 16pt/700 centered input, padding
+/// 10/4, 84pt total width, tabular numbers. Pair it with
+/// `PlatonUnitPill` (`.punit`) for the unit label beside it.
+/// The 84pt width is the TOTAL width including padding; pass
+/// `width` for the full-width (`.grow`) form.
+struct PlatonPInput: View {
+    var placeholder: String = ""
+    @Binding var text: String
+    var width: CGFloat = 84
+    var keyboardType: UIKeyboardType = .decimalPad
+
+    var body: some View {
+        TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(PlatonColor.faint))
+            .font(.system(size: PlatonType.body, weight: .bold))
+            .monospacedDigit()
+            .foregroundStyle(PlatonColor.accent)
+            .multilineTextAlignment(.center)
+            .keyboardType(keyboardType)
+            .padding(.vertical, 10)
+            .padding(.horizontal, 4)
+            .frame(width: width)
+            .background(PlatonColor.surfaceSecondary)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+/// `.meso-switch` toggle style (reference §3.3, D-43): 46×28,
+/// radius 99, surface-3 background + 1px line border; knob 22×22
+/// surface-solid at top/left 2px with `0 2px 6px rgba(0,0,0,0.3)`
+/// shadow; on-state volt background/border with the knob at left
+/// 20px. Knob travel (2 → 20) is the specified positions exactly,
+/// not the symmetric inset (which would be 22) — the reference
+/// values govern. Apply with `.platonMesoSwitch()` on a `Toggle`.
+/// Which rows take this size vs `.pg-switch` is a per-screen
+/// mapping Phase 2 confirms from §3.3/§9.2 — do NOT apply one
+/// size everywhere.
+struct PlatonMesoSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 0) {
+            configuration.label
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(configuration.isOn ? PlatonColor.volt : PlatonColor.surface3)
+                    .overlay(
+                        Capsule()
+                            .stroke(configuration.isOn ? PlatonColor.volt : PlatonColor.line, lineWidth: 1)
+                    )
+                Circle()
+                    .fill(PlatonColor.surfaceSolid)
+                    .frame(width: 22, height: 22)
+                    .shadow(color: .black.opacity(0.3), radius: 6, x: 0, y: 2)
+                    .padding(.leading, configuration.isOn ? 20 : 2)
+            }
+            .frame(width: 46, height: 28)
+            .animation(.easeOut(duration: 0.2), value: configuration.isOn)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { configuration.$isOn.wrappedValue.toggle() }
+    }
+}
+
+/// `.pg-switch` toggle style (reference §3.3, D-43): 52×32,
+/// radius 99, surface-3 background (no border); knob 26×26 white
+/// at top/left 3px with `0 2px 6px rgba(0,0,0,0.35)` shadow;
+/// on-state volt background with the knob at left 23px
+/// (52 − 26 − 3). Apply with `.platonPgSwitch()` on a `Toggle`.
+/// See `PlatonMesoSwitchStyle` for the per-screen mapping rule.
+struct PlatonPgSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 0) {
+            configuration.label
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(configuration.isOn ? PlatonColor.volt : PlatonColor.surface3)
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: 26, height: 26)
+                    .shadow(color: .black.opacity(0.35), radius: 6, x: 0, y: 2)
+                    .padding(.leading, configuration.isOn ? 23 : 3)
+            }
+            .frame(width: 52, height: 32)
+            .animation(.easeOut(duration: 0.2), value: configuration.isOn)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { configuration.$isOn.wrappedValue.toggle() }
+    }
+}
+
+extension Toggle {
+    /// Apply the `.meso-switch` style (46×28, volt on-state).
+    func platonMesoSwitch() -> some View { toggleStyle(PlatonMesoSwitchStyle()) }
+    /// Apply the `.pg-switch` style (52×32, volt on-state).
+    func platonPgSwitch() -> some View { toggleStyle(PlatonPgSwitchStyle()) }
+}
+
+/// `.seg` pill-group control (reference §3.3, D-44): surface-2
+/// container, radius 99, 4pt padding, 2pt gap; buttons 14pt/600,
+/// padding 7/16, min-height 36, radius 99; active button
+/// link-soft-2 fill + link-light text, inactive muted text.
+/// The `.exseg` variant (48pt buttons, surface-solid active +
+/// shadow) is SEPARATE and was deliberately NOT built here — do
+/// not conflate the two. Options size to content (inline-flex);
+/// callers that need equal full-width segments own that layout.
+struct PlatonSegmentControl<Value: Hashable>: View {
+    let options: [Value]
+    @Binding var selection: Value
+    let title: (Value) -> String
+
+    init(options: [Value], selection: Binding<Value>, title: @escaping (Value) -> String) {
+        self.options = options
+        self._selection = selection
+        self.title = title
+    }
+
+    /// String options use the string itself as the label.
+    init(options: [String], selection: Binding<String>) where Value == String {
+        self.options = options
+        self._selection = selection
+        self.title = { $0 }
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.self) { option in
+                let isActive = selection == option
+                Button { selection = option } label: {
+                    Text(title(option))
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .padding(.vertical, 7)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 36)
+                        .background(isActive ? PlatonColor.linkSoft2 : .clear)
+                        .foregroundStyle(isActive ? PlatonColor.linkLight : PlatonColor.muted)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(4)
+        .background(PlatonColor.surfaceSecondary)
+        .clipShape(Capsule())
+    }
+}
+
+/// `.pop-card` chrome only (reference §3.5, D-45): surface-solid
+/// fill, 1px glass-line border, radius 22, padding 22, stretches
+/// to the available width capped at 330, shadow
+/// `0 24px 60px rgba(0,0,0,0.45)`. Use when a dialog needs a
+/// custom header; otherwise use `PlatonPopDialog`, which adds
+/// the scrim, centering, and standard header.
+struct PlatonPopCard<Content: View>: View {
+    let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .padding(22)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: 330)
+            .background(PlatonColor.surfaceSolid)
+            .clipShape(RoundedRectangle(cornerRadius: 22))
+            .overlay(
+                RoundedRectangle(cornerRadius: 22)
+                    .stroke(PlatonColor.glassLine, lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.45), radius: 60, x: 0, y: 24)
+    }
+}
+
+/// Centered `.pop` dialog (reference §3.5, D-45): theme-specific
+/// scrim background, 24pt outer padding, centered card
+/// (`PlatonPopCard`), header row with `.pop-title` (18pt/700,
+/// −0.02em tracking, line-height 1.2), `.pop-sub` (muted 14pt,
+/// 2pt top margin), and `.pop-x` (32×32 surface-2 circle, muted
+/// X). Present as a full-screen overlay (e.g. `.overlay { ... }`
+/// at a tab root); the component fills its container.
+/// The X glyph size (14pt semibold) is assistant-chosen — the
+/// CSS quotes the 32pt circle but no glyph size. Tapping the
+/// scrim does NOT dismiss (no reference rule quotes scrim-tap
+/// dismissal); only the X button runs `onClose`. Route nothing
+/// through this component in this patch — Phase 2 wires call
+/// sites. The `.pop-start` action button is
+/// `PlatonPopStartButtonStyle` (`.platonPopStart()`); content
+/// owns the 14pt top margin before it (reference `.pop-start`
+/// `margin-top: 14px`).
+struct PlatonPopDialog<Content: View>: View {
+    var title: String
+    var subtitle: String? = nil
+    var onClose: () -> Void
+    let content: Content
+
+    init(
+        title: String,
+        subtitle: String? = nil,
+        onClose: @escaping () -> Void,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.onClose = onClose
+        self.content = content()
+    }
+
+    var body: some View {
+        ZStack {
+            PlatonColor.scrim.ignoresSafeArea()
+            PlatonPopCard {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title)
+                                .font(.system(size: PlatonType.title3, weight: .bold))
+                                .tracking(-0.36)
+                                .foregroundStyle(PlatonColor.text)
+                            if let subtitle {
+                                Text(subtitle)
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(PlatonColor.muted)
+                            }
+                        }
+                        Spacer()
+                        Button(action: onClose) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.muted)
+                                .frame(width: 32, height: 32)
+                                .background(PlatonColor.surfaceSecondary)
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Close")
+                    }
+                    content
+                }
+            }
+            .padding(24)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// `.pop-start` action button (reference §3.5, D-45): full width,
+/// radius 99, link-bg gradient + link-ink text, 16pt/700,
+/// padding 13, min-height 48. Apply with `.platonPopStart()`.
+/// The 14pt top margin is the caller's (content spacing), not
+/// part of this style.
+struct PlatonPopStartButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: PlatonType.body, weight: .bold))
+            .padding(13)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(PlatonGradient.primaryButton)
+            .foregroundStyle(PlatonColor.buttonInk)
+            .clipShape(Capsule())
+            .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+extension Button {
+    func platonPopStart() -> some View { buttonStyle(PlatonPopStartButtonStyle()) }
 }
 
 /// A bar whose fill is value / top-of-range, plus one contrasting

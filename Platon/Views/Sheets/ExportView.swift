@@ -40,23 +40,35 @@ struct ExportView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                // Patch 59 (E-02): `.set-sec` heading above the
+                // intro (it duplicates the page title, as the
+                // Appearance heading does).
+                Text("Export your data")
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .tracking(-0.24)
+                // Patch 59 (E-03): faint intro.
                 Text("One CSV file per section. Sections with no entries export headers only. Your data stays on your device; sharing sends the files only where you choose.")
                     .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(PlatonColor.faint)
 
-                // PATCH24-MENU: the file list is card rows — the one
-                // shared white-glass card (title + value), like the
-                // web rows. Counts and contents are unchanged.
+                // Patch 59 (E-01): shared-row composition —
+                // surface fill, radius 18, padding 14/16 — in
+                // place of full glass cards. Name 16/600 left,
+                // detail muted 14/500 right (`.export-note`).
+                // Counts and contents are unchanged.
                 ForEach(exportSummary, id: \.0) { name, detail in
-                    PlatonCard {
-                        HStack {
-                            Text(name).font(.system(size: PlatonType.body))
-                            Spacer()
-                            Text(detail)
-                                .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(.secondary)
-                        }
+                    HStack {
+                        Text(name)
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                        Spacer()
+                        Text(detail)
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
                     }
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 16)
+                    .background(PlatonColor.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                 }
 
                 Button("Export CSV files") { prepareShare() }

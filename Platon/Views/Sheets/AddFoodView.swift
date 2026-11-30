@@ -151,58 +151,185 @@ struct AddFoodView: View {
 
     var body: some View {
         ScrollView {
+            // D12/D13/D31 rebuild, in the reference order: name /
+            // brand / serving, 4-stat grid, Portion prow, conv
+            // note, Meal prow (edit only), facts, Save. The
+            // favorite control sits in the header row: the
+            // reference `.favtoggle` lives in the sheet-top
+            // chrome, which this pushed page does not have, so
+            // the star goes beside the name instead of inventing
+            // chrome (flagged).
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                Text(food.name)
-                    .font(.system(size: PlatonType.title2, weight: .semibold))
-                if let brand = food.brand {
-                    Text(brand).font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(food.name)
+                            .font(.system(size: PlatonType.title2, weight: .bold))
+                            .tracking(-0.4)
+                            .foregroundStyle(PlatonColor.text)
+                        if let brand = food.brand {
+                            Text(brand)
+                                .font(.system(size: PlatonType.body, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                                .padding(.top, 4)
+                        }
+                    }
+                    Spacer()
+                    // `.favtoggle`: 36x36, NO border/background
+                    // (direct CSS read — the summary's
+                    // glass-line/surface-2 description was
+                    // wrong), 21pt filled star, faint when off,
+                    // link when on.
+                    Button { isFavorite.toggle() } label: {
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 21))
+                            .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.faint)
+                            .frame(width: 36, height: 36)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Favorite this food")
                 }
+                // "Listed serving" line: EXCLUDED (§10) — wording
+                // and styling left exactly as they were.
                 Text(listedServingText)
                     .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
 
-                // Meal picker only when EDITING an entry (so it can be
-                // moved). For a fresh add the meal was already
-                // chosen by the + button that opened this flow;
-                // asking again is redundant, and the button
-                // below names that meal.
-                if existingEntry != nil {
-                    Picker("Meal", selection: $selectedMeal) {
-                        ForEach(Meal.allCases, id: \.self) { meal in
-                            Text(meal.label).tag(meal)
-                        }
-                    }
-                    .pickerStyle(.segmented)
+                // 4-stat grid: 4 columns, gap 8, centred, margin
+                // 22/0/6 (12pt stack gap + 10pt top / 6pt
+                // bottom padding). Values are the SCALED values
+                // at the chosen portion, rounded whole numbers
+                // (reference `num()`/`setStat` round); `small`
+                // is 16pt "g" for protein/carbs/fat, calories
+                // bare. Unlisted carbs/fat read "not listed"
+                // (12/600, -0.01em).
+                HStack(spacing: 8) {
+                    statColumn(label: "Calories", value: scaledCalories, listed: true, color: PlatonColor.accent, unitSmall: false)
+                    statColumn(label: "Protein", value: scaledProtein, listed: true, color: PlatonColor.protein, unitSmall: true)
+                    statColumn(label: "Carbs", value: scaledCarbs, listed: effectiveFood.carbs != nil, color: PlatonColor.carbs, unitSmall: true)
+                    statColumn(label: "Fat", value: scaledFat, listed: effectiveFood.fat != nil, color: PlatonColor.fat, unitSmall: true)
                 }
+                .padding(.top, 10)
+                .padding(.bottom, 6)
 
-                HStack(spacing: PlatonLayout.gap) {
-                    TextField("Amount", text: $amountText)
-                        .keyboardType(.decimalPad)
-                        .focused($amountFocused)
-                        .platonField()
-                    Picker("Unit", selection: $selectedUnit) {
-                        ForEach(units, id: \.self) { unit in
-                            Text(unit).tag(unit)
+                // `.prow` Portion row (surface, radius 18, padding
+                // 14/16, 16/600) with the 84pt centred 16/700
+                // link amount field (PlatonPInput) + unit pill.
+                // The unit picker is a Menu styled as a `.punit`
+                // pill (PlatonUnitPill is a label, not a picker).
+                HStack(spacing: 12) {
+                    Text("Portion")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                    Spacer()
+                    HStack(spacing: 7) {
+                        PlatonPInput(text: $amountText)
+                            .focused($amountFocused)
+                        Menu {
+                            ForEach(units, id: \.self) { unit in
+                                Button(unit) { selectedUnit = unit }
+                            }
+                        } label: {
+                            PlatonUnitPill(text: selectedUnit)
                         }
                     }
-                    .pickerStyle(.menu)
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .background(PlatonColor.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 18))
 
                 if let unavailableText = conversionUnavailableText {
+                    // `.formnote` (direct CSS read — the task's
+                    // ".sheet-note" label conflated two classes):
+                    // muted 14/500, margin-top 12 (the stack gap).
                     Text(unavailableText)
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
                 }
 
-                nutrientRow(label: "Calories", value: scaledCalories, unit: "cal")
-                nutrientRow(label: "Protein", value: scaledProtein, unit: "g")
-                nutrientRow(label: "Carbs", value: scaledCarbs, unit: "g", listed: effectiveFood.carbs != nil)
-                nutrientRow(label: "Fat", value: scaledFat, unit: "g", listed: effectiveFood.fat != nil)
-                nutrientRow(label: "Fiber", value: scale.flatMap { $0 * (effectiveFood.fiber ?? 0) }, unit: "g", listed: effectiveFood.fiber != nil)
-                nutrientRow(label: "Sugar", value: scale.flatMap { $0 * (effectiveFood.sugar ?? 0) }, unit: "g", listed: effectiveFood.sugar != nil)
-                nutrientRow(label: "Sodium", value: scale.flatMap { $0 * (effectiveFood.sodium ?? 0) }, unit: "mg", listed: effectiveFood.sodium != nil)
+                // Meal selector, EDIT ONLY (the fresh-add meal
+                // was already chosen by the + button — the
+                // reference shows the Meal row for all adds,
+                // flagged). Chevron meal-title selector, no
+                // segmented picker: `.prow` + `.mealpick`
+                // button (surface-2, radius 10, link 700,
+                // padding 10/14) with the CSS chevron
+                // (8x8, 2.2px, 45deg, 0.75 opacity, 7pt gap,
+                // rendered with the SF chevron — device-only).
+                // Tapping opens the meal choice as a menu; no
+                // new meal-picker page is invented.
+                if existingEntry != nil {
+                    HStack(spacing: 12) {
+                        Text("Meal")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                        Spacer()
+                        Menu {
+                            ForEach(Meal.allCases, id: \.self) { meal in
+                                Button(meal.label) { selectedMeal = meal }
+                            }
+                        } label: {
+                            HStack(spacing: 7) {
+                                Text(selectedMeal.label)
+                                    .font(.system(size: PlatonType.body, weight: .bold))
+                                    .foregroundStyle(PlatonColor.accent)
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.accent)
+                                    .opacity(0.75)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(PlatonColor.surfaceSecondary)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .background(PlatonColor.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                }
 
-                Toggle("Favorite", isOn: $isFavorite)
+                // Facts: heading margin 24/0/2 (12pt stack gap +
+                // 12pt top / 2pt bottom padding); rows flex
+                // space-between, gap 16, padding 12/0, 1px top
+                // dividers except the first row; key muted 500,
+                // value 16/600 tabular; `.sub` keys indented
+                // 16px. Order and conditional rows follow
+                // `updateDetail` exactly (Sugar IS a facts row;
+                // Cholesterol/Micronutrients have no native data
+                // and are omitted). On edit, the serving fact
+                // shows the logged amount, matching the
+                // "Logged amount" line above.
+                Text("Nutrition facts")
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .foregroundStyle(PlatonColor.text)
+                    .padding(.top, 12)
+                    .padding(.bottom, 2)
+                VStack(spacing: 0) {
+                    factRow(label: servingFactLabel, value: servingFactValue, showDivider: false)
+                    if let totalWeight = totalWeightText {
+                        factRow(label: "Total weight", value: totalWeight)
+                    }
+                    if let totalVolume = totalVolumeText {
+                        factRow(label: "Total volume", value: totalVolume)
+                    }
+                    factRow(label: "Calories", value: factValue(scaledCalories, listed: true, unit: "cal"))
+                    factRow(label: "Total Fat", value: factValue(scaledFat, listed: effectiveFood.fat != nil, unit: "g"), isSub: true)
+                    factRow(label: "Total Carbs", value: factValue(scaledCarbs, listed: effectiveFood.carbs != nil, unit: "g"), isSub: true)
+                    factRow(label: "Protein", value: factValue(scaledProtein, listed: true, unit: "g"), isSub: true)
+                    factRow(label: "Sodium", value: factValue(scale.flatMap { $0 * (effectiveFood.sodium ?? 0) }, listed: effectiveFood.sodium != nil, unit: "mg"), isSub: true)
+                    factRow(label: "Fiber", value: factValue(scale.flatMap { $0 * (effectiveFood.fiber ?? 0) }, listed: effectiveFood.fiber != nil, unit: "g"), isSub: true)
+                    factRow(label: "Sugar", value: factValue(scale.flatMap { $0 * (effectiveFood.sugar ?? 0) }, listed: effectiveFood.sugar != nil, unit: "g"), isSub: true)
+                    if let barcode = food.barcode, !barcode.isEmpty {
+                        factRow(label: "Barcode", value: barcode)
+                    }
+                    if !food.source.isEmpty {
+                        factRow(label: "Source", value: food.source)
+                    }
+                }
 
+                // Save button: NO CHANGE (verified-clean in the
+                // audit: primary geometry, 52pt capsule).
                 Button(existingEntry == nil ? "Add to \(selectedMeal.label)" : "Save changes") {
                     save()
                 }
@@ -259,6 +386,114 @@ struct AddFoodView: View {
         }
     }
 
+    /// One `.dstat`: value (18/700 tabular, nutrient colour)
+    /// with a 16pt "g" small for macros, label `.dl2` muted
+    /// 12/500. Unlisted nutrients read "not listed"; a listed
+    /// nutrient with no valid scale reads "—".
+    private func statColumn(label: String, value: Double?, listed: Bool, color: Color, unitSmall: Bool) -> some View {
+        VStack(spacing: 2) {
+            if !listed {
+                Text("not listed")
+                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                    .tracking(-0.12)
+                    .foregroundStyle(PlatonColor.muted)
+            } else if let value {
+                (Text("\(Int(value.rounded()))")
+                    .font(.system(size: PlatonType.title3, weight: .bold))
+                    .monospacedDigit()
+                    + (unitSmall ? Text("g").font(.system(size: PlatonType.body, weight: .bold)) : Text("")))
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+            } else {
+                Text("—")
+                    .font(.system(size: PlatonType.title3, weight: .bold))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+            Text(label)
+                .font(.system(size: PlatonType.footnote, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Serving-size fact value, mirroring `listedServingText`
+    /// without its prefix. Custom foods use the "Serving" label
+    /// and the serving-weight form ("weight not listed" when
+    /// no weight is listed).
+    private var servingFactLabel: String {
+        food.source == "Custom food" ? "Serving" : "Serving size"
+    }
+
+    private var servingFactValue: String {
+        if food.source == "Custom food" {
+            if let weight = food.servingWeightGrams {
+                return "\(food.serving.cleanNumber) \(food.servingUnit) · \(weight.cleanNumber) g"
+            }
+            return "\(food.serving.cleanNumber) \(food.servingUnit) · weight not listed"
+        }
+        var text = "\(food.serving.cleanNumber) \(food.servingUnit)"
+        if let weight = food.servingWeightGrams, food.servingUnit != "g" {
+            text += " · \(weight.cleanNumber) g"
+        }
+        return text
+    }
+
+    /// Total grams in the chosen portion, only when the chosen
+    /// unit is a mass unit and the portion converts (the
+    /// reference shows it only for weight selections with a
+    /// valid factor).
+    private var totalWeightText: String? {
+        guard let scale, let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let gramsPerUnit = gramsPerMassUnit(selectedUnit) else { return nil }
+        _ = scale
+        return "\((amount * gramsPerUnit).cleanNumber) g"
+    }
+
+    /// Total millilitres in the chosen portion, only when the
+    /// chosen unit AND the serving unit are both volume units
+    /// and the portion converts (the reference's `fuKind ===
+    /// "volume"` rule, via the Logic `mlPerVolumeUnit` helper).
+    private var totalVolumeText: String? {
+        guard let scale, let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let mlPerUnit = mlPerVolumeUnit(selectedUnit),
+              mlPerVolumeUnit(effectiveFood.servingUnit) != nil else { return nil }
+        _ = scale
+        return "\((amount * mlPerUnit).cleanNumber) ml"
+    }
+
+    /// One facts value: "not listed" when the source never
+    /// listed the nutrient, "—" when it is listed but the
+    /// portion does not convert, otherwise the scaled value.
+    private func factValue(_ scaled: Double?, listed: Bool, unit: String) -> String {
+        guard listed else { return "not listed" }
+        guard let scaled else { return "—" }
+        return "\(scaled.cleanNumber) \(unit)"
+    }
+
+    /// One `.facts` row: flex space-between, gap 16, padding
+    /// 12/0, 1px top divider (except the first row), key muted
+    /// 500, value 16/600 tabular, `.sub` keys indented 16px.
+    private func factRow(label: String, value: String, isSub: Bool = false, showDivider: Bool = true) -> some View {
+        VStack(spacing: 0) {
+            if showDivider {
+                Rectangle().fill(PlatonColor.line).frame(height: 1)
+            }
+            HStack(spacing: 16) {
+                Text(label)
+                    .font(.system(size: PlatonType.body, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                    .padding(.leading, isSub ? 16 : 0)
+                Spacer()
+                Text(value)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(PlatonColor.text)
+                    .lineLimit(1)
+            }
+            .padding(.vertical, 12)
+        }
+    }
+
     private var foodKey: String {
         addFoodFavoriteKey(barcode: food.barcode, source: food.source, name: food.name)
     }
@@ -288,20 +523,6 @@ struct AddFoodView: View {
             text += " · serving weight not listed"
         }
         return text
-    }
-
-    private func nutrientRow(label: String, value: Double?, unit: String, listed: Bool = true) -> some View {
-        HStack {
-            Text(label).font(.system(size: PlatonType.body))
-            Spacer()
-            if !listed {
-                Text("not listed").font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
-            } else if let value {
-                Text("\(value.cleanNumber) \(unit)").font(.system(size: PlatonType.body))
-            } else {
-                Text("—").font(.system(size: PlatonType.body)).foregroundStyle(.secondary)
-            }
-        }
     }
 
     private func save() {

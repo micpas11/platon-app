@@ -43,12 +43,21 @@ struct SettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 if let profile {
+                    // Patch 59 (S-09): the row title is always
+                    // "Profile"; the name lives in the subtitle.
                     settingsRow(
                         icon: "person",
-                        title: profile.firstName.isEmpty ? "Profile" : profile.firstName,
-                        subtitle: (profile.sex == nil && profile.ageYears == nil)
-                            ? "Not set up yet" : profileSummary(profile)
+                        title: "Profile",
+                        subtitle: profileRowSubtitle(profile)
                     , detail: .profile)
+
+                    // Patch 59 (S-01): Nutrition targets is 2nd
+                    // (after Profile), Appearance 3rd.
+                    settingsRow(
+                        icon: "fork.knife",
+                        title: "Nutrition targets",
+                        subtitle: nutritionSummary(profile)
+                    , detail: .nutrition)
 
                     settingsRow(
                         icon: "paintpalette",
@@ -56,41 +65,29 @@ struct SettingsView: View {
                         subtitle: "Liquid Glass \(appearance.label)"
                     , detail: .appearance)
 
+                    // Patch 59 (S-08): no row-level toggle — the
+                    // chevron pushes the detail page, whose toggle
+                    // owns enabling. (The removed row toggle also
+                    // set the start date to today when enabling
+                    // with none stored; the detail Done commit
+                    // still initialises the start date via
+                    // mesocycleCommittedStartDate.)
                     settingsRow(
                         icon: "arrow.clockwise",
                         title: "Mesocycle",
                         subtitle: profile.mesocycleEnabled
                             ? "\(profile.mesocycleHardWeeks) hard weeks · Deload \(Int(profile.mesocycleDeloadWeightPct * 100))% / \(Int(profile.mesocycleDeloadRepsPct * 100))% / \(Int(profile.mesocycleDeloadSetsPct * 100))%"
-                            : "Off — advanced training blocks",
-                        toggle: Binding(
-                            get: { profile.mesocycleEnabled },
-                            set: {
-                                profile.mesocycleEnabled = $0
-                                // Patch 31 (SM-1, assistant-decided):
-                                // enabling from the row with no start
-                                // date stored sets the start to today
-                                // (start-of-day), so the Workout tab
-                                // no longer reads "On" with no cycle
-                                // started. The detail Done remains
-                                // the full editor for the date.
-                                if $0, profile.mesocycleStartDate == nil {
-                                    profile.mesocycleStartDate = Date().dayStart
-                                }
-                                try? modelContext.save()
-                            }
-                        )
+                            : "Off — advanced training blocks"
                     , detail: .mesocycle)
 
+                    // Patch 59 (S-08): no row-level toggle — the
+                    // chevron pushes the detail page.
                     settingsRow(
                         icon: "calendar",
                         title: "DEXA",
                         subtitle: profile.dexaEnabled
                             ? dexaSubtitle(profile)
-                            : "Off — no countdown on the Dashboard",
-                        toggle: Binding(
-                            get: { profile.dexaEnabled },
-                            set: { profile.dexaEnabled = $0; try? modelContext.save() }
-                        )
+                            : "Off — no countdown on the Dashboard"
                     , detail: .dexa)
 
                     settingsRow(
@@ -104,12 +101,6 @@ struct SettingsView: View {
                         title: "Preferences",
                         subtitle: preferencesSummary(profile)
                     , detail: .preferences)
-
-                    settingsRow(
-                        icon: "fork.knife",
-                        title: "Nutrition targets",
-                        subtitle: nutritionSummary(profile)
-                    , detail: .nutrition)
 
                     settingsRow(
                         icon: "heart.fill",
@@ -127,7 +118,10 @@ struct SettingsView: View {
                                     }
                                 }
                             }
-                        )
+                        ),
+                        // Patch 59 (S-14): the only row switch that
+                        // takes the shared .meso-switch style.
+                        mesoSwitch: true
                     , detail: .health)
 
                     // Peloton sync is never automatic: turning the
@@ -148,16 +142,13 @@ struct SettingsView: View {
 
                     // Cycle tracking: only visible when sex == female.
                     if profile.sex == .female {
+                        // Patch 59 (S-08): no row-level toggle.
                         settingsRow(
                             icon: "calendar.badge.clock",
                             title: "Cycle tracking",
                             subtitle: profile.cycleTrackingEnabled
                                 ? (profile.cycleDiscreetMode ? "On · Discreet" : "On")
-                                : "Off — period tracking",
-                            toggle: Binding(
-                                get: { profile.cycleTrackingEnabled },
-                                set: { profile.cycleTrackingEnabled = $0; try? modelContext.save() }
-                            )
+                                : "Off — period tracking"
                         , detail: .cycle)
                     }
 
@@ -168,23 +159,38 @@ struct SettingsView: View {
                     , detail: .export)
                 }
 
+                // Patch 59 (S-10): `.set-sec` — 16/700, −0.015em
+                // (−0.24pt at 16pt). The 26pt top / 4pt bottom
+                // margins are stack arithmetic: the VStack's 12pt
+                // spacing plus 14pt top padding is 26pt above,
+                // and 12pt spacing minus 8pt bottom padding is
+                // 4pt below.
                 Text("Legal")
-                    .font(.system(size: PlatonType.title3, weight: .semibold))
-                    .padding(.top, 8)
-                settingsRow(icon: "doc.text", title: "Privacy Policy", subtitle: "Draft", detail: .legal(.privacy))
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .tracking(-0.24)
+                    .padding(.top, 14)
+                    .padding(.bottom, -8)
+                // Patch 59 (S-12): three distinct glyphs — shield /
+                // document / heart. The reference Health glyph is a
+                // heart outline + "!", which the shared row's
+                // single-glyph API cannot render; the "!" overlay
+                // is not invented here (device-only to confirm).
+                settingsRow(icon: "shield", title: "Privacy Policy", subtitle: "Draft", detail: .legal(.privacy))
                 settingsRow(icon: "doc.text", title: "Terms of Service", subtitle: "Draft", detail: .legal(.terms))
-                settingsRow(icon: "doc.text", title: "Health Disclaimer", subtitle: "Draft", detail: .legal(.health))
-                Text("All three documents are drafts.")
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
-
-                Text("Platón v1.0 (native scaffold)")
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.top, 8)
+                // Patch 59 (S-11): row renamed; the detail page
+                // title (LegalView.Document.title) is unchanged —
+                // its wording has no quoted reference value.
+                settingsRow(icon: "heart", title: "Health & Fitness Disclaimer", subtitle: "Draft", detail: .legal(.health))
+                // Patch 59 (S-13): both footer lines removed —
+                // "All three documents are drafts." and the
+                // version line. FLAGGED for one-word veto: if the
+                // user wants either line back, restore it here.
             }
             .padding(PlatonLayout.margin)
+            // Patch 59 (S-07): 26pt above the first row — the
+            // 20pt page margin plus 6pt here. Rows below are
+            // separated by the VStack's 12pt spacing.
+            .padding(.top, 6)
             // Bottom clearance for the floating tab bar (see the
             // file header): without it the last rows — Export and
             // Legal — scroll under the tab bar and cannot be fully
@@ -213,11 +219,20 @@ struct SettingsView: View {
     /// Toggle taps toggle (control precedence inside the card
     /// row); that separation is device-only to confirm, as it
     /// was for the old whole-row Button.
+    /// Patch 59 (S-08/S-14): only the Apple Health row (and
+    /// Peloton, unchanged) carries a row-level switch.
+    /// Mesocycle/DEXA/Cycle rows show the chevron; their
+    /// toggles live in their detail pages. The Apple Health
+    /// switch uses the shared `.meso-switch` style
+    /// (`.platonMesoSwitch()`); pass `mesoSwitch: true` for it.
+    /// The switch's tap precedence inside the NavigationLink
+    /// label is device-only to confirm.
     private func settingsRow(
         icon: String,
         title: String,
         subtitle: String,
         toggle: Binding<Bool>? = nil,
+        mesoSwitch: Bool = false,
         detail: SettingsDetail
     ) -> some View {
         NavigationLink {
@@ -234,12 +249,91 @@ struct SettingsView: View {
                 showChevron: toggle == nil
             ) {
                 if let toggle {
-                    Toggle("", isOn: toggle)
-                        .labelsHidden()
+                    if mesoSwitch {
+                        // The label is a Spacer so the shared
+                        // switch lands at the trailing edge (the
+                        // style's HStack has no Spacer of its own).
+                        Toggle(isOn: toggle) { Spacer() }
+                            .platonMesoSwitch()
+                            .accessibilityLabel("\(title) sync")
+                    } else {
+                        Toggle("", isOn: toggle)
+                            .labelsHidden()
+                    }
                 }
             }
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: - Appearance option rows (Patch 59, A-01–A-04)
+
+    /// One `.theme-opt` row: surface fill + transparent border,
+    /// radius 18, padding 14/16, min-height 56; selected rows
+    /// take the glass-line border + surface-2 fill. The swatch
+    /// and check circle are the caller's / reference values.
+    private func themeOption<Swatch: View>(
+        title: String,
+        subtitle: String,
+        isSelected: Bool,
+        @ViewBuilder swatch: () -> Swatch,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: PlatonLayout.gap) {
+                swatch()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                    Text(subtitle)
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+                Spacer()
+                // `.theme-check`: 25×25, 2px surface-3 ring when
+                // unselected; volt fill/border + volt-ink check
+                // when selected. (Check glyph size is unquoted.)
+                if isSelected {
+                    ZStack {
+                        Circle()
+                            .fill(PlatonColor.volt)
+                            .frame(width: 25, height: 25)
+                            .overlay(Circle().stroke(PlatonColor.volt, lineWidth: 2))
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(PlatonColor.voltInk)
+                    }
+                } else {
+                    Circle()
+                        .stroke(PlatonColor.surface3, lineWidth: 2)
+                        .frame(width: 25, height: 25)
+                }
+            }
+            .padding(.vertical, 14)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .background(isSelected ? PlatonColor.surface2 : PlatonColor.surface)
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .overlay(
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                    .stroke(isSelected ? PlatonColor.glassLine : .clear, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// `.theme-swatch`: 46×46, radius 14, glass-line border. The
+    /// gradient is a fixed preview (it does not follow the
+    /// current theme). The reference inset top highlight has no
+    /// SwiftUI equivalent here and is not rendered — device-only.
+    private func themeSwatch(_ gradient: LinearGradient) -> some View {
+        gradient
+            .frame(width: 46, height: 46)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(PlatonColor.glassLine, lineWidth: 1)
+            )
     }
 
     // MARK: - Detail pages (pushes, not sheets)
@@ -318,310 +412,246 @@ struct SettingsView: View {
             // and a green checkmark circle on the selected option.
             // The heading duplicates the page title deliberately:
             // the reference shows it in-page. Save behavior is
-            // unchanged: tapping a card writes appearanceRaw, the
+            // unchanged: tapping a row writes appearanceRaw, the
             // same value the segmented picker wrote.
-            // Swatch colors are the PlatonField field-gradient
-            // stops verbatim (Design.swift) — that view's
-            // fieldStops are private, so the stops are inlined
-            // here as fixed colors rather than dynamic
-            // PlatonColor tokens, so a Light swatch still reads
-            // light while the app is in Dark (and vice versa).
-            // No new colors are introduced.
+            // Patch 59 (A-01–A-07): `.theme-opt` rows (surface /
+            // selected surface-2 + glass-line), 46×46 swatches
+            // with the three reference gradients verbatim
+            // (135deg Light/Dark, 90deg hard-stop System — fixed
+            // preview colors, not theme-following), 25×25 check
+            // circles, 8pt option spacing, `.set-sec` heading,
+            // faint explainer. A-06 caveat: no Appearance-specific
+            // heading value is quoted in the reference notes, so
+            // the shared `.set-sec` rule is applied and flagged.
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                Text("Appearance")
-                    .font(.system(size: PlatonType.title3, weight: .semibold))
-                Text("Liquid Glass, in two versions. Light and Dark pin one version; System switches with your phone — light by day, dark at night.")
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
-                Button {
-                    appearanceRaw = PlatonAppearance.light.rawValue
-                } label: {
-                    PlatonCard {
-                        HStack(spacing: PlatonLayout.gap) {
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.663, green: 0.804, blue: 0.953),
-                                    Color(red: 0.765, green: 0.871, blue: 0.969),
-                                    Color(red: 0.847, green: 0.922, blue: 0.988),
+                setSectionHeading("Appearance")
+                setNoteText("Liquid Glass, in two versions. Light and Dark pin one version; System switches with your phone — light by day, dark at night.")
+                VStack(spacing: 8) {
+                    themeOption(
+                        title: "Light",
+                        subtitle: "Liquid Glass Light — always light",
+                        isSelected: appearance == .light,
+                        swatch: {
+                            themeSwatch(LinearGradient(
+                                stops: [
+                                    .init(color: Color(red: 0.918, green: 0.961, blue: 1.0), location: 0),
+                                    .init(color: Color(red: 0.663, green: 0.804, blue: 0.953), location: 0.48),
+                                    .init(color: Color(red: 0.290, green: 0.639, blue: 0.910), location: 1),
                                 ],
-                                startPoint: UnitPoint(x: 0.5, y: 0),
-                                endPoint: UnitPoint(x: 0.65, y: 1)
-                            )
-                            .frame(width: 52, height: 52)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(Color.white.opacity(0.65), lineWidth: 1)
-                            )
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Light")
-                                    .font(.system(size: PlatonType.body, weight: .bold))
-                                Text("Liquid Glass Light — always light")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if appearance == .light {
-                                ZStack {
-                                    Circle()
-                                        .fill(PlatonColor.volt)
-                                        .frame(width: 24, height: 24)
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: PlatonType.sub, weight: .bold))
-                                        .foregroundStyle(Color.white)
-                                }
-                            } else {
-                                Circle()
-                                    .stroke(Color.secondary, lineWidth: 1.5)
-                                    .frame(width: 24, height: 24)
-                            }
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ))
                         }
+                    ) {
+                        appearanceRaw = PlatonAppearance.light.rawValue
                     }
-                }
-                .buttonStyle(.plain)
-                Button {
-                    appearanceRaw = PlatonAppearance.dark.rawValue
-                } label: {
-                    PlatonCard {
-                        HStack(spacing: PlatonLayout.gap) {
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.071, green: 0.188, blue: 0.345),
-                                    Color(red: 0.039, green: 0.102, blue: 0.184),
-                                    Color(red: 0.027, green: 0.078, blue: 0.149),
+                    themeOption(
+                        title: "Dark",
+                        subtitle: "Liquid Glass Dark — always dark",
+                        isSelected: appearance == .dark,
+                        swatch: {
+                            themeSwatch(LinearGradient(
+                                stops: [
+                                    .init(color: Color(red: 0.290, green: 0.639, blue: 0.910), location: 0),
+                                    .init(color: Color(red: 0.071, green: 0.188, blue: 0.345), location: 0.52),
+                                    .init(color: Color(red: 0.027, green: 0.078, blue: 0.149), location: 1),
                                 ],
-                                startPoint: UnitPoint(x: 0.5, y: 0),
-                                endPoint: UnitPoint(x: 0.65, y: 1)
-                            )
-                            .frame(width: 52, height: 52)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(Color.white.opacity(0.65), lineWidth: 1)
-                            )
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Dark")
-                                    .font(.system(size: PlatonType.body, weight: .bold))
-                                Text("Liquid Glass Dark — always dark")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if appearance == .dark {
-                                ZStack {
-                                    Circle()
-                                        .fill(PlatonColor.volt)
-                                        .frame(width: 24, height: 24)
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: PlatonType.sub, weight: .bold))
-                                        .foregroundStyle(Color.white)
-                                }
-                            } else {
-                                Circle()
-                                    .stroke(Color.secondary, lineWidth: 1.5)
-                                    .frame(width: 24, height: 24)
-                            }
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ))
                         }
+                    ) {
+                        appearanceRaw = PlatonAppearance.dark.rawValue
+                    }
+                    themeOption(
+                        title: "System (follows your phone)",
+                        subtitle: "Switches between Light and Dark with your phone's setting",
+                        isSelected: appearance == .system,
+                        swatch: {
+                            themeSwatch(LinearGradient(
+                                stops: [
+                                    .init(color: Color(red: 0.918, green: 0.961, blue: 1.0), location: 0),
+                                    .init(color: Color(red: 0.663, green: 0.804, blue: 0.953), location: 0.495),
+                                    .init(color: Color(red: 0.071, green: 0.188, blue: 0.345), location: 0.505),
+                                    .init(color: Color(red: 0.027, green: 0.078, blue: 0.149), location: 1),
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            ))
+                        }
+                    ) {
+                        appearanceRaw = PlatonAppearance.system.rawValue
                     }
                 }
-                .buttonStyle(.plain)
-                Button {
-                    appearanceRaw = PlatonAppearance.system.rawValue
-                } label: {
-                    PlatonCard {
-                        HStack(spacing: PlatonLayout.gap) {
-                            HStack(spacing: 0) {
-                                LinearGradient(
-                                    colors: [
-                                        Color(red: 0.663, green: 0.804, blue: 0.953),
-                                        Color(red: 0.765, green: 0.871, blue: 0.969),
-                                        Color(red: 0.847, green: 0.922, blue: 0.988),
-                                    ],
-                                    startPoint: UnitPoint(x: 0.5, y: 0),
-                                    endPoint: UnitPoint(x: 0.65, y: 1)
-                                )
-                                .frame(width: 26, height: 52)
-                                LinearGradient(
-                                    colors: [
-                                        Color(red: 0.071, green: 0.188, blue: 0.345),
-                                        Color(red: 0.039, green: 0.102, blue: 0.184),
-                                        Color(red: 0.027, green: 0.078, blue: 0.149),
-                                    ],
-                                    startPoint: UnitPoint(x: 0.5, y: 0),
-                                    endPoint: UnitPoint(x: 0.65, y: 1)
-                                )
-                                .frame(width: 26, height: 52)
-                            }
-                            .frame(width: 52, height: 52)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(Color.white.opacity(0.65), lineWidth: 1)
-                            )
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("System (follows your phone)")
-                                    .font(.system(size: PlatonType.body, weight: .bold))
-                                Text("Switches between Light and Dark with your phone's setting")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if appearance == .system {
-                                ZStack {
-                                    Circle()
-                                        .fill(PlatonColor.volt)
-                                        .frame(width: 24, height: 24)
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: PlatonType.sub, weight: .bold))
-                                        .foregroundStyle(Color.white)
-                                }
-                            } else {
-                                Circle()
-                                    .stroke(Color.secondary, lineWidth: 1.5)
-                                    .frame(width: 24, height: 24)
-                            }
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
             }
         case .dexa:
-            // Patch 41: reference pattern — TWO cards. Card 1 is
-            // the toggle (renamed to the reference label, same
-            // binding/save). Card 2, shown only when enabled, is
-            // the date row: an EMPTY white field while nothing is
-            // stored (first tap stores today, start of day, and
-            // saves exactly as the DatePicker setter does), and
-            // the compact DatePicker pill once a date is stored.
-            // Today is never displayed while nothing is stored.
+            // Patch 41: reference pattern — toggle row + date
+            // block + status note. The toggle binding/save is
+            // unchanged; today is never displayed while nothing
+            // is stored (first tap stores today, start of day,
+            // exactly as the DatePicker setter does).
+            // Patch 59 (D-01–D-05): `.meso-toggle-row` + shared
+            // switch, `.set-sec` heading, `.prow` date block with
+            // a `.meso-date`-styled empty field, and ONE status
+            // `.set-note` (faint 14/500, 16pt top margin: the
+            // 12pt stack gap plus 4pt here). The duplicated
+            // no-date text is removed (D-04); the past-date
+            // danger text is a distinct state and is kept. The
+            // heading text "DEXA" repeats the page title, as the
+            // Appearance heading does — no DEXA-specific heading
+            // wording is quoted. Toggle label wording is
+            // unchanged (no quoted value). The compact
+            // DatePicker's own rendering is system chrome
+            // (device-only); only the empty-state field takes
+            // the `.meso-date` styling, with no invented date.
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                PlatonCard {
-                    Toggle("DEXA countdown on", isOn: Binding(
-                        get: { profile.dexaEnabled },
-                        set: { profile.dexaEnabled = $0; try? modelContext.save() }
-                    ))
-                }
+                setSectionHeading("DEXA")
+                mesoToggleRow(label: "DEXA countdown on", isOn: Binding(
+                    get: { profile.dexaEnabled },
+                    set: { profile.dexaEnabled = $0; try? modelContext.save() }
+                ))
                 if profile.dexaEnabled {
-                    PlatonCard {
-                        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                            PlatonLabeledRow(label: "Next Dexa date") {
-                                if profile.dexaDate != nil {
-                                    DatePicker("", selection: Binding(
-                                        get: { profile.dexaDate ?? Date() },
-                                        set: { profile.dexaDate = $0; try? modelContext.save() }
-                                    ), displayedComponents: .date)
-                                    .labelsHidden()
-                                    .datePickerStyle(.compact)
-                                } else {
-                                    Button {
-                                        profile.dexaDate = Date().dayStart
-                                        try? modelContext.save()
-                                    } label: {
-                                        RoundedRectangle(cornerRadius: 8)
-                                            .fill(Color.white)
-                                            .frame(width: 148, height: 36)
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 8)
-                                                    .stroke(Color.secondary.opacity(0.35), lineWidth: 1)
-                                            )
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("Pick a DEXA date")
+                    prowRow {
+                        PlatonLabeledRow(label: "Next Dexa date") {
+                            if profile.dexaDate != nil {
+                                DatePicker("", selection: Binding(
+                                    get: { profile.dexaDate ?? Date() },
+                                    set: { profile.dexaDate = $0; try? modelContext.save() }
+                                ), displayedComponents: .date)
+                                .labelsHidden()
+                                .datePickerStyle(.compact)
+                            } else {
+                                Button {
+                                    profile.dexaDate = Date().dayStart
+                                    try? modelContext.save()
+                                } label: {
+                                    // `.meso-date`-styled empty
+                                    // field: surface-2 fill, line
+                                    // border, radius 10. The
+                                    // 148×36 footprint is the old
+                                    // box's, kept so the tap target
+                                    // and layout do not move; no
+                                    // date text is invented.
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .fill(PlatonColor.surface2)
+                                        .frame(width: 148, height: 36)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 10)
+                                                .stroke(PlatonColor.line, lineWidth: 1)
+                                        )
                                 }
-                            }
-                            if let dexaDate = profile.dexaDate, daysUntil(from: Date(), to: dexaDate) < 0 {
-                                Text("This DEXA date has passed. Set a new date — the Dashboard shows “DEXA date passed” until you do.")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(PlatonColor.danger)
-                            } else if profile.dexaDate == nil {
-                                Text("Pick the date of your next Dexa and the countdown appears on the Dashboard.")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
-                                Text("No date set yet. Pick a date above — the Dashboard countdown appears once a date is set.")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Pick a DEXA date")
                             }
                         }
+                    }
+                    if let dexaDate = profile.dexaDate, daysUntil(from: Date(), to: dexaDate) < 0 {
+                        Text("This DEXA date has passed. Set a new date — the Dashboard shows “DEXA date passed” until you do.")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(PlatonColor.danger)
+                            .padding(.top, 4)
+                    } else if profile.dexaDate == nil {
+                        setNoteText("Pick the date of your next Dexa and the countdown appears on the Dashboard.")
+                            .padding(.top, 4)
                     }
                 }
                 if !profile.dexaEnabled {
-                    Text("Turn the countdown on to set your next DEXA date. It will appear beside your streak on the Dashboard.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                    setNoteText("Turn the countdown on to set your next DEXA date. It will appear beside your streak on the Dashboard.")
+                        .padding(.top, 4)
                 }
             }
         case .checkin:
-            PlatonCard {
-                PlatonLabeledRow(label: "Check-in day") {
-                    Picker("Check-in day", selection: Binding(
-                        get: { profile.checkInWeekday },
-                        set: { profile.checkInWeekday = $0; try? modelContext.save() }
-                    )) {
-                        ForEach(1...7, id: \.self) { weekday in
-                            Text(weekdayName(weekday)).tag(weekday)
-                        }
+            // Patch 59 (C-01–C-04): `.set-sec` heading + 7
+            // `.meso-pct`-style day buttons in place of the
+            // single card + system Picker. Day-button labels
+            // keep the current full weekday names — no
+            // abbreviations are quoted or invented (full names
+            // may truncate in the narrow cells; device-only).
+            VStack(alignment: .leading, spacing: 8) {
+                setSectionHeading("Check-in day")
+                mesoPctRow(
+                    labels: (1...7).map { weekdayName($0) },
+                    selectedIndex: profile.checkInWeekday - 1,
+                    onSelect: { index in
+                        profile.checkInWeekday = index + 1
+                        try? modelContext.save()
                     }
-                    .labelsHidden()
-                    .tint(PlatonColor.accent)
-                }
+                )
             }
         case .preferences:
-            PlatonCard {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    PlatonLabeledRow(label: "Weight") {
-                        Picker("Weight", selection: Binding(
-                            get: { profile.unitsWeight },
-                            set: { profile.unitsWeight = $0; try? modelContext.save() }
-                        )) {
-                            Text("Pounds (lb)").tag(UnitPreference.pounds)
-                            Text("Kilograms (kg)").tag(UnitPreference.kilograms)
+            // Patch 59 (P-01–P-04): four labeled groups, each a
+            // `.pg-l` label above a `.meso-pct` button row — in
+            // place of one card + four Pickers + Dividers. Group
+            // labels are muted 14/600 with an 8pt gap to the
+            // buttons; groups after the first sit 18pt below the
+            // previous group (the VStack's 18pt spacing).
+            // Button labels follow the reference shorthand
+            // (lb/kg, in/cm, mi/km, Sunday/Monday); the group
+            // labels keep the existing Picker labels.
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Weight")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                    mesoPctRow(
+                        labels: ["lb", "kg"],
+                        selectedIndex: profile.unitsWeight == .kilograms ? 1 : 0,
+                        onSelect: { index in
+                            profile.unitsWeight = index == 1 ? .kilograms : .pounds
+                            try? modelContext.save()
                         }
-                        .labelsHidden()
-                        .tint(PlatonColor.accent)
-                    }
-                    Divider()
-                    PlatonLabeledRow(label: "Length") {
-                        Picker("Length", selection: Binding(
-                            get: { profile.unitsLength },
-                            set: { profile.unitsLength = $0; try? modelContext.save() }
-                        )) {
-                            Text("Inches").tag(UnitPreference.inches)
-                            Text("Centimeters").tag(UnitPreference.centimeters)
+                    )
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Length")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                    mesoPctRow(
+                        labels: ["in", "cm"],
+                        selectedIndex: profile.unitsLength == .centimeters ? 1 : 0,
+                        onSelect: { index in
+                            profile.unitsLength = index == 1 ? .centimeters : .inches
+                            try? modelContext.save()
                         }
-                        .labelsHidden()
-                        .tint(PlatonColor.accent)
-                    }
-                    Divider()
-                    PlatonLabeledRow(label: "Distance") {
-                        Picker("Distance", selection: Binding(
-                            get: { profile.unitsDistance },
-                            set: { profile.unitsDistance = $0; try? modelContext.save() }
-                        )) {
-                            Text("Miles").tag(UnitPreference.miles)
-                            Text("Kilometers").tag(UnitPreference.kilometers)
+                    )
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Distance")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                    mesoPctRow(
+                        labels: ["mi", "km"],
+                        selectedIndex: profile.unitsDistance == .kilometers ? 1 : 0,
+                        onSelect: { index in
+                            profile.unitsDistance = index == 1 ? .kilometers : .miles
+                            try? modelContext.save()
                         }
-                        .labelsHidden()
-                        .tint(PlatonColor.accent)
-                    }
-                    Divider()
-                    PlatonLabeledRow(label: "Week starts on") {
-                        Picker("Week starts on", selection: Binding(
-                            get: { profile.weekStart },
-                            set: { profile.weekStart = $0; try? modelContext.save() }
-                        )) {
-                            Text("Sunday").tag(WeekStart.sunday)
-                            Text("Monday").tag(WeekStart.monday)
+                    )
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Week starts on")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                    mesoPctRow(
+                        labels: ["Sunday", "Monday"],
+                        selectedIndex: profile.weekStart == .monday ? 1 : 0,
+                        onSelect: { index in
+                            profile.weekStart = index == 1 ? .monday : .sunday
+                            try? modelContext.save()
                         }
-                        .labelsHidden()
-                        .tint(PlatonColor.accent)
-                    }
+                    )
                 }
             }
         case .health:
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 PlatonCard {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        Toggle("Health sync", isOn: Binding(
+                        // Patch 59 (S-14): the shared
+                        // `.meso-switch` style only — H-00: this
+                        // page has no reference, so nothing else
+                        // here is restyled (card, explainer, and
+                        // status texts are unchanged).
+                        Toggle(isOn: Binding(
                             get: { profile.healthSyncEnabled },
                             set: {
                                 profile.healthSyncEnabled = $0
@@ -633,7 +663,13 @@ struct SettingsView: View {
                                     }
                                 }
                             }
-                        ))
+                        )) {
+                            HStack {
+                                Text("Health sync")
+                                Spacer()
+                            }
+                        }
+                        .platonMesoSwitch()
                         Text("Apple Health is not connected in this build. HealthKit requires a paid Developer account and an entitlement this build does not include. See HealthKitService.swift for the exact upgrade steps.")
                             .font(.system(size: PlatonType.sub))
                             .foregroundStyle(.secondary)
@@ -656,51 +692,58 @@ struct SettingsView: View {
                 }
             }
         case .cycle:
+            // Patch 59 (Y-01/Y-02/Y-04): separate `.meso-toggle-row`
+            // rows with the shared switch, a date row per the
+            // Mesocycle date-block pattern, and a faint off-state
+            // explainer. The date row is DISPLAY-ONLY: the audit
+            // quotes no editing binding and the model holds no
+            // single cycle date (only `periodStarts`), so it
+            // shows the most recent logged start — or "No date
+            // set" — and date editing stays in CycleTrackingView
+            // (Worker F's surface). The "Open cycle tracking"
+            // link is left exactly as it was: no quoted value.
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                PlatonCard {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        Toggle("Cycle tracking", isOn: Binding(
-                            get: { profile.cycleTrackingEnabled },
-                            set: { profile.cycleTrackingEnabled = $0; try? modelContext.save() }
-                        ))
-                        if profile.cycleTrackingEnabled {
-                            Toggle("Discreet mode", isOn: Binding(
-                                get: { profile.cycleDiscreetMode },
-                                set: { profile.cycleDiscreetMode = $0; try? modelContext.save() }
-                            ))
-                            Text("Discreet mode hides phase details on the Dashboard.")
-                                .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(.secondary)
-                            // Assistant-chosen entry point (unchanged
-                            // from the sheet version): when Discreet
-                            // is on and periods are already logged,
-                            // the Dashboard pill and the first-log
-                            // card are both hidden, so without this
-                            // button there is no on-screen path to
-                            // cycle tracking at all. It now PUSHES
-                            // the tracking page instead of opening
-                            // a sheet over the detail sheet.
-                            if profile.cycleDiscreetMode,
-                               let starts = cycleStates.first?.periodStarts, !starts.isEmpty {
-                                Divider()
-                                NavigationLink {
-                                    CycleTrackingView()
-                                        .platonPageTitle("Cycle")
-                                } label: {
-                                    Text("Open cycle tracking")
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
-                                        .foregroundStyle(PlatonColor.accent)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Open cycle tracking")
-                            }
+                mesoToggleRow(label: "Cycle tracking", isOn: Binding(
+                    get: { profile.cycleTrackingEnabled },
+                    set: { profile.cycleTrackingEnabled = $0; try? modelContext.save() }
+                ))
+                if profile.cycleTrackingEnabled {
+                    mesoToggleRow(label: "Discreet mode", isOn: Binding(
+                        get: { profile.cycleDiscreetMode },
+                        set: { profile.cycleDiscreetMode = $0; try? modelContext.save() }
+                    ))
+                    setNoteText("Discreet mode hides phase details on the Dashboard.")
+                    prowRow {
+                        PlatonLabeledRow(label: "Most recent period start") {
+                            mesoDateField(latestCycleStartText)
                         }
+                    }
+                    // Assistant-chosen entry point (unchanged
+                    // from the sheet version): when Discreet
+                    // is on and periods are already logged,
+                    // the Dashboard pill and the first-log
+                    // card are both hidden, so without this
+                    // button there is no on-screen path to
+                    // cycle tracking at all. It now PUSHES
+                    // the tracking page instead of opening
+                    // a sheet over the detail sheet.
+                    if profile.cycleDiscreetMode,
+                       let starts = cycleStates.first?.periodStarts, !starts.isEmpty {
+                        Divider()
+                        NavigationLink {
+                            CycleTrackingView()
+                                .platonPageTitle("Cycle")
+                        } label: {
+                            Text("Open cycle tracking")
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .foregroundStyle(PlatonColor.accent)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Open cycle tracking")
                     }
                 }
                 if !profile.cycleTrackingEnabled {
-                    Text("Turn cycle tracking on to log periods and see phase guidance.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                    setNoteText("Turn cycle tracking on to log periods and see phase guidance.")
                 }
             }
         case .profile, .export, .legal, .cycleLog, .peloton, .mesocycle, .nutrition:
@@ -712,6 +755,17 @@ struct SettingsView: View {
     }
 
     // MARK: - Summaries
+
+    /// Patch 59 (S-09): the Profile row subtitle — the first
+    /// name first when set, then the existing summary. No name
+    /// and no sex/age stored reads "Not set up yet", as before.
+    private func profileRowSubtitle(_ profile: Profile) -> String {
+        let summary = profileSummary(profile)
+        if profile.firstName.isEmpty {
+            return (profile.sex == nil && profile.ageYears == nil) ? "Not set up yet" : summary
+        }
+        return summary.isEmpty ? profile.firstName : "\(profile.firstName) · \(summary)"
+    }
 
     private func profileSummary(_ profile: Profile) -> String {
         var parts: [String] = []
@@ -794,6 +848,14 @@ struct SettingsView: View {
         return "On — not connected yet"
     }
 
+    /// Most recent logged period start for the cycle date row
+    /// (Y-01, display-only): "No date set" reuses the DEXA
+    /// empty-state wording.
+    private var latestCycleStartText: String {
+        guard let latest = cycleStates.first?.periodStarts.max() else { return "No date set" }
+        return latest.formatted(date: .abbreviated, time: .omitted)
+    }
+
     private func dexaDateText(_ profile: Profile) -> String {
         guard let date = profile.dexaDate else { return "No date set" }
         return date.formatted(date: .abbreviated, time: .omitted)
@@ -816,6 +878,111 @@ struct SettingsView: View {
         let symbols = Calendar.current.weekdaySymbols
         guard weekday >= 1, weekday <= symbols.count else { return "Sunday" }
         return symbols[weekday - 1]
+    }
+}
+
+// MARK: - Patch 59 shared Settings patterns (file scope)
+//
+// `.set-sec` / `.set-note` / `.prow` / `.meso-pct` /
+// `.meso-toggle-row` from the v.126 reference (§9.2 + §3.1/§3.4).
+// These are the reference's per-page patterns, composed here from
+// the Phase 1 shared tokens/components — they are NOT duplicates
+// of a shared fix: Phase 1 built no `.meso-pct`, `.set-sec`,
+// `.set-note`, or `.prow` component. Shared components themselves
+// are consumed, never redefined, in this file.
+
+/// `.set-sec` heading: display 16/700, −0.015em (−0.24pt at 16pt).
+private func setSectionHeading(_ title: String) -> some View {
+    Text(title)
+        .font(.system(size: PlatonType.body, weight: .bold))
+        .tracking(-0.24)
+}
+
+/// `.set-note` explainer: faint 14/500, line-height 1.45
+/// (14pt × 1.45 ≈ 20.3pt; the 3pt line spacing is the derived
+/// addition over SwiftUI's default leading for 14pt type).
+private func setNoteText(_ text: String) -> some View {
+    Text(text)
+        .font(.system(size: PlatonType.sub, weight: .medium))
+        .foregroundStyle(PlatonColor.faint)
+        .lineSpacing(3)
+}
+
+/// `.prow` container: surface fill, radius 18, padding 14/16,
+/// 16/600. Callers supply the row content (label + control).
+private func prowRow<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    content()
+        .padding(.vertical, 14)
+        .padding(.horizontal, 16)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+}
+
+/// `.meso-toggle-row`: a `.prow` whose control is the shared
+/// `.meso-switch` (`.platonMesoSwitch()`, 46×28). The label is an
+/// HStack with a Spacer so the switch lands at the trailing edge
+/// — the shared style's HStack carries no Spacer of its own.
+private func mesoToggleRow(label: String, isOn: Binding<Bool>) -> some View {
+    prowRow {
+        Toggle(isOn: isOn) {
+            HStack {
+                Text(label)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                Spacer()
+            }
+        }
+        .platonMesoSwitch()
+    }
+}
+
+/// `.meso-date` field styling for a date VALUE (not the system
+/// picker itself, whose rendering is device-only): surface-2
+/// fill, 1px line border, radius 10, 16/600 text, padding 10/12.
+private func mesoDateField(_ text: String) -> some View {
+    Text(text)
+        .font(.system(size: PlatonType.body, weight: .semibold))
+        .foregroundStyle(PlatonColor.text)
+        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .background(PlatonColor.surface2)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(PlatonColor.line, lineWidth: 1)
+        )
+}
+
+/// `.meso-pct` button row: equal-width buttons, gap 8, radius 14,
+/// min-height 48, 16/700; unselected surface + muted text + line
+/// border, selected link-soft fill + glass-line border +
+/// link-light text. `selectedIndex` is nil when nothing is
+/// selected. Labels are the caller's words, unchanged.
+private func mesoPctRow(labels: [String], selectedIndex: Int?, onSelect: @escaping (Int) -> Void) -> some View {
+    HStack(spacing: 8) {
+        ForEach(labels.indices, id: \.self) { index in
+            let isSelected = selectedIndex == index
+            Button {
+                onSelect(index)
+            } label: {
+                Text(labels[index])
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .foregroundStyle(isSelected ? PlatonColor.linkLight : PlatonColor.muted)
+                    .lineLimit(1)
+                    // Padding sits INSIDE the 48pt min-height
+                    // (content ~20pt + 24pt padding = ~44pt, so
+                    // the 48pt floor governs) — padding after the
+                    // frame would render 72pt tall instead.
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(isSelected ? PlatonColor.linkSoft : PlatonColor.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(isSelected ? PlatonColor.glassLine : PlatonColor.line, lineWidth: 1)
+                    )
+            }
+            .buttonStyle(.plain)
+        }
     }
 }
 
@@ -1016,140 +1183,231 @@ struct MesocycleDetailView: View {
         }
     }
 
-    /// One equal-width pill row (Patch 40): every pill gets the
-    /// same cell, labels stay on one line via the shared style,
-    /// so nothing wraps mid-word. Used for all three deload
-    /// groups and only there.
-    private func deloadChipRow(options: [Double], selection: Binding<Double>) -> some View {
-        HStack(spacing: PlatonLayout.gap) {
-            ForEach(options, id: \.self) { option in
-                Button {
-                    selection.wrappedValue = option
-                } label: {
-                    Text("\(Int(option * 100))%")
-                        .frame(maxWidth: .infinity)
+    /// Deload % groups as `.meso-pct` buttons (M-06): the
+    /// file-scope `mesoPctRow` with "%" labels; selection is by
+    /// value equality, so a stored % outside the option set
+    /// leaves no button selected until the user taps one (the
+    /// rule the old chips already had).
+    private func deloadPctRow(options: [Double], selection: Binding<Double>) -> some View {
+        mesoPctRow(
+            labels: options.map { "\(Int($0 * 100))%" },
+            selectedIndex: options.firstIndex(of: selection.wrappedValue),
+            onSelect: { index in selection.wrappedValue = options[index] }
+        )
+    }
+
+    /// 0-based index of the current cycle week for the
+    /// `.meso-dots` strip, derived from the draft via the
+    /// shared `phase()` math: -1 before the start date (no
+    /// current week), `hardWeeks + 1` once the cycle is over
+    /// (every week done).
+    private var mesoCurrentWeekIndex: Int {
+        let today = Date().dayStart
+        let start = startDate.dayStart
+        if start > today { return -1 }
+        switch phase(startDate: start, today: today, hardWeeks: hardWeeks) {
+        case .build(let week): return week - 1
+        case .peak: return hardWeeks - 1
+        case .deload: return hardWeeks
+        case .off: return hardWeeks + 1
+        }
+    }
+
+    /// `.meso-dots` strip (M-09): 13px circles, gap 7; done
+    /// weeks volt, the current week link (aqua when it is the
+    /// deload week) with a soft ring, the deload week with a
+    /// 4px corner radius. Decorative: the end-date rows above
+    /// already state the cycle position in text.
+    private var mesoDots: some View {
+        HStack(spacing: 7) {
+            ForEach(0..<(hardWeeks + 1), id: \.self) { index in
+                let isDeload = index == hardWeeks
+                let isDone = index < mesoCurrentWeekIndex
+                let isNow = index == mesoCurrentWeekIndex
+                let fill: Color = isDone ? PlatonColor.volt
+                    : isNow ? (isDeload ? PlatonColor.aqua : PlatonColor.accent)
+                    : PlatonColor.surface3
+                let border: Color = isDone ? PlatonColor.volt
+                    : isNow ? (isDeload ? PlatonColor.aqua : PlatonColor.accent)
+                    : PlatonColor.line
+                ZStack {
+                    if isNow {
+                        Circle()
+                            .fill(isDeload ? PlatonColor.aqua.opacity(0.22) : PlatonColor.linkSoft)
+                            .frame(width: 19, height: 19)
+                    }
+                    RoundedRectangle(cornerRadius: isDeload ? 4 : 6.5)
+                        .fill(fill)
+                        .frame(width: 13, height: 13)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: isDeload ? 4 : 6.5)
+                                .stroke(border, lineWidth: 1)
+                        )
                 }
-                .buttonStyle(PlatonCompactButtonStyle(isPrimary: selection.wrappedValue == option))
-                .frame(maxWidth: .infinity)
             }
         }
+        .accessibilityHidden(true)
     }
 
     var body: some View {
         ScrollView {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            Text("Templates")
-                .font(.system(size: PlatonType.title3, weight: .semibold))
-            PlatonCard {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    // Patch 40: ONE equal-width row, never a
-                    // wrapping grid. The adaptive grid gave the
-                    // long "Hypertrophy" label a 104pt cell, so
-                    // it wrapped mid-word on device ("Hypertrop
-                    // hy"). Equal cells + the style's one-line
-                    // rule keep every label whole, as on the web
-                    // reference page.
-                    HStack(spacing: PlatonLayout.gap) {
-                        ForEach(MesocycleTemplate.allCases, id: \.self) { template in
-                            Button {
-                                let preset = mesocyclePreset(for: template)
-                                hardWeeks = preset.hardWeeks
-                                deloadWeightPct = preset.deloadWeightPct
-                                deloadRepsPct = preset.deloadRepsPct
-                                deloadSetsPct = preset.deloadSetsPct
-                                selectedTemplate = template
-                            } label: {
-                                Text(template.label)
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(PlatonCompactButtonStyle(isPrimary: selectedTemplate == template))
-                            .frame(maxWidth: .infinity)
-                        }
-                    }
-                    Text("Templates set the cycle and deload values below.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+            // Patch 59 (M-01): `.set-sec` headings.
+            setSectionHeading("Templates")
+            // Patch 40: ONE equal-width row, never a wrapping
+            // grid. The adaptive grid gave the long
+            // "Hypertrophy" label a 104pt cell, so it wrapped
+            // mid-word on device ("Hypertrop hy"). Equal cells
+            // + the one-line rule keep every label whole.
+            // Patch 59 (M-02): `.meso-pct` buttons.
+            mesoPctRow(
+                labels: MesocycleTemplate.allCases.map { $0.label },
+                selectedIndex: selectedTemplate.flatMap { MesocycleTemplate.allCases.firstIndex(of: $0) },
+                onSelect: { index in
+                    let template = MesocycleTemplate.allCases[index]
+                    let preset = mesocyclePreset(for: template)
+                    hardWeeks = preset.hardWeeks
+                    deloadWeightPct = preset.deloadWeightPct
+                    deloadRepsPct = preset.deloadRepsPct
+                    deloadSetsPct = preset.deloadSetsPct
+                    selectedTemplate = template
                 }
-            }
+            )
+            setNoteText("Templates set the cycle and deload values below.")
 
-            PlatonCard {
-                Toggle("Mesocycle on", isOn: $enabled)
-            }
+            // Patch 59 (M-03): `.meso-toggle-row` + shared switch.
+            mesoToggleRow(label: "Mesocycle on", isOn: $enabled)
 
             if enabled {
-                Text("Cycle")
-                    .font(.system(size: PlatonType.title3, weight: .semibold))
-                PlatonCard {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        Stepper("Hard training weeks: \(hardWeeks)", value: $hardWeeks, in: 1...12)
-                            .font(.system(size: PlatonType.body))
-                        Divider()
-                        HStack {
-                            Text("Deload length")
-                                .font(.system(size: PlatonType.body))
-                            Spacer()
-                            Text("1 week")
-                                .font(.system(size: PlatonType.body))
-                                .foregroundStyle(.secondary)
-                        }
-                        Divider()
-                        DatePicker("Cycle start date", selection: $startDate, displayedComponents: .date)
-                            .font(.system(size: PlatonType.body))
-                        if let hardEnd = mesocycleHardTrainingEndDate(startDate: startDate, hardWeeks: hardWeeks),
-                           let deloadEnd = mesocycleDeloadEndDate(startDate: startDate, hardWeeks: hardWeeks) {
-                            Divider()
-                            HStack {
-                                Text("Hard training ends")
-                                    .font(.system(size: PlatonType.body))
-                                Spacer()
-                                Text(hardEnd.formatted(date: .abbreviated, time: .omitted))
-                                    .font(.system(size: PlatonType.body))
-                                    .foregroundStyle(.secondary)
+                setSectionHeading("Cycle")
+                // Patch 59 (M-04): labeled `.prow` + two 40×40
+                // circle steppers + 20/700 tabular value. The
+                // stepper glyph color is unquoted (link/accent,
+                // matching the shared `.stepper` pattern).
+                prowRow {
+                    HStack {
+                        Text("Hard training weeks")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                        Spacer()
+                        HStack(spacing: 14) {
+                            Button {
+                                hardWeeks = max(1, hardWeeks - 1)
+                            } label: {
+                                Image(systemName: "minus")
+                                    .font(.system(size: PlatonType.title3, weight: .bold))
+                                    .foregroundStyle(PlatonColor.accent)
+                                    .frame(width: 40, height: 40)
+                                    .background(PlatonColor.surface2)
+                                    .clipShape(Circle())
+                                    .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
                             }
-                            Divider()
-                            HStack {
-                                Text("Deload week ends")
-                                    .font(.system(size: PlatonType.body))
-                                Spacer()
-                                Text(deloadEnd.formatted(date: .abbreviated, time: .omitted))
-                                    .font(.system(size: PlatonType.body))
-                                    .foregroundStyle(.secondary)
+                            .buttonStyle(.plain)
+                            .disabled(hardWeeks <= 1)
+                            .accessibilityLabel("One fewer hard week")
+                            Text("\(hardWeeks)")
+                                .font(.system(size: PlatonType.title2, weight: .bold))
+                                .monospacedDigit()
+                                .frame(minWidth: 30)
+                            Button {
+                                hardWeeks = min(12, hardWeeks + 1)
+                            } label: {
+                                Image(systemName: "plus")
+                                    .font(.system(size: PlatonType.title3, weight: .bold))
+                                    .foregroundStyle(PlatonColor.accent)
+                                    .frame(width: 40, height: 40)
+                                    .background(PlatonColor.surface2)
+                                    .clipShape(Circle())
+                                    .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
                             }
+                            .buttonStyle(.plain)
+                            .disabled(hardWeeks >= 12)
+                            .accessibilityLabel("One more hard week")
                         }
                     }
                 }
+                prowRow {
+                    HStack {
+                        Text("Deload length")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                        Spacer()
+                        Text("1 week")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                }
+                // Patch 59 (M-05): `.meso-date` styling. The
+                // system compact picker's own rendering is
+                // device-only; no surface/border is forced onto
+                // it — the row carries the `.prow` geometry.
+                prowRow {
+                    PlatonLabeledRow(label: "Cycle start date") {
+                        DatePicker("", selection: $startDate, displayedComponents: .date)
+                            .labelsHidden()
+                            .datePickerStyle(.compact)
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                    }
+                }
+                // Patch 59 (M-07): the two end-date rows are KEPT
+                // — the user explicitly requested them Nov 30
+                // (Patch 48). Intentional, not a divergence.
+                if let hardEnd = mesocycleHardTrainingEndDate(startDate: startDate, hardWeeks: hardWeeks),
+                   let deloadEnd = mesocycleDeloadEndDate(startDate: startDate, hardWeeks: hardWeeks) {
+                    prowRow {
+                        HStack {
+                            Text("Hard training ends")
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                            Spacer()
+                            Text(hardEnd.formatted(date: .abbreviated, time: .omitted))
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                    }
+                    prowRow {
+                        HStack {
+                            Text("Deload week ends")
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                            Spacer()
+                            Text(deloadEnd.formatted(date: .abbreviated, time: .omitted))
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                    }
+                }
+                // Patch 59 (M-09): `.meso-dots` directly under
+                // the Cycle card (the 12pt stack gap is the
+                // reference margin-top).
+                mesoDots
 
-                Text("Deload week")
-                    .font(.system(size: PlatonType.title3, weight: .semibold))
-                Text("During the deload week, every exercise in the workout shows its scaled targets — reps, sets and weight.")
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
-                PlatonCard {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        // Patch 40: pill groups for all three, as
-                        // on the web reference page — the steppers
-                        // for weight/sets are gone. Option sets
-                        // come from Mesocycle.swift; a stored %
-                        // outside a set leaves no pill selected
-                        // until the user taps one (same rule the
-                        // reps chips already had).
+                setSectionHeading("Deload week")
+                setNoteText("During the deload week, every exercise in the workout shows its scaled targets — reps, sets and weight.")
+                // Patch 59 (M-06): deload groups are `.prow`
+                // (column, gap 10) + `.meso-pct` buttons. Option
+                // sets come from Mesocycle.swift; a stored %
+                // outside a set leaves no button selected until
+                // the user taps one.
+                prowRow {
+                    VStack(alignment: .leading, spacing: 10) {
                         Text("Reps — % of usual")
                             .font(.system(size: PlatonType.body, weight: .semibold))
-                        deloadChipRow(options: mesocycleDeloadRepChipOptions, selection: $deloadRepsPct)
-                        Divider()
+                        deloadPctRow(options: mesocycleDeloadRepChipOptions, selection: $deloadRepsPct)
+                    }
+                }
+                prowRow {
+                    VStack(alignment: .leading, spacing: 10) {
                         Text("Sets — % of usual")
                             .font(.system(size: PlatonType.body, weight: .semibold))
-                        deloadChipRow(options: mesocycleDeloadSetsChipOptions, selection: $deloadSetsPct)
-                        Divider()
+                        deloadPctRow(options: mesocycleDeloadSetsChipOptions, selection: $deloadSetsPct)
+                    }
+                }
+                prowRow {
+                    VStack(alignment: .leading, spacing: 10) {
                         Text("Weight — % of usual")
                             .font(.system(size: PlatonType.body, weight: .semibold))
-                        deloadChipRow(options: mesocycleDeloadWeightChipOptions, selection: $deloadWeightPct)
+                        deloadPctRow(options: mesocycleDeloadWeightChipOptions, selection: $deloadWeightPct)
                     }
                 }
             } else {
-                Text("Turn Mesocycle on to set up your training blocks, hard weeks, and deload.")
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
+                setNoteText("Turn Mesocycle on to set up your training blocks, hard weeks, and deload.")
             }
         }
         .padding(PlatonLayout.margin)
@@ -1444,72 +1702,84 @@ struct NutritionTargetsDetailView: View {
             // activity only. Steps and Apple Health are not used to
             // adjust targets in this build (HealthKit is unentitled
             // and its step fetch returns empty).
-            Text("Your calorie targets can improve in accuracy over time from your logged cardio activity. Steps and Apple Health are not used to adjust targets in this build. Override them here only if you have a specific target in mind.")
-                .font(.system(size: PlatonType.body))
+            // Patch 59 (N-04): `.set-note` — faint 14/500,
+            // line-height 1.45. Wording is NOT rewritten.
+            setNoteText("Your calorie targets can improve in accuracy over time from your logged cardio activity. Steps and Apple Health are not used to adjust targets in this build. Override them here only if you have a specific target in mind.")
 
-            PlatonCard {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Recommendation")
-                        .font(.system(size: PlatonType.title3, weight: .semibold))
-                    // Picker-only: this recommendation is computed
-                    // from the profile and the activity-level picker
-                    // alone. Live targets elsewhere blend in logged
-                    // cardio activity, so the two numbers can differ
-                    // for the same profile — the label says which
-                    // one this is.
-                    Text("Picker-only estimate — from your profile and activity level, before any logged cardio activity.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
-                    if let center = recommendationCenter, let macros = recommendationMacros {
-                        Text("\(Int(center.rounded())) calories · \(Int(macros.protein.rounded()))g protein · \(Int(macros.carbs.rounded()))g carbs · \(Int(macros.fat.rounded()))g fat")
-                            .font(.system(size: PlatonType.body))
-                    } else {
-                        Text("Complete your profile to see a recommendation.")
-                            .font(.system(size: PlatonType.body))
-                            .foregroundStyle(.secondary)
+            // Patch 59 (N-01/N-02): `.set-sec` heading outside
+            // the rows + the recommendation as a selectable
+            // `.pg-goal-opt` row with a checkmark (shared
+            // `PlatonOptionRow`, governing L2432 selected fill).
+            // The row keeps the current summary values as its
+            // content — no wording is invented. Tapping the row
+            // while an override is in use reuses the existing
+            // `clearOverride()` action (the same action as "Use
+            // the recommendation instead" below); tapping it
+            // while the recommendation is already in use is a
+            // no-op. Device tap check still owed for the shared
+            // option-row component here.
+            setSectionHeading("Recommendation")
+            // Picker-only: this recommendation is computed
+            // from the profile and the activity-level picker
+            // alone. Live targets elsewhere blend in logged
+            // cardio activity, so the two numbers can differ
+            // for the same profile — the label says which
+            // one this is.
+            setNoteText("Picker-only estimate — from your profile and activity level, before any logged cardio activity.")
+            if let center = recommendationCenter, let macros = recommendationMacros {
+                PlatonOptionRow(
+                    label: "\(Int(center.rounded())) calories · \(Int(macros.protein.rounded()))g protein · \(Int(macros.carbs.rounded()))g carbs · \(Int(macros.fat.rounded()))g fat",
+                    isSelected: !hasOverride,
+                    action: {
+                        if hasOverride {
+                            clearOverride()
+                        }
                     }
-                    if hasOverride {
-                        Text("An override is currently in use — it replaces the recommendation on the Nutrition tab.")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                )
+            } else {
+                PlatonOptionRow(
+                    label: "Complete your profile to see a recommendation.",
+                    isSelected: false,
+                    action: {}
+                )
+            }
+            if hasOverride {
+                setNoteText("An override is currently in use — it replaces the recommendation on the Nutrition tab.")
             }
 
-            PlatonCard {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    overrideField(
-                        label: "Override Target Calorie Intake",
-                        text: calorieFieldBinding,
-                        placeholder: recommendationCenter.map { "\(Int($0.rounded()))" } ?? "e.g. 1720",
-                        unit: "calories"
-                    )
-                    Divider()
-                    overrideField(
-                        label: "Protein",
-                        text: proteinFieldBinding,
-                        placeholder: splitComputedMacros.map { "\($0.protein)" } ?? recommendationMacros.map { "\(Int($0.protein.rounded()))" } ?? "—",
-                        unit: "g"
-                    )
-                    Divider()
-                    overrideField(
-                        label: "Carbs",
-                        text: carbsFieldBinding,
-                        placeholder: splitComputedMacros.map { "\($0.carbs)" } ?? recommendationMacros.map { "\(Int($0.carbs.rounded()))" } ?? "—",
-                        unit: "g"
-                    )
-                    Divider()
-                    overrideField(
-                        label: "Fat",
-                        text: fatFieldBinding,
-                        placeholder: splitComputedMacros.map { "\($0.fat)" } ?? recommendationMacros.map { "\(Int($0.fat.rounded()))" } ?? "—",
-                        unit: "g"
-                    )
-                    Text("Blank fields use the recommendation (or the value worked out from your calories). Leave every field blank to return to the recommendation.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
-                }
-            }
+            // Patch 59 (N-02/N-03): `.set-sec` heading + one
+            // `.prow` per override field (label left, `.pinput`
+            // + `.punit` right). No card wrapper, no Dividers.
+            setSectionHeading("Override")
+            overrideField(
+                label: "Override Target Calorie Intake",
+                text: calorieFieldBinding,
+                placeholder: recommendationCenter.map { "\(Int($0.rounded()))" } ?? "e.g. 1720",
+                unit: "calories"
+            )
+            overrideField(
+                label: "Protein",
+                text: proteinFieldBinding,
+                placeholder: splitComputedMacros.map { "\($0.protein)" } ?? recommendationMacros.map { "\(Int($0.protein.rounded()))" } ?? "—",
+                unit: "g"
+            )
+            overrideField(
+                label: "Carbs",
+                text: carbsFieldBinding,
+                placeholder: splitComputedMacros.map { "\($0.carbs)" } ?? recommendationMacros.map { "\(Int($0.carbs.rounded()))" } ?? "—",
+                unit: "g"
+            )
+            overrideField(
+                label: "Fat",
+                text: fatFieldBinding,
+                placeholder: splitComputedMacros.map { "\($0.fat)" } ?? recommendationMacros.map { "\(Int($0.fat.rounded()))" } ?? "—",
+                unit: "g"
+            )
+            // N-05/N-07 EXCLUDED (unavailable): hint-text styling
+            // is left exactly as it was — do not restyle.
+            Text("Blank fields use the recommendation (or the value worked out from your calories). Leave every field blank to return to the recommendation.")
+                .font(.system(size: PlatonType.sub))
+                .foregroundStyle(.secondary)
 
             if let hint = saveHint {
                 Text(hint)
@@ -1576,19 +1846,16 @@ struct NutritionTargetsDetailView: View {
         }
     }
 
+    /// Patch 59 (N-03): one `.prow` per field — label left
+    /// (shared `PlatonLabeledRow`, 16/600), `.pinput` field +
+    /// `.punit` label right ("calories"/"g").
     private func overrideField(label: String, text: Binding<String>, placeholder: String, unit: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(.system(size: PlatonType.body, weight: .semibold))
-            HStack {
-                TextField(placeholder, text: text)
-                    .keyboardType(.decimalPad)
-                    // Patch 31 (UM-19/UM-32): the shared field style,
-                    // matching the other fields in the app.
-                    .platonField()
-                Text(unit)
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
+        prowRow {
+            PlatonLabeledRow(label: label) {
+                HStack(spacing: 7) {
+                    PlatonPInput(placeholder: placeholder, text: text)
+                    PlatonUnitPill(text: unit)
+                }
             }
         }
     }

@@ -149,12 +149,19 @@ struct ProfileSetupView: View {
             // extra scroll room in sheet mode.
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        // Patch 31 (UH-1): ONE background for both presentations —
-        // the glass field, owned by this shared content, in sheet
-        // AND pushed mode. The sheet's opaque `sheetBg` stays
-        // behind it as a fallback and is fully covered here, so
-        // the two modes never render two different backgrounds.
-        .background(PlatonField())
+        // Patch 59 (F-08): sheet mode renders the opaque
+        // sheet background (the sheet's `sheetBg`), NOT the
+        // glass field — the reference sheets are opaque. The
+        // pushed path is unchanged (glass field). The sheet
+        // blur/saturate treatment is not reproduced here; the
+        // background color is the sheet background itself.
+        .background {
+            if isPushed {
+                PlatonField()
+            } else {
+                PlatonColor.sheetBg
+            }
+        }
         .scrollDismissesKeyboard(.interactively)
         .platonPageTitle(stepTitle)
         .navigationBarBackButtonHidden(isPushed && step > 1)
@@ -216,7 +223,7 @@ struct ProfileSetupView: View {
             if isFirstRun {
                 Text("Nothing is prefilled — sex, age, height, current weight and activity level are yours to enter.")
                     .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(PlatonColor.faint)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
@@ -230,26 +237,66 @@ struct ProfileSetupView: View {
                         Text("First name")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                         Spacer()
-                        TextField("", text: $firstName)
-                            .platonField()
-                            .font(.system(size: PlatonType.body))
-                            .frame(width: 160)
+                        // Patch 59 (F-03/F-04): `.pinput` field.
+                        // Width 160 is UNCHANGED — no quoted value.
+                        PlatonPInput(text: $firstName, width: 160, keyboardType: .default)
                     }
 
                     Divider()
 
                     // Sex: section label + two big buttons. Female /
-                    // Male only, required.
+                    // Male only, required. The selected fill is
+                    // unchanged (verified-clean); Patch 59 (F-01)
+                    // adds only the `.pf-check` badge, and (F-06)
+                    // the `.pf-sel-line` summary below.
                     Text("Sex")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                     HStack(spacing: PlatonLayout.gap) {
                         ForEach([Sex.female, Sex.male], id: \.self) { option in
-                            Button(option == .female ? "Female" : "Male") {
-                                sex = option
-                                showSexRequired = false
+                            ZStack(alignment: .topTrailing) {
+                                Button(option == .female ? "Female" : "Male") {
+                                    sex = option
+                                    showSexRequired = false
+                                }
+                                .buttonStyle(PlatonButtonStyle(isPrimary: sex == option))
+                                // `.pf-check`: 18×18 volt circle at
+                                // top 6 / right 8 of the selected
+                                // button, volt-ink check. (Check
+                                // glyph size is unquoted.)
+                                if sex == option {
+                                    ZStack {
+                                        Circle()
+                                            .fill(PlatonColor.volt)
+                                            .frame(width: 18, height: 18)
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundStyle(PlatonColor.voltInk)
+                                    }
+                                    .padding(.top, 6)
+                                    .padding(.trailing, 8)
+                                    .allowsHitTesting(false)
+                                }
                             }
-                            .buttonStyle(PlatonButtonStyle(isPrimary: sex == option))
                         }
+                    }
+                    // `.pf-sel-line`: muted 14/600, 8pt top margin.
+                    // Wording reuses the existing "Sex" label and
+                    // the selected option's own word, with the
+                    // selected word bold in the text color — no
+                    // new copy is invented (the reference wording
+                    // is unquoted). Shown only once a sex is
+                    // selected.
+                    if let selectedSex = sex {
+                        // The selected word is the bold
+                        // text-colored segment; the "Sex: " lead
+                        // stays muted.
+                        (Text("Sex: ")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.muted)
+                        + Text(selectedSex == .female ? "Female" : "Male")
+                            .font(.system(size: PlatonType.sub, weight: .bold))
+                            .foregroundStyle(PlatonColor.text))
+                        .padding(.top, 8)
                     }
                     if showSexRequired {
                         Text("Sex is required for the calculations.")
@@ -265,16 +312,13 @@ struct ProfileSetupView: View {
                     // pills beside the fields; no field relies on a
                     // placeholder that disappears while typing.
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack {
+                        HStack(spacing: 7) {
                             Text("Age")
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                             Spacer()
-                            TextField("", text: $ageText)
-                                .keyboardType(.numberPad)
-                                .platonField()
-                                .font(.system(size: PlatonType.body))
-                                .multilineTextAlignment(.trailing)
-                                .frame(width: 72)
+                            // Patch 59 (F-03/F-04): `.pinput`,
+                            // 84pt, + `.punit` pill.
+                            PlatonPInput(text: $ageText, keyboardType: .numberPad)
                             PlatonUnitPill(text: "years")
                         }
                         if let ageError {
@@ -292,28 +336,17 @@ struct ProfileSetupView: View {
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                             Spacer()
                             if useMetricLength {
-                                TextField("", text: $heightCmText)
-                                    .keyboardType(.decimalPad)
-                                    .platonField()
-                                    .font(.system(size: PlatonType.body))
-                                    .multilineTextAlignment(.trailing)
-                                    .frame(width: 90)
+                                // Patch 59 (F-03/F-04/F-05):
+                                // `.pinput`, 84pt, + `.punit` pill.
+                                PlatonPInput(text: $heightCmText, keyboardType: .decimalPad)
                                 PlatonUnitPill(text: "cm")
                             } else {
-                                TextField("", text: $feetText)
-                                    .keyboardType(.numberPad)
-                                    .platonField()
-                                    .font(.system(size: PlatonType.body))
-                                    .multilineTextAlignment(.trailing)
-                                    .frame(width: 52)
-                                PlatonUnitPill(text: "ft")
-                                TextField("", text: $inchesText)
-                                    .keyboardType(.decimalPad)
-                                    .platonField()
-                                    .font(.system(size: PlatonType.body))
-                                    .multilineTextAlignment(.trailing)
-                                    .frame(width: 52)
-                                PlatonUnitPill(text: "in")
+                                // `.pf-ftin`: 58pt inputs, `.punit`
+                                // padding 10/9 (horizontalPadding 9).
+                                PlatonPInput(text: $feetText, width: 58, keyboardType: .numberPad)
+                                PlatonUnitPill(text: "ft", horizontalPadding: 9)
+                                PlatonPInput(text: $inchesText, width: 58, keyboardType: .decimalPad)
+                                PlatonUnitPill(text: "in", horizontalPadding: 9)
                             }
                         }
                         if let heightError {
@@ -326,16 +359,13 @@ struct ProfileSetupView: View {
                     Divider()
 
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack {
+                        HStack(spacing: 7) {
                             Text("Current weight")
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                             Spacer()
-                            TextField("", text: $weightText)
-                                .keyboardType(.decimalPad)
-                                .platonField()
-                                .font(.system(size: PlatonType.body))
-                                .multilineTextAlignment(.trailing)
-                                .frame(width: 90)
+                            // Patch 59 (F-03/F-04): `.pinput`,
+                            // 84pt, + `.punit` pill.
+                            PlatonPInput(text: $weightText, keyboardType: .decimalPad)
                             PlatonUnitPill(text: profile.unitsWeight.label)
                         }
                         if let weightError {
@@ -374,13 +404,21 @@ struct ProfileSetupView: View {
                     Text("Goal")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                     ForEach([Goal.loseFat, Goal.maintain, Goal.leanBulk], id: \.self) { option in
-                        // Patch 43: plain Button + PlatonButtonStyle —
+                        // Patch 43: plain Button + a button style —
                         // the exact construction proven working on
                         // step 1's sex buttons. PlatonOptionRow never
                         // registered a tap on device or in the
                         // simulator walk (Patches 37 + 42 did not fix
                         // it), so the rows use the working pattern
                         // until the row component itself is proven.
+                        // Patch 59 (F-07): the construction is
+                        // KEPT, but the style is now the shared
+                        // `PlatonOptionRowStyle` (56pt, 14/16,
+                        // radius 18, L2432 selected fill + link
+                        // border, content-shape tap fix) instead
+                        // of the 52pt capsule style — geometry and
+                        // selected fill without changing what the
+                        // user taps. Device tap check still owed.
                         Button {
                             goal = option
                             if option == .maintain {
@@ -397,15 +435,17 @@ struct ProfileSetupView: View {
                                 Spacer()
                                 if goal == option {
                                     Image(systemName: "checkmark")
+                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                        .foregroundStyle(PlatonColor.accent)
                                 }
                             }
                         }
-                        .buttonStyle(PlatonButtonStyle(isPrimary: goal == option))
+                        .buttonStyle(PlatonOptionRowStyle(isSelected: goal == option))
                     }
                     if goal == .maintain {
                         Text("Maintain has no weekly pace — your calorie target is your estimated daily burn.")
                             .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(PlatonColor.faint)
                     }
                 }
             }
@@ -416,19 +456,25 @@ struct ProfileSetupView: View {
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                         HStack(spacing: PlatonLayout.gap) {
                             ForEach(setupPresetPaces, id: \.self) { preset in
-                                Button("\(preset.cleanNumber) lb/week") { paceText = String(preset) }
-                                    .buttonStyle(PlatonButtonStyle(isPrimary: Double(paceText) == preset))
+                                // Patch 59 (F-07): pace presets take
+                                // the same option-row geometry as
+                                // the goal rows (no checkmark —
+                                // the presets never had one).
+                                Button {
+                                    paceText = String(preset)
+                                } label: {
+                                    Text("\(preset.cleanNumber) lb/week")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(PlatonOptionRowStyle(isSelected: Double(paceText) == preset))
                             }
                         }
                         HStack {
                             Text("Custom pace")
                                 .font(.system(size: PlatonType.body))
                             Spacer()
-                            TextField("0.5", text: $paceText)
-                                .keyboardType(.decimalPad)
-                                .platonField()
-                                .font(.system(size: PlatonType.body))
-                                .frame(width: 90)
+                            // Patch 59 (F-03): `.pinput`, 84pt.
+                            PlatonPInput(placeholder: "0.5", text: $paceText)
                         }
                         if let paceError {
                             Text(paceError)
@@ -449,10 +495,12 @@ struct ProfileSetupView: View {
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                     Text("How active you are outside of workouts. This sets your calorie burn estimate.")
                         .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(PlatonColor.faint)
                     ForEach(ActivityLevel.allCases, id: \.self) { option in
                         // Patch 43: same proven construction as the
                         // goal rows above (see that comment).
+                        // Patch 59 (F-07): shared option-row style
+                        // for the geometry/selected fill.
                         Button {
                             activityLevel = option
                             activityError = nil
@@ -462,10 +510,12 @@ struct ProfileSetupView: View {
                                 Spacer()
                                 if activityLevel == option {
                                     Image(systemName: "checkmark")
+                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                        .foregroundStyle(PlatonColor.accent)
                                 }
                             }
                         }
-                        .buttonStyle(PlatonButtonStyle(isPrimary: activityLevel == option))
+                        .buttonStyle(PlatonOptionRowStyle(isSelected: activityLevel == option))
                     }
                     if let activityError {
                         Text(activityError)
@@ -534,7 +584,7 @@ struct ProfileSetupView: View {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     Text("Based on your profile, here is what we recommend.")
                         .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(PlatonColor.faint)
                     // Picker-only: computed from the entered drafts
                     // and the activity-level picker alone, with no
                     // measured-activity blend. Live targets blend in
@@ -543,7 +593,7 @@ struct ProfileSetupView: View {
                     // the picker-only one.
                     Text("Estimated daily burn is picker-only — before any logged cardio activity.")
                         .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(PlatonColor.faint)
                     PlatonLabeledRow(label: "Estimated daily burn (TDEE)") {
                         Text("\(Int(rec.tdee.rounded())) cal")
                             .font(.system(size: PlatonType.body, weight: .semibold))
@@ -566,7 +616,7 @@ struct ProfileSetupView: View {
                     }
                     Text("Protein 0.7–1.0 g and fat 0.3–0.45 g per lb of body weight; carbs fill the remaining calories.")
                         .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(PlatonColor.faint)
 
                     if useCustomMacros {
                         customMacroRow(label: "Calories", text: $customCaloriesText, unit: "cal")
@@ -613,7 +663,7 @@ struct ProfileSetupView: View {
                 PlatonCard {
                     Text("Add your age, height, and weight to see a macro recommendation.")
                         .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(PlatonColor.faint)
                 }
                 // No skip/dismiss here in either mode: validation
                 // blocks reaching this step incomplete, and the
@@ -624,21 +674,29 @@ struct ProfileSetupView: View {
     }
 
     /// One custom-macro field row, on the shared labeled row
-    /// (Patch 31, UM-32). Focusing a field marks the custom fields
-    /// hand-edited (SM-2): seeding never focuses a field, so only
-    /// the user's own editing sets the flag.
+    /// (Patch 31, UM-32). Patch 59 (F-03/F-05): `.pinput` field
+    /// (84pt) + `.punit` pill. The shared `PlatonPInput` carries
+    /// no focus callback, so the SM-2 hand-edit flag is kept by
+    /// routing the binding through here: any user-typed change
+    /// marks the fields hand-edited, while programmatic writes
+    /// (seeding, save, clear) assign the @State directly and
+    /// bypass this binding, so seeding itself still cannot set
+    /// the flag. Typing — not focus — is now the trigger; a
+    /// focus without typing leaves nothing to protect, so the
+    /// outcome is unchanged.
     private func customMacroRow(label: String, text: Binding<String>, unit: String) -> some View {
         PlatonLabeledRow(label: label) {
-            HStack {
-                TextField("", text: text, onEditingChanged: { editing in
-                    if editing { customEditedAfterSeed = true }
-                })
-                .keyboardType(.decimalPad)
-                .platonField()
-                .frame(width: 90)
-                Text(unit)
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 7) {
+                PlatonPInput(text: Binding(
+                    get: { text.wrappedValue },
+                    set: { newValue in
+                        if newValue != text.wrappedValue {
+                            customEditedAfterSeed = true
+                        }
+                        text.wrappedValue = newValue
+                    }
+                ))
+                PlatonUnitPill(text: unit)
             }
         }
     }

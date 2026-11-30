@@ -41,11 +41,34 @@ struct LegalView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                PlatonChip(text: "Draft", color: PlatonColor.amber)
+            // Patch 59 (L-02): badge margins 14pt above / 4pt
+            // below — the VStack's 4pt spacing is the below
+            // margin, and the badge's own 14pt top padding is
+            // the above margin (over the 20pt page padding).
+            VStack(alignment: .leading, spacing: 4) {
+                // Patch 59 (L-01): LOCAL Draft badge — link-soft
+                // fill, link color, 700/14, padding 3/10, radius
+                // 99. `PlatonChip` is NOT reused for this badge
+                // (it has no link variant).
+                Text("Draft")
+                    .font(.system(size: PlatonType.sub, weight: .bold))
+                    .foregroundStyle(PlatonColor.accent)
+                    .padding(.vertical, 3)
+                    .padding(.horizontal, 10)
+                    .background(PlatonColor.linkSoft)
+                    .clipShape(Capsule())
+                    .padding(.top, 14)
                 if let rendered = renderedText {
+                    // Patch 59 (L-03): 16/500, line-height 1.55
+                    // (the 5pt line spacing is the derived
+                    // addition over SwiftUI's default leading
+                    // for 16pt type). The 12pt paragraph spacing
+                    // cannot be set on a SwiftUI Text backed by
+                    // an AttributedString without re-parsing the
+                    // markdown — device-only to confirm.
                     Text(rendered)
-                        .font(.system(size: PlatonType.body))
+                        .font(.system(size: PlatonType.body, weight: .medium))
+                        .lineSpacing(5)
                         .textSelection(.enabled)
                 } else if let text {
                     // Plain-text fallback: parsing failed, so the
@@ -54,7 +77,8 @@ struct LegalView: View {
                     // "> DRAFT" caveat, and no legal wording is
                     // altered by this view.
                     Text(text)
-                        .font(.system(size: PlatonType.body))
+                        .font(.system(size: PlatonType.body, weight: .medium))
+                        .lineSpacing(5)
                         .textSelection(.enabled)
                 } else {
                     PlatonEmptyState(

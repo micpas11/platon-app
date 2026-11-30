@@ -7,7 +7,7 @@ import SwiftData
 /// `CycleTrackingView` itself (Patch 31, UM-28): a future caller
 /// that forgets the gate can never expose cycle UI to the wrong
 /// profile. Discreet mode hides phase detail everywhere: the
-/// phase/prediction cards and the logged-starts list (start dates
+/// hero, guidance sections, calendar, and history (start dates
 /// are phase history) are hidden, while the "Log period start"
 /// action stays — logging a start reveals no phase, and hiding
 /// the action would strand the user. The first CycleState is
@@ -29,6 +29,90 @@ func cycleTrackingVisible(sex: Sex?) -> Bool {
     sex == .female
 }
 
+/// Phase guidance copy, verbatim from the v.126 test build's
+/// `CYCLE_GUIDANCE` (index.html L39585–L39621). This is the
+/// reference surface's own text — nothing here was invented,
+/// paraphrased, or added. Keyed by Logic's `CyclePhase2`.
+private struct CyclePhaseGuidance {
+    var intro: String
+    var training: String
+    var trainingResearch: String
+    var nutrition: String
+    var nutritionResearch: String
+    var scale: String
+    var scaleResearch: String
+}
+
+private let cycleGuidance: [CyclePhase2: CyclePhaseGuidance] = [
+    .period: CyclePhaseGuidance(
+        intro: "Hormones are at their lowest point of the cycle. How it feels varies a lot: some people feel completely normal, some feel flat or crampy for a day or two.",
+        training: "Train as planned if you feel fine. If cramps or fatigue show up, go lighter or drop a set and pick it back up next session.",
+        trainingResearch: "Across dozens of studies, the average effect of being on your period on strength and performance is minimal, but your personal experience may differ. Some days may feel harder due to symptoms, but the phase itself does not affect performance on average (McNulty et al. 2020).",
+        nutrition: "Your targets don't change. If cramps or a low appetite make full meals hard for a day, consider shifting to some lighter food options. Eat what you can and get back to normal when it passes.",
+        nutritionResearch: "You lose iron in menstrual blood, so iron-rich foods — red meat, beans, lentils, leafy greens — matter most on bleeding days. Research doesn't support needing extra calories during your period itself; appetite changes are individual.",
+        scale: "The scale may sit a little higher around your period — that's water, not fat. Weigh-ins on period days are marked on your weight chart, and your trend looks through single-day moves.",
+        scaleResearch: "Fluid retention commonly rises just before and during bleeding as estrogen and progesterone shift, then settles within a few days. Measured across studies, the average scale change is small and reverses after the period — which is why the trend, not any single morning, is the number to judge."
+    ),
+    .follicular: CyclePhaseGuidance(
+        intro: "Estrogen is rising and energy often comes back after your period. Many people find this the easiest stretch of the cycle to train hard.",
+        training: "A good window to push: aim for your planned top sets and progressions. If you feel strong, this is the phase to use it.",
+        trainingResearch: "Some studies find strength and recovery slightly better in the follicular phase, but average differences are small and inconsistent (McNulty et al. 2020). Treat any boost as a bonus, not a promise — your own logged performance is the better guide.",
+        nutrition: "Appetite is often steadier now. Hit your normal targets and your protein goal; no phase-specific changes are needed.",
+        nutritionResearch: "There's no consistent evidence that calorie or macro needs change meaningfully in the follicular phase. Energy needs track your training and body weight far more than cycle phase.",
+        scale: "Water retention usually settles after your period, so the scale often reads at its most settled in this phase — a good window for reading your trend.",
+        scaleResearch: "After a period, the fluid retained in the late luteal phase is typically cleared and scale weight returns toward baseline. Comparing week averages within the same phase, cycle to cycle, gives the cleanest like-for-like read."
+    ),
+    .ovulation: CyclePhaseGuidance(
+        intro: "Estrogen peaks around ovulation, roughly midway through the cycle — the exact day varies from person to person and cycle to cycle.",
+        training: "Train as planned. Some people feel a small energy peak around now; others notice nothing. Either is normal.",
+        trainingResearch: "Research on performance around ovulation is mixed, and the average effects are trivial to small (McNulty et al. 2020). Warm up well, as always, and train normally.",
+        nutrition: "No changes needed — your targets stay the same. Appetite may dip or rise slightly for a day or two.",
+        nutritionResearch: "No reliable evidence supports changing calories or macros around ovulation. What you eat across the whole week matters far more than any single day.",
+        scale: "A brief blip is possible around ovulation for some people. One morning never makes a trend.",
+        scaleResearch: "Short-lived fluid shifts can occur with the estrogen peak, but average scale effects are small and pass within days. Your trend line already smooths these out."
+    ),
+    .luteal: CyclePhaseGuidance(
+        intro: "Progesterone rises after ovulation. Appetite and cravings often increase, sleep can get lighter, and premenstrual symptoms tend to build in the last few days before your period.",
+        training: "Train as planned, and adjust by symptoms: on rough days, keep the session but trim a set or the load. Consistency beats perfection in this phase.",
+        trainingResearch: "On average, performance differences in the luteal phase are minimal (McNulty et al. 2020) — but symptoms like poor sleep, cramps arriving early, or low mood are real and individual. Adjusting the day's session to your symptoms is a sound strategy, not a step back.",
+        nutrition: "Hunger often runs higher in the late luteal phase. Planning satisfying, protein-forward meals helps — a small planned snack beats fighting cravings all evening.",
+        nutritionResearch: "Resting energy expenditure may rise slightly in the luteal phase (a few percent in some studies), alongside higher appetite — one reason hunger feels louder now. The effect is small next to your total intake, so targets don't change on their own.",
+        scale: "This is the phase where the scale most often jumps from water retention — sometimes a couple of pounds in the last days before your period. It's expected, and it typically drops away once bleeding starts.",
+        scaleResearch: "Progesterone and estrogen shifts in the late luteal phase promote fluid retention; studies find average premenstrual weight gains that reverse within a few days of the period starting. Judging progress by 7-day averages — and comparing the same phase across cycles — avoids mistaking water for fat."
+    ),
+]
+
+/// Calendar date labels, matching the v.126 formats
+/// (`MON_FULL` month + year; `MON_SHORT` + day; `DOW_SHORT` +
+/// `MON_SHORT` + day). Fixed en_US_POSIX locale so the labels
+/// are the reference English forms in every locale.
+private let cycleMonthFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "MMMM yyyy"
+    return formatter
+}()
+
+private let cycleShortDateFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "MMM d"
+    return formatter
+}()
+
+private let cycleHistoryDateFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "EEE, MMM d"
+    return formatter
+}()
+
+/// One cell of the `.cy-cal` grid: a lead blank, or a day.
+private enum CycleCalendarCell: Hashable {
+    case blank
+    case day(Date)
+}
+
 /// The cycle-tracking page content: pushed, never sheeted. Title
 /// and exit chrome come from the caller (push destination title +
 /// back chevron). The log form (`CycleLogSheet`) stays a sheet: it
@@ -45,6 +129,7 @@ struct CycleTrackingView: View {
     @State private var showLogSheet = false
     @State private var editingStart: Date?
     @State private var pendingDeleteStart: Date?
+    @State private var expandedResearchSections: Set<String> = []
 
     private var profile: Profile? { profiles.first }
     private var cycleState: CycleState? { cycleStates.first }
@@ -73,135 +158,464 @@ struct CycleTrackingView: View {
 
     private var trackingBody: some View {
         ScrollView {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        if profile?.cycleDiscreetMode == true {
-                        Text("Cycle tracking is in discreet mode. Phase details are hidden.")
-                            .font(.system(size: PlatonType.body))
-                    } else if let starts = cycleState?.periodStarts, !starts.isEmpty {
-                        phaseCard(starts: starts)
-                        predictionCard(starts: starts)
-                    } else {
-                        PlatonEmptyState(
-                            message: "No period logged yet.",
-                            systemImage: "calendar"
-                        )
-                    }
-
-                    Button("Log period start") {
-                        editingStart = nil
-                        showLogSheet = true
-                    }
-                        .platonPrimary()
-
-                    // The logged-starts list is phase history, so it
-                    // respects discreet mode like the phase cards
-                    // above: hidden while discreet is on. The Log
-                    // button above stays — it reveals no phase.
-                    // Each logged start can be edited (re-logged
-                    // with a corrected date) or deleted: a mistyped
-                    // start used to pollute the phase, prediction,
-                    // and average permanently, with no correction
-                    // path. Deleting asks first. Note: the average
-                    // recomputes only while at least two starts
-                    // remain (Logic setter rule); deleting down to
-                    // one start leaves the previous average in
-                    // place — flagged, not fixed here.
-                    //
-                    // Discreet mode: Edit/Delete are INTENTIONALLY
-                    // ABSENT here (UM-28, carried open). No
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                if profile?.cycleDiscreetMode == true {
+                    // Discreet mode: phase detail stays hidden (hero,
+                    // sections, calendar, history). The Log action
+                    // stays — logging a start reveals no phase —
+                    // and the toggle row below is the on-page way
+                    // back out of discreet mode. No Edit/Delete
                     // correction path exists in discreet mode
-                    // pending a user decision; a discreet user
-                    // must leave discreet mode to correct a start.
-                    // This absence is deliberate — no hidden path
-                    // is invented here. NOT FIXED for the
-                    // correction path; logged as such.
-                    if profile?.cycleDiscreetMode != true,
-                       let starts = cycleState?.periodStarts, !starts.isEmpty {
-                        PlatonCard {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("Logged starts")
-                                    .font(.system(size: PlatonType.title3, weight: .semibold))
-                                ForEach(starts.sorted(by: >), id: \.self) { start in
-                                    HStack {
-                                        Text(start, style: .date)
-                                            .font(.system(size: PlatonType.body))
-                                        Spacer()
-                                        Button("Edit") {
-                                            editingStart = start
-                                            showLogSheet = true
-                                        }
-                                        .font(.system(size: PlatonType.sub))
-                                        .foregroundStyle(PlatonColor.accent)
-                                        Button("Delete") { pendingDeleteStart = start }
-                                            .font(.system(size: PlatonType.sub))
-                                            .foregroundStyle(PlatonColor.danger)
-                                    }
-                                }
-                                Text("Delete a wrong date, then log the correct one, to fix a mistyped start.")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
-                            }
+                    // (UM-28, carried open): a discreet user must
+                    // leave discreet mode to correct a start.
+                    Text("Cycle tracking is in discreet mode. Phase details are hidden.")
+                        .font(.system(size: PlatonType.body))
+                    discreetToggleRow
+                    logPeriodButton
+                } else if let starts = cycleState?.periodStarts, !starts.isEmpty {
+                    cyHero(starts: starts)
+                    logPeriodButton
+                    if let phase = currentPhase(starts: starts),
+                       let guidance = cycleGuidance[phase.phase] {
+                        cycleSetNote(guidance.intro)
+                            .padding(.top, 2)
+                        Group {
+                            cycleSection(title: "Training", body: guidance.training, research: guidance.trainingResearch, key: "training")
+                            cycleSection(title: "Nutrition", body: guidance.nutrition, research: guidance.nutritionResearch, key: "nutrition")
+                            cycleSection(title: "Scale & weight", body: guidance.scale, research: guidance.scaleResearch, key: "scale")
                         }
                     }
-                }
-                .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.bottomClearance)
-            }
-            // Patch 31 (UH-1): the pushed-page field background,
-            // owned by this page (entry-point independent).
-            .background(PlatonField())
-            .platonPageTitle("Cycle")
-            .sheet(isPresented: $showLogSheet) {
-                CycleLogSheet(initialDate: editingStart ?? Date(), replacingDate: editingStart)
-            }
-            .alert(
-                "Delete this logged start?",
-                isPresented: Binding(
-                    get: { pendingDeleteStart != nil },
-                    set: { if !$0 { pendingDeleteStart = nil } }
-                ),
-                presenting: pendingDeleteStart
-            ) { start in
-                Button("Delete", role: .destructive) {
-                    if let state = cycleState {
-                        state.periodStarts = state.periodStarts.filter { !$0.isSameDay(as: start) }
-                        try? modelContext.save()
-                    }
-                    pendingDeleteStart = nil
-                }
-                Button("Cancel", role: .cancel) { pendingDeleteStart = nil }
-            } message: { start in
-                Text("The logged start on \(start.formatted(date: .abbreviated, time: .omitted)) will be removed. This cannot be undone.")
-            }
-    }
-
-    private func phaseCard(starts: [Date]) -> some View {
-        PlatonCard {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Current phase")
-                    .font(.system(size: PlatonType.title3, weight: .semibold))
-                if let last = starts.max() {
-                    Text(cyclePhaseLabel(lastPeriodStart: last, averageCycleLengthDays: cycleState?.averageCycleLengthDays))
-                        .font(.system(size: PlatonType.body))
+                    cycleCalendarBlock(starts: starts)
+                    cycleHistoryBlock(starts: starts)
+                    discreetToggleRow
+                    cycleTrailingNotes
+                } else {
+                    PlatonEmptyState(
+                        message: "No period logged yet.",
+                        systemImage: "calendar"
+                    )
+                    logPeriodButton
                 }
             }
+            .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        // Patch 31 (UH-1): the pushed-page field background,
+        // owned by this page (entry-point independent).
+        .background(PlatonField())
+        .platonPageTitle("Cycle")
+        .sheet(isPresented: $showLogSheet) {
+            CycleLogSheet(initialDate: editingStart ?? Date(), replacingDate: editingStart)
+        }
+        .alert(
+            "Delete this logged start?",
+            isPresented: Binding(
+                get: { pendingDeleteStart != nil },
+                set: { if !$0 { pendingDeleteStart = nil } }
+            ),
+            presenting: pendingDeleteStart
+        ) { start in
+            Button("Delete", role: .destructive) {
+                if let state = cycleState {
+                    state.periodStarts = state.periodStarts.filter { !$0.isSameDay(as: start) }
+                    try? modelContext.save()
+                }
+                pendingDeleteStart = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDeleteStart = nil }
+        } message: { start in
+            Text("The logged start on \(start.formatted(date: .abbreviated, time: .omitted)) will be removed. This cannot be undone.")
         }
     }
 
-    private func predictionCard(starts: [Date]) -> some View {
-        PlatonCard {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Predicted next start")
-                    .font(.system(size: PlatonType.title3, weight: .semibold))
-                if let next = predictedNextStart(starts: starts) {
-                    Text(next, style: .date)
-                        .font(.system(size: PlatonType.body))
-                } else {
-                    Text("Not enough logged starts to predict yet. Log at least two period starts.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+    private var logPeriodButton: some View {
+        Button("Log period start") {
+            editingStart = nil
+            showLogSheet = true
+        }
+        .platonPrimary()
+    }
+
+    private func currentPhase(starts: [Date]) -> (phase: CyclePhase2, cycleDay: Int)? {
+        guard let last = starts.max() else { return nil }
+        return phaseForCycle(
+            lastPeriodStart: last,
+            averageCycleLengthDays: cycleState?.averageCycleLengthDays,
+            today: Date()
+        )
+    }
+
+    /// Reference phase display names (v.126 `cyclePhase()`):
+    /// "Your period", "Follicular phase", "Ovulation window",
+    /// "Luteal phase". Logic's raw values are not display names.
+    private func cyclePhaseDisplayName(_ phase: CyclePhase2) -> String {
+        switch phase {
+        case .period: return "Your period"
+        case .follicular: return "Follicular phase"
+        case .ovulation: return "Ovulation window"
+        case .luteal: return "Luteal phase"
+        }
+    }
+
+    /// `.cy-hero`: cycle-soft fill, radius 18, padding 18,
+    /// margin-top 16; phase 20/800 cycle color; day 700;
+    /// next muted 14/500, margin-top 4 (v.126 L2834–L2837).
+    private func cyHero(starts: [Date]) -> some View {
+        let result = currentPhase(starts: starts)
+        let next = predictedNextStart(starts: starts)
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(result.map { cyclePhaseDisplayName($0.phase) } ?? "—")
+                .font(.system(size: PlatonType.title2, weight: .heavy))
+                .foregroundStyle(PlatonColor.cycle)
+            if let result {
+                Text("Day \(result.cycleDay) of your cycle")
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .foregroundStyle(PlatonColor.text)
+                    .padding(.top, 2)
+            }
+            Text(next.map {
+                "Next period around \(cycleShortDateFormatter.string(from: $0)) — a prediction from your average cycle"
+            } ?? "Log another period to see predictions")
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+                .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(PlatonColor.cycleSoft)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .padding(.top, 16)
+    }
+
+    /// `.set-note` text: faint, 14/500 (v.126 L1082).
+    private func cycleSetNote(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: PlatonType.sub, weight: .medium))
+            .foregroundStyle(PlatonColor.faint)
+    }
+
+    /// `.cy-sec` section with its `.cy-research-btn` /
+    /// `.cy-research` block (v.126 L2838–L2846): surface fill,
+    /// line border, radius 18, padding 16; h3 16/700; body
+    /// 14/500 in the text color; research button cycle 700/14
+    /// with a top divider and 44pt min-height; research text
+    /// muted 14/500 with a 3px cycle left border. Research copy
+    /// is the v.126 `CYCLE_GUIDANCE` text, verbatim — nothing
+    /// invented. The chevron glyph is an SF symbol; the
+    /// reference uses a text triangle — glyph shape is
+    /// device-only.
+    private func cycleSection(title: String, body: String, research: String, key: String) -> some View {
+        let expanded = expandedResearchSections.contains(key)
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .font(.system(size: PlatonType.body, weight: .bold))
+                .foregroundStyle(PlatonColor.text)
+            Text(body)
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.text)
+                .padding(.top, 8)
+            VStack(spacing: 0) {
+                Rectangle()
+                    .fill(PlatonColor.line)
+                    .frame(height: 1)
+                Button {
+                    if expanded {
+                        expandedResearchSections.remove(key)
+                    } else {
+                        expandedResearchSections.insert(key)
+                    }
+                } label: {
+                    HStack {
+                        Text("What the research says")
+                            .font(.system(size: PlatonType.sub, weight: .bold))
+                            .foregroundStyle(PlatonColor.cycle)
+                        Spacer()
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: PlatonType.sub, weight: .bold))
+                            .foregroundStyle(PlatonColor.cycle)
+                    }
+                    .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 10)
+            }
+            .padding(.top, 12)
+            if expanded {
+                Text(research)
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                    .padding(.leading, 12)
+                    .overlay(alignment: .leading) {
+                        Rectangle()
+                            .fill(PlatonColor.cycle)
+                            .frame(width: 3)
+                    }
+                    .padding(.top, 6)
+            }
+        }
+        .padding(16)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .overlay(
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                .stroke(PlatonColor.line, lineWidth: 1)
+        )
+    }
+
+    /// `.cy-cal` calendar for the current month (v.126
+    /// `renderCycleCalendar`): 7-column grid, gap 4, weekday
+    /// headers per the profile week-start preference, lead
+    /// blanks, then the month's days. Cell states reuse the
+    /// existing Logic mapping: logged = `isPeriodDay` (the
+    /// 5-day window from a logged start); predicted = the same
+    /// 5-day window from `predictedNextStart`; today = today.
+    /// No new mapping was invented. Cell geometry (v.126
+    /// L2847–L2856): 8/0 padding, radius 10, 14/600 tabular,
+    /// 1.5px transparent border; logged = cycle fill + white;
+    /// predicted = dashed cycle border + cycle text; today =
+    /// 2px link outline. The dash lengths are not quoted in
+    /// the reference — [4, 3] is used and flagged device-only.
+    private func cycleCalendarBlock(starts: [Date]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(cycleMonthFormatter.string(from: Date()))
+                .font(.system(size: PlatonType.title2, weight: .bold))
+                .tracking(-0.4)
+                .foregroundStyle(PlatonColor.text)
+                .padding(.top, 6)
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7),
+                spacing: 4
+            ) {
+                ForEach(cycleWeekdayHeaders, id: \.self) { header in
+                    Text(header)
+                        .font(.system(size: PlatonType.caption, weight: .bold))
+                        .foregroundStyle(PlatonColor.faint)
+                        .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity)
+                }
+                ForEach(Array(cycleCalendarCells.enumerated()), id: \.offset) { _, cell in
+                    cycleCalendarCell(cell, starts: starts)
                 }
             }
+            .padding(.top, 12)
+            cycleLegend
+                .padding(.top, 12)
+            cycleCalendarNote(starts: starts)
+                .padding(.top, 10)
+        }
+    }
+
+    private var cycleWeekdayHeaders: [String] {
+        (profile?.weekStart ?? .monday) == .sunday
+            ? ["S", "M", "T", "W", "T", "F", "S"]
+            : ["M", "T", "W", "T", "F", "S", "S"]
+    }
+
+    private var cycleCalendarCells: [CycleCalendarCell] {
+        let calendar = Calendar.current
+        let today = Date()
+        guard let firstOfMonth = calendar.date(from: calendar.dateComponents([.year, .month], from: today)),
+              let dayRange = calendar.range(of: .day, in: .month, for: firstOfMonth) else {
+            return []
+        }
+        let firstWeekday = calendar.component(.weekday, from: firstOfMonth)
+        let weekStartWeekday = (profile?.weekStart ?? .monday) == .sunday ? 1 : 2
+        let lead = (firstWeekday - weekStartWeekday + 7) % 7
+        var cells: [CycleCalendarCell] = Array(repeating: .blank, count: lead)
+        for day in dayRange {
+            if let date = calendar.date(byAdding: .day, value: day - 1, to: firstOfMonth) {
+                cells.append(.day(date))
+            }
+        }
+        return cells
+    }
+
+    @ViewBuilder
+    private func cycleCalendarCell(_ cell: CycleCalendarCell, starts: [Date]) -> some View {
+        switch cell {
+        case .blank:
+            Text("")
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+        case .day(let date):
+            let logged = isPeriodDay(date: date, starts: starts, averageLength: cycleState?.averageCycleLengthDays)
+            let predicted = !logged && isPredictedPeriodDay(date, starts: starts)
+            let isToday = Calendar.current.isDateInToday(date)
+            Text("\(Calendar.current.component(.day, from: date))")
+                .font(.system(size: PlatonType.sub, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(logged ? Color.white : predicted ? PlatonColor.cycle : PlatonColor.text)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+                .background(logged ? PlatonColor.cycle : Color.clear)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(
+                            predicted ? PlatonColor.cycle : Color.clear,
+                            style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])
+                        )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(isToday ? PlatonColor.accent : Color.clear, lineWidth: 2)
+                )
+        }
+    }
+
+    private func isPredictedPeriodDay(_ date: Date, starts: [Date]) -> Bool {
+        guard let predicted = predictedNextStart(starts: starts) else { return false }
+        return isPeriodDay(date: date, starts: [predicted], averageLength: nil)
+    }
+
+    /// `.cy-legend` (v.126 L2857–L2860): muted 11/600, gap 14,
+    /// 12×12 radius-4 swatches.
+    private var cycleLegend: some View {
+        HStack(spacing: 14) {
+            HStack(spacing: 6) {
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(PlatonColor.cycle)
+                    .frame(width: 12, height: 12)
+                Text("Logged period days")
+            }
+            HStack(spacing: 6) {
+                RoundedRectangle(cornerRadius: 4)
+                    .strokeBorder(
+                        PlatonColor.cycle,
+                        style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])
+                    )
+                    .frame(width: 12, height: 12)
+                Text("Predicted period days")
+            }
+        }
+        .font(.system(size: PlatonType.caption, weight: .semibold))
+        .foregroundStyle(PlatonColor.muted)
+    }
+
+    private func cycleCalendarNote(starts: [Date]) -> some View {
+        let predicted = predictedNextStart(starts: starts)
+        if let predicted, let average = cycleState?.averageCycleLengthDays {
+            return cycleSetNote(
+                "Each period shows as 5 days from its logged start. Your next period is predicted around \(cycleShortDateFormatter.string(from: predicted)) from your average cycle of \(average) days — a prediction, never certain."
+            )
+        } else if let predicted {
+            return cycleSetNote(
+                "Each period shows as 5 days from its logged start. Your next period is predicted around \(cycleShortDateFormatter.string(from: predicted)) — a prediction, never certain."
+            )
+        } else {
+            return cycleSetNote(
+                "Each period shows as 5 days from its logged start. Log another period to see predictions — they come from the average of your logged cycle lengths."
+            )
+        }
+    }
+
+    /// Cycle history (v.126 `renderCycleCalendar`): newest first;
+    /// each row's right label is "Most recent" for the newest
+    /// start, otherwise the gap to the next start ("N-day
+    /// cycle"). Rows are `.cy-hist-row` (v.126 L2861–L2863):
+    /// 14pt, 11/0 padding, top divider, 600 date, muted 500
+    /// right label. Edit/Delete are RETAINED (no reference
+    /// counterpart): they are the existing correction path
+    /// for a mistyped start, and removing them would strand
+    /// it. The helper note below the rows is existing copy,
+    /// kept for the same reason.
+    private func cycleHistoryBlock(starts: [Date]) -> some View {
+        let ordered = starts.sorted(by: >)
+        return VStack(alignment: .leading, spacing: 0) {
+            Text("Cycle history")
+                .font(.system(size: PlatonType.title3, weight: .bold))
+                .tracking(-0.27)
+                .foregroundStyle(PlatonColor.text)
+                .padding(.top, 14)
+            VStack(spacing: 0) {
+                ForEach(Array(ordered.enumerated()), id: \.offset) { index, start in
+                    cycleHistoryRow(start: start, index: index, ordered: ordered)
+                }
+            }
+            .padding(.top, 14)
+            Text("Delete a wrong date, then log the correct one, to fix a mistyped start.")
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.faint)
+                .padding(.top, 12)
+        }
+    }
+
+    private func cycleHistoryRow(start: Date, index: Int, ordered: [Date]) -> some View {
+        let rightText: String
+        if index == 0 {
+            rightText = "Most recent"
+        } else {
+            let newer = ordered[index - 1]
+            let length = Calendar.current.dateComponents([.day], from: start.dayStart, to: newer.dayStart).day ?? 0
+            rightText = "\(length)-day cycle"
+        }
+        return VStack(spacing: 0) {
+            Rectangle()
+                .fill(PlatonColor.line)
+                .frame(height: 1)
+            HStack(spacing: 12) {
+                Text("Period started \(cycleHistoryDateFormatter.string(from: start))")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+                Spacer()
+                Text(rightText)
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(1)
+                Button("Edit") {
+                    editingStart = start
+                    showLogSheet = true
+                }
+                .font(.system(size: PlatonType.sub))
+                .foregroundStyle(PlatonColor.accent)
+                Button("Delete") { pendingDeleteStart = start }
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(PlatonColor.danger)
+            }
+            .padding(.vertical, 11)
+        }
+    }
+
+    /// `.cy-toggle-row` (v.126 L2864): space-between, gap 12,
+    /// 14/0 padding, top divider, 600 — carrying the
+    /// `.meso-switch` (46×28) discreet toggle from the
+    /// reference sheet. The Settings detail toggle is
+    /// untouched; this row mirrors the reference surface so
+    /// discreet mode can be left from the page itself.
+    private var discreetToggleRow: some View {
+        HStack(spacing: 12) {
+            Text("Discreet mode")
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .foregroundStyle(PlatonColor.text)
+            Spacer()
+            Toggle("", isOn: discreetBinding)
+                .labelsHidden()
+                .platonMesoSwitch()
+                .accessibilityLabel("Discreet mode")
+        }
+        .padding(.vertical, 14)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(PlatonColor.line)
+                .frame(height: 1)
+        }
+    }
+
+    private var discreetBinding: Binding<Bool> {
+        Binding(
+            get: { profile?.cycleDiscreetMode ?? false },
+            set: { newValue in
+                profile?.cycleDiscreetMode = newValue
+                try? modelContext.save()
+            }
+        )
+    }
+
+    private var cycleTrailingNotes: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            cycleSetNote("Discreet mode hides the phase from your Dashboard. Tracking and logging keep working.")
+            cycleSetNote("On hormonal birth control or don't get a period? Pregnancy and postpartum support is coming in a later release.")
+            cycleSetNote("This guidance is general information about training, nutrition and the scale across the cycle — it is not medical advice. Anything that worries you about your cycle belongs with your doctor.")
         }
     }
 }
@@ -213,17 +627,56 @@ struct CyclePhasePill: View {
     var profile: Profile
     var cycleState: CycleState?
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
+        // Gating is verified-clean (D20): Female + tracking on +
+        // discreet off + a logged start. Unchanged.
         if profile.sex == .female,
            profile.cycleTrackingEnabled,
            !profile.cycleDiscreetMode,
            let starts = cycleState?.periodStarts,
            let last = starts.max() {
-            PlatonChip(
-                text: cyclePhaseLabel(lastPeriodStart: last, averageCycleLengthDays: cycleState?.averageCycleLengthDays),
-                color: PlatonColor.cycle
+            // `.cycle-pill` (v.126 L2825–L2832): full-width card
+            // row, gap 10, padding 12/16, radius 18, glass-line
+            // border, card bg/shadow, min-height 48; 10×10 cycle
+            // dot; title 16/700. The `.cp-s` subline slot stays
+            // EMPTY: the copy split is reference-value
+            // unavailable, so the single "Phase · day N" string
+            // is kept at 16/700 and no subline is invented.
+            // Margin-top 12 is NOT added here: the Dashboard
+            // stack gap (12pt) already provides it; adding it
+            // would double the gap.
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(PlatonColor.cycle)
+                    .frame(width: 10, height: 10)
+                Text(cyclePhaseLabel(lastPeriodStart: last, averageCycleLengthDays: cycleState?.averageCycleLengthDays))
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .foregroundStyle(PlatonColor.text)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .background(PlatonCardBackground())
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .overlay(
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                    .stroke(PlatonColor.glassLine, lineWidth: 1)
             )
+            .shadow(color: pillShadowColor, radius: 34, x: 0, y: 14)
         }
+    }
+
+    /// `--card-shadow` colors (PlatonCard's values): Light
+    /// rgba(31,78,140,0.13), Dark black 0.35. The inset top
+    /// highlight is not reproduced: it is PlatonCard-internal
+    /// and not quoted for `.cycle-pill`.
+    private var pillShadowColor: Color {
+        colorScheme == .dark
+            ? Color.black.opacity(0.35)
+            : Color(red: 0.122, green: 0.306, blue: 0.549).opacity(0.13)
     }
 }
 

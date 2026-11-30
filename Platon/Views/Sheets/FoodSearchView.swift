@@ -420,11 +420,14 @@ struct FoodSearchView: View {
     }
 
     private var searchTiles: some View {
-        HStack(spacing: PlatonLayout.gap) {
+        // D10: `.foodtile` — 4-column grid, 9pt gaps, radius 16,
+        // surface fill, 12/600 label, min-height 76, gap 7,
+        // padding 13/4/11. Labels are the v.126 HTML labels
+        // (Barcode / AI Scan / Describe / Quick Log), not
+        // invented. The AI Scan subtitle line is kept (honest
+        // labelling); every tile reserves it so heights match.
+        HStack(spacing: 9) {
             SearchTile(title: "Barcode", systemImage: "barcode.viewfinder") { pushDestination(.barcode) }
-            // The AI Scan tile is kept only with honest labelling: it
-            // opens the existing stub, which states plainly that the
-            // feature is not yet available and will run on-device only.
             SearchTile(title: "AI Scan", systemImage: "camera.viewfinder", subtitle: "Not yet available") { pushDestination(.aiScan) }
             SearchTile(title: "Describe", systemImage: "text.bubble") { pushDestination(.describe) }
             SearchTile(title: "Quick Log", systemImage: "bolt.fill") { pushDestination(.quickLog) }
@@ -465,8 +468,13 @@ struct FoodSearchView: View {
 
     private var recentsList: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                // D29: the shared header is now 16/700 (verified —
+                // not double-applied). Its 12pt top padding plus
+                // the parent stack's 12pt gap gives the reference
+                // 24pt top margin; row spacing is 10.
                 PlatonSectionHeader(title: "Recents")
+                    .padding(.top, 12)
                 ForEach(recentItems, id: \.id) { item in
                     foodRow(item)
                 }
@@ -476,7 +484,7 @@ struct FoodSearchView: View {
 
     private var foodResultsList: some View {
         ScrollView {
-            LazyVStack(spacing: PlatonLayout.gap) {
+            LazyVStack(spacing: 10) {
                 ForEach(results, id: \.id) { item in
                     foodRow(item)
                 }
@@ -487,28 +495,46 @@ struct FoodSearchView: View {
     private var savedMealsList: some View {
         Group {
             if savedMeals.isEmpty {
-                PlatonEmptyState(message: "No saved meals yet.", systemImage: "tray")
+                // D34: text-only empty pattern (16/500 faint,
+                // padding 30/12/10), no icon block.
+                Text("No saved meals yet.")
+                    .font(.system(size: PlatonType.body, weight: .medium))
+                    .foregroundStyle(PlatonColor.faint)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(EdgeInsets(top: 30, leading: 12, bottom: 10, trailing: 12))
             } else {
                 ScrollView {
-                    LazyVStack(spacing: PlatonLayout.gap) {
+                    LazyVStack(spacing: 10) {
                         ForEach(savedMeals) { meal in
-                            // Shared `PlatonCardRow` (UM-7,
-                            // assistant-chosen): the whole row is
-                            // the tap zone — tapping the
-                            // middle/right opens the relog
-                            // confirmation, not just the text.
-                            PlatonCardRow(
-                                title: meal.name,
-                                subtitle: "\(meal.snapshotEntries.count) items",
-                                onTap: {
-                                    // Confirmation first (alert in the
-                                    // body): relogging inserts every
-                                    // snapshot item with its saved
-                                    // amounts, restoring brand,
-                                    // foodKey, micros and serving weight.
-                                    mealPendingRelog = meal
+                            // D30: `.librow` geometry, built
+                            // locally — the shared PlatonCardRow
+                            // is now the `.set-row` variant
+                            // (subtitle muted 14/500), which
+                            // differs on subtitle size/color.
+                            // No `.lm1`/`.lm2` meta: excluded
+                            // (§10), flagged. The whole row is
+                            // the tap zone, as before.
+                            Button {
+                                mealPendingRelog = meal
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(meal.name)
+                                            .font(.system(size: PlatonType.body, weight: .semibold))
+                                            .foregroundStyle(PlatonColor.text)
+                                        Text("\(meal.snapshotEntries.count) items")
+                                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                                            .foregroundStyle(PlatonColor.faint)
+                                    }
+                                    Spacer()
                                 }
-                            ) { }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 14)
+                                .background(PlatonColor.surface)
+                                .clipShape(RoundedRectangle(cornerRadius: 18))
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -663,6 +689,30 @@ struct FoodSearchView: View {
 /// Full-width tap zone (UM-7): the row-tap label fills the
 /// card width, so tapping the middle/right of a row opens Add
 /// Food; only the star and Log controls keep their own taps.
+/// One search/Describe result row: the ONE shared row helper
+/// for this file (UM-32, Patch 31), used by both `foodRow` and
+/// the Describe rows, so the two lists cannot drift apart.
+///
+/// D11 rebuild: `.foodrow` geometry + two-sided layout — surface
+/// fill, radius 18, padding 11/12/11/8; 44x44 radius-13
+/// foodicon; name 16/600, subline 12/500 faint; right meta
+/// 14/600 tabular + 12/500 faint; 24x24 radio circle, 2px faint
+/// border; 36x44 star hit area (glyph size unchanged — no
+/// reference value, §10). The star is a badge on the icon in
+/// the reference; here it stays the leading sibling control
+/// (tap precedence preserved) and the icon tile follows it —
+/// flagged. The subline is brand-only per the reference, falling
+/// back to the food's source when no brand is listed (flagged).
+///
+/// Tap precedence (UH-4): the star is a real Button and a
+/// SIBLING of the row-tap Button, never nested inside it, with
+/// a 36x44 hit area. A star tap toggles the favorite and never
+/// opens Add Food; a tap anywhere else on the row opens Add
+/// Food and never toggles the star. The optional Log button is
+/// a third sibling control with the same precedence. The star
+/// is always shown (outline when not a favorite, filled amber
+/// when it is). Device confirmation of the precedence remains
+/// outstanding.
 private struct SearchResultRow: View {
     var item: FoodItem
     var isFavorite: Bool
@@ -673,36 +723,79 @@ private struct SearchResultRow: View {
     var quickLogServing: LastUsedServing? = nil
     var onQuickLog: ((LastUsedServing) -> Void)? = nil
 
+    /// Brand-only subline, falling back to the source when the
+    /// food lists no brand.
+    private var sublineText: String {
+        if let brand = item.brand, !brand.isEmpty { return brand }
+        return item.source
+    }
+
     var body: some View {
-        PlatonCard {
-            HStack(spacing: 8) {
-                Button(action: onToggleFavorite) {
-                    Image(systemName: isFavorite ? "star.fill" : "star")
-                        .font(.system(size: PlatonType.caption))
-                        .foregroundStyle(isFavorite ? PlatonColor.amber : .secondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isFavorite ? "Unstar \(item.name)" : "Star \(item.name)")
-                Button(action: onTap) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.name).font(.system(size: PlatonType.body, weight: .medium))
-                        Text("\(item.brand ?? item.source) · \(item.serving.cleanNumber) \(item.servingUnit) · \(item.calories.cleanNumber) cal")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: 8) {
+            Button(action: onToggleFavorite) {
+                Image(systemName: isFavorite ? "star.fill" : "star")
+                    .font(.system(size: PlatonType.caption))
+                    .foregroundStyle(isFavorite ? PlatonColor.amber : .secondary)
+                    .frame(width: 36, height: 44)
                     .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isFavorite ? "Unstar \(item.name)" : "Star \(item.name)")
+            // `.foodicon`: 44x44, radius 13, `--bg` fill, muted
+            // glyph. The SF fork.knife stands in for the
+            // reference cloche SVG (no cloche SF Symbol exists)
+            // — glyph rendering is device-only.
+            ZStack {
+                RoundedRectangle(cornerRadius: 13)
+                    .fill(PlatonColor.bg)
+                    .frame(width: 44, height: 44)
+                Image(systemName: "fork.knife")
+                    .font(.system(size: 22))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+            Button(action: onTap) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.name)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .lineLimit(2)
+                    Text(sublineText)
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .foregroundStyle(PlatonColor.faint)
+                        .lineLimit(1)
                 }
-                .buttonStyle(.plain)
-                if let quickLogServing, let onQuickLog {
-                    Button("Log") { onQuickLog(quickLogServing) }
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
-                        .accessibilityLabel("Log \(item.name), \(quickLogServing.amount.cleanNumber) \(quickLogServing.unit)")
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            VStack(alignment: .trailing, spacing: 1) {
+                Text("\(item.calories.cleanNumber) Cal • \(item.protein.cleanNumber) P")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(PlatonColor.text)
+                    .lineLimit(1)
+                Text("\(item.serving.cleanNumber) \(item.servingUnit)")
+                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .foregroundStyle(PlatonColor.faint)
+                    .lineLimit(1)
+            }
+            // Decorative radio circle (reference: non-interactive).
+            Circle()
+                .strokeBorder(PlatonColor.faint, lineWidth: 2)
+                .frame(width: 24, height: 24)
+                .accessibilityHidden(true)
+            if let quickLogServing, let onQuickLog {
+                Button("Log") { onQuickLog(quickLogServing) }
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .accessibilityLabel("Log \(item.name), \(quickLogServing.amount.cleanNumber) \(quickLogServing.unit)")
             }
         }
+        .padding(.top, 11)
+        .padding(.trailing, 12)
+        .padding(.bottom, 11)
+        .padding(.leading, 8)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
     }
 }
 
@@ -713,23 +806,28 @@ private struct SearchTile: View {
     let action: () -> Void
 
     var body: some View {
-        // Shared tile styling (UM-32): the shared `PlatonCard`
-        // instead of a local one-off background, with token text
-        // sizes throughout. Every tile reserves the subtitle
-        // line (blank when there is no subtitle) so the AI Scan
-        // tile is no longer taller than the others.
+        // `.foodtile`: radius 16, surface fill, 12/600 label,
+        // min-height 76, gap 7, padding 13/4/11. Every tile
+        // reserves the subtitle line (blank when there is no
+        // subtitle) so the AI Scan tile is no taller than the
+        // others. The 22pt icon stands in for the reference
+        // 22x22 stroke-2 SVG glyphs — device-only.
         Button(action: action) {
-            PlatonCard {
-                VStack(spacing: 6) {
-                    Image(systemName: systemImage).font(.system(size: PlatonType.title2))
-                    Text(title).font(.system(size: PlatonType.caption, weight: .semibold))
-                    Text(subtitle ?? " ")
-                        .font(.system(size: PlatonType.micro))
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity)
+            VStack(spacing: 7) {
+                Image(systemName: systemImage).font(.system(size: 22))
+                Text(title).font(.system(size: PlatonType.footnote, weight: .semibold))
+                Text(subtitle ?? " ")
+                    .font(.system(size: PlatonType.micro))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 13)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 11)
+            .frame(minHeight: 76)
+            .background(PlatonColor.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(.plain)
     }
@@ -793,15 +891,16 @@ private struct BarcodePage: View {
                         }
                     )
                     .id(scanSession)
-                    .frame(height: 260)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .stroke(PlatonColor.accent, lineWidth: 2)
-                    )
+                    // D20: aspect 4/3, radius 18, black
+                    // background, guide-box overlay (below).
+                    .frame(maxWidth: .infinity)
+                    .aspectRatio(4 / 3, contentMode: .fit)
+                    .background(Color.black)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .overlay(BarcodeGuideOverlay())
                     Text("Point the camera at the barcode.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.faint)
                 } else if !cameraDenied {
                     Button("Scan again") {
                         found = nil
@@ -812,20 +911,40 @@ private struct BarcodePage: View {
                     }
                     .platonSecondary()
                 }
-                Text("Or enter a barcode manually to look it up in the built-in database, with a live lookup as a fallback.")
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
-                TextField("Barcode", text: $barcode)
-                    // Code39 barcodes carry letters, so the
-                    // keyboard must accept letters, not digits
-                    // only; no autocapitalisation/correction.
-                    .keyboardType(.default)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .platonField()
-                Button("Look up") { lookUp() }
-                    .platonPrimary()
-                    .disabled(barcode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLookingUp)
+                Text("Or type or paste the barcode digits:")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                // `.scanrow`: `.pinput.grow` barcode input + a
+                // `.mealpick` Look up button (surface-2, radius
+                // 10, link 700, padding 10/14). The input is the
+                // grow variant — full width, left-aligned — so
+                // it is composed here from the quoted values
+                // rather than the fixed-84pt PlatonPInput.
+                // Code39 barcodes carry letters, so the keyboard
+                // must accept letters, not digits only; no
+                // autocapitalisation/correction.
+                HStack(spacing: 8) {
+                    TextField("", text: $barcode, prompt: Text("Barcode").foregroundStyle(PlatonColor.faint))
+                        .keyboardType(.default)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .padding(.vertical, 10)
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(PlatonColor.surfaceSecondary)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    Button("Look up") { lookUp() }
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(PlatonColor.surfaceSecondary)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .opacity(barcode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLookingUp ? 0.45 : 1)
+                        .disabled(barcode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLookingUp)
+                }
                 if isLookingUp {
                     HStack(spacing: 8) {
                         ProgressView()
@@ -903,6 +1022,38 @@ private struct BarcodePage: View {
             }
             isLookingUp = false
         }
+    }
+}
+
+/// D20 guide box: 24% horizontal / 11% vertical inset, 2.5pt
+/// white .92 border, radius 14, with 30% dimming around it.
+/// SwiftUI shadows have no spread, so the dimming is an
+/// even-odd cutout fill instead of the reference
+/// `box-shadow: 0 0 0 999px rgba(0,0,0,.30)` (flagged
+/// approximation). Camera-preview rendering itself is
+/// device-only.
+private struct BarcodeGuideOverlay: View {
+    var body: some View {
+        GeometryReader { geo in
+            let guide = CGRect(
+                x: geo.size.width * 0.24,
+                y: geo.size.height * 0.11,
+                width: geo.size.width * 0.52,
+                height: geo.size.height * 0.78
+            )
+            ZStack {
+                Path { path in
+                    path.addRect(CGRect(origin: .zero, size: geo.size))
+                    path.addRoundedRect(in: guide, cornerSize: CGSize(width: 14, height: 14))
+                }
+                .fill(Color.black.opacity(0.30), style: FillStyle(eoFill: true))
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(Color.white.opacity(0.92), lineWidth: 2.5)
+                    .frame(width: guide.width, height: guide.height)
+                    .position(x: guide.midX, y: guide.midY)
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -1061,6 +1212,8 @@ private struct DescribePage: View {
     @State private var description = ""
     @State private var results: [FoodItem] = []
     @State private var didSearch = false
+    /// Debounce for search-as-you-type (see the textarea below).
+    @State private var searchTask: Task<Void, Never>?
 
     /// Star toggle for a Describe row, mirroring
     /// `FoodSearchView.toggleFavorite(for:)` (this page is a
@@ -1077,25 +1230,48 @@ private struct DescribePage: View {
 
     var body: some View {
         VStack(spacing: PlatonLayout.gap) {
-            Text("Describe the food in words. Results match all the words you type, in any order, from the built-in database and your custom foods.")
-                .font(.system(size: PlatonType.sub))
-                .foregroundStyle(.secondary)
-            // The ONE search field, shared with food search
-            // (PlatonSearchField in Design.swift). Clearing the
-            // text also clears stale results, as the old local
-            // field's Clear action did by re-running search.
-            PlatonSearchField(placeholder: "For example: grilled chicken sandwich", text: $description)
-                .onSubmit(search)
-                .onChange(of: description) { _, newValue in
-                    if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        results = []
-                        didSearch = false
+            // `.describebar` (D21): label + textarea, NO Search
+            // button — typing searches (debounced 0.3s, like the
+            // main search); the results list stays. The textarea
+            // height (96pt, ~3 lines) is assistant-chosen: no
+            // reference height is quoted (flagged).
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Describe what you ate — matches come from the food database only.")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                ZStack(alignment: .topLeading) {
+                    TextEditor(text: $description)
+                        .font(.system(size: PlatonType.body))
+                        .foregroundStyle(PlatonColor.text)
+                        .scrollContentBackground(.hidden)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .frame(minHeight: 96)
+                        .background(PlatonColor.surface)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                    if description.isEmpty {
+                        Text("e.g. two eggs and toast")
+                            .font(.system(size: PlatonType.body))
+                            .foregroundStyle(PlatonColor.faint)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 16)
+                            .allowsHitTesting(false)
                     }
                 }
-            Button("Search") {
-                search()
             }
-            .platonPrimary()
+            .onChange(of: description) { _, newValue in
+                if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    results = []
+                    didSearch = false
+                    return
+                }
+                searchTask?.cancel()
+                searchTask = Task {
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    guard !Task.isCancelled else { return }
+                    search()
+                }
+            }
             if didSearch && results.isEmpty && !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("No foods matched all those words. Try fewer words.")
                     .font(.system(size: PlatonType.sub))
@@ -1108,7 +1284,7 @@ private struct DescribePage: View {
             // There is no quick-Log button here (rows open Add
             // Food). Ranking and row content are unchanged.
             ScrollView {
-                LazyVStack(spacing: PlatonLayout.gap) {
+                LazyVStack(spacing: 10) {
                     ForEach(results, id: \.id) { item in
                         SearchResultRow(
                             item: item,
@@ -1215,28 +1391,19 @@ private struct QuickLogPage: View {
                     .font(.system(size: PlatonType.sub))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                TextField("Food name", text: $name)
+                PlatonTextInput(placeholder: "Food name", text: $name)
                     .focused($fieldFocused)
-                    .platonField()
-                TextField("Calories (required)", text: $caloriesText)
-                    .keyboardType(.decimalPad)
+                PlatonTextInput(placeholder: "Calories (required)", text: $caloriesText, keyboardType: .decimalPad)
                     .focused($fieldFocused)
-                    .platonField()
-                TextField("Protein (g)", text: $proteinText)
-                    .keyboardType(.decimalPad)
+                PlatonTextInput(placeholder: "Protein (g)", text: $proteinText, keyboardType: .decimalPad)
                     .focused($fieldFocused)
-                    .platonField()
-                TextField("Carbs (g)", text: $carbsText)
-                    .keyboardType(.decimalPad)
+                PlatonTextInput(placeholder: "Carbs (g)", text: $carbsText, keyboardType: .decimalPad)
                     .focused($fieldFocused)
-                    .platonField()
-                TextField("Fat (g)", text: $fatText)
-                    .keyboardType(.decimalPad)
+                PlatonTextInput(placeholder: "Fat (g)", text: $fatText, keyboardType: .decimalPad)
                     .focused($fieldFocused)
-                    .platonField()
                 if let message = quickLogErrorMessage {
                     Text(message)
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.danger)
                 }
                 Button("Log") {
@@ -1370,49 +1537,52 @@ private struct CustomFoodPage: View {
                     .font(.system(size: PlatonType.sub))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                TextField("Name", text: $name).focused($fieldFocused).platonField()
-                TextField("Brand", text: $brand).focused($fieldFocused).platonField()
-                TextField("Serving size", text: $servingAmount)
-                    .keyboardType(.decimalPad).focused($fieldFocused).platonField()
+                PlatonTextInput(placeholder: "Name", text: $name).focused($fieldFocused)
+                PlatonTextInput(placeholder: "Brand", text: $brand).focused($fieldFocused)
+                PlatonTextInput(placeholder: "Serving size", text: $servingAmount, keyboardType: .decimalPad).focused($fieldFocused)
+                // `.prow`-style unit row (D19): surface fill,
+                // radius 18, padding 14/16, 16/600 label; the unit
+                // picker is a menu styled as a `.punit` pill
+                // (PlatonUnitPill as the picker's label — the pill
+                // itself is a label, not a picker, so the picker
+                // is composed around it; menu rendering of the
+                // pill label is device-only).
                 HStack {
                     Text("Serving unit")
-                        .font(.system(size: PlatonType.body))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
                     Spacer()
-                    Picker("Serving unit", selection: $servingUnit) {
+                    Picker(selection: $servingUnit) {
                         ForEach(unitOptions, id: \.self) { unit in
                             Text(unit).tag(unit)
                         }
+                    } label: {
+                        PlatonUnitPill(text: servingUnit)
                     }
                     .pickerStyle(.menu)
-                    .labelsHidden()
-                    .tint(PlatonColor.accent)
                 }
-                TextField("Serving weight in grams (leave blank if not listed)", text: $servingWeight)
-                    .keyboardType(.decimalPad).focused($fieldFocused).platonField()
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .background(PlatonColor.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+                PlatonTextInput(placeholder: "Serving weight in grams (leave blank if not listed)", text: $servingWeight, keyboardType: .decimalPad).focused($fieldFocused)
                 Text("Serving weight is never guessed. Leave it blank when it is not listed.")
-                    .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
-                TextField("Calories", text: $calories)
-                    .keyboardType(.decimalPad).focused($fieldFocused).platonField()
-                TextField("Protein (g)", text: $protein)
-                    .keyboardType(.decimalPad).focused($fieldFocused).platonField()
-                TextField("Carbs (g)", text: $carbs)
-                    .keyboardType(.decimalPad).focused($fieldFocused).platonField()
-                TextField("Fat (g)", text: $fat)
-                    .keyboardType(.decimalPad).focused($fieldFocused).platonField()
-                TextField("Fiber (g)", text: $fiber)
-                    .keyboardType(.decimalPad).focused($fieldFocused).platonField()
-                TextField("Sugar (g)", text: $sugar)
-                    .keyboardType(.decimalPad).focused($fieldFocused).platonField()
-                TextField("Sodium (mg)", text: $sodium)
-                    .keyboardType(.decimalPad).focused($fieldFocused).platonField()
+                    .font(.system(size: PlatonType.sub, weight: .medium)).foregroundStyle(PlatonColor.muted)
+                PlatonTextInput(placeholder: "Calories", text: $calories, keyboardType: .decimalPad).focused($fieldFocused)
+                PlatonTextInput(placeholder: "Protein (g)", text: $protein, keyboardType: .decimalPad).focused($fieldFocused)
+                PlatonTextInput(placeholder: "Carbs (g)", text: $carbs, keyboardType: .decimalPad).focused($fieldFocused)
+                PlatonTextInput(placeholder: "Fat (g)", text: $fat, keyboardType: .decimalPad).focused($fieldFocused)
+                PlatonTextInput(placeholder: "Fiber (g)", text: $fiber, keyboardType: .decimalPad).focused($fieldFocused)
+                PlatonTextInput(placeholder: "Sugar (g)", text: $sugar, keyboardType: .decimalPad).focused($fieldFocused)
+                PlatonTextInput(placeholder: "Sodium (mg)", text: $sodium, keyboardType: .decimalPad).focused($fieldFocused)
                 if isDuplicateCustomFood {
                     Text("A custom food with this name and brand already exists. Find it in search instead of creating a duplicate.")
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.danger)
                 }
                 if let message = customFoodErrorMessage {
                     Text(message)
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.danger)
                 }
                 // "Save" keeps the food for later without

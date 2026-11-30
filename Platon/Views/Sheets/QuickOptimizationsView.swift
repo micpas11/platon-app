@@ -55,7 +55,30 @@ struct QuickOptimizationsView: View {
     var hasSavedProgram: Bool = true
     var onDecision: (OptimizationRow, Bool) -> Void
 
+    /// Recorded sessions, read-only (W-51 `.qb` best line).
+    /// The view never writes sessions.
+    @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
+
     @State private var decided: Set<String> = []
+
+    /// Best completed working/drop set per exercise, over this
+    /// workout's own recorded sessions only (other workout
+    /// names excluded). Ranked by estimated 1RM, matching the
+    /// PR/comparison pairing elsewhere.
+    private var bestSetByExercise: [String: (weight: Double, reps: Int)] {
+        var bests: [String: (weight: Double, reps: Int, oneRM: Double)] = [:]
+        for session in sessions where session.workoutName == workoutName {
+            for exercise in session.exercises {
+                for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
+                    let value = estimated1RM(weight: set.weight, reps: set.reps)
+                    if value > (bests[exercise.exerciseId]?.oneRM ?? 0) {
+                        bests[exercise.exerciseId] = (set.weight, set.reps, value)
+                    }
+                }
+            }
+        }
+        return bests.mapValues { (weight: $0.weight, reps: $0.reps) }
+    }
 
     var body: some View {
         ScrollView {
@@ -77,38 +100,78 @@ struct QuickOptimizationsView: View {
                 PlatonEmptyState(message: "No optimizations to suggest right now.", systemImage: "checkmark.circle")
             } else {
                 ForEach(rows) { row in
-                    PlatonCard {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(row.exerciseName)
-                                .font(.system(size: PlatonType.title3, weight: .semibold))
-                            Text(row.suggestion)
-                                .font(.system(size: PlatonType.body))
-                            if decided.contains(row.decisionKey) {
-                                Text("Decision recorded.")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
-                            } else if row.showsDecisionButtons {
-                                HStack(spacing: PlatonLayout.gap) {
-                                    // PATCH24-MENU: one button hierarchy — the
-                                    // shared compact styles (Patch 31, UM-32:
-                                    // the compact style is adopted here, in
-                                    // place of the full-width styles, so the
-                                    // paired in-row buttons size to their
-                                    // labels instead of fighting for width).
-                                    Button("Confirm") {
-                                        onDecision(row, true)
-                                        decided.insert(row.decisionKey)
-                                    }
-                                    .platonCompactPrimary()
-                                    Button("Keep as is") {
-                                        onDecision(row, false)
-                                        decided.insert(row.decisionKey)
-                                    }
-                                    .platonCompactSecondary()
+                    // `.qo-row` (W-51): surface/line r18, 14/16
+                    // padding, margin-top 12 (the parent stack's
+                    // gap). Local geometry — NOT `PlatonCard`,
+                    // so the shared card never stacks onto it.
+                    // Type split: `.qn` 700/16; `.qb` muted
+                    // 14/500 ("Best: W lb × R", omitted when no
+                    // completed best exists — building-data
+                    // rows); `.qs` 600/14, 1.5 line-height,
+                    // 10pt top margin. The summary/intro texts
+                    // above are unchanged.
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(row.exerciseName)
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                        if let best = bestSetByExercise[row.exerciseId] {
+                            Text("Best: \(best.weight.cleanNumber) lb × \(best.reps)")
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                                .padding(.top, 2)
+                        }
+                        Text(row.suggestion)
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .lineSpacing(3)
+                            .padding(.top, 10)
+                        if decided.contains(row.decisionKey) {
+                            // `.qo-done-note` (W-52): volt 700/14,
+                            // 12pt top margin.
+                            Text("Decision recorded.")
+                                .font(.system(size: PlatonType.sub, weight: .bold))
+                                .foregroundStyle(PlatonColor.volt)
+                                .padding(.top, 12)
+                        } else if row.showsDecisionButtons {
+                            // `.qo-btns` (W-52): gap 10, 12pt top
+                            // margin; buttons flex 1, 46pt
+                            // min-height, r99, 700/14 (Confirm =
+                            // link-bg, no border; Keep = surface-2
+                            // + line border). DISTINCT local
+                            // styles — no shared button
+                            // composition, so no 52pt/700
+                            // stacking. The button WORDING is a
+                            // §10 gap: "Confirm" / "Keep as is"
+                            // are kept verbatim.
+                            HStack(spacing: 10) {
+                                Button("Confirm") {
+                                    onDecision(row, true)
+                                    decided.insert(row.decisionKey)
                                 }
+                                .font(.system(size: PlatonType.sub, weight: .bold))
+                                .frame(maxWidth: .infinity, minHeight: 46)
+                                .background(PlatonGradient.primaryButton)
+                                .foregroundStyle(PlatonColor.buttonInk)
+                                .clipShape(Capsule())
+                                Button("Keep as is") {
+                                    onDecision(row, false)
+                                    decided.insert(row.decisionKey)
+                                }
+                                .font(.system(size: PlatonType.sub, weight: .bold))
+                                .frame(maxWidth: .infinity, minHeight: 46)
+                                .background(PlatonColor.surfaceSecondary)
+                                .foregroundStyle(PlatonColor.text)
+                                .clipShape(Capsule())
+                                .overlay(Capsule().stroke(PlatonColor.line, lineWidth: 1))
                             }
+                            .buttonStyle(.plain)
+                            .padding(.top, 12)
                         }
                     }
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(PlatonColor.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(PlatonColor.line, lineWidth: 1))
                 }
             }
 

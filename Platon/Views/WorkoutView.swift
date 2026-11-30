@@ -38,6 +38,10 @@ struct WorkoutView: View {
     @State private var showLibrary = false
     @State private var showReorder = false
     @State private var swapDay: WeekDayPlan?
+    /// Day whose per-day ⋯ menu sheet (`.wk-opt` rows, W-07) is
+    /// open. Nil = closed. Separate from `swapDay`: the sheet
+    /// only chooses an action; Swap itself still pushes.
+    @State private var menuDayPlan: WeekDayPlan?
     @State private var showPrograms = false
     @State private var showProgramWizard = false
     @State private var showReviews = false
@@ -88,17 +92,33 @@ struct WorkoutView: View {
                     }
 
                     if activeProgram == nil {
-                        PlatonCard {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("No workout program yet")
-                                    .font(.system(size: PlatonType.title3, weight: .semibold))
-                                Text("Answer a few questions and Platón will build your weekly program. You can also build one from scratch.")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
-                                Button("Set Up Your Program") { showProgramWizard = true }
-                                    .platonPrimary()
-                            }
+                        // `.pgm-setup` container (W-16): surface fill,
+                        // line border, radius 18, padding 16. Title /
+                        // subtitle type left exactly as the audit
+                        // found them matching. The button's extra
+                        // 6pt top padding + the 8pt stack spacing
+                        // gives the reference `.logbtn` 14pt top
+                        // margin. No bottom margin added: the
+                        // parent stack's 12pt gap already provides
+                        // the `.pgm-setup` 12px bottom margin.
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("No workout program yet")
+                                .font(.system(size: PlatonType.title3, weight: .semibold))
+                            Text("Answer a few questions and Platón will build your weekly program. You can also build one from scratch.")
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(.secondary)
+                            Button("Set Up Your Program") { showProgramWizard = true }
+                                .platonPrimary()
+                                .padding(.top, 6)
                         }
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(PlatonColor.surface)
+                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18)
+                                .stroke(PlatonColor.line, lineWidth: 1)
+                        )
                     } else if let program = activeProgram {
                         HStack {
                             Text("Program: \(program.name)")
@@ -126,9 +146,7 @@ struct WorkoutView: View {
                             Button("How your plan evolves") { showEvolves = true }
                             Button("Accessory workouts") { showAccessory = true }
                         } label: {
-                            Image(systemName: "ellipsis")
-                                .font(.system(size: PlatonType.title3, weight: .semibold))
-                                .padding(6)
+                            WkKebabGlyph()
                         }
                     }
                     if weekPlans.isEmpty {
@@ -146,28 +164,40 @@ struct WorkoutView: View {
                     Button {
                         showLibrary = true
                     } label: {
-                        PlatonCard {
+                        // `.lib-cta` (W-15): the local row-card
+                        // geometry (radius 24, padding 9/16,
+                        // min-height 60), 40x40 link-soft /
+                        // glass-line icon tile, faint 17pt
+                        // chevron. Shares `WkCard` with the day
+                        // rows (same quoted geometry), never the
+                        // shared `PlatonCard`.
+                        WkCard(minHeight: 60) {
                             HStack(spacing: 12) {
                                 ZStack {
                                     RoundedRectangle(cornerRadius: 12)
-                                        .fill(PlatonColor.accent.opacity(0.12))
-                                        .frame(width: 44, height: 44)
+                                        .fill(PlatonColor.linkSoft)
+                                        .frame(width: 40, height: 40)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 12)
+                                                .stroke(PlatonColor.glassLine, lineWidth: 1)
+                                        )
                                     Image(systemName: "book.fill")
                                         .font(.system(size: PlatonType.title2))
                                         .foregroundStyle(PlatonColor.accent)
                                 }
-                                VStack(alignment: .leading, spacing: 2) {
+                                VStack(alignment: .leading, spacing: 1) {
                                     Text("Exercise Database")
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
-                                        .foregroundStyle(.primary)
+                                        .font(.system(size: PlatonType.body, weight: .bold))
+                                        .tracking(-0.16)
+                                        .foregroundStyle(PlatonColor.text)
                                     Text("\(ExerciseLibrary.loadAll().count) exercises · form guides, videos & history")
-                                        .font(.system(size: PlatonType.sub))
-                                        .foregroundStyle(.secondary)
+                                        .font(.system(size: PlatonType.sub, weight: .medium))
+                                        .foregroundStyle(PlatonColor.muted)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: PlatonType.title3))
-                                    .foregroundStyle(.secondary)
+                                    .font(.system(size: 17))
+                                    .foregroundStyle(PlatonColor.faint)
                             }
                         }
                     }
@@ -194,6 +224,17 @@ struct WorkoutView: View {
             // the flow's one sheet each until that file gains the
             // `isPushed` dual mode the wizard/day editor already
             // have; see the Patch 28 report.
+            .sheet(item: $menuDayPlan) { plan in
+                DayMenuSheet(
+                    plan: plan,
+                    onReorder: { showReorder = true },
+                    onSwap: { swapDay = plan },
+                    onDelete: {
+                        deleteWorkoutPlan = plan
+                        showDeleteWorkoutAlert = true
+                    }
+                )
+            }
             .sheet(isPresented: $showPrograms, onDismiss: {
                 // Program switches, activations, and deletions
                 // happen inside ProgramsView: rebuild the week
@@ -461,6 +502,57 @@ struct WorkoutView: View {
         }
     }
 
+    /// Subline for one logged activity (`.wk-act-s`, W-10),
+    /// built from the reference `wkActSub` parts: kind prefix,
+    /// minutes, calories, distance, watts, speed, incline, heart
+    /// rate. "Synced" is NOT appended: the reference flag is
+    /// Apple Health sync, and a Peloton-sourced log is not that.
+    /// Speed uses the log's distance unit (mi/km per hour).
+    private func activitySubline(_ log: ActivityLog) -> String {
+        var parts: [String] = []
+        if log.kind == .fullWorkout {
+            parts.append("Outside workout")
+        } else if log.kind == .accessory {
+            parts.append("Accessory")
+        }
+        if let mins = log.durationMinutes {
+            parts.append("\(mins.cleanNumber) min")
+        }
+        if let cals = log.calories, cals > 0 {
+            parts.append("\(cals.cleanNumber) Cal")
+        }
+        if let dist = log.distance {
+            parts.append("\(dist.cleanNumber) \(log.distanceUnit)")
+        }
+        if let watts = log.avgWatts {
+            parts.append("\(watts.cleanNumber) W avg")
+        }
+        if let speed = log.avgSpeed {
+            parts.append("\(speed.cleanNumber) \(log.distanceUnit)/h")
+        }
+        if let incline = log.incline {
+            parts.append("\(incline.cleanNumber)% incline")
+        }
+        if let hr = log.avgHR {
+            parts.append("\(hr.cleanNumber) bpm avg")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Activity-row glyph (`.wk-act-ic`, W-10): dumbbell for
+    /// full / accessory workouts, bike for rides, runner for
+    /// everything else — the reference `wkActIcon` rule.
+    private func activityIconName(_ log: ActivityLog) -> String {
+        if log.kind == .fullWorkout || log.kind == .accessory {
+            return "dumbbell.fill"
+        }
+        let name = log.displayLabel.lowercased()
+        if log.kind == .bike || name.contains("ride") || name.contains("bike") {
+            return "bicycle"
+        }
+        return "figure.run"
+    }
+
     // MARK: - Day rows: expanded days show status + actions only, never the exercise list.
 
     private func dayRow(_ plan: WeekDayPlan) -> some View {
@@ -473,160 +565,301 @@ struct WorkoutView: View {
         let isCompleted = session != nil
         let dayActivities = activities.filter { $0.date.isSameDay(as: plan.date) }
         let exerciseCount = session?.exercises.count ?? 0
-
-        // Reference row chrome (Patch 41): the weekday label sits
-        // OUTSIDE the card at the left (short form; today bold
-        // with a blue underline), and the card holds an icon tile,
-        // the session name, a chevron, and the "⋯" menu. Only the
-        // chrome changed: the expand/collapse behavior, the menu
-        // actions, and the expanded status/actions below are
-        // exactly as before. No per-day icon existed, so the tile
-        // uses the dumbbell glyph already used in this file and
-        // on the tab bar. Today also gets the green "Today" label
-        // above the session name and a green card border.
         let isToday = Calendar.current.isDateInToday(plan.date)
+        // Expanded-day name (`.wk-today-name`): the scheduled
+        // name, "Rest day" for rest days, and the same "Workout"
+        // fallback the Open-workout action uses for an unnamed
+        // non-rest day.
+        let expandedName = !plan.workoutName.isEmpty
+            ? plan.workoutName
+            : (plan.isRest ? "Rest day" : "Workout")
+        // Expanded status line (`.wk-today-status`, W-09): today
+        // carries the date, a completed non-today day reads
+        // "Complete", any other day its weekday + date. The
+        // check glyph renders beside it when the day is done
+        // (the reference inlines its check SVG in this line).
+        // Uppercase + volt/muted come from the reference rule;
+        // the muted variant is the `.muted` modifier.
+        let statusText: String = {
+            let dateStr = plan.date.formatted(.dateTime.month(.abbreviated).day())
+            if isToday { return "Today, \(dateStr)" }
+            if isCompleted { return "Complete" }
+            let dowStr = plan.date.formatted(.dateTime.weekday(.abbreviated))
+            return "\(dowStr), \(dateStr)"
+        }()
+        let statusMuted = !isToday && !isCompleted
+        // Expanded meta line (`.wk-today-meta`, W-09): the
+        // completed session's own exercise count, else the
+        // program day's real item count (v.102). No meta line
+        // when there is nothing to count.
+        let metaText: String? = {
+            if isCompleted {
+                return exerciseCount == 1 ? "1 exercise" : "\(exerciseCount) exercises"
+            }
+            guard !plan.exercises.isEmpty else { return nil }
+            return plan.exercises.count == 1 ? "1 exercise" : "\(plan.exercises.count) exercises"
+        }()
 
         return HStack(alignment: .top, spacing: 12) {
-            Text(plan.date, format: .dateTime.weekday(.abbreviated))
-                .lineLimit(1)
-                .font(.system(size: PlatonType.body, weight: isToday ? .bold : .regular))
-                .foregroundStyle(.primary)
-                .underline(isToday, color: PlatonColor.accent)
-                .frame(width: 36, alignment: .leading)
-                .padding(.top, 16)
-            PlatonCard {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 12) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 12)
-                                .fill(PlatonColor.accent.opacity(0.12))
-                                .frame(width: 44, height: 44)
-                            Image(systemName: "dumbbell.fill")
-                                .font(.system(size: PlatonType.title2))
-                                .foregroundStyle(PlatonColor.accent)
-                        }
-                        Button {
-                            expandedDay = isExpanded ? nil : plan.date
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                if isToday {
-                                    Text("Today")
-                                        .font(.system(size: PlatonType.sub, weight: .semibold))
-                                        .foregroundStyle(PlatonColor.volt)
-                                }
-                                if !plan.workoutName.isEmpty {
-                                    Text(plan.workoutName)
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
-                                } else if plan.isRest {
-                                    Text("Rest day")
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .buttonStyle(.plain)
-                        if isCompleted {
-                            PlatonChip(text: "Completed", color: PlatonColor.accent)
-                        }
-                        Button {
-                            expandedDay = isExpanded ? nil : plan.date
-                        } label: {
-                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                                .font(.system(size: PlatonType.body))
-                                .foregroundStyle(.secondary)
-                                .padding(6)
-                        }
-                        .buttonStyle(.plain)
-                        Menu {
-                            Button("Reorder") { showReorder = true }
-                            Button("Swap") { swapDay = plan }
-                            Button("Delete workout", role: .destructive) {
-                                // Confirmation first: deleting a
-                                // non-completed day wipes that
-                                // weekday's program template (see
-                                // deleteWorkout), so the warning
-                                // must precede it.
-                                deleteWorkoutPlan = plan
-                                showDeleteWorkoutAlert = true
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .font(.system(size: PlatonType.body))
-                                .padding(6)
-                        }
-                    }
-
-                if isExpanded {
-                    if isCompleted {
-                        Text("\(exerciseCount) exercises")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
-                        // Completed days show their activities too:
-                        // the count and labels (via displayLabel, so
-                        // an Other activity shows its typed text).
-                        if !dayActivities.isEmpty {
-                            Text("\(dayActivities.count) activit\(dayActivities.count == 1 ? "y" : "ies"): \(dayActivities.map(\.displayLabel).joined(separator: " · "))")
-                                .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(.secondary)
-                        }
-                        Button("Review") {
-                            liveSessionToReview = session
-                        }
-                        .platonPrimary()
-                    } else if plan.isRest {
-                        // Rest day: exactly Add workout + Add activity.
-                        // Add workout opens the day editor so the
-                        // workout is created and saved into the
-                        // program, not built from scratch each time.
-                        Button("Add workout") {
-                            openDayEditor(for: plan)
-                        }
-                        .platonPrimary()
-                        Button("Add activity") {
-                            addActivityDay = plan.date
-                            showAddActivity = true
-                        }
-                        .platonSecondary()
-                    } else {
-                        // The workout name already shows in the day
-                        // header above: repeating it here (the old
-                        // statusText) showed the name twice on an
-                        // expanded day (Sweep 3 N-15). Only the
-                        // "no workout" state and logged activities
-                        // get a line of their own.
-                        if plan.workoutName.isEmpty {
-                            Text("No workout scheduled")
-                                .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(.secondary)
-                        }
-                        if !dayActivities.isEmpty {
-                            Text("\(dayActivities.count) activit\(dayActivities.count == 1 ? "y" : "ies"): \(dayActivities.map(\.displayLabel).joined(separator: " · "))")
-                                .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(.secondary)
-                        }
-                        Button("Open workout") {
-                            liveWorkoutName = plan.workoutName.isEmpty ? "Workout" : plan.workoutName
-                            liveWorkoutDate = plan.date
-                            liveWorkoutTemplate = templateExercises(for: plan)
-                            showLiveWorkout = true
-                        }
-                        .platonPrimary()
-                        Button("Add activity") {
-                            addActivityDay = plan.date
-                            showAddActivity = true
-                        }
-                        .platonSecondary()
-                    }
+            // Weekday gutter (`.wk-dow`, W-01): 12/700 faint,
+            // width 40, top padding 11, 0.06em tracking. Today
+            // gets the text color plus the 22x3 link bar below
+            // the label (margin-top 5) instead of an underline.
+            VStack(spacing: 5) {
+                Text(plan.date, format: .dateTime.weekday(.abbreviated))
+                    .lineLimit(1)
+                    .font(.system(size: PlatonType.footnote, weight: .bold))
+                    .tracking(0.72)
+                    .foregroundStyle(isToday ? PlatonColor.text : PlatonColor.faint)
+                if isToday {
+                    RoundedRectangle(cornerRadius: 99)
+                        .fill(PlatonColor.accent)
+                        .frame(width: 22, height: 3)
                 }
             }
-        }
-            // Today card: green border (Patch 41). PlatonCard's
-            // own border cannot be parametrized from this file,
-            // so the green ring overlays it, same corner radius.
-            .overlay {
-                if isToday {
-                    RoundedRectangle(cornerRadius: 28)
-                        .stroke(PlatonColor.volt, lineWidth: 2)
+            .frame(width: 40)
+            .padding(.top, 11)
+            // Local `.wk-card` variant (W-02/W-04/W-12): radius
+            // 24, padding 9/16 collapsed and 16 expanded, 1px
+            // volt-45% border when today/done, no 2pt overlay
+            // ring. Expanded content uses gap 0 with explicit
+            // block margins (W-12). Never `PlatonCard`.
+            WkCard(expanded: isExpanded, highlighted: isToday || isCompleted) {
+                VStack(alignment: .leading, spacing: isExpanded ? 0 : 8) {
+                    if isExpanded {
+                        // Expanded header (`.wk-today-top`, W-09):
+                        // the collapsed chrome (icon tile, badge)
+                        // is replaced by the status / name / meta
+                        // stack, exactly as the reference renders
+                        // an open card. Chevron + kebab stay.
+                        HStack(alignment: .top, spacing: 8) {
+                            Button {
+                                expandedDay = nil
+                            } label: {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack(spacing: 5) {
+                                        Text(statusText.uppercased())
+                                            .font(.system(size: PlatonType.footnote, weight: .bold))
+                                            .tracking(0.6)
+                                            .foregroundStyle(statusMuted ? PlatonColor.muted : PlatonColor.volt)
+                                        if isCompleted {
+                                            Image(systemName: "checkmark.circle")
+                                                .font(.system(size: PlatonType.sub))
+                                                .foregroundStyle(statusMuted ? PlatonColor.muted : PlatonColor.volt)
+                                        }
+                                    }
+                                    Text(expandedName)
+                                        .font(.system(size: PlatonType.title2, weight: .bold))
+                                        .tracking(-0.4)
+                                        .foregroundStyle(PlatonColor.text)
+                                        .lineLimit(2)
+                                    if let metaText {
+                                        Text(metaText)
+                                            .font(.system(size: PlatonType.sub, weight: .medium))
+                                            .foregroundStyle(PlatonColor.muted)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
+                            Button {
+                                expandedDay = nil
+                            } label: {
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 17))
+                                    .foregroundStyle(PlatonColor.faint)
+                                    .rotationEffect(.degrees(180))
+                                    .frame(width: 36, height: 36)
+                            }
+                            .buttonStyle(.plain)
+                            Button { menuDayPlan = plan } label: {
+                                WkKebabGlyph()
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Options for \(expandedName)")
+                        }
+                        // Expanded body (W-10): the `.wk-activity`
+                        // container carries the top divider,
+                        // 16px top margin and 15px top padding,
+                        // and holds the activity rows AND the
+                        // actions — so the divider renders even
+                        // with no logged activities.
+                        Rectangle()
+                            .fill(PlatonColor.line)
+                            .frame(height: 1)
+                            .padding(.top, 16)
+                        VStack(alignment: .leading, spacing: 0) {
+                            if !dayActivities.isEmpty {
+                                Text("Activity")
+                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .foregroundStyle(PlatonColor.muted)
+                                    .padding(.bottom, 4)
+                                ForEach(dayActivities, id: \.persistentModelID) { activity in
+                                    HStack(spacing: 12) {
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 12)
+                                                .fill(PlatonColor.surfaceSecondary)
+                                                .frame(width: 40, height: 40)
+                                            Image(systemName: activityIconName(activity))
+                                                .font(.system(size: 20))
+                                                .foregroundStyle(PlatonColor.muted)
+                                        }
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(activity.displayLabel)
+                                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                                .foregroundStyle(PlatonColor.text)
+                                                .lineLimit(1)
+                                            let subline = activitySubline(activity)
+                                            if !subline.isEmpty {
+                                                Text(subline)
+                                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                                    .foregroundStyle(PlatonColor.faint)
+                                                    .lineLimit(1)
+                                            }
+                                            if let note = activity.note, !note.isEmpty {
+                                                Text(note)
+                                                    .font(.system(size: PlatonType.sub))
+                                                    .italic()
+                                                    .foregroundStyle(PlatonColor.muted)
+                                                    .lineLimit(2)
+                                            }
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    .padding(.vertical, 10)
+                                }
+                            }
+                            // Native-only line, kept: an unnamed
+                            // non-rest day still says so. (The
+                            // reference rest-day note copy is a
+                            // §10 gap and was NOT added.)
+                            if !isCompleted && !plan.isRest && plan.workoutName.isEmpty {
+                                Text("No workout scheduled")
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(PlatonColor.muted)
+                            }
+                            // Action sets and order are unchanged
+                            // (verified-clean): Review only when
+                            // completed, Add workout + Add
+                            // activity on rest days, Open workout
+                            // + Add activity otherwise. Only the
+                            // geometry is new (W-08). The
+                            // `.wk-actions` 12px top margin
+                            // applies when a block precedes the
+                            // actions; with nothing above them
+                            // the container's 15px top padding
+                            // is the gap.
+                            VStack(spacing: 8) {
+                                if isCompleted {
+                                    WkActionButton(label: "Review", systemImage: "checkmark") {
+                                        liveSessionToReview = session
+                                    }
+                                } else if plan.isRest {
+                                    WkActionButton(label: "Add workout", systemImage: "plus") {
+                                        openDayEditor(for: plan)
+                                    }
+                                    WkActionButton(label: "Add activity", systemImage: "plus") {
+                                        addActivityDay = plan.date
+                                        showAddActivity = true
+                                    }
+                                } else {
+                                    WkActionButton(label: "Open workout", systemImage: "play.fill", imageSize: 12) {
+                                        liveWorkoutName = plan.workoutName.isEmpty ? "Workout" : plan.workoutName
+                                        liveWorkoutDate = plan.date
+                                        liveWorkoutTemplate = templateExercises(for: plan)
+                                        showLiveWorkout = true
+                                    }
+                                    WkActionButton(label: "Add activity", systemImage: "plus") {
+                                        addActivityDay = plan.date
+                                        showAddActivity = true
+                                    }
+                                }
+                            }
+                            .padding(.top, (!dayActivities.isEmpty || (!isCompleted && !plan.isRest && plan.workoutName.isEmpty)) ? 12 : 0)
+                        }
+                        .padding(.top, 15)
+                    } else {
+                        // Collapsed header: icon tile (W-03),
+                        // `.wk-status` line (14/600 volt) when
+                        // today or done, `.wk-name` (16/600,
+                        // muted when done), `+N more` chip, the
+                        // local volt "Completed" badge (W-17),
+                        // rotating chevron (W-11), kebab (W-06).
+                        HStack(spacing: 12) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 12)
+                                    .fill(isCompleted ? PlatonColor.volt.opacity(0.16) : (plan.isRest ? PlatonColor.surfaceSecondary : PlatonColor.linkSoft))
+                                    .frame(width: 40, height: 40)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12)
+                                            .stroke(PlatonColor.glassLine, lineWidth: 1)
+                                    )
+                                Image(systemName: plan.isRest ? "figure.run" : "dumbbell.fill")
+                                    .font(.system(size: PlatonType.title2))
+                                    .foregroundStyle(isCompleted ? PlatonColor.volt : (plan.isRest ? PlatonColor.faint : PlatonColor.accent))
+                            }
+                            Button {
+                                expandedDay = plan.date
+                            } label: {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    if isToday || isCompleted {
+                                        HStack(spacing: 5) {
+                                            Text(isToday ? (isCompleted ? "Today · Complete" : "Today") : "Complete")
+                                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                                .foregroundStyle(PlatonColor.volt)
+                                            if isCompleted {
+                                                Image(systemName: "checkmark.circle")
+                                                    .font(.system(size: PlatonType.sub))
+                                                    .foregroundStyle(PlatonColor.volt)
+                                            }
+                                        }
+                                    }
+                                    if !plan.workoutName.isEmpty {
+                                        Text(plan.workoutName)
+                                            .font(.system(size: PlatonType.body, weight: .semibold))
+                                            .tracking(-0.16)
+                                            .foregroundStyle(isCompleted ? PlatonColor.muted : PlatonColor.text)
+                                            .lineLimit(2)
+                                    } else if plan.isRest {
+                                        Text("Rest day")
+                                            .font(.system(size: PlatonType.body, weight: .semibold))
+                                            .tracking(-0.16)
+                                            .foregroundStyle(isCompleted ? PlatonColor.muted : PlatonColor.text)
+                                    }
+                                    if !dayActivities.isEmpty {
+                                        Text("+ \(dayActivities.count) more")
+                                            .font(.system(size: PlatonType.caption, weight: .semibold))
+                                            .foregroundStyle(PlatonColor.muted)
+                                            .padding(.horizontal, 9)
+                                            .padding(.vertical, 4)
+                                            .overlay(
+                                                Capsule()
+                                                    .stroke(PlatonColor.line, lineWidth: 1)
+                                            )
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
+                            if isCompleted {
+                                WkCompletedBadge()
+                            }
+                            Button {
+                                expandedDay = plan.date
+                            } label: {
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 17))
+                                    .foregroundStyle(PlatonColor.faint)
+                                    .frame(width: 36, height: 36)
+                            }
+                            .buttonStyle(.plain)
+                            Button { menuDayPlan = plan } label: {
+                                WkKebabGlyph()
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Options for \(expandedName)")
+                        }
+                    }
                 }
             }
         }
@@ -674,44 +907,48 @@ struct WorkoutView: View {
     // MARK: - Mesocycle status block
 
     private func mesocycleBlock(profile: Profile) -> some View {
-        PlatonCard {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Mesocycle")
-                        .font(.system(size: PlatonType.title3, weight: .semibold))
-                    Spacer()
-                    // Pushes the ONE shared Mesocycle detail page
-                    // (MesocycleDetailView, SettingsView.swift) in
-                    // this tab's single NavigationStack — no sheet,
-                    // no second stack. Done commits the draft and
-                    // pops via the environment dismiss fallback.
-                    // The shared view owns its own ScrollView +
-                    // margin + clearance + background (Patch 31),
-                    // so it is pushed bare — no wrapper here.
-                    NavigationLink("Settings", destination:
-                        MesocycleDetailView(profile: profile)
-                    )
-                        .font(.system(size: PlatonType.sub))
+        // `.meso-strip` (W-13): link-soft fill, line border,
+        // radius 16, padding 13/15, title 14/700, guidance
+        // 14/500 muted. The fatigue check-in is a separate
+        // block below the strip (W-14), not inside the card.
+        // Tab-block phase uses TODAY (assistant-chosen, M-20),
+        // as before.
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            MesoStrip {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text("Mesocycle: \(profile.mesocycleStartDate.map { mesocyclePhaseLabel(startDate: $0, today: Date(), hardWeeks: profile.mesocycleHardWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) } ?? "Not started")")
+                            .font(.system(size: PlatonType.sub, weight: .bold))
+                            .tracking(-0.14)
+                            .foregroundStyle(PlatonColor.text)
+                        Spacer()
+                        // Pushes the ONE shared Mesocycle detail page
+                        // (MesocycleDetailView, SettingsView.swift) in
+                        // this tab's single NavigationStack — no sheet,
+                        // no second stack. Done commits the draft and
+                        // pops via the environment dismiss fallback.
+                        // The shared view owns its own ScrollView +
+                        // margin + clearance + background (Patch 31),
+                        // so it is pushed bare — no wrapper here.
+                        NavigationLink("Settings", destination:
+                            MesocycleDetailView(profile: profile)
+                        )
+                            .font(.system(size: PlatonType.sub))
+                    }
+                    if profile.mesocycleStartDate != nil {
+                        Text("Hard weeks: \(profile.mesocycleHardWeeks) · Deload at \(Int(profile.mesocycleDeloadWeightPct * 100))% weight, \(Int(profile.mesocycleDeloadRepsPct * 100))% reps, \(Int(profile.mesocycleDeloadSetsPct * 100))% sets")
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                            .lineSpacing(3)
+                    } else {
+                        Text("No mesocycle started. Set a start date in Settings to see the current phase here.")
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                            .lineSpacing(3)
+                    }
                 }
-                if let start = profile.mesocycleStartDate {
-                    // Tab block phase uses TODAY (assistant-chosen,
-                    // M-20): this block describes the current week.
-                    // The live-workout card instead uses the
-                    // schedule day's date, so a backdated review
-                    // shows that date's phase. The distinction is
-                    // intentional and documented at both sites.
-                    Text("\(mesocyclePhaseLabel(startDate: start, today: Date(), hardWeeks: profile.mesocycleHardWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0))")
-                        .font(.system(size: PlatonType.body))
-                    Text("Hard weeks: \(profile.mesocycleHardWeeks) · Deload at \(Int(profile.mesocycleDeloadWeightPct * 100))% weight, \(Int(profile.mesocycleDeloadRepsPct * 100))% reps, \(Int(profile.mesocycleDeloadSetsPct * 100))% sets")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("No mesocycle started. Set a start date in Settings to see the current phase here.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
-                }
-                FatigueCheckInView(profile: profile, lastSessionEffort: lastSessionEffort)
             }
+            FatigueCheckInView(profile: profile, lastSessionEffort: lastSessionEffort)
         }
     }
 }
@@ -1003,43 +1240,68 @@ private struct FatigueCheckInView: View {
                 Text(appliedMessage ?? appliedMessageText(for: suggestion))
                     .font(.system(size: PlatonType.sub))
                     .foregroundStyle(PlatonColor.volt)
-                HStack(spacing: PlatonLayout.gap) {
+                HStack(spacing: 9) {
                     // Applied for these inputs: Apply stays
                     // visible but disabled until the condition
                     // genuinely changes (UM-21).
                     Button("Apply") { applySuggestion(suggestion) }
-                        .buttonStyle(PlatonButtonStyle(isPrimary: true))
+                        .buttonStyle(WkMesoSuggestButtonStyle(isApply: true))
                         .disabled(true)
+                        .opacity(0.55)
                     Button("Dismiss") {
                         if let key = dismissalKey { dismissedCondition = key }
                         appliedCondition = ""
                         appliedMessage = nil
                     }
-                        .buttonStyle(PlatonButtonStyle(isPrimary: false))
+                        .buttonStyle(WkMesoSuggestButtonStyle(isApply: false))
                 }
             } else if let appliedMessage {
                 Text(appliedMessage)
                     .font(.system(size: PlatonType.sub))
                     .foregroundStyle(PlatonColor.volt)
             } else if let suggestion, !suggestionDismissed {
-                Text(suggestion == .extendDeload
-                    ? "High fatigue during your deload: extend the deload by another week?"
-                    : "High fatigue: bring the deload week forward to start now?")
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
-                if profile.goal == .loseFat {
-                    Text("Fatigue this high during a cut can also mean calories are too low — consider reviewing your targets in Settings → Nutrition targets.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
-                }
-                HStack(spacing: PlatonLayout.gap) {
-                    Button("Apply") { applySuggestion(suggestion) }
-                        .buttonStyle(PlatonButtonStyle(isPrimary: true))
-                    Button("Dismiss") {
-                        if let key = dismissalKey { dismissedCondition = key }
+                // `.meso-suggest` container (W-14): amber 14% bg,
+                // amber 50% border, radius 14, padding 13/15,
+                // 600/14 text, line-height 1.5; `.ms-apply` /
+                // `.ms-dismiss` buttons 700/14, 9/18, min-height
+                // 40, radius 99. The inline Stepper / segmented
+                // sleep Picker above have no W-14 values and are
+                // left as they are (see fix log). There is no
+                // toggle in this view, so neither shared switch
+                // style maps here.
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(suggestion == .extendDeload
+                        ? "High fatigue during your deload: extend the deload by another week?"
+                        : "High fatigue: bring the deload week forward to start now?")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .lineSpacing(7)
+                    if profile.goal == .loseFat {
+                        Text("Fatigue this high during a cut can also mean calories are too low — consider reviewing your targets in Settings → Nutrition targets.")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .lineSpacing(7)
+                            .padding(.top, 4)
                     }
-                        .buttonStyle(PlatonButtonStyle(isPrimary: false))
+                    HStack(spacing: 9) {
+                        Button("Apply") { applySuggestion(suggestion) }
+                            .buttonStyle(WkMesoSuggestButtonStyle(isApply: true))
+                        Button("Dismiss") {
+                            if let key = dismissalKey { dismissedCondition = key }
+                        }
+                            .buttonStyle(WkMesoSuggestButtonStyle(isApply: false))
+                    }
+                    .padding(.top, 11)
                 }
+                .padding(.vertical, 13)
+                .padding(.horizontal, 15)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(PlatonColor.amber.opacity(0.14))
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(PlatonColor.amber.opacity(0.5), lineWidth: 1)
+                )
             }
         }
         // A new soreness/sleep input refreshes the applied
@@ -1110,6 +1372,12 @@ struct AddActivityView: View {
     /// left in a hidden field can never block Save or be saved.
     /// (Assistant-chosen: clear, not ignore — a cleared field
     /// cannot resurface stale data if the user switches back.)
+    /// Whether the selected kind belongs to the Cardio group
+    /// (W-45): the type grid shows for these kinds.
+    private var isCardioKind: Bool {
+        kind == .bike || kind == .treadmill || kind == .soccer || kind == .otherCardio
+    }
+
     private var visibleNumericTexts: [String] {
         switch kind {
         case .bike: return [durationText, caloriesText, distanceText, wattsText, hrText]
@@ -1172,69 +1440,81 @@ struct AddActivityView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        // Kind is a menu picker (UM-27): six
-                        // full labels do not fit a segmented
-                        // control on a narrow phone.
-                        Picker("Activity", selection: $kind) {
-                            ForEach(ActivityKind.allCases, id: \.self) { kind in
-                                Text(kind.label).tag(kind)
+                        // Kind selector (W-45): the `.wk-types`
+                        // / `.wk-kinds` grids, NOT a menu picker
+                        // (UM-27 is superseded by the reference
+                        // values). The Cardio group comes first;
+                        // the type grid appears when a cardio kind
+                        // is selected. Tapping Cardio keeps the
+                        // current cardio kind. The field-clearing
+                        // onChange is preserved. The 8pt top
+                        // padding + the parent stack's 12 = the
+                        // 20pt margin-top.
+                        VStack(spacing: 12) {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
+                                WkKindCell(title: "Cardio", isSelected: isCardioKind, compact: true) {
+                                    if !isCardioKind { kind = .bike }
+                                }
+                                WkKindCell(title: ActivityKind.fullWorkout.label, isSelected: kind == .fullWorkout, compact: true) {
+                                    kind = .fullWorkout
+                                }
+                                WkKindCell(title: ActivityKind.accessory.label, isSelected: kind == .accessory, compact: true) {
+                                    kind = .accessory
+                                }
+                            }
+                            if isCardioKind {
+                                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12) {
+                                    ForEach([ActivityKind.bike, .treadmill, .soccer, .otherCardio], id: \.self) { type in
+                                        WkKindCell(title: type.label, isSelected: kind == type) {
+                                            kind = type
+                                        }
+                                    }
+                                }
                             }
                         }
-                        .pickerStyle(.menu)
+                        .padding(.top, 8)
                         .onChange(of: kind) { _, newKind in
                             clearHiddenFields(for: newKind)
                         }
 
                         if kind == .otherCardio {
-                            TextField("What was it?", text: $customText)
-                                .platonField()
-                            TextField("Duration (minutes)", text: $durationText)
-                                .keyboardType(.decimalPad)
-                                .platonField()
-                            TextField("Calories", text: $caloriesText)
-                                .keyboardType(.decimalPad)
-                                .platonField()
+                            // "What was it?" FIRST, then Duration,
+                            // then Calories (W-45/W-46).
+                            PlatonTextInput(placeholder: "What was it?", text: $customText)
+                            activityRow(label: "Duration (minutes)", text: $durationText)
+                            activityRow(label: "Calories", text: $caloriesText)
                         } else if kind == .bike {
-                            TextField("Duration (minutes)", text: $durationText)
-                                .keyboardType(.decimalPad).platonField()
-                            TextField("Calories", text: $caloriesText)
-                                .keyboardType(.decimalPad).platonField()
-                            TextField("Distance", text: $distanceText)
-                                .keyboardType(.decimalPad).platonField()
-                            Picker("Distance unit", selection: $distanceUnit) {
-                                Text("mi").tag("mi")
-                                Text("km").tag("km")
-                            }
-                            .pickerStyle(.segmented)
-                            TextField("Average watts", text: $wattsText)
-                                .keyboardType(.decimalPad).platonField()
-                            TextField("Average HR", text: $hrText)
-                                .keyboardType(.decimalPad).platonField()
+                            activityRow(label: "Duration (minutes)", text: $durationText)
+                            activityRow(label: "Calories", text: $caloriesText)
+                            distanceRow()
+                            activityRow(label: "Average watts", text: $wattsText)
+                            activityRow(label: "Average HR", text: $hrText)
                         } else if kind == .treadmill {
-                            TextField("Duration (minutes)", text: $durationText)
-                                .keyboardType(.decimalPad).platonField()
-                            TextField("Calories", text: $caloriesText)
-                                .keyboardType(.decimalPad).platonField()
-                            TextField("Distance", text: $distanceText)
-                                .keyboardType(.decimalPad).platonField()
-                            TextField("Speed", text: $speedText)
-                                .keyboardType(.decimalPad).platonField()
-                            TextField("Incline", text: $inclineText)
-                                .keyboardType(.decimalPad).platonField()
-                            TextField("Average HR", text: $hrText)
-                                .keyboardType(.decimalPad).platonField()
+                            activityRow(label: "Duration (minutes)", text: $durationText)
+                            activityRow(label: "Calories", text: $caloriesText)
+                            distanceRow()
+                            activityRow(label: "Speed", text: $speedText)
+                            activityRow(label: "Incline", text: $inclineText)
+                            activityRow(label: "Average HR", text: $hrText)
                         } else if kind == .soccer {
-                            TextField("Duration (minutes)", text: $durationText)
-                                .keyboardType(.decimalPad).platonField()
-                            TextField("Calories", text: $caloriesText)
-                                .keyboardType(.decimalPad).platonField()
-                            TextField("Average HR", text: $hrText)
-                                .keyboardType(.decimalPad).platonField()
+                            activityRow(label: "Duration (minutes)", text: $durationText)
+                            activityRow(label: "Calories", text: $caloriesText)
+                            activityRow(label: "Average HR", text: $hrText)
                         } else {
-                            TextField("Duration (minutes)", text: $durationText)
-                                .keyboardType(.decimalPad).platonField()
-                            TextField("Note", text: $note, axis: .vertical)
-                                .platonField()
+                            activityRow(label: "Duration (minutes)", text: $durationText)
+                            // `.textin` Note field (W-46): the
+                            // shared `PlatonTextInput` is
+                            // single-line, so the multiline Note
+                            // keeps its vertical axis with the
+                            // `.textin` geometry applied inline
+                            // (flagged in the fix log).
+                            TextField("", text: $note, prompt: Text("Note").foregroundStyle(PlatonColor.faint), axis: .vertical)
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
+                                .padding(.vertical, 13)
+                                .padding(.horizontal, 14)
+                                .background(PlatonColor.surface)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
 
                         Button("Save activity") { save() }
@@ -1242,17 +1522,17 @@ struct AddActivityView: View {
                             .disabled(saveDisabled)
                         if hasNegativeValue {
                             Text("Values can't be negative.")
-                                .font(.system(size: PlatonType.sub))
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.danger)
                         }
                         if hasInvalidNumber {
                             Text("Check the numbers — a field contains text that isn't a number.")
-                                .font(.system(size: PlatonType.sub))
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.danger)
                         }
                         if isBlankSave {
                             Text("Enter at least one value — duration, calories, or distance.")
-                                .font(.system(size: PlatonType.sub))
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.danger)
                         }
                     }
@@ -1261,6 +1541,49 @@ struct AddActivityView: View {
                 }
                 .background(PlatonField())
                 .platonPageTitle("Add activity")
+    }
+
+    /// `.prow` (W-46): surface fill, r18, 14/16 padding,
+    /// 12pt top margin, 600/16 label + the `.pinput` field
+    /// (shared `PlatonPInput`, 84pt). The 12pt margin is the
+    /// parent stack's spacing — no extra top padding here.
+    private func activityRow(label: String, text: Binding<String>) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: PlatonType.body, weight: .semibold))
+            Spacer()
+            PlatonPInput(text: text)
+        }
+        .padding(.vertical, 14)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+    }
+
+    /// `.prow` distance row with the unit menu (W-46): the unit
+    /// label is the menu-styled shared `PlatonUnitPill`. The
+    /// menu is shown for both Bike and Treadmill distance rows:
+    /// the saved `distanceUnit` already applied to both, and
+    /// only Bike exposed the choice before (flagged).
+    private func distanceRow() -> some View {
+        HStack {
+            Text("Distance")
+                .font(.system(size: PlatonType.body, weight: .semibold))
+            Spacer()
+            PlatonPInput(text: $distanceText)
+            Menu {
+                Button("mi") { distanceUnit = "mi" }
+                Button("km") { distanceUnit = "km" }
+            } label: {
+                PlatonUnitPill(text: distanceUnit)
+            }
+        }
+        .padding(.vertical, 14)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
     }
 
     private func save() {
@@ -1353,6 +1676,17 @@ struct LiveWorkoutView: View {
     @State private var justFinishedSession: WorkoutSession?
     @State private var showEmptyFinishAlert = false
     @State private var confirmedEmptyFinish = false
+    // W-32/W-35/W-36/W-38 overlay targets. Only one overlay is
+    // open at a time; opening one clears the others (see
+    // closeLiveOverlays, defined with the rest overlays below).
+    @State private var liveMenuIndex: Int?
+    @State private var setTypeExerciseIndex: Int?
+    @State private var setTypeSetIndex: Int?
+    @State private var effortExerciseIndex: Int?
+    @State private var effortSetIndex: Int?
+    @State private var showRestPicker = false
+    @State private var detailEntry: ExerciseEntry?
+    @FocusState private var focusedSetField: String?
 
     /// The active program, for applying confirmed Quick
     /// Optimization changes to the saved workout template. No
@@ -1402,8 +1736,8 @@ struct LiveWorkoutView: View {
                 liveWorkoutContent
             }
             .background(PlatonField())
-            .navigationTitle(workoutName)
-            .navigationBarTitleDisplayMode(.inline)
+            // W-28: no `.navigationTitle` — the in-content name
+            // in `liveNameHeader` is the title (`.live-head`).
             .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
@@ -1416,10 +1750,9 @@ struct LiveWorkoutView: View {
                         }
                     }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Finish") { finish() }
-                        .disabled(didFinish)
-                }
+                // W-28: Finish is the link-bg pill in the
+                // content header (`.live-finish`), not toolbar
+                // text. Cancel stays: the discard flow.
             }
             .onAppear {
                 // Rest countdowns survive pushes (UH-6): the
@@ -1523,12 +1856,31 @@ struct LiveWorkoutView: View {
             )) {
                 swapExerciseDestination
             }
+            // W-31: the exercise name opens the form guide
+            // (`.live-exname`), as a pushed detail page.
+            .navigationDestination(isPresented: Binding(
+                get: { detailEntry != nil },
+                set: { if !$0 { detailEntry = nil } }
+            )) {
+                detailDestination
+            }
             .navigationDestination(isPresented: $showWrapUp) {
                 wrapUpDestination
             }
             .navigationDestination(isPresented: $showOptimizations) {
                 optimizationsDestination
             }
+            // W-32/W-35/W-36/W-38 overlays. The last overlay
+            // paints topmost, so the pickers sit above the menu.
+            // Each builder renders nothing when its target is
+            // inactive; the banner/bar are Review-mode guarded
+            // inside their builders.
+            .overlay(alignment: .top) { restBannerOverlay }
+            .overlay(alignment: .bottom) { restBarOverlay }
+            .overlay { liveMenuOverlay }
+            .overlay { setTypePopOverlay }
+            .overlay { effortPopOverlay }
+            .overlay { restPickerOverlay }
         }
         .onDisappear {
             // Cover dismissal ONLY: this modifier sits on the
@@ -1567,24 +1919,39 @@ struct LiveWorkoutView: View {
     @ViewBuilder
     private var liveWorkoutContent: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            liveNameHeader
             header
             if let profile, profile.mesocycleEnabled {
                 mesocycleGuidance(profile: profile)
-            }
-            // No rest timer in Review mode: the rest row is
-            // not rendered when editing a recorded session,
-            // and startRestCountdown guards the same way.
-            if existingSession == nil {
-                restRow
             }
             if exercises.isEmpty {
                 PlatonEmptyState(message: "No exercises yet. Add an exercise to start.", systemImage: "dumbbell")
             }
             ForEach(exercises.indices, id: \.self) { index in
-                exerciseCard(index: index)
+                if index > 0, exercises[index - 1].isSupersetWithNext {
+                    // W-43: a card that continues a superset is
+                    // separated by a divider + 16pt of space
+                    // (`.live-sup` / `.live-sup2`): the parent
+                    // stack's 12 + 4 here above the divider, and
+                    // 16 below it.
+                    VStack(spacing: 0) {
+                        Rectangle()
+                            .fill(PlatonColor.line)
+                            .frame(height: 1)
+                            .padding(.top, 4)
+                        exerciseCard(index: index)
+                            .padding(.top, 16)
+                    }
+                } else {
+                    exerciseCard(index: index)
+                }
             }
-            Button("Add exercise") { showAddExercise = true }
-                .platonSecondary()
+            // W-38/W-39: the rest controls live in the footer
+            // (Rest button + wheel popup + bar + banner). No rest
+            // controls in Review mode — the footer and the
+            // overlays guard `existingSession == nil`, and
+            // startRestCountdown guards the same way.
+            liveFoot
         }
         .padding(PlatonLayout.margin)
         .padding(.bottom, PlatonLayout.bottomClearance)
@@ -1608,6 +1975,13 @@ struct LiveWorkoutView: View {
             SwapExerciseSheet(current: exercises[index]) { replacement in
                 handleSwapExercise(replacement, at: index)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var detailDestination: some View {
+        if let entry = detailEntry {
+            ExerciseDetailView(entry: entry)
         }
     }
 
@@ -1685,12 +2059,112 @@ struct LiveWorkoutView: View {
         swapExerciseIndex = nil
     }
 
+    // MARK: - Live header + footer (W-28/W-29/W-38/W-39)
+
+    /// `.live-head` (W-28): eyebrow (`.wo-eyebrow`, 14/500
+    /// muted) + session name (`.live-name`, 24/700, −0.02em) +
+    /// Finish as the link-bg pill (`.live-finish`: check-circle
+    /// 17pt, gap 7, 12/18 padding, 48pt min-height, r99) in the
+    /// same row. The pill reuses the shared link gradient + ink
+    /// (the `.pop-start` fill) — it is NOT a `PlatonButtonStyle`
+    /// composition, so no 52pt/700 stacking applies.
+    private var liveNameHeader: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(liveEyebrow)
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+            HStack(alignment: .top, spacing: 10) {
+                Text(workoutName)
+                    .font(.system(size: PlatonType.display, weight: .bold))
+                    .tracking(-0.48)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 2)
+                Button { finish() } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "checkmark.circle")
+                            .font(.system(size: 17))
+                        Text("Finish")
+                    }
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .padding(.vertical, 12)
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: 48)
+                    .background(PlatonGradient.primaryButton)
+                    .foregroundStyle(PlatonColor.buttonInk)
+                    .clipShape(Capsule())
+                    .opacity(didFinish ? 0.45 : 1)
+                }
+                .buttonStyle(.plain)
+                .disabled(didFinish)
+            }
+        }
+    }
+
+    private var liveEyebrow: String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return "Today's Workout" }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: Date()),
+           calendar.isDate(tomorrow, inSameDayAs: date) {
+            return "Tomorrow's Workout"
+        }
+        let dayLabel = date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        if existingSession != nil { return "Completed · \(dayLabel)" }
+        return dayLabel
+    }
+
+    /// `.live-foot` (W-39): gap 12, margin-top 16 (the parent
+    /// stack's 12 + 4 here). Buttons flex 1, surface-2, line
+    /// border, r18, 600/16, 14/10 padding, 52pt min-height,
+    /// tabular. Rest carries the `.running` (link border +
+    /// link-light text) / `.finished` (volt 55% border + volt
+    /// text) states and opens the rest wheel popup (W-38). Add
+    /// exercise keeps its action in this geometry, replacing
+    /// the old secondary capsule. No Rest button in Review mode.
+    private var liveFoot: some View {
+        HStack(spacing: 12) {
+            if existingSession == nil {
+                Button {
+                    closeLiveOverlays()
+                    showRestPicker = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "timer")
+                            .font(.system(size: 17))
+                        Text(restFootLabel)
+                    }
+                }
+                .buttonStyle(LiveFootButtonStyle(state: restFootState))
+            }
+            Button("Add exercise") { showAddExercise = true }
+                .buttonStyle(LiveFootButtonStyle(state: .normal))
+        }
+        .padding(.top, 4)
+    }
+
+    private var restFootState: LiveFootState {
+        if restRemaining != nil { return .running }
+        if restDone { return .finished }
+        return .normal
+    }
+
+    private var restFootLabel: String {
+        if let remaining = restRemaining { return "Rest: \(fmtRest(remaining))" }
+        if restDone { return "Rest done" }
+        return "Rest"
+    }
+
     private var header: some View {
+        // `.live-prog` (W-29): gap 12, bar height 9 with the
+        // link fill, count muted 16/600 tabular as "done/total"
+        // (no word "sets"). The 4pt top padding + the parent
+        // stack's 12 = the 16pt margin-top. The "Started …" line
+        // is untouched (§10 gap: no reference value).
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("\(completedSets) / \(totalSets) sets")
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
+                Text("\(completedSets)/\(totalSets)")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(PlatonColor.muted)
                 Spacer()
                 Text("Started \(startTime, style: .time)")
                     .font(.system(size: PlatonType.sub))
@@ -1699,10 +2173,11 @@ struct LiveWorkoutView: View {
             // Real progress: completed sets / total sets. Guarded
             // against a zero total (an empty workout has no bar).
             if totalSets > 0 {
-                PlatonBar(value: Double(completedSets), topOfRange: Double(totalSets), fillColor: PlatonColor.accent)
+                PlatonBar(value: Double(completedSets), topOfRange: Double(totalSets), fillColor: PlatonColor.accent, height: 9)
                     .accessibilityLabel("\(completedSets) of \(totalSets) sets complete")
             }
         }
+        .padding(.top, 4)
     }
 
     private func mesocycleGuidance(profile: Profile) -> some View {
@@ -1710,45 +2185,108 @@ struct LiveWorkoutView: View {
         // reviewing a backdated session shows that date's phase,
         // while the Workout tab block uses today. Intentional,
         // documented at both sites.
-        let currentPhase = profile.mesocycleStartDate.map {
-            phase(startDate: $0, today: date, hardWeeks: profile.mesocycleHardWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0)
-        }
-        let phaseText = currentPhase.map { _ in mesocyclePhaseLabel(startDate: profile.mesocycleStartDate ?? Date(), today: date, hardWeeks: profile.mesocycleHardWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) } ?? "Not started"
-        let isDeload = currentPhase == .deload
-        let isPeak = currentPhase == .peak
-        return PlatonCard {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Mesocycle: \(phaseText)")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                if isDeload {
-                    Text("Deload guidance: \(Int(profile.mesocycleDeloadWeightPct * 100))% of usual weight, \(Int(profile.mesocycleDeloadRepsPct * 100))% of the usual rep range, \(Int(profile.mesocycleDeloadSetsPct * 100))% of sets. Mark deload sets with the L badge.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+        let currentPhase = currentMesoPhase()
+        let estimates = peakOneRMs()
+        // `.meso-strip` titles, verbatim from the reference
+        // strip renderer (W-40).
+        let stripTitle: String = {
+            switch currentPhase {
+            case .deload: return "Mesocycle · Deload week"
+            case .peak: return "Mesocycle · Week \(profile.mesocycleHardWeeks) of \(profile.mesocycleHardWeeks) · Peak"
+            case .build(let week): return "Mesocycle · Week \(week) of \(profile.mesocycleHardWeeks) · Build"
+            case .off: return "Mesocycle · Off"
+            case nil: return "Mesocycle · Not started"
+            }
+        }()
+        // Phase guidance, verbatim from the reference guidance
+        // renderer (W-40). The no-start and off lines have no
+        // quoted reference copy and are flagged in the fix log.
+        let guidance: String = {
+            switch currentPhase {
+            case nil:
+                return "No mesocycle started. Set a start date in Settings to see the current phase here."
+            case .deload:
+                let weight = Int(profile.mesocycleDeloadWeightPct * 100)
+                let reps = Int(profile.mesocycleDeloadRepsPct * 100)
+                let sets = Int(profile.mesocycleDeloadSetsPct * 100)
+                var text = "Deload week: same movements, lighter work — reps at \(reps)%, sets at \(sets)%"
+                if profile.mesocycleDeloadWeightPct < 1 {
+                    text += ", weight at \(weight)%"
                 }
-                if isPeak {
-                    Text("Peak week: take your top set to failure (AMRAP). Estimated 1RM below uses the Epley formula.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
-                    // Peak 1RM is PER EXERCISE: each exercise's top
-                    // working/drop set, named — never one global max
-                    // across exercises. Entered sets count here
-                    // (ticked or not): this is guidance for the
-                    // session in progress, not a record, so the
-                    // completeness filter used by PRs/volume does
-                    // not apply. Deload guidance above stays
-                    // consistent with the per-exercise target line
-                    // (weight % + scaled rep range).
-                    ForEach(exercises.indices, id: \.self) { exerciseIndex in
-                        if let best = exercises[exerciseIndex].sets
-                            .filter({ $0.type == .working || $0.type == .drop })
-                            .max(by: { estimated1RM(weight: $0.weight, reps: $0.reps) < estimated1RM(weight: $1.weight, reps: $1.reps) }),
-                           best.weight > 0 {
-                            Text("\(exercises[exerciseIndex].exerciseName): estimated 1RM \(estimated1RM(weight: best.weight, reps: best.reps).cleanNumber) lb")
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                text += ". Each exercise in the workout shows its scaled target."
+                return text
+            case .peak:
+                return "Peak week: push every set to failure — Max Effort on every set, and an AMRAP on each exercise's last set."
+            case .build(let week) where week == 1:
+                return "Week 1 of \(profile.mesocycleHardWeeks): leave 2–3 reps in reserve on every set."
+            case .build(let week) where week == 2:
+                return "Week 2 of \(profile.mesocycleHardWeeks): leave 1–2 reps in reserve on every set."
+            case .build(let week):
+                return "Week \(week) of \(profile.mesocycleHardWeeks): leave 0–1 reps in reserve — nearly to failure."
+            case .off:
+                return "The mesocycle is not in an active week."
+            }
+        }()
+        return VStack(alignment: .leading, spacing: 0) {
+            MesoStrip {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(stripTitle)
+                        .font(.system(size: PlatonType.sub, weight: .bold))
+                        .tracking(-0.14)
+                    Text(guidance)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .lineSpacing(2)
+                }
+            }
+            if currentPhase == .peak, !estimates.isEmpty {
+                // `.amrap-note` (W-40): effort-max 14% bg, 45%
+                // border, r12, 11/13 padding, 700/14 text. The
+                // estimate value carries the `.est` link-soft /
+                // glass-line treatment; its padding/radius are
+                // unquoted in the reference values, so 4/8 + r8
+                // is assumed (flagged in the fix log).
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(estimates.indices, id: \.self) { itemIndex in
+                        let item = estimates[itemIndex]
+                        HStack {
+                            Text(item.name)
+                                .font(.system(size: PlatonType.sub, weight: .bold))
+                            Spacer()
+                            Text("est. 1RM \(item.value.cleanNumber) lb")
+                                .font(.system(size: PlatonType.sub, weight: .bold))
+                                .foregroundStyle(PlatonColor.muted)
+                                .padding(.vertical, 4)
+                                .padding(.horizontal, 8)
+                                .background(PlatonColor.linkSoft)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(PlatonColor.glassLine, lineWidth: 1))
                         }
                     }
                 }
+                .padding(.vertical, 11)
+                .padding(.horizontal, 13)
+                .background(PlatonColor.effortMax.opacity(0.14))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.effortMax.opacity(0.45), lineWidth: 1))
+                .padding(.top, 12)
             }
+        }
+    }
+
+    /// Peak-week 1RM estimates, per exercise (entered sets count
+    /// here: guidance for the session in progress, not a record
+    /// — the completeness filter used by PRs/volume does not
+    /// apply, matching the previous implementation). Only
+    /// exercises with a positive best are listed.
+    private func peakOneRMs() -> [(name: String, value: Double)] {
+        exercises.compactMap { exercise in
+            guard let best = exercise.sets
+                .filter({ $0.type == .working || $0.type == .drop })
+                .max(by: { estimated1RM(weight: $0.weight, reps: $0.reps) < estimated1RM(weight: $1.weight, reps: $1.reps) }),
+                best.weight > 0
+            else { return nil }
+            return (name: exercise.exerciseName, value: estimated1RM(weight: best.weight, reps: best.reps))
         }
     }
 
@@ -1821,35 +2359,203 @@ struct LiveWorkoutView: View {
         restDone = false
     }
 
-    private var restRow: some View {
-        HStack {
-            Text("Rest")
-                .font(.system(size: PlatonType.body, weight: .semibold))
-            Picker("Rest", selection: $restSeconds) {
-                ForEach(Array(stride(from: 30, through: 300, by: 15)), id: \.self) { seconds in
-                    Text("\(seconds)s").tag(seconds)
+    // MARK: - Rest overlays (W-38)
+
+    /// `REST_STEPS` from the reference: 30…300 step 15 —
+    /// identical to the values the old inline wheel used.
+    private var restSteps: [Int] { Array(stride(from: 30, through: 300, by: 15)) }
+
+    /// `fmtRest` from the reference: `m:ss`, no zero-padded
+    /// minutes, seconds always two digits.
+    private func fmtRest(_ seconds: Int) -> String {
+        "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
+    }
+
+    private func closeLiveOverlays() {
+        liveMenuIndex = nil
+        setTypeExerciseIndex = nil
+        setTypeSetIndex = nil
+        effortExerciseIndex = nil
+        effortSetIndex = nil
+        showRestPicker = false
+    }
+
+    /// Adjusts the running countdown by ±15s (the `.restbar`
+    /// `+/−` controls). Adjusting past zero finishes the rest:
+    /// the bar hides and the done banner shows, with the same
+    /// haptic as a natural finish.
+    private func adjustRest(by seconds: Int) {
+        guard let deadline = restDeadline else { return }
+        let newDeadline = deadline.addingTimeInterval(Double(seconds))
+        if Int(ceil(newDeadline.timeIntervalSinceNow)) <= 0 {
+            stopRestCountdown()
+            restDone = true
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        } else {
+            restDeadline = newDeadline
+            restRemaining = Int(ceil(newDeadline.timeIntervalSinceNow))
+        }
+    }
+
+    /// `.pop` rest wheel (W-38): a centered `PlatonPopDialog`
+    /// ("Rest Timer" / "Scroll to pick your rest") with the
+    /// 200px `.rest-wheel` (surface-2, r16, 40px selection
+    /// band, 40px items, top/bottom fade mask) and the
+    /// `.pop-start` / `.pop-stop` actions. The wheel is a
+    /// SwiftUI wheel Picker: the selected-row 18/700 treatment
+    /// is not achievable on the native picker (all rows share
+    /// one style), so rows render 16/600 faint + tabular and
+    /// the selection band carries the state — device check.
+    @ViewBuilder
+    private var restPickerOverlay: some View {
+        if showRestPicker, existingSession == nil {
+            PlatonPopDialog(title: "Rest Timer", subtitle: "Scroll to pick your rest", onClose: { closeLiveOverlays() }) {
+                VStack(spacing: 0) {
+                    ZStack {
+                        Picker("Rest duration", selection: $restSeconds) {
+                            ForEach(restSteps, id: \.self) { seconds in
+                                Text(fmtRest(seconds)).tag(seconds)
+                            }
+                        }
+                        .pickerStyle(.wheel)
+                        .labelsHidden()
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(PlatonColor.faint)
+                        .frame(height: 200)
+                        .mask(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .clear, location: 0),
+                                    .init(color: .black, location: 0.26),
+                                    .init(color: .black, location: 0.74),
+                                    .init(color: .clear, location: 1),
+                                ],
+                                startPoint: .top, endPoint: .bottom
+                            )
+                        )
+                        RoundedRectangle(cornerRadius: 11)
+                            .fill(PlatonColor.linkSoft)
+                            .overlay(RoundedRectangle(cornerRadius: 11).stroke(PlatonColor.glassLine, lineWidth: 1))
+                            .frame(height: 40)
+                            .padding(.horizontal, 10)
+                            .allowsHitTesting(false)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .background(PlatonColor.surfaceSecondary)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .padding(.top, 16)
+                    Button("Start rest") {
+                        closeLiveOverlays()
+                        startRestCountdown()
+                    }
+                    .platonPopStart()
+                    .padding(.top, 14)
+                    if restRemaining != nil {
+                        Button("Stop timer") {
+                            closeLiveOverlays()
+                            stopRestCountdown()
+                        }
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.danger)
+                        .padding(11)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                        .padding(.top, 14)
+                    }
                 }
             }
-            .pickerStyle(.wheel)
-            .frame(width: 110, height: 80)
-            if let remaining = restRemaining {
-                Text("\(remaining)s")
-                    .font(.system(size: PlatonType.title2, weight: .bold))
-                    .monospacedDigit()
-            } else if restDone {
+        }
+    }
+
+    /// `.restbar` (W-38): surface-solid, top glass-line border,
+    /// 24pt top corners, padding 12/20/(18 + safe area), grab
+    /// 44×5, label 20/600, time 38/700 tabular min-width 126,
+    /// `+/−` adjust + Skip in link 18/16. Shown only while a
+    /// countdown is running; when it finishes, the bar hides
+    /// and the done banner shows.
+    @ViewBuilder
+    private var restBarOverlay: some View {
+        if existingSession == nil, restRemaining != nil {
+            VStack(spacing: 0) {
+                RoundedRectangle(cornerRadius: 2.5)
+                    .fill(PlatonColor.surface3)
+                    .frame(width: 44, height: 5)
+                    .padding(.bottom, 12)
+                HStack(spacing: 4) {
+                    Text("Rest")
+                        .font(.system(size: 20, weight: .semibold))
+                        .tracking(-0.2)
+                    Spacer()
+                    Button("−") { adjustRest(by: -15) }
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .frame(minWidth: 44, minHeight: 44)
+                    Text(fmtRest(restRemaining ?? 0))
+                        .font(.system(size: PlatonType.timer, weight: .bold))
+                        .monospacedDigit()
+                        .frame(minWidth: 126)
+                    Button("+") { adjustRest(by: 15) }
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .frame(minWidth: 44, minHeight: 44)
+                    Button("Skip") { stopRestCountdown() }
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .tracking(0.96)
+                        .foregroundStyle(PlatonColor.accent)
+                        .frame(minHeight: 44)
+                }
+            }
+            .padding(.top, 12)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 18)
+            .background(PlatonColor.surfaceSolid)
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24))
+            .overlay(alignment: .top) {
+                Rectangle().fill(PlatonColor.glassLine).frame(height: 1)
+            }
+        }
+    }
+
+    /// `.rest-banner` (W-38): volt-45% border, r18, padding
+    /// 15/16, 34px volt circle icon, title 700/16, 32px
+    /// dismiss circle. The subline copy is unquoted in the
+    /// reference values, so the banner carries the title only
+    /// (flagged in the fix log) rather than invented copy.
+    @ViewBuilder
+    private var restBannerOverlay: some View {
+        if existingSession == nil, restDone {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle().fill(PlatonColor.volt.opacity(0.18))
+                    Image(systemName: "timer")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(PlatonColor.volt)
+                }
+                .frame(width: 34, height: 34)
                 Text("Rest done")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .foregroundStyle(PlatonColor.volt)
-            }
-            Button(restRemaining == nil ? "Start rest" : "Stop") {
-                if restRemaining == nil {
-                    startRestCountdown()
-                } else {
-                    stopRestCountdown()
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                Spacer()
+                Button { stopRestCountdown() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(width: 32, height: 32)
+                        .background(PlatonColor.surfaceSecondary)
+                        .clipShape(Circle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss")
             }
-            .buttonStyle(PlatonButtonStyle(isPrimary: false))
-            Spacer()
+            .padding(.vertical, 15)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: 398)
+            .background(PlatonColor.surfaceSolid)
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(PlatonColor.volt.opacity(0.45), lineWidth: 1))
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
 
@@ -1859,6 +2565,7 @@ struct LiveWorkoutView: View {
         let exercise = exercises[index]
         let libraryEntry = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }
         let previous = previousSets(for: exercise)
+        let isDone = !exercise.sets.isEmpty && exercise.sets.allSatisfy(\.isComplete)
 
         return PlatonCard {
             VStack(alignment: .leading, spacing: 8) {
@@ -1882,34 +2589,44 @@ struct LiveWorkoutView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                // Column headers, in the same Grid columns as
-                // the set rows. (Overload arrows live on the set
-                // rows themselves, not in the headers.)
-                Grid(horizontalSpacing: 6) {
-                    GridRow {
-                        Text("SET").frame(width: 44, alignment: .leading)
-                        Text("LBS").frame(maxWidth: .infinity, alignment: .leading)
-                        Text("REPS").frame(maxWidth: .infinity, alignment: .leading)
-                        Text("PREVIOUS").frame(minWidth: 56, maxWidth: 74, alignment: .leading)
-                        Text("").frame(width: 28)
-                    }
+                // `.lset-head` (W-33): margin-top 22 (the parent
+                // stack's 8 + 14 here), padding 0/10, muted
+                // 11/700 0.06em. Columns match the set rows:
+                // badge 32, Previous ≥60, LBS/REPS flex, EFFORT
+                // 38, delete 18.
+                HStack(spacing: 7) {
+                    Text("SET").frame(width: 32, alignment: .leading)
+                    Text("PREVIOUS").frame(minWidth: 60, alignment: .leading)
+                    Text("LBS").frame(maxWidth: .infinity, alignment: .center)
+                    Text("REPS").frame(maxWidth: .infinity, alignment: .center)
+                    Text("EFFORT").frame(width: 38, alignment: .center)
+                    Text("").frame(width: 18)
                 }
-                .font(.system(size: PlatonType.caption, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .font(.system(size: PlatonType.caption, weight: .bold))
+                .tracking(0.66)
+                .foregroundStyle(PlatonColor.muted)
+                .padding(.horizontal, 10)
+                .padding(.top, 14)
 
                 ForEach(exercise.sets.indices, id: \.self) { setIndex in
                     setRow(exerciseIndex: index, setIndex: setIndex, previous: previous)
                 }
 
-                HStack(spacing: PlatonLayout.gap) {
-                    Button("Add Set") {
-                        exercises[index].sets.append(LoggedSet())
-                    }
-                    .buttonStyle(PlatonButtonStyle(isPrimary: false))
-                    Button("Notes history") { notesHistoryExercise = exercise }
-                        .font(.system(size: PlatonType.sub))
-                    Spacer()
+                // `.live-addset` (W-41): full-width dashed-border
+                // button. Notes history lives on the note field
+                // (W-42), not in this row.
+                Button("Add Set") {
+                    exercises[index].sets.append(LoggedSet())
                 }
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .foregroundStyle(PlatonColor.accent)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .strokeBorder(PlatonColor.line, style: StrokeStyle(lineWidth: 1, dash: [6, 5]))
+                )
+                .buttonStyle(.plain)
+                .padding(.top, 4)
 
                 // Tapping the most recent prior note opens the full
                 // notes history (assistant-chosen layout, Patch 28:
@@ -1939,12 +2656,49 @@ struct LiveWorkoutView: View {
                     .accessibilityLabel("Most recent note. Open notes history.")
                 }
 
-                TextField("Note for this exercise", text: Binding(
-                    get: { exercises[index].note ?? "" },
-                    set: { exercises[index].note = $0.isEmpty ? nil : $0 }
-                ))
-                .platonField()
-                .font(.system(size: PlatonType.sub))
+                // `.live-notes` (W-42): 12/700 tracked label with
+                // the pencil glyph + HISTORY hint, over a
+                // borderless italic field (padding 8/2/2, faint
+                // placeholder). The label copy "NOTES" is
+                // unquoted in the reference values — flagged in
+                // the fix log. The "Most recent note" row above
+                // is untouched (§10 gap).
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                        Text("NOTES")
+                            .font(.system(size: PlatonType.footnote, weight: .bold))
+                            .tracking(0.84)
+                        Spacer()
+                        Button("HISTORY") { notesHistoryExercise = exercise }
+                            .font(.system(size: PlatonType.footnote, weight: .bold))
+                            .tracking(0.6)
+                            .foregroundStyle(PlatonColor.accent)
+                    }
+                    TextField("", text: Binding(
+                        get: { exercises[index].note ?? "" },
+                        set: { exercises[index].note = $0.isEmpty ? nil : $0 }
+                    ), prompt: Text("Note for this exercise").foregroundStyle(PlatonColor.faint).italic())
+                    .font(.system(size: PlatonType.body))
+                    .italic()
+                    .foregroundStyle(PlatonColor.muted)
+                    .textFieldStyle(.plain)
+                    .padding(EdgeInsets(top: 8, leading: 2, bottom: 2, trailing: 2))
+                }
+                .padding(.top, 8)
+            }
+        }
+        // W-30: a fully-completed exercise carries the 1px
+        // volt-45% border. PlatonCard's geometry already matches
+        // `.live-card` (radius 28, 14/16 padding, glass chrome);
+        // only the border differs, so it is overlaid here at the
+        // card's own 28pt radius.
+        .overlay {
+            if isDone {
+                RoundedRectangle(cornerRadius: 28)
+                    .stroke(PlatonColor.volt.opacity(0.45), lineWidth: 1)
             }
         }
     }
@@ -1966,10 +2720,21 @@ struct LiveWorkoutView: View {
         let previousBest1RM = previous
             .filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
             .map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
+        // Working-set numbers count WORKING sets only (W-33):
+        // warmup/drop/deload sets show their letter, never a
+        // number. The PR circle replaces the badge only on the
+        // record set: completed, counting, and beating the
+        // previous best.
+        let workingNumber: Int? = set.type == .working
+            ? exercises[exerciseIndex].sets.prefix(setIndex).filter { $0.type == .working }.count + 1
+            : nil
+        let sessionBest1RM = exercises[exerciseIndex].sets
+            .filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
+            .map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
         let current1RM = estimated1RM(weight: set.weight, reps: set.reps)
-        // Warmup/deload sets never show the overload ↑ indicator.
-        let isOverload = (set.type == .working || set.type == .drop)
-            && set.weight > 0 && set.reps > 0 && current1RM > previousBest1RM && previousBest1RM > 0
+        let isPR = set.isComplete && (set.type == .working || set.type == .drop)
+            && previousBest1RM > 0 && current1RM > 0
+            && current1RM == sessionBest1RM && sessionBest1RM > previousBest1RM
 
         // Overload suggestion: this set's previous-session reps
         // against the researched default rep range. Nil inside the
@@ -1991,9 +2756,11 @@ struct LiveWorkoutView: View {
         }()
 
         return VStack(alignment: .leading, spacing: 4) {
-            setRowGrid(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet, isOverload: isOverload)
+            setRowGrid(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet, workingNumber: workingNumber, isPR: isPR, suggestion: suggestion)
             // Tap a suggestion to fill it in: weight and reps are
             // separate taps, so either can be taken on its own.
+            // (The per-field `.sug-arrow` badges on the row itself
+            // are the W-37 addition; this caption row is kept.)
             if let suggestion, let previousSet {
                 HStack(spacing: 8) {
                     Text("Suggested from last time (\(previousSet.weight.cleanNumber) lb × \(previousSet.reps), range \(suggestion.range.lowerBound)–\(suggestion.range.upperBound)):")
@@ -2018,131 +2785,515 @@ struct LiveWorkoutView: View {
 
     // MARK: - Set-row grid (UH-8 / UM-24)
 
-    /// Exercise-card header (UH-8): the name takes layout
-    /// priority and wraps, while the action buttons keep their
-    /// full size, so a long name can never push Swap/Superset/
-    /// Remove off-screen or clip them at large Dynamic Type.
-    @ViewBuilder
+    /// Exercise-card header (W-31/W-32): 60×60 thumbnail
+    /// (`.live-thumb`), the name as a 16/600 link-colored button
+    /// opening the form guide (`.live-exname`), the `.lbadge`
+    /// row, and a single 36px ⋮ icon button (`.live-iconbtn`)
+    /// opening the bottom action menu. The old "Superset" chip
+    /// and the Swap/Superset/Remove text buttons are gone: the
+    /// menu owns those actions (W-32). A long name wraps (2
+    /// lines) without pushing the menu button off-screen.
     private func exerciseCardHeader(index: Int) -> some View {
         let exercise = exercises[index]
-        HStack(spacing: 8) {
-            Text(exercise.exerciseName)
-                .font(.system(size: PlatonType.title3, weight: .semibold))
-                .lineLimit(2)
-                .layoutPriority(1)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer()
-            if exercise.isSupersetWithNext {
-                PlatonChip(text: "Superset", color: PlatonColor.accent)
+        let entry = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }
+        let previous = previousSets(for: exercise)
+        return HStack(alignment: .top, spacing: 12) {
+            ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 60)
+            VStack(alignment: .leading, spacing: 7) {
+                Button {
+                    if let entry { detailEntry = entry }
+                } label: {
+                    Text(exercise.exerciseName)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .disabled(entry == nil)
+                liveBadges(for: exercise, entry: entry, previous: previous)
             }
-            Button("Swap") { swapExerciseIndex = index }
-                .font(.system(size: PlatonType.sub))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-            Button(exercise.isSupersetWithNext ? "Unlink" : "Superset") {
-                exercises[index].isSupersetWithNext.toggle()
+            .padding(.top, 2)
+            Button {
+                closeLiveOverlays()
+                liveMenuIndex = index
+            } label: {
+                ZStack {
+                    Circle()
+                        .fill(PlatonColor.surfaceSecondary)
+                        .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                    WkKebabGlyph()
+                }
+                .frame(width: 36, height: 36)
             }
-            .font(.system(size: PlatonType.sub))
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-            Button("Remove") {
-                removeExerciseIndex = index
-                showRemoveExerciseAlert = true
-            }
-            .font(.system(size: PlatonType.sub))
-            .foregroundStyle(PlatonColor.danger)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Exercise options")
         }
     }
 
-    /// One set row as a Grid (UH-8): badge, LBS, REPS, Previous,
-    /// overload mark, checkmark, effort, chip, and delete share
-    /// proportional columns instead of one fixed-width HStack, so
-    /// nothing clips or overlaps at large Dynamic Type. The wide
-    /// single-row Grid is used only when it fits the available
-    /// width; otherwise the same cells fall back to two rows
-    /// (fields + Previous + check on row one; effort, chip, and
-    /// delete on row two). LBS/REPS are string-backed fields
-    /// showing the "lbs"/"reps" placeholders while blank (UM-24).
-    @ViewBuilder
-    private func setRowGrid(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet?, isOverload: Bool) -> some View {
-        ViewThatFits(in: .horizontal) {
-            Grid(horizontalSpacing: 6, verticalSpacing: 4) {
-                GridRow {
-                    SetTypeBadgeButton(setNumber: setIndex + 1, set: exercises[exerciseIndex].sets[setIndex]) { newType in
-                        exercises[exerciseIndex].sets[setIndex].type = newType
+    private func liveBadges(for exercise: LoggedExercise, entry: ExerciseEntry?, previous: [LoggedSet]) -> some View {
+        let specs = liveBadgeSpecs(for: exercise, entry: entry, previous: previous)
+        return Group {
+            if !specs.isEmpty {
+                BadgeFlow(spacing: 7) {
+                    ForEach(specs) { spec in
+                        LiveBadge(spec: spec)
                     }
-                    weightSetField(exerciseIndex: exerciseIndex, setIndex: setIndex)
-                    repsSetField(exerciseIndex: exerciseIndex, setIndex: setIndex)
-                    previousSetText(previousSet)
-                    overloadMark(isOverload: isOverload)
-                    completeSetButton(exerciseIndex: exerciseIndex, setIndex: setIndex)
-                    EffortPickerButton(effort: exercises[exerciseIndex].sets[setIndex].effort) { newEffort in
-                        applyEffort(newEffort, exerciseIndex: exerciseIndex, setIndex: setIndex)
-                    }
-                    effortChipView(for: exercises[exerciseIndex].sets[setIndex].effort)
-                    deleteSetButton(exerciseIndex: exerciseIndex, setIndex: setIndex)
-                }
-            }
-            Grid(horizontalSpacing: 6, verticalSpacing: 4) {
-                GridRow {
-                    SetTypeBadgeButton(setNumber: setIndex + 1, set: exercises[exerciseIndex].sets[setIndex]) { newType in
-                        exercises[exerciseIndex].sets[setIndex].type = newType
-                    }
-                    weightSetField(exerciseIndex: exerciseIndex, setIndex: setIndex)
-                    repsSetField(exerciseIndex: exerciseIndex, setIndex: setIndex)
-                    previousSetText(previousSet)
-                    completeSetButton(exerciseIndex: exerciseIndex, setIndex: setIndex)
-                }
-                GridRow {
-                    HStack(spacing: 8) {
-                        overloadMark(isOverload: isOverload)
-                        EffortPickerButton(effort: exercises[exerciseIndex].sets[setIndex].effort) { newEffort in
-                            applyEffort(newEffort, exerciseIndex: exerciseIndex, setIndex: setIndex)
-                        }
-                        if let effort = exercises[exerciseIndex].sets[setIndex].effort {
-                            PlatonChip(text: effort.label, color: effortChipColor(effort))
-                        }
-                        Spacer()
-                        deleteSetButton(exerciseIndex: exerciseIndex, setIndex: setIndex)
-                    }
-                    .gridCellColumns(5)
                 }
             }
         }
     }
 
-    private func weightSetField(exerciseIndex: Int, setIndex: Int) -> some View {
-        let setId = exercises[exerciseIndex].sets[setIndex].id
-        return TextField("lbs", text: Binding(
-            get: { self.setFieldText(for: setId, modelValue: self.exercises[exerciseIndex].sets[setIndex].weight) },
-            set: { text in
-                self.setFieldTexts[setId] = text
-                if let value = parseSetWeight(text) {
-                    self.exercises[exerciseIndex].sets[setIndex].weight = value
-                }
+    /// `.lbadge` specs in reference order: range (or the deload
+    /// target in a deload week), peak, DONE, PR.
+    private func liveBadgeSpecs(for exercise: LoggedExercise, entry: ExerciseEntry?, previous: [LoggedSet]) -> [LiveBadgeSpec] {
+        var specs: [LiveBadgeSpec] = []
+        let phase = currentMesoPhase()
+        if let entry, let range = defaultRepRange(for: entry) {
+            if phase == .deload, let profile {
+                let target = deloadReps(repRange: range, repsPct: profile.mesocycleDeloadRepsPct)
+                specs.append(LiveBadgeSpec(
+                    text: "Deload target: \(target.lowerBound)–\(target.upperBound) reps · \(Int(profile.mesocycleDeloadWeightPct * 100))% weight",
+                    style: .deload))
+            } else {
+                specs.append(LiveBadgeSpec(text: "\(range.lowerBound)–\(range.upperBound) REPS", style: .range))
             }
-        ))
-        .keyboardType(.decimalPad)
-        .platonField()
-        .frame(minWidth: 52, maxWidth: .infinity)
+        }
+        if phase == .peak {
+            specs.append(LiveBadgeSpec(text: "PEAK WEEK — TO FAILURE", style: .peak))
+        }
+        let isDone = !exercise.sets.isEmpty && exercise.sets.allSatisfy(\.isComplete)
+        if isDone {
+            specs.append(LiveBadgeSpec(text: "DONE", style: .done, systemImage: "checkmark"))
+            let previousBest = previous
+                .filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
+                .map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
+            let sessionBest = exercise.sets
+                .filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
+                .map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
+            if previousBest > 0, sessionBest > previousBest {
+                specs.append(LiveBadgeSpec(text: "PR", style: .pr, systemImage: "trophy.fill"))
+            }
+        }
+        return specs
     }
 
-    private func repsSetField(exerciseIndex: Int, setIndex: Int) -> some View {
+    /// The mesocycle phase for the SCHEDULE DAY's date (M-20
+    /// rule), shared by the guidance strip and the card badges.
+    private func currentMesoPhase() -> CyclePhase? {
+        guard let profile, profile.mesocycleEnabled, let start = profile.mesocycleStartDate else { return nil }
+        return phase(startDate: start, today: date, hardWeeks: profile.mesocycleHardWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0)
+    }
+
+    /// One set row (W-33/W-34/W-37): the `.lset` container
+    /// (r18, 14/10 padding, 78pt min-height, volt 13% when
+    /// done) with the six reference columns in order — 32×48
+    /// well badge (or the 40px PR circle), Previous, LBS, REPS,
+    /// the 38px effort circle, and the 18px delete. Column
+    /// widths are fixed frames, so rows align without a Grid
+    /// and the single-row form fits at every Dynamic Type size
+    /// (the old `ViewThatFits` two-variant grid is retired:
+    /// fixed frames cannot overflow the way the proportional
+    /// Grid could). The separate checkmark column and the
+    /// effort chip are gone: the effort circle IS the
+    /// completion control, exactly as in the reference — a
+    /// set is completed by rating its effort (see
+    /// `applyEffort`), and the tick-only path is removed with
+    /// the checkmark. This is a deliberate behaviour change
+    /// toward the reference; it is flagged in the fix log.
+    private func setRowGrid(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet?, workingNumber: Int?, isPR: Bool, suggestion: (weight: Double, reps: Int, range: ClosedRange<Int>, aboveRange: Bool)?) -> some View {
+        let set = exercises[exerciseIndex].sets[setIndex]
+        let isDone = set.isComplete
+        let isMutedType = set.type == .warmup || set.type == .deload
+        // `.sug-arrow` badges (W-37): per-field, judged the way
+        // the reference judges them — counting sets only, from a
+        // counting previous set, and only when the suggestion
+        // actually moves that field (a zero-increment suggestion
+        // leaves the weight unchanged, so no weight arrow — the
+        // reference returns null for the weight there).
+        let weightArrow: SugArrowDirection? = {
+            guard let suggestion, let previousSet, suggestion.weight != previousSet.weight else { return nil }
+            return suggestion.weight > previousSet.weight ? .up : .down
+        }()
+        let repsArrow: SugArrowDirection? = {
+            guard let suggestion, let previousSet, suggestion.reps != previousSet.reps else { return nil }
+            return suggestion.reps > previousSet.reps ? .up : .down
+        }()
+        return HStack(spacing: 7) {
+            SetTypeBadgeButton(workingNumber: workingNumber, set: set, isPR: isPR) {
+                setTypeExerciseIndex = exerciseIndex
+                setTypeSetIndex = setIndex
+            }
+            previousSetCell(previousSet)
+            setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex, arrow: weightArrow, suggestion: suggestion)
+            setFieldCell(kind: .reps, exerciseIndex: exerciseIndex, setIndex: setIndex, arrow: repsArrow, suggestion: suggestion)
+            effortCircleButton(exerciseIndex: exerciseIndex, setIndex: setIndex)
+            deleteCell(exerciseIndex: exerciseIndex, setIndex: setIndex)
+        }
+        .padding(.vertical, 14)
+        .padding(.horizontal, 10)
+        .frame(minHeight: 78, alignment: .leading)
+        // Done + warmup/deload rows keep the surface background
+        // (the reference overrides the volt fill there); done
+        // working/drop rows take the volt 13% fill. Warmup and
+        // deload rows render at 0.62 opacity, done or not.
+        .background(isDone ? (isMutedType ? PlatonColor.surface : PlatonColor.volt.opacity(0.13)) : PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .opacity(isMutedType ? 0.62 : 1)
+    }
+
+    /// `.lset-in` (W-34): well fill, 1px line border (link when
+    /// focused), r11, 600/16 centred, 14/2 padding, 54pt
+    /// min-height, tabular, "–" placeholder. The `+/−` focus
+    /// ring is the focused border; the raw-typing preservation
+    /// from the old fields is kept via `setFieldText`.
+    private func setFieldCell(kind: SetFieldKind, exerciseIndex: Int, setIndex: Int, arrow: SugArrowDirection?, suggestion: (weight: Double, reps: Int, range: ClosedRange<Int>, aboveRange: Bool)?) -> some View {
         let setId = exercises[exerciseIndex].sets[setIndex].id
-        return TextField("reps", text: Binding(
-            get: { self.setFieldText(for: setId, modelValue: self.exercises[exerciseIndex].sets[setIndex].reps) },
+        let key = "\(setId.uuidString)-\(kind == .weight ? "w" : "r")"
+        let isWeight = kind == .weight
+        let binding = Binding<String>(
+            get: {
+                if isWeight {
+                    return self.setFieldText(for: setId, modelValue: self.exercises[exerciseIndex].sets[setIndex].weight)
+                }
+                return self.setFieldText(for: setId, modelValue: self.exercises[exerciseIndex].sets[setIndex].reps)
+            },
             set: { text in
                 self.setFieldTexts[setId] = text
-                if let value = parseSetReps(text) {
+                if isWeight {
+                    if let value = parseSetWeight(text) {
+                        self.exercises[exerciseIndex].sets[setIndex].weight = value
+                    }
+                } else if let value = parseSetReps(text) {
                     self.exercises[exerciseIndex].sets[setIndex].reps = value
                 }
             }
-        ))
-        .keyboardType(.numberPad)
-        .platonField()
-        .frame(minWidth: 52, maxWidth: .infinity)
+        )
+        let field = TextField("–", text: binding)
+            .keyboardType(isWeight ? .decimalPad : .numberPad)
+            .font(.system(size: PlatonType.body, weight: .semibold))
+            .monospacedDigit()
+            .multilineTextAlignment(.center)
+            .textFieldStyle(.plain)
+            .focused($focusedSetField, equals: key)
+            .padding(.vertical, 14)
+            .padding(.horizontal, 2)
+            .frame(minHeight: 54)
+            .frame(maxWidth: .infinity)
+            .background(PlatonColor.well)
+            .clipShape(RoundedRectangle(cornerRadius: 11))
+            .overlay(
+                RoundedRectangle(cornerRadius: 11)
+                    .stroke(focusedSetField == key ? PlatonColor.accent : PlatonColor.line, lineWidth: 1)
+            )
+        return ZStack(alignment: .topTrailing) {
+            field
+            if let arrow, let suggestion {
+                Button {
+                    if isWeight {
+                        exercises[exerciseIndex].sets[setIndex].weight = suggestion.weight
+                    } else {
+                        exercises[exerciseIndex].sets[setIndex].reps = suggestion.reps
+                    }
+                } label: {
+                    Image(systemName: arrow == .up ? "arrow.up" : "arrow.down")
+                        .font(.system(size: 11, weight: .heavy))
+                        .foregroundStyle(arrow == .up ? PlatonColor.volt : PlatonColor.effortMax)
+                        .frame(width: 22, height: 22)
+                        .background(
+                            ZStack {
+                                Circle().fill(PlatonColor.surfaceSolid)
+                                Circle().fill((arrow == .up ? PlatonColor.volt : PlatonColor.effortMax).opacity(0.26))
+                            }
+                        )
+                        .overlay(Circle().stroke((arrow == .up ? PlatonColor.volt : PlatonColor.effortMax).opacity(0.55), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .offset(x: 5, y: -8)
+                .accessibilityLabel(arrowLabel(kind: kind, arrow: arrow, suggestion: suggestion))
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func arrowLabel(kind: SetFieldKind, arrow: SugArrowDirection, suggestion: (weight: Double, reps: Int, range: ClosedRange<Int>, aboveRange: Bool)) -> String {
+        if kind == .weight {
+            return arrow == .up
+                ? "Increase weight to \(suggestion.weight.cleanNumber) pounds"
+                : "Decrease weight to \(suggestion.weight.cleanNumber) pounds"
+        }
+        return arrow == .up
+            ? "Increase reps to \(suggestion.reps)"
+            : "Decrease reps to \(suggestion.reps)"
+    }
+
+    /// `.lset-prev` (W-34): muted 12/500 tabular + the 8px
+    /// effort dot whenever a previous set exists, coloured by
+    /// that set's effort (effort-max when unrated — the
+    /// reference default).
+    private func previousSetCell(_ previousSet: LoggedSet?) -> some View {
+        HStack(spacing: 6) {
+            Text(previousSet.map { "\($0.weight.cleanNumber) × \($0.reps)" } ?? "—")
+                .font(.system(size: PlatonType.footnote, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(PlatonColor.muted)
+                .lineLimit(1)
+            if previousSet != nil {
+                Circle()
+                    .fill(effortColor(previousSet?.effort))
+                    .frame(width: 8, height: 8)
+            }
+        }
+        .frame(minWidth: 60, alignment: .leading)
+    }
+
+    /// `.leffort` (W-36): the 38px circle, 2px surface-3
+    /// border, no fill; when the set is done it takes the
+    /// effort colour fill/border with a white check (the
+    /// effort class, defaulting to Max when done without a
+    /// rating). Tapping opens the effort popup — it is the
+    /// only completion control, matching the reference.
+    private func effortCircleButton(exerciseIndex: Int, setIndex: Int) -> some View {
+        let set = exercises[exerciseIndex].sets[setIndex]
+        let isDone = set.isComplete
+        return Button {
+            closeLiveOverlays()
+            effortExerciseIndex = exerciseIndex
+            effortSetIndex = setIndex
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(isDone ? effortColor(set.effort) : Color.clear)
+                    .overlay(Circle().strokeBorder(isDone ? effortColor(set.effort) : PlatonColor.surface3, lineWidth: 2))
+                if isDone {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(width: 38, height: 38)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Effort\(set.effort.map { ": \($0.label)" } ?? "")")
+    }
+
+    /// `.ldel` (W-33): an 18×44 faint x-mark, rendered only
+    /// when more than one set exists (the reference renders an
+    /// empty span for the last set). The delete-confirmation
+    /// alert flow is unchanged.
+    private func deleteCell(exerciseIndex: Int, setIndex: Int) -> some View {
+        Group {
+            if exercises[exerciseIndex].sets.count > 1 {
+                Button(role: .destructive) {
+                    pendingDeleteExerciseIndex = exerciseIndex
+                    pendingDeleteSetIndex = setIndex
+                    showDeleteSetAlert = true
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(PlatonColor.faint)
+                        .frame(width: 18, height: 44)
+                }
+                .buttonStyle(.plain)
+            } else {
+                Color.clear.frame(width: 18, height: 44)
+            }
+        }
+    }
+
+    // MARK: - Live overlays (W-32/W-35/W-36)
+
+    /// `.live-menu` (W-32): width min(398, 100%−32),
+    /// surface-solid, glass-line border, r20, padding 8,
+    /// backdrop scrim; title 14/700 muted; buttons 16/600,
+    /// 12/14 padding, r11, 46pt min-height, danger variant.
+    /// Built locally per the quoted values — the shared
+    /// `.pop` dialog does not fit this bottom-anchored menu.
+    @ViewBuilder
+    private var liveMenuOverlay: some View {
+        if let index = liveMenuIndex, index < exercises.count {
+            liveMenuContent(index: index)
+        }
+    }
+
+    private func liveMenuContent(index: Int) -> some View {
+        let exercise = exercises[index]
+        return ZStack {
+                PlatonColor.backdrop
+                    .ignoresSafeArea()
+                    .onTapGesture { liveMenuIndex = nil }
+                VStack {
+                    Spacer()
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(exercise.exerciseName)
+                            .font(.system(size: PlatonType.sub, weight: .bold))
+                            .tracking(-0.14)
+                            .foregroundStyle(PlatonColor.muted)
+                            .padding(.top, 10)
+                            .padding(.horizontal, 14)
+                            .padding(.bottom, 6)
+                        LiveMenuButton(title: "Form guide & video") {
+                            liveMenuIndex = nil
+                            if let entry = ExerciseLibrary.loadAll().first(where: { $0.id == exercise.exerciseId }) {
+                                detailEntry = entry
+                            }
+                        }
+                        LiveMenuButton(title: "Add a set") {
+                            liveMenuIndex = nil
+                            exercises[index].sets.append(LoggedSet())
+                        }
+                        LiveMenuButton(title: "Swap exercise") {
+                            liveMenuIndex = nil
+                            swapExerciseIndex = index
+                        }
+                        LiveMenuButton(title: exercise.isSupersetWithNext ? "Remove from superset" : "Create superset") {
+                            liveMenuIndex = nil
+                            exercises[index].isSupersetWithNext.toggle()
+                        }
+                        LiveMenuButton(title: "Remove exercise", isDanger: true) {
+                            liveMenuIndex = nil
+                            removeExerciseIndex = index
+                            showRemoveExerciseAlert = true
+                        }
+                    }
+                    .padding(8)
+                    .frame(maxWidth: 398)
+                    .background(PlatonColor.surfaceSolid)
+                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(PlatonColor.glassLine, lineWidth: 1))
+                    .shadow(color: .black.opacity(0.35), radius: 24, x: 0, y: 12)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 14)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// `.stpop` bottom sheet (W-35): scrim, card max-width
+    /// 430, 26pt top-only radius, padding 10/14/(16 + safe
+    /// area), grab 40×5 surface-3, option rows r16 padding 12
+    /// with the `.sel` st-work 14% fill, 46×46 r13 badges, and
+    /// the link check. Built locally — this is the bottom
+    /// `.stpop`, not the centred `.pop`, so the shared pop
+    /// dialog does not fit. The header title size and the X
+    /// glyph are unquoted in the reference values; 18/700 and
+    /// the shared 32px pop-X circle are used (flagged).
+    @ViewBuilder
+    private var setTypePopOverlay: some View {
+        if let exerciseIndex = setTypeExerciseIndex, let setIndex = setTypeSetIndex,
+           exerciseIndex < exercises.count, setIndex < exercises[exerciseIndex].sets.count {
+            setTypePopContent(exerciseIndex: exerciseIndex, setIndex: setIndex)
+        }
+    }
+
+    private func setTypePopContent(exerciseIndex: Int, setIndex: Int) -> some View {
+        let currentType = exercises[exerciseIndex].sets[setIndex].type
+        return ZStack(alignment: .bottom) {
+                PlatonColor.scrim
+                    .ignoresSafeArea()
+                    .onTapGesture { closeLiveOverlays() }
+                VStack(spacing: 0) {
+                    RoundedRectangle(cornerRadius: 2.5)
+                        .fill(PlatonColor.surface3)
+                        .frame(width: 40, height: 5)
+                        .padding(.bottom, 14)
+                    HStack {
+                        Text("Set type")
+                            .font(.system(size: PlatonType.title3, weight: .bold))
+                        Spacer()
+                        Button { closeLiveOverlays() } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(PlatonColor.muted)
+                                .frame(width: 32, height: 32)
+                                .background(PlatonColor.surfaceSecondary)
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Close")
+                    }
+                    VStack(spacing: 4) {
+                        ForEach([SetType.working, SetType.warmup, SetType.drop, SetType.deload], id: \.self) { type in
+                            StPopOptionRow(type: type, isSelected: type == currentType) {
+                                exercises[exerciseIndex].sets[setIndex].type = type
+                                closeLiveOverlays()
+                            }
+                        }
+                    }
+                    .padding(.top, 8)
+                }
+                .padding(.top, 10)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 16)
+                .frame(maxWidth: 430)
+                .background(PlatonColor.surfaceSolid)
+                .clipShape(UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26))
+                .overlay(
+                    UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26)
+                        .stroke(PlatonColor.glassLine, lineWidth: 1)
+                )
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// `.pop` effort sheet (W-36): the shared centred
+    /// `PlatonPopDialog` fits (title "Rate Effort Level", sub
+    /// "Required to complete the set"). Options carry the
+    /// quoted names/descriptions; the `.pop-clear` button
+    /// shows only when the set is done. Its label reads
+    /// "Clear effort", not the reference "Mark set not done":
+    /// the native Clear deliberately removes only the rating
+    /// and never un-ticks a completed set (see `applyEffort`),
+    /// so the reference label would misdescribe the action.
+    @ViewBuilder
+    private var effortPopOverlay: some View {
+        if let exerciseIndex = effortExerciseIndex, let setIndex = effortSetIndex,
+           exerciseIndex < exercises.count, setIndex < exercises[exerciseIndex].sets.count {
+            effortPopContent(exerciseIndex: exerciseIndex, setIndex: setIndex)
+        }
+    }
+
+    private func effortPopContent(exerciseIndex: Int, setIndex: Int) -> some View {
+        let set = exercises[exerciseIndex].sets[setIndex]
+        return PlatonPopDialog(title: "Rate Effort Level", subtitle: "Required to complete the set", onClose: { closeLiveOverlays() }) {
+                VStack(spacing: 0) {
+                    VStack(spacing: 10) {
+                        ForEach([Effort.easy, Effort.ideal, Effort.max], id: \.self) { effort in
+                            EffOptRow(effort: effort, isSelected: set.isComplete && set.effort == effort) {
+                                applyEffort(effort, exerciseIndex: exerciseIndex, setIndex: setIndex)
+                                closeLiveOverlays()
+                            }
+                        }
+                    }
+                    .padding(.top, 16)
+                    if set.isComplete {
+                        Button("Clear effort") {
+                            applyEffort(nil, exerciseIndex: exerciseIndex, setIndex: setIndex)
+                            closeLiveOverlays()
+                        }
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.danger)
+                        .padding(11)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                        .padding(.top, 14)
+                    }
+                    VStack(spacing: 0) {
+                        Rectangle().fill(PlatonColor.line).frame(height: 1)
+                        HStack(alignment: .top, spacing: 9) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 18))
+                                .foregroundStyle(PlatonColor.accent)
+                            Text("Your effort score is a key factor in determining progressive overload recommendations.")
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(PlatonColor.muted)
+                                .lineSpacing(3)
+                        }
+                        .padding(.top, 15)
+                    }
+                    .padding(.top, 16)
+                }
+            }
     }
 
     /// Display text for a set field: the raw typed text while it
@@ -2165,45 +3316,6 @@ struct LiveWorkoutView: View {
         return modelValue == 0 ? "" : String(modelValue)
     }
 
-    private func previousSetText(_ previousSet: LoggedSet?) -> some View {
-        Text(previousSet.map { "\($0.weight.cleanNumber) × \($0.reps)" } ?? "—")
-            .font(.system(size: PlatonType.sub))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
-            .frame(minWidth: 56, maxWidth: 74, alignment: .leading)
-    }
-
-    private func overloadMark(isOverload: Bool) -> some View {
-        Group {
-            if isOverload {
-                Text("↑").foregroundStyle(PlatonColor.volt).font(.system(size: PlatonType.body, weight: .bold))
-            } else {
-                Text("")
-            }
-        }
-        .frame(minWidth: 14)
-    }
-
-    private func completeSetButton(exerciseIndex: Int, setIndex: Int) -> some View {
-        let set = exercises[exerciseIndex].sets[setIndex]
-        return Button {
-            let willComplete = !exercises[exerciseIndex].sets[setIndex].isComplete
-            exercises[exerciseIndex].sets[setIndex].isComplete.toggle()
-            // Completing a set auto-starts the rest timer when
-            // none is running — never in Review mode. The timer
-            // ends with a haptic and a "Rest done" banner.
-            if willComplete, restRemaining == nil, existingSession == nil {
-                startRestCountdown()
-            }
-        } label: {
-            Image(systemName: set.isComplete ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(set.isComplete ? PlatonColor.accent : .secondary)
-        }
-        .buttonStyle(.plain)
-        .frame(minWidth: 28, minHeight: 28)
-    }
-
     /// Effort rating from the set row: rating effort COMPLETES
     /// the set (assistant-chosen rule); Clear only removes the
     /// rating and never un-ticks a completed set. Completing
@@ -2217,39 +3329,6 @@ struct LiveWorkoutView: View {
             if !wasComplete, restRemaining == nil, existingSession == nil {
                 startRestCountdown()
             }
-        }
-    }
-
-    private func effortChipView(for effort: Effort?) -> some View {
-        Group {
-            if let effort {
-                PlatonChip(text: effort.label, color: effortChipColor(effort))
-            } else {
-                Text("")
-            }
-        }
-    }
-
-    private func deleteSetButton(exerciseIndex: Int, setIndex: Int) -> some View {
-        Button(role: .destructive) {
-            pendingDeleteExerciseIndex = exerciseIndex
-            pendingDeleteSetIndex = setIndex
-            showDeleteSetAlert = true
-        } label: {
-            Image(systemName: "trash")
-        }
-        .buttonStyle(.plain)
-        .frame(minWidth: 28, minHeight: 28)
-        .disabled(exercises[exerciseIndex].sets.count <= 1) // Last set is protected.
-    }
-
-    /// Effort chip colors use the shared effort tokens: Easy
-    /// teal, Ideal yellow, Max salmon.
-    private func effortChipColor(_ effort: Effort) -> Color {
-        switch effort {
-        case .easy: return PlatonColor.effortEasy
-        case .ideal: return PlatonColor.effortIdeal
-        case .max: return PlatonColor.effortMax
         }
     }
 
@@ -2453,79 +3532,90 @@ struct LiveWorkoutView: View {
 // MARK: - Set type badge + picker
 
 private struct SetTypeBadgeButton: View {
-    var setNumber: Int
+    var workingNumber: Int?
     var set: LoggedSet
-    var onPick: (SetType) -> Void
-    @State private var showPicker = false
+    var isPR: Bool
+    var onTap: () -> Void
 
-    private var badge: String {
-        // Badge letters follow the set-type sheet: Warmup (W),
-        // Drop (D), Light/Deload (L). Working sets show the bare
-        // set number with no letter.
+    var body: some View {
+        Button(action: onTap) {
+            ZStack {
+                if isPR {
+                    // `.pr` variant (W-33): 40×40 circle, 1.5px
+                    // amber-65% border, amber trophy — not a
+                    // number. The 16% tint fill follows the
+                    // other badge tints; it is unquoted in the
+                    // reference values (flagged). The circle
+                    // overflows the 32pt column by 4pt a side,
+                    // as the reference grid cell does.
+                    Circle()
+                        .fill(PlatonColor.effortMax.opacity(0.16))
+                        .overlay(Circle().stroke(PlatonColor.effortMax.opacity(0.65), lineWidth: 1.5))
+                        .frame(width: 40, height: 40)
+                    Image(systemName: "trophy.fill")
+                        .font(.system(size: 15))
+                        .foregroundStyle(PlatonColor.effortMax)
+                } else {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(badgeFill)
+                    Text(badgeText)
+                        .font(.system(size: PlatonType.body, weight: badgeWeight))
+                        .monospacedDigit()
+                        .foregroundStyle(badgeColor)
+                }
+            }
+            .frame(width: 32, height: 48)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Set type: \(set.type.rawValue). Change set type.")
+    }
+
+    private var badgeText: String {
         switch set.type {
-        case .working: return ""
+        case .working: return "\(workingNumber ?? 0)"
         case .warmup: return "W"
         case .drop: return "D"
         case .deload: return "L"
         }
     }
 
-    var body: some View {
-        Button(badge.isEmpty ? "\(setNumber)" : badge) { showPicker = true }
-            .font(.system(size: PlatonType.sub, weight: .semibold))
-            .frame(width: 44, alignment: .leading)
-            .confirmationDialog("Set type", isPresented: $showPicker) {
-                Button("Working") { onPick(.working) }
-                Button("Warmup") { onPick(.warmup) }
-                Button("Drop") { onPick(.drop) }
-                Button("Light / Deload") { onPick(.deload) }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Warmup and deload sets are excluded from working volume.")
-            }
+    private var badgeWeight: Font.Weight {
+        set.type == .working ? .bold : .heavy
     }
-}
 
-/// Effort control: a menu whose labels stay plain — SwiftUI
-/// menus do not reliably honour per-label foreground styles
-/// (UM-29), so colour is carried ONLY on the effort chip on
-/// the set row. Rating effort completes the set (see the
-/// set-row handler); Clear removes the rating only. Effort is
-/// rateable only here, on the set row — nowhere else in the
-/// app rates effort.
-private struct EffortPickerButton: View {
-    var effort: Effort?
-    var onPick: (Effort?) -> Void
-
-    var body: some View {
-        Menu {
-            Button("Easy") { onPick(.easy) }
-            Button("Ideal") { onPick(.ideal) }
-            Button("Max") { onPick(.max) }
-            Button("Clear", role: .destructive) { onPick(nil) }
-        } label: {
-            Text("Effort")
-                .font(.system(size: PlatonType.caption))
+    private var badgeFill: Color {
+        switch set.type {
+        case .working: return PlatonColor.well
+        case .warmup: return PlatonColor.stWarm.opacity(0.18)
+        case .drop: return PlatonColor.stDrop.opacity(0.18)
+        case .deload: return PlatonColor.stLight.opacity(0.18)
         }
-        .accessibilityLabel("Effort\(effort.map { ": \($0.label)" } ?? "")")
+    }
+
+    private var badgeColor: Color {
+        switch set.type {
+        case .working: return PlatonColor.text
+        case .warmup: return PlatonColor.stWarm
+        case .drop: return PlatonColor.stDrop
+        case .deload: return PlatonColor.stLight
+        }
     }
 }
 
 /// Shared Add/Swap exercise row (UM-32): name + subline, like
 /// the library rows. The List pattern is kept (Patch 28): no
 /// shared card row carries this shape inside a List.
+/// Shared Add/Swap exercise row (W-26): the `.exrow`
+/// geometry, shared with the library view via `ExRowView`.
+/// Add rows use the 80pt minimum; swap rows 76pt with the
+/// `.swap-reason` line.
 private struct ExercisePickerRowView: View {
     var entry: ExerciseEntry
+    var minHeight: CGFloat = 80
+    var swapReason: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(entry.name)
-                .font(.system(size: PlatonType.body, weight: .medium))
-            Text("\(entry.group) · \(entry.equipment)")
-                .font(.system(size: PlatonType.sub))
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        ExRowView(entry: entry, minHeight: minHeight, swapReason: swapReason)
     }
 }
 
@@ -2540,10 +3630,9 @@ private struct AddExerciseSheet: View {
 
     // Pushed page (Patch 28): no own NavigationStack — the live
     // workout pushes this onto its single NavigationStack. The
-    // search field is the ONE shared pill field; the row list
-    // stays a List (the same row pattern as the library view —
-    // see the Patch 28 report: no shared card row carries a
-    // thumbnail, so the List pattern is retained here).
+    // search field is the ONE shared pill field; rows use the
+    // `.exrow` geometry (W-26), shared with the library view
+    // via `ExercisePickerRowView`.
     var body: some View {
         VStack(spacing: PlatonLayout.gap) {
             PlatonSearchField(placeholder: "Search exercises", text: $query)
@@ -2552,17 +3641,19 @@ private struct AddExerciseSheet: View {
             Text("\(results.count) of \(ExerciseLibrary.loadAll().count) exercises")
                 .font(.system(size: PlatonType.sub))
                 .foregroundStyle(.secondary)
-            List(results, id: \.id) { entry in
-                Button {
-                    onAdd(entry)
-                    dismiss()
-                } label: {
-                    ExercisePickerRowView(entry: entry)
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    ForEach(results, id: \.id) { entry in
+                        Button {
+                            onAdd(entry)
+                            dismiss()
+                        } label: {
+                            ExercisePickerRowView(entry: entry)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .listRowBackground(Color.clear)
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
         }
         .padding(PlatonLayout.margin)
         .padding(.bottom, PlatonLayout.bottomClearance)
@@ -2585,6 +3676,12 @@ private struct SwapExerciseSheet: View {
         return all.filter { $0.primaryMuscles.contains(primary) && $0.id != current.exerciseId }
     }
 
+    /// The current exercise's first primary muscle, for the
+    /// `.swap-reason` line (W-26).
+    private var swapPrimaryMuscle: String? {
+        ExerciseLibrary.loadAll().first(where: { $0.id == current.exerciseId })?.primaryMuscles.first
+    }
+
     /// Search + count (assistant-chosen, Patch 28): the old swap
     /// page had neither (Sweep 3 N-19, open), while the sibling
     /// Add Exercise page has both. Filtering is name/equipment/
@@ -2605,8 +3702,9 @@ private struct SwapExerciseSheet: View {
 
     // Pushed page (Patch 28): no own NavigationStack — the live
     // workout pushes this onto its single NavigationStack. The
-    // search field is the ONE shared pill field; rows stay a
-    // List, as on the Add Exercise page.
+    // search field is the ONE shared pill field; rows use the
+    // `.exrow` geometry at the 76pt swap minimum with the
+    // `.swap-reason` line (W-26).
     var body: some View {
         VStack(spacing: PlatonLayout.gap) {
             PlatonSearchField(placeholder: "Search similar exercises", text: $query)
@@ -2616,17 +3714,23 @@ private struct SwapExerciseSheet: View {
             if filteredCandidates.isEmpty {
                 PlatonEmptyState(message: "No similar exercises match \"\(query)\".", systemImage: "magnifyingglass")
             } else {
-                List(filteredCandidates, id: \.id) { entry in
-                    Button {
-                        onSwap(entry)
-                        dismiss()
-                    } label: {
-                        ExercisePickerRowView(entry: entry)
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(filteredCandidates, id: \.id) { entry in
+                            Button {
+                                onSwap(entry)
+                                dismiss()
+                            } label: {
+                                ExercisePickerRowView(
+                                    entry: entry,
+                                    minHeight: 76,
+                                    swapReason: swapPrimaryMuscle.map { "Same primary muscle: \($0)" }
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
-                    .listRowBackground(Color.clear)
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
             }
         }
         .padding(PlatonLayout.margin)
@@ -2681,8 +3785,10 @@ private struct NotesHistoryView: View {
                 if notes.isEmpty {
                     PlatonEmptyState(message: "No notes recorded for this exercise yet.", systemImage: "note.text")
                 } else {
-                    ForEach(notes.indices, id: \.self) { index in
-                        noteRow(index: index)
+                    VStack(spacing: 8) {
+                        ForEach(notes.indices, id: \.self) { index in
+                            noteRow(index: index)
+                        }
                     }
                 }
             }
@@ -2704,42 +3810,81 @@ private struct NotesHistoryView: View {
 
     private func noteRow(index: Int) -> some View {
         let item = notes[index]
-        return PlatonCard {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.date, style: .date)
-                    .font(.system(size: PlatonType.caption))
-                    .foregroundStyle(.secondary)
-                if editingIndex == index {
-                    TextField("Note", text: $draftText)
-                        .platonField()
-                        .font(.system(size: PlatonType.body))
-                    HStack(spacing: PlatonLayout.gap) {
-                        Button("Save") { saveEdit(at: index) }
-                            .platonPrimary()
-                            .disabled(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        Button("Cancel") {
-                            editingIndex = nil
-                            draftText = ""
-                        }
-                        .platonSecondary()
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(item.date, style: .date)
+                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                .foregroundStyle(PlatonColor.faint)
+                .lineLimit(1)
+            if editingIndex == index {
+                // `.note-edit-in` (W-44): surface-2, line
+                // border, r12, 11/12 padding.
+                TextField("Note", text: $draftText, axis: .vertical)
+                    .font(.system(size: PlatonType.body))
+                    .padding(.vertical, 11)
+                    .padding(.horizontal, 12)
+                    .background(PlatonColor.surfaceSecondary)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                HStack(spacing: 8) {
+                    Button("Save") { saveEdit(at: index) }
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(PlatonGradient.primaryButton)
+                        .foregroundStyle(PlatonColor.buttonInk)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .disabled(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .opacity(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.55 : 1)
+                    Button("Cancel") {
+                        editingIndex = nil
+                        draftText = ""
                     }
-                } else {
-                    Text(item.note).font(.system(size: PlatonType.body))
-                    HStack(spacing: PlatonLayout.gap) {
-                        Button("Edit") {
-                            editingIndex = index
-                            draftText = item.note
-                        }
-                        .font(.system(size: PlatonType.sub))
-                        Button("Delete", role: .destructive) {
-                            pendingDeleteIndex = index
-                            showDeleteAlert = true
-                        }
-                        .font(.system(size: PlatonType.sub))
-                    }
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(PlatonColor.surfaceSecondary)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
                 }
+                .padding(.top, 8)
+            } else {
+                // `.nt` (W-44): 16 with 1.45 line-height
+                // (lineSpacing 3 is the approximation).
+                Text(item.note)
+                    .font(.system(size: PlatonType.body))
+                    .lineSpacing(3)
+                // `.note-acts` (W-44): flex 1, surface-2, line
+                // border, r12, 600/14, 44pt min-height. Save
+                // takes the link-bg gradient; Delete takes the
+                // danger text. No shared button composition, so
+                // no 52pt/700 stacking.
+                HStack(spacing: 8) {
+                    Button("Edit") {
+                        editingIndex = index
+                        draftText = item.note
+                    }
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(PlatonColor.surfaceSecondary)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                    Button("Delete", role: .destructive) {
+                        pendingDeleteIndex = index
+                        showDeleteAlert = true
+                    }
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.danger)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(PlatonColor.surfaceSecondary)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                }
+                .padding(.top, 8)
             }
         }
+        // `.note-card` (W-44): surface fill, transparent border
+        // (no stroke), r18, 14/16 padding. Local geometry — the
+        // shared `PlatonCard` (r28, 14/16, glass) is not used.
+        .padding(.vertical, 14)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
     }
 
     private func saveEdit(at index: Int) {
@@ -3048,9 +4193,40 @@ struct ExerciseLibraryView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var selectedEntry: ExerciseEntry?
+    @State private var selectedGroup = "All"
 
     private var results: [ExerciseEntry] {
         ExerciseLibrary.search(query)
+    }
+
+    /// `LIB_GROUPS` (W-20), verbatim chip labels, mapped onto
+    /// the native uppercase group codes in `exercises.json`.
+    /// Three native codes have no reference chip — FUNCTIONAL,
+    /// LEGS, RECOVERY (13 entries) — and appear only under
+    /// "All"; no chip is invented for them. Flagged in the fix
+    /// log.
+    private var libGroups: [(label: String, code: String?)] {
+        [
+            ("All", nil),
+            ("Chest", "CHEST"),
+            ("Back", "BACK"),
+            ("Shoulders", "SHOULDERS"),
+            ("Biceps", "BICEPS"),
+            ("Triceps", "TRICEPS"),
+            ("Forearms", "FOREARMS"),
+            ("Quadriceps", "QUADRICEPS"),
+            ("Hamstrings", "HAMSTRINGS"),
+            ("Glutes & Hips", "GLUTES"),
+            ("Calves", "CALVES"),
+            ("Core", "ABS / CORE"),
+            ("Neck & Traps", "NECK"),
+            ("Cardio", "CARDIO"),
+        ]
+    }
+
+    private var filteredResults: [ExerciseEntry] {
+        guard let code = libGroups.first(where: { $0.label == selectedGroup })?.code else { return results }
+        return results.filter { $0.group == code }
     }
 
     // Pushed page (Patch 28): no own NavigationStack — the
@@ -3067,31 +4243,44 @@ struct ExerciseLibraryView: View {
             // never hard-coded. Search is uncapped (see
             // ExerciseLibrary.search), so this is the true
             // total when the query is empty.
-            Text("\(results.count) of \(ExerciseLibrary.loadAll().count) exercises")
+            Text("\(filteredResults.count) of \(ExerciseLibrary.loadAll().count) exercises")
                 .font(.system(size: PlatonType.sub))
                 .foregroundStyle(.secondary)
-            if results.isEmpty {
-                PlatonEmptyState(message: "No exercises match \"\(query)\".", systemImage: "magnifyingglass")
-            } else {
-                List(results, id: \.id) { entry in
-                    Button {
-                        selectedEntry = entry
-                    } label: {
-                        HStack(spacing: PlatonLayout.gap) {
-                            ExerciseThumbnailView(exerciseId: entry.id)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(entry.name)
-                                    .font(.system(size: PlatonType.body, weight: .medium))
-                                Text("\(entry.group) · \(entry.equipment)")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
-                            }
+            // `.lib-chip` row (W-20): 14/600, 9/15 padding,
+            // r99, 40pt min-height, line border, surface fill,
+            // muted text; selected = link-soft + glass-line +
+            // link-light. The reference wraps chips; SwiftUI
+            // has no wrapping stack, so the row scrolls
+            // horizontally instead (flagged in the fix log).
+            // No `.lib-add` button: it exists only in the
+            // builder "add" mode, which has no native
+            // counterpart — the standalone library never had
+            // one, and none is added.
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(libGroups.indices, id: \.self) { groupIndex in
+                        let group = libGroups[groupIndex]
+                        LibChip(title: group.label, isSelected: selectedGroup == group.label) {
+                            selectedGroup = group.label
                         }
                     }
-                    .listRowBackground(Color.clear)
                 }
-                .scrollContentBackground(.hidden)
-                .listStyle(.plain)
+            }
+            if filteredResults.isEmpty {
+                PlatonEmptyState(message: "No exercises match \"\(query)\".", systemImage: "magnifyingglass")
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(filteredResults, id: \.id) { entry in
+                            Button {
+                                selectedEntry = entry
+                            } label: {
+                                ExRowView(entry: entry, isSelected: selectedEntry?.id == entry.id, showChevron: true)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
             }
         }
         .padding(PlatonLayout.margin)
@@ -3113,6 +4302,9 @@ struct ExerciseLibraryView: View {
 /// Falls back to an amber icon placeholder when there is no thumbnail.
 struct ExerciseThumbnailView: View {
     var exerciseId: String
+    /// Rendered size (W-31/W-20): 60 for live cards, library
+    /// and picker rows, 64 for the detail header; 48 elsewhere.
+    var size: CGFloat = 48
     @State private var image: UIImage?
 
     var body: some View {
@@ -3122,16 +4314,23 @@ struct ExerciseThumbnailView: View {
                     .resizable()
                     .scaledToFill()
             } else {
+                // `.exthumb` / `.live-thumb` fallback (W-20/W-31):
+                // surface-2 fill, line border, link glyph. The
+                // old amber circle is gone. Glyph size scales
+                // with the tile (assumed proportion; the
+                // reference quotes the 60px tile, not the glyph).
                 ZStack {
-                    Circle()
-                        .fill(PlatonColor.amber.opacity(0.20))
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(PlatonColor.surfaceSecondary)
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
                     Image(systemName: "dumbbell.fill")
-                        .foregroundStyle(PlatonColor.amber)
+                        .font(.system(size: max(18, size * 0.38)))
+                        .foregroundStyle(PlatonColor.accent)
                 }
             }
         }
-        .frame(width: 48, height: 48)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
         .onAppear { load() }
     }
 
@@ -3153,14 +4352,42 @@ struct ExerciseDetailView: View {
 
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
     @State private var showHistory = false
+    @State private var notesHistoryExercise: LoggedExercise?
     @Environment(\.dismiss) private var dismiss
 
-    private var history: [(date: Date, logged: LoggedExercise)] {
+    /// History items with the workout name each session
+    /// belongs to (the `.hist-card` `.hw` line, W-24).
+    private var historyItems: [(date: Date, workoutName: String, logged: LoggedExercise)] {
         sessions.flatMap { session in
             session.exercises
                 .filter { $0.exerciseId == entry.id }
-                .map { (date: session.date, logged: $0) }
+                .map { (date: session.date, workoutName: session.workoutName, logged: $0) }
         }
+    }
+
+    /// Counting sets for records: completed working/drop sets
+    /// only. Warmup and light/deload sets stay in history but
+    /// never set records (W-24).
+    private var countingSets: [(date: Date, set: LoggedSet)] {
+        historyItems.flatMap { item in
+            item.logged.sets
+                .filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }
+                .map { (date: item.date, set: $0) }
+        }
+    }
+
+    /// Heaviest completed counting set (weight, then reps).
+    private var bestWeightSet: (weight: Double, reps: Int, date: Date)? {
+        countingSets
+            .map { (weight: $0.set.weight, reps: $0.set.reps, date: $0.date) }
+            .max(by: { ($0.weight, $0.reps) < ($1.weight, $1.reps) })
+    }
+
+    /// Highest-volume completed counting set.
+    private var bestVolumeSet: (volume: Double, weight: Double, reps: Int, date: Date)? {
+        countingSets
+            .map { (volume: $0.set.weight * Double($0.set.reps), weight: $0.set.weight, reps: $0.set.reps, date: $0.date) }
+            .max(by: { ($0.volume, $0.weight, $0.reps) < ($1.volume, $1.weight, $1.reps) })
     }
 
     // Pushed page (Patch 28): no own NavigationStack — the
@@ -3170,8 +4397,7 @@ struct ExerciseDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         HStack(spacing: PlatonLayout.gap) {
-                            ExerciseThumbnailView(exerciseId: entry.id)
-                            .frame(width: 64, height: 64)
+                            ExerciseThumbnailView(exerciseId: entry.id, size: 64)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(entry.name)
                                 .font(.system(size: PlatonType.title2, weight: .semibold))
@@ -3194,53 +4420,50 @@ struct ExerciseDetailView: View {
 
                     TargetMusclesView(entry: entry)
 
-                    Picker("Detail", selection: $showHistory) {
-                        Text("Form Guide").tag(false)
-                        Text("History").tag(true)
-                    }
-                    .pickerStyle(.segmented)
+                    // `.exseg` (W-23) — see `ExSegControl`:
+                    // the shared segment control is the 36pt
+                    // `.seg` variant and does not match, so it is
+                    // NOT used here. The 8pt top padding + the
+                    // parent stack's 12 = the 20pt margin-top.
+                    ExSegControl(showHistory: $showHistory)
+                        .padding(.top, 8)
 
                     if showHistory {
-                        if history.isEmpty {
+                        if historyItems.isEmpty {
                             PlatonEmptyState(message: "No recorded history for this exercise yet.", systemImage: "clock")
                         } else {
-                            ForEach(history.indices, id: \.self) { index in
-                                let item = history[index]
-                                PlatonCard {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(item.date, style: .date)
-                                            .font(.system(size: PlatonType.caption))
-                                            .foregroundStyle(.secondary)
-                                        // Completed sets only (Patch 28, Sweep 3
-                                        // N-13): an unticked set is never
-                                        // "last time" anywhere else in the
-                                        // app, so it must not read as history
-                                        // here either. A session with no
-                                        // completed set for this exercise
-                                        // says so instead of rendering an
-                                        // empty card body.
-                                        if item.logged.sets.filter(\.isComplete).isEmpty {
-                                            Text("No completed sets recorded.")
-                                                .font(.system(size: PlatonType.body))
-                                                .foregroundStyle(.secondary)
-                                        } else {
-                                            ForEach(item.logged.sets.filter(\.isComplete)) { set in
-                                                Text("\(set.weight.cleanNumber) lb × \(set.reps) (\(set.type == .working ? "working" : String(describing: set.type)))")
-                                                    .font(.system(size: PlatonType.body))
-                                            }
-                                        }
-                                        if let note = item.logged.note {
-                                            Text(note).font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
-                                        }
-                                    }
-                                }
+                            if let best = bestWeightSet {
+                                prCard(kind: "WEIGHT", value: "\(best.weight.cleanNumber) lb", small: "× \(best.reps) reps", label: "Heaviest Lift", date: best.date)
+                            }
+                            if let best = bestVolumeSet {
+                                prCard(kind: "VOLUME", value: "\(best.volume.cleanNumber) lb", small: "(\(best.weight.cleanNumber) lb × \(best.reps) reps)", label: "Total Lifted", date: best.date)
+                            }
+                            if countingSets.isEmpty {
+                                // `.hist-empty` (W-24): the quoted
+                                // copy for a history with no
+                                // counting sets. The session cards
+                                // below still render.
+                                Text("No working sets logged yet — warmup and light / deload sets stay in your history below, but they don't set records.")
+                                    .font(.system(size: PlatonType.body, weight: .medium))
+                                    .foregroundStyle(PlatonColor.faint)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.vertical, 30)
+                                    .padding(.horizontal, 12)
+                            }
+                            ForEach(historyItems.indices, id: \.self) { index in
+                                histCard(item: historyItems[index])
                             }
                         }
                     } else {
                         // Form Guide: video link only when verified.
                         if entry.isVerifiedVideo, let videoURL = entry.videoURL, let url = URL(string: videoURL) {
-                            Link("Watch form video", destination: url)
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                            // `.vidfacade` (W-22): 16/9 r20
+                            // gradient facade + play button +
+                            // meta overlay + open pill, opening
+                            // the video. No channel field exists
+                            // natively, so the meta line reads
+                            // "YouTube" (the reference fallback).
+                            VideoFacadeView(entry: entry, url: url)
                             if entry.instructions.isEmpty {
                                 Text("No written instructions listed for this exercise.")
                                     .font(.system(size: PlatonType.sub))
@@ -3262,18 +4485,36 @@ struct ExerciseDetailView: View {
                                 }
                             }
                         } else {
-                            PlatonCard {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("No video tutorial yet")
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
-                                    Text("This exercise does not have a verified video tutorial yet.")
-                                        .font(.system(size: PlatonType.sub))
-                                        .foregroundStyle(.secondary)
+                            // No-video facade (W-22): the quoted
+                            // copy, centred, no play button. The
+                            // unverified-video card above is kept
+                            // as-is: the reference has no state
+                            // for it.
+                            VideoFacadeView(entry: entry, url: nil)
+                        }
+                        // `.steps` (W-25): gap 14, 13px vertical
+                        // padding, dividers; link-coloured
+                        // 16/700 tabular zero-padded numerals;
+                        // step text 16 with 1.55 line-height
+                        // (lineSpacing 3 is the approximation —
+                        // flagged in the fix log).
+                        VStack(spacing: 0) {
+                            ForEach(Array(entry.instructions.enumerated()), id: \.offset) { index, step in
+                                HStack(alignment: .top, spacing: 14) {
+                                    Text(String(format: "%02d", index + 1))
+                                        .font(.system(size: PlatonType.body, weight: .bold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(PlatonColor.accent)
+                                    Text(step)
+                                        .font(.system(size: PlatonType.body))
+                                        .lineSpacing(3)
+                                }
+                                .padding(.vertical, 13)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                if index < entry.instructions.count - 1 {
+                                    Rectangle().fill(PlatonColor.line).frame(height: 1)
                                 }
                             }
-                        }
-                        ForEach(entry.instructions, id: \.self) { step in
-                            Text(step).font(.system(size: PlatonType.body))
                         }
                     }
                 }
@@ -3282,5 +4523,1112 @@ struct ExerciseDetailView: View {
         }
         .background(PlatonField())
         .platonPageTitle(entry.name)
+        .navigationDestination(isPresented: Binding(
+            get: { notesHistoryExercise != nil },
+            set: { if !$0 { notesHistoryExercise = nil } }
+        )) {
+            if let exercise = notesHistoryExercise {
+                NotesHistoryView(exercise: exercise, sessions: sessions)
+            }
+        }
+    }
+
+    /// `.pr-card` (W-24): 1.5px amber-65% border, r24, padding
+    /// 16, surface fill; `.pk` amber 12/800 0.09em, `.pv`
+    /// 20/700 tabular, `.pl` 600/14 + `.pd` muted 14/500.
+    /// The trophy size (26) is unquoted — flagged.
+    private func prCard(kind: String, value: String, small: String, label: String, date: Date) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: "trophy.fill")
+                .font(.system(size: 26))
+                .foregroundStyle(PlatonColor.effortMax)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(kind)
+                    .font(.system(size: PlatonType.footnote, weight: .heavy))
+                    .tracking(1.08)
+                    .foregroundStyle(PlatonColor.effortMax)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(value)
+                        .font(.system(size: PlatonType.title2, weight: .bold))
+                        .monospacedDigit()
+                    Text(small)
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(label)
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                Text(date, style: .date)
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+        }
+        .padding(16)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(PlatonColor.effortMax.opacity(0.65), lineWidth: 1.5))
+    }
+
+    private func histRows(for logged: LoggedExercise, date: Date) -> [HistRowData] {
+        var workingNumber = 0
+        return logged.sets.filter(\.isComplete).map { set in
+            let badge: String
+            let typeLabel: String?
+            let isMuted: Bool
+            switch set.type {
+            case .working:
+                workingNumber += 1
+                badge = "\(workingNumber)"
+                typeLabel = nil
+                isMuted = false
+            case .warmup:
+                badge = "W"; typeLabel = "WARMUP"; isMuted = true
+            case .drop:
+                badge = "D"; typeLabel = "DROP"; isMuted = false
+            case .deload:
+                badge = "L"; typeLabel = "DELOAD"; isMuted = true
+            }
+            let isPR = (set.type == .working || set.type == .drop)
+                && (bestWeightSet.map { $0.weight == set.weight && $0.reps == set.reps && Calendar.current.isDate($0.date, inSameDayAs: date) } ?? false)
+            return HistRowData(set: set, badge: badge, typeLabel: typeLabel, isMuted: isMuted, isPR: isPR)
+        }
+    }
+
+    /// `.hist-card` (W-24): line border, r24, padding 16,
+    /// surface fill; `.hd` faint 14/500, `.hw` 600/16,
+    /// `.hist-note` button, `.hist-table` with dividers,
+    /// tabular 16pt rows, 26×26 badges, effort dots. The
+    /// peak-session 1RM line is skipped: sessions carry no
+    /// peak marker in native data (flagged). A session with
+    /// no completed sets keeps the honest empty line.
+    private func histCard(item: (date: Date, workoutName: String, logged: LoggedExercise)) -> some View {
+        let rows = histRows(for: item.logged, date: item.date)
+        let completed = item.logged.sets.filter(\.isComplete)
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(item.date, style: .date)
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.faint)
+            Text(item.workoutName)
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .padding(.top, 2)
+            if let note = item.logged.note {
+                Rectangle().fill(PlatonColor.line).frame(height: 1).padding(.top, 11)
+                Button {
+                    notesHistoryExercise = LoggedExercise(exerciseId: entry.id, exerciseName: entry.name, sets: [])
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 16))
+                        Text(note)
+                            .italic()
+                            .lineLimit(2)
+                        Spacer()
+                        Text("HISTORY")
+                            .font(.system(size: PlatonType.footnote, weight: .bold))
+                            .tracking(0.6)
+                            .foregroundStyle(PlatonColor.accent)
+                    }
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(PlatonColor.muted)
+                    .padding(.top, 11)
+                }
+                .buttonStyle(.plain)
+            }
+            if completed.isEmpty {
+                Text("No completed sets recorded.")
+                    .font(.system(size: PlatonType.body))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 12)
+            } else {
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("SET").frame(maxWidth: .infinity, alignment: .leading)
+                        Text("WEIGHT & REPS").frame(maxWidth: .infinity, alignment: .center)
+                        Text("EFFORT").frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    .font(.system(size: PlatonType.footnote, weight: .bold))
+                    .tracking(0.6)
+                    .foregroundStyle(PlatonColor.muted)
+                    .padding(.vertical, 6)
+                    ForEach(rows.indices, id: \.self) { rowIndex in
+                        let row = rows[rowIndex]
+                        if rowIndex > 0 {
+                            Rectangle().fill(PlatonColor.line).frame(height: 1)
+                        }
+                        HStack {
+                            HStack(spacing: 9) {
+                                Text(row.badge)
+                                    .font(.system(size: PlatonType.footnote, weight: .heavy))
+                                    .foregroundStyle(row.badgeColor)
+                                    .frame(width: 26, height: 26)
+                                    .background(row.badgeColor.opacity(0.18))
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                if let typeLabel = row.typeLabel {
+                                    Text(typeLabel)
+                                        .font(.system(size: PlatonType.micro, weight: .bold))
+                                        .tracking(0.5)
+                                        .foregroundStyle(PlatonColor.faint)
+                                }
+                                if row.isPR {
+                                    Image(systemName: "trophy.fill")
+                                        .font(.system(size: 14))
+                                        .foregroundStyle(PlatonColor.effortMax)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            Text("\(row.set.weight.cleanNumber) lb × \(row.set.reps)")
+                                .font(.system(size: PlatonType.body))
+                                .monospacedDigit()
+                                .frame(maxWidth: .infinity, alignment: .center)
+                            HStack {
+                                Spacer()
+                                Circle()
+                                    .fill(effortColor(row.set.effort))
+                                    .frame(width: 11, height: 11)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                        }
+                        .padding(.vertical, 13)
+                        .opacity(row.isMuted ? 0.62 : 1)
+                    }
+                }
+                .padding(.top, 12)
+            }
+        }
+        .padding(16)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(PlatonColor.line, lineWidth: 1))
+    }
+}
+
+// MARK: - Workout-local parity styles (Patch 59, W-01..W-17)
+//
+// DISTINCT local styles for Workout surfaces with their own
+// reference values (`.wk-card`, `.wk-action-btn`, `.wk-opt`,
+// `.meso-strip`, `.meso-suggest`). They do NOT compose
+// `PlatonButtonStyle` / `PlatonCard`, so the Phase 1 shared
+// fixes can never double-apply onto them. Shared components
+// are consumed only where the reference pattern is shared
+// (search field, pop dialog) — see the fix log.
+
+/// Local `.wk-card` variant (W-02/W-04/W-12): radius 24,
+/// padding 9/16 collapsed and 16 expanded, the shared card's
+/// glass chrome (material + gradient + shadow + top
+/// highlight, mirrored from `PlatonCard` — the values are the
+/// shared card's own, only the radius/padding/border differ),
+/// 1px glass-line border, or 1px volt-45% when today/done.
+/// Do NOT change `PlatonCard` for this: the shared card's
+/// 14/16 padding + radius 28 govern every other tab.
+private struct WkCard<Content: View>: View {
+    var expanded: Bool = false
+    var highlighted: Bool = false
+    var minHeight: CGFloat? = nil
+    let content: Content
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    init(expanded: Bool = false, highlighted: Bool = false, minHeight: CGFloat? = nil, @ViewBuilder content: () -> Content) {
+        self.expanded = expanded
+        self.highlighted = highlighted
+        self.minHeight = minHeight
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .padding(.vertical, expanded ? 16 : PlatonLayout.rowPadV)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
+            .background(.ultraThinMaterial)
+            .background(PlatonCardBackground())
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
+            .shadow(color: shadowColor, radius: 34, x: 0, y: 14)
+            .overlay(alignment: .top) {
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(insetHighlightColor)
+                    .frame(height: 1)
+                    .padding(.horizontal, PlatonLayout.radiusRow)
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusRow)
+                    .stroke(highlighted ? PlatonColor.volt.opacity(0.45) : PlatonColor.glassLine, lineWidth: 1)
+            )
+    }
+
+    private var insetHighlightColor: Color {
+        Color.white.opacity(colorScheme == .dark ? 0.14 : 0.75)
+    }
+
+    private var shadowColor: Color {
+        colorScheme == .dark
+            ? Color.black.opacity(0.35)
+            : Color(red: 0.122, green: 0.306, blue: 0.549).opacity(0.13)
+    }
+}
+
+/// Vertical 3-dot kebab glyph (W-06): three filled dots in a
+/// column, 20x20, muted, in a 36x36 hit area, no border or
+/// background. Dot diameter 3.0pt and centre spacing 5.8pt
+/// follow the reference 19px SVG (three r=1.8 circles at
+/// y=5/12/19 in a 24 viewBox) scaled into the 20pt box.
+/// SF `ellipsis` is horizontal-only, so the glyph is drawn.
+private struct WkKebabGlyph: View {
+    var body: some View {
+        VStack(spacing: 2.8) {
+            ForEach(0..<3, id: \.self) { _ in
+                Circle().frame(width: 3, height: 3)
+            }
+        }
+        .frame(width: 20, height: 20)
+        .foregroundStyle(PlatonColor.muted)
+        .frame(width: 36, height: 36)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Local "Completed" badge (W-17): the `.lbadge.done` form —
+/// 11/800, 0.06em tracking, uppercase, 4/9 padding, volt 18%
+/// fill, 1px volt-45% border. NOT the shared `PlatonChip`
+/// (11/700, accent fill, no border, no tracking).
+private struct WkCompletedBadge: View {
+    var body: some View {
+        Text("Completed".uppercased())
+            .font(.system(size: PlatonType.caption, weight: .heavy))
+            .tracking(0.66)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .foregroundStyle(PlatonColor.volt)
+            .background(PlatonColor.volt.opacity(0.18))
+            .clipShape(Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(PlatonColor.volt.opacity(0.45), lineWidth: 1)
+            )
+    }
+}
+
+/// Distinct local `.wk-action-btn` style (W-08): min-height
+/// 48, padding 12/16, link-soft fill, link text, 1px
+/// glass-line border, radius 16, 16/700, -0.01em tracking.
+/// Rendered height is 50pt (26pt icon circle + 24pt padding)
+/// above the 48pt floor — the same arithmetic as the
+/// reference rule. Pressed state uses link-soft-2 (the
+/// reference `:active`). Never composed with
+/// `PlatonButtonStyle`: no shared padding stacks onto it.
+private struct WkActionButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: PlatonType.body, weight: .bold))
+            .tracking(-0.16)
+            .padding(.vertical, 12)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .background(configuration.isPressed ? PlatonColor.linkSoft2 : PlatonColor.linkSoft)
+            .foregroundStyle(PlatonColor.accent)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(PlatonColor.glassLine, lineWidth: 1)
+            )
+    }
+}
+
+/// One expanded-day action button (W-08): 26pt link-bg
+/// circle icon, left-aligned label, 15pt trailing chevron at
+/// 0.75 opacity. Icon glyphs are the SF equivalents of the
+/// reference SVGs (plus / play / check, device-only shapes).
+private struct WkActionButton: View {
+    var label: String
+    var systemImage: String
+    var imageSize: CGFloat = 13
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle()
+                        .fill(PlatonGradient.primaryButton)
+                        .frame(width: 26, height: 26)
+                    Image(systemName: systemImage)
+                        .font(.system(size: imageSize, weight: .bold))
+                        .foregroundStyle(PlatonColor.buttonInk)
+                }
+                Text(label)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 15, weight: .semibold))
+                    .opacity(0.75)
+            }
+        }
+        .buttonStyle(WkActionButtonStyle())
+    }
+}
+
+/// One `.wk-opt` menu row (W-07): full width, surface bg,
+/// transparent border (invisible by definition — no stroke
+/// drawn), radius 18, padding 14/16, min-height 56, title
+/// 16/700 + description 14/500 muted, muted icon, danger
+/// title on the destructive row. Icon sizes follow the
+/// reference 21px `.ric` (SF equivalents, device-only).
+private struct WkOptRow: View {
+    var title: String
+    var description: String
+    var icon: String
+    var isDanger: Bool = false
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .tracking(-0.16)
+                        .foregroundStyle(isDanger ? PlatonColor.danger : PlatonColor.text)
+                    Text(description)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .lineSpacing(2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: icon)
+                    .font(.system(size: 21))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+            .padding(.vertical, 14)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .background(PlatonColor.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Per-day ⋯ menu as a sheet of `.wk-opt` rows (W-07). The
+/// shared centered `.pop` dialog does not fit: the reference
+/// is a full sheet (`#wk-menu-sheet`) with sheet-top chrome,
+/// so the sheet is built per the quoted values and flagged.
+/// Descriptions are the reference sheet's own copy. No
+/// subtitle line: the reference `#wk-menu-sub` copy is set by
+/// JS and no value was quoted — none invented. The back
+/// button uses a surface-2 circle (the shared sheet scaffold
+/// is decision-gated and out of this worker's scope).
+private struct DayMenuSheet: View {
+    var plan: WeekDayPlan
+    var onReorder: () -> Void
+    var onSwap: () -> Void
+    var onDelete: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 12) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 19, weight: .semibold))
+                            .foregroundStyle(PlatonColor.muted)
+                            .frame(width: 36, height: 36)
+                            .background(PlatonColor.surfaceSecondary)
+                            .clipShape(Circle())
+                            .overlay(
+                                Circle()
+                                    .stroke(PlatonColor.glassLine, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Back")
+                    Text("Workout Options")
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .tracking(-0.16)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                    Spacer()
+                        .frame(width: 36)
+                }
+                WkOptRow(
+                    title: "Reorder Workouts",
+                    description: "Move workouts to different days.",
+                    icon: "arrow.up.arrow.down"
+                ) {
+                    onReorder()
+                    dismiss()
+                }
+                WkOptRow(
+                    title: "Swap Workout",
+                    description: "Replace this workout with one from your programs or saved workouts.",
+                    icon: "arrow.left.arrow.right"
+                ) {
+                    onSwap()
+                    dismiss()
+                }
+                WkOptRow(
+                    title: "Delete Workout",
+                    description: "Remove this workout and make it a rest day.",
+                    icon: "trash",
+                    isDanger: true
+                ) {
+                    onDelete()
+                    dismiss()
+                }
+            }
+            .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        .background(PlatonField())
+    }
+}
+
+/// `.meso-strip` container (W-13/W-40): link-soft fill, line
+/// border, radius 16, padding 13/15. Content owns the
+/// column gap (2) and the 14/700 title + 14/500 guidance
+/// type, per the reference rule.
+private struct MesoStrip<Content: View>: View {
+    let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .padding(.vertical, 13)
+            .padding(.horizontal, 15)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(PlatonColor.linkSoft)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(PlatonColor.line, lineWidth: 1)
+            )
+    }
+}
+
+/// `.meso-suggest` Apply / Dismiss buttons (W-14): 700/14,
+/// padding 9/18, min-height 40, radius 99. Apply is
+/// link-bg/link-ink, Dismiss is surface-2/muted. Local —
+/// never composed with `PlatonButtonStyle`.
+private struct WkMesoSuggestButtonStyle: ButtonStyle {
+    var isApply: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: PlatonType.sub, weight: .bold))
+            .padding(.vertical, 9)
+            .padding(.horizontal, 18)
+            .frame(minHeight: 40)
+            .background(
+                Group {
+                    if isApply {
+                        PlatonGradient.primaryButton
+                    } else {
+                        PlatonColor.surfaceSecondary
+                    }
+                }
+            )
+            .foregroundStyle(isApply ? PlatonColor.buttonInk : PlatonColor.muted)
+            .clipShape(Capsule())
+            .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+// MARK: - Live-workout local styles (Patch 59, W-31–W-38)
+
+/// Effort colour for a rating, defaulting to Max when unrated
+/// (the reference default for effort dots and circles).
+private func effortColor(_ effort: Effort?) -> Color {
+    switch effort {
+    case .easy: return PlatonColor.effortEasy
+    case .ideal: return PlatonColor.effortIdeal
+    case .max, nil: return PlatonColor.effortMax
+    }
+}
+
+private enum SugArrowDirection { case up, down }
+private enum SetFieldKind { case weight, reps }
+
+private struct LiveBadgeSpec: Identifiable {
+    let id = UUID()
+    var text: String
+    var style: LiveBadgeStyle
+    var systemImage: String? = nil
+}
+
+private enum LiveBadgeStyle { case range, deload, peak, done, pr }
+
+/// `.lbadge` (W-31): 11/800 0.06em, 4/9 padding, r99, tinted
+/// fill + ~50% border. Local — `PlatonChip` is not used (the
+/// badge tints and the DONE/PR icon forms have no shared
+/// counterpart).
+private struct LiveBadge: View {
+    var spec: LiveBadgeSpec
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if let systemImage = spec.systemImage {
+                Image(systemName: systemImage)
+                    .font(.system(size: spec.style == .pr ? 12 : 11, weight: .bold))
+            }
+            Text(spec.text)
+                .lineLimit(1)
+        }
+        .font(.system(size: PlatonType.caption, weight: .heavy))
+        .tracking(0.66)
+        .padding(.vertical, 4)
+        .padding(.horizontal, 9)
+        .foregroundStyle(foreground)
+        .background(fill)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(border, lineWidth: 1))
+    }
+
+    private var fill: Color {
+        switch spec.style {
+        case .range: return PlatonColor.surfaceSecondary
+        case .deload: return PlatonColor.aqua.opacity(0.18)
+        case .peak: return PlatonColor.effortMax.opacity(0.16)
+        case .done: return PlatonColor.volt.opacity(0.18)
+        case .pr: return PlatonColor.effortMax.opacity(0.16)
+        }
+    }
+
+    private var border: Color {
+        switch spec.style {
+        case .range: return PlatonColor.line
+        case .deload: return PlatonColor.aqua.opacity(0.5)
+        case .peak: return PlatonColor.effortMax.opacity(0.5)
+        case .done: return PlatonColor.volt.opacity(0.45)
+        case .pr: return PlatonColor.effortMax.opacity(0.5)
+        }
+    }
+
+    private var foreground: Color {
+        switch spec.style {
+        case .range: return PlatonColor.muted
+        case .deload: return PlatonColor.aqua
+        case .peak: return PlatonColor.effortMax
+        case .done: return PlatonColor.volt
+        case .pr: return PlatonColor.effortMax
+        }
+    }
+}
+
+/// The reference `.live-badges` row wraps (`flex-wrap`, gap 7).
+/// A small `Layout` keeps the wrap behaviour without a custom
+/// measuring pass per badge.
+private struct BadgeFlow: Layout {
+    var spacing: CGFloat = 7
+    var rowSpacing: CGFloat = 7
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+        var rowWidth: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var isFirstInRow = true
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if !isFirstInRow, rowWidth + spacing + size.width > maxWidth {
+                width = max(width, rowWidth)
+                height += rowHeight + rowSpacing
+                rowWidth = 0
+                rowHeight = 0
+                isFirstInRow = true
+            }
+            if !isFirstInRow { rowWidth += spacing }
+            rowWidth += size.width
+            rowHeight = max(rowHeight, size.height)
+            isFirstInRow = false
+        }
+        width = max(width, rowWidth)
+        height += rowHeight
+        return CGSize(width: proposal.width ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+        var isFirstInRow = true
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if !isFirstInRow, x + spacing + size.width > bounds.maxX {
+                x = bounds.minX
+                y += rowHeight + rowSpacing
+                rowHeight = 0
+                isFirstInRow = true
+            }
+            if !isFirstInRow { x += spacing }
+            subview.place(at: CGPoint(x: x, y: y), proposal: .unspecified)
+            x += size.width
+            rowHeight = max(rowHeight, size.height)
+            isFirstInRow = false
+        }
+    }
+}
+
+private enum LiveFootState { case normal, running, finished }
+
+/// `.live-foot` buttons (W-39): DISTINCT local style — never
+/// composed with `PlatonButtonStyle`, so the shared 52pt/700
+/// never stacks onto the foot geometry. Pressed state uses
+/// the surface-3 fill.
+private struct LiveFootButtonStyle: ButtonStyle {
+    var state: LiveFootState
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: PlatonType.body, weight: .semibold))
+            .monospacedDigit()
+            .padding(.vertical, 14)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(configuration.isPressed ? PlatonColor.surface3 : PlatonColor.surfaceSecondary)
+            .foregroundStyle(foreground)
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(border, lineWidth: 1))
+    }
+
+    private var foreground: Color {
+        switch state {
+        case .normal: return PlatonColor.text
+        case .running: return PlatonColor.linkLight
+        case .finished: return PlatonColor.volt
+        }
+    }
+
+    private var border: Color {
+        switch state {
+        case .normal: return PlatonColor.line
+        case .running: return PlatonColor.accent
+        case .finished: return PlatonColor.volt.opacity(0.55)
+        }
+    }
+}
+
+/// `.live-menu` action rows (W-32): 16/600, 12/14 padding,
+/// r11, 46pt min-height, danger variant, surface-2 while
+/// pressed.
+private struct LiveMenuButton: View {
+    var title: String
+    var isDanger: Bool = false
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .foregroundStyle(isDanger ? PlatonColor.danger : PlatonColor.text)
+                .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                .padding(.vertical, 12)
+                .padding(.horizontal, 14)
+        }
+        .buttonStyle(LiveMenuButtonStyle())
+    }
+}
+
+private struct LiveMenuButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? PlatonColor.surfaceSecondary : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: 11))
+    }
+}
+
+/// `.st-opt` rows (W-35): r16, padding 12, `.sel` st-work 14%
+/// fill, 46×46 r13 badges, link check at 13pt top offset.
+private struct StPopOptionRow: View {
+    var type: SetType
+    var isSelected: Bool
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 13)
+                        .fill(badgeFill)
+                    if type == .working {
+                        Circle().fill(Color.white).frame(width: 11, height: 11)
+                    } else {
+                        Text(badgeLetter)
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .foregroundStyle(badgeColor)
+                    }
+                }
+                .frame(width: 46, height: 46)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name)
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .tracking(-0.16)
+                    Text(desc)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .lineSpacing(2)
+                }
+                Spacer()
+                Image(systemName: "checkmark")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(PlatonColor.accent)
+                    .opacity(isSelected ? 1 : 0)
+                    .padding(.top, 13)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isSelected ? PlatonColor.stWork.opacity(0.14) : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(StPopRowButtonStyle())
+    }
+
+    private var name: String {
+        switch type {
+        case .working: return "Working Set"
+        case .warmup: return "Warmup"
+        case .drop: return "Drop Set"
+        case .deload: return "Light / Deload Set"
+        }
+    }
+
+    private var desc: String {
+        switch type {
+        case .working: return "Your standard tracked set. Counts toward overall volume and progress."
+        case .warmup: return "Lighter prep set. Doesn't count toward working volume."
+        case .drop: return "Reduced weight right after a working set with no rest in between."
+        case .deload: return "Lighter sets for recovery that don't count toward your exercise progress."
+        }
+    }
+
+    private var badgeLetter: String {
+        switch type {
+        case .working: return ""
+        case .warmup: return "W"
+        case .drop: return "D"
+        case .deload: return "L"
+        }
+    }
+
+    private var badgeFill: Color {
+        switch type {
+        case .working: return PlatonColor.stWorkSolid
+        case .warmup: return PlatonColor.stWarm.opacity(0.16)
+        case .drop: return PlatonColor.stDrop.opacity(0.16)
+        case .deload: return PlatonColor.stLight.opacity(0.16)
+        }
+    }
+
+    private var badgeColor: Color {
+        switch type {
+        case .working: return PlatonColor.text
+        case .warmup: return PlatonColor.stWarm
+        case .drop: return PlatonColor.stDrop
+        case .deload: return PlatonColor.stLight
+        }
+    }
+}
+
+private struct StPopRowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? PlatonColor.surfaceSecondary : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+/// `.eff-opt` rows (W-36): 60pt min-height, r14, 13/15
+/// padding, 1.5px transparent border, 28×28 dot, 17% tint
+/// fill + 40–45% tint border; `.sel` adds the inset 1.5px
+/// text-coloured ring (rendered as a stroke border) and the
+/// visible check.
+private struct EffOptRow: View {
+    var effort: Effort
+    var isSelected: Bool
+    var action: () -> Void
+
+    private var tint: Color { effortColor(effort) }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Circle().fill(tint).frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(effort.label.uppercased())
+                        .font(.system(size: PlatonType.body, weight: .heavy))
+                        .tracking(0.64)
+                    Text(desc)
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+                Spacer()
+                Image(systemName: "checkmark")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(PlatonColor.text)
+                    .opacity(isSelected ? 1 : 0)
+            }
+            .padding(.vertical, 13)
+            .padding(.horizontal, 15)
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+            .background(tint.opacity(0.17))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(tint.opacity(borderOpacity), lineWidth: 1.5))
+            .overlay {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 14).strokeBorder(PlatonColor.text, lineWidth: 1.5)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var borderOpacity: Double {
+        effort == .easy ? 0.40 : 0.45
+    }
+
+    private var desc: String {
+        switch effort {
+        case .easy: return "Could have done 3+ more reps"
+        case .ideal: return "Could have done 1–3 more reps"
+        case .max: return "No more reps with good form"
+        }
+    }
+}
+
+// MARK: - Library / detail / Add Activity local views (Patch 59, W-20–W-26, W-45)
+
+/// `.lib-chip` (W-20): 14/600, 9/15 padding, r99, 40pt
+/// min-height, line border, surface fill, muted text;
+/// selected = link-soft + glass-line + link-light. Local —
+/// `PlatonChip` is the 11/700 uppercase badge form and does
+/// not match.
+private struct LibChip: View {
+    var title: String
+    var isSelected: Bool
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: PlatonType.sub, weight: .semibold))
+                .padding(.vertical, 9)
+                .padding(.horizontal, 15)
+                .frame(minHeight: 40)
+                .background(isSelected ? PlatonColor.linkSoft : PlatonColor.surface)
+                .foregroundStyle(isSelected ? PlatonColor.linkLight : PlatonColor.muted)
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(isSelected ? PlatonColor.glassLine : PlatonColor.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// `.exrow` (W-20/W-26): surface fill, transparent border,
+/// r24, 9/16 padding, 80pt min-height (76pt for swap rows);
+/// 60×60 thumbnail; `.exn` 600/16; `.exs` muted 14/500
+/// tabular = first primary muscle · equipment; `.lib-sel`
+/// link-soft fill when selected; faint 16pt chevron on
+/// library rows; `.swap-reason` link 12/700 line on swap
+/// rows. Local — no shared card row carries this shape.
+private struct ExRowView: View {
+    var entry: ExerciseEntry
+    var minHeight: CGFloat = 80
+    var swapReason: String? = nil
+    var isSelected: Bool = false
+    var showChevron: Bool = false
+
+    var body: some View {
+        HStack(spacing: 13) {
+            ExerciseThumbnailView(exerciseId: entry.id, size: 60)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(entry.name)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .tracking(-0.16)
+                Text("\(entry.primaryMuscles.first ?? entry.group) · \(entry.equipment)")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(PlatonColor.muted)
+                    .padding(.top, 2)
+                if let swapReason {
+                    Text(swapReason)
+                        .font(.system(size: PlatonType.footnote, weight: .bold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .padding(.top, 3)
+                }
+            }
+            Spacer()
+            if showChevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(PlatonColor.faint)
+            }
+        }
+        .padding(.vertical, 9)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
+        .background(isSelected ? PlatonColor.linkSoft : PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+    }
+}
+
+/// `.exseg` (W-23): 48pt buttons, surface-solid active +
+/// shadow, 14/600 labels. DISTINCT local control —
+/// `PlatonSegmentControl` is the 36pt `.seg` variant and does
+/// NOT match, so it is not used here. The container geometry
+/// (surface-2 pill, r14, 4pt inset, button r11, shadow) is
+/// unquoted in the reference values and is assumed — flagged
+/// in the fix log.
+private struct ExSegControl: View {
+    @Binding var showHistory: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            exSegButton(title: "Form Guide", isSelected: !showHistory) { showHistory = false }
+            exSegButton(title: "History", isSelected: showHistory) { showHistory = true }
+        }
+        .padding(4)
+        .background(PlatonColor.surfaceSecondary)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func exSegButton(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .font(.system(size: PlatonType.sub, weight: .semibold))
+            .foregroundStyle(isSelected ? PlatonColor.text : PlatonColor.muted)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(isSelected ? PlatonColor.surfaceSolid : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: 11))
+            .shadow(color: isSelected ? .black.opacity(0.18) : .clear, radius: 6, x: 0, y: 2)
+            .buttonStyle(.plain)
+    }
+}
+
+/// `.vidfacade` (W-22): 16/9, r20, 1px line border, radial
+/// gradient (surface-2 → surface-solid → bg, centred 20%/0%);
+/// `.vmeta` top 13 / sides 15 (`.vt` 700/16 −0.01em,
+/// `.vc` muted 14/500); `.vplay` 66×46 r13 #ff0033 +
+/// shadow; `.vopen` pill (black 72% / white 14/600, 9/13,
+/// r99). No-video variant: the quoted centred copy, no play
+/// button. The gradient radii, play glyph size (24), and pill
+/// offset (12) are unquoted — assumed, flagged. The
+/// unverified-video state has no reference counterpart and
+/// keeps its existing card (see the detail view).
+private struct VideoFacadeView: View {
+    var entry: ExerciseEntry
+    var url: URL?
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button {
+            if let url { openURL(url) }
+        } label: {
+            ZStack {
+                RadialGradient(
+                    colors: [PlatonColor.surfaceSecondary, PlatonColor.surfaceSolid, PlatonColor.bg],
+                    center: UnitPoint(x: 0.2, y: 0),
+                    startRadius: 10,
+                    endRadius: 280
+                )
+                if url != nil {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(entry.name) — Form Tutorial")
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .tracking(-0.16)
+                        Text("YouTube")
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.top, 13)
+                    .padding(.horizontal, 15)
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 13)
+                            .fill(Color(red: 1, green: 0, blue: 0.2))
+                            .frame(width: 66, height: 46)
+                            .shadow(color: .black.opacity(0.45), radius: 26, x: 0, y: 10)
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 24))
+                            .foregroundStyle(.white)
+                    }
+                    Text("Open in YouTube")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.vertical, 9)
+                        .padding(.horizontal, 13)
+                        .background(Color.black.opacity(0.72))
+                        .clipShape(Capsule())
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .padding(12)
+                } else {
+                    VStack(spacing: 4) {
+                        Text("\(entry.name) — Form Guide")
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .tracking(-0.16)
+                        Text("No video tutorial for this one yet — the written guide below covers the setup and form.")
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20).stroke(PlatonColor.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(url == nil)
+    }
+}
+
+/// `.wk-type` / `.wk-kinds` cells (W-45): surface fill,
+/// transparent border, r18, 600/16, 15/12 padding, 52pt
+/// min-height; selected = glass-line + link-soft +
+/// link-light. The compact (kinds-group) variant is 14/600
+/// with 12/6 padding. Local — no shared grid-cell component
+/// matches.
+private struct WkKindCell: View {
+    var title: String
+    var isSelected: Bool
+    var compact: Bool = false
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: compact ? PlatonType.sub : PlatonType.body, weight: .semibold))
+                .foregroundStyle(isSelected ? PlatonColor.linkLight : PlatonColor.text)
+                .padding(.vertical, compact ? 12 : 15)
+                .padding(.horizontal, compact ? 6 : 12)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(isSelected ? PlatonColor.linkSoft : PlatonColor.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(isSelected ? PlatonColor.glassLine : Color.clear, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct HistRowData {
+    var set: LoggedSet
+    var badge: String
+    var typeLabel: String?
+    var isMuted: Bool
+    var isPR: Bool
+
+    /// `.setn-badge` tint per set type (W-24). The working
+    /// badge tint is unquoted beyond "18% tints" — flagged.
+    var badgeColor: Color {
+        switch set.type {
+        case .working: return PlatonColor.stWork
+        case .warmup: return PlatonColor.stWarm
+        case .drop: return PlatonColor.stDrop
+        case .deload: return PlatonColor.stLight
+        }
     }
 }

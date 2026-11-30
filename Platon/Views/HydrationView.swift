@@ -64,7 +64,7 @@ private let fallbackBundledDrinks: [(name: String, amountOz: Double, category: S
 /// loaded from `beverages.json` with the fallback above.
 private let bundledDrinks: [(name: String, amountOz: Double, category: String?)] = BeverageCatalog.load()
 
-// MARK: - Favorite drinks (Quick picks)
+// MARK: - Favorite drinks
 //
 // ASSISTANT-CHOSEN persistence, flagged: starred drinks are kept
 // as a JSON-encoded name list in AppStorage
@@ -113,74 +113,13 @@ private enum HydrationPage: Hashable {
     case newDrink
 }
 
-/// Hydration-local colors (Patch 57): the exact `--text` / `--muted` /
-/// `--faint` / `--surface-solid` / `--glass-line` values from the v.126
-/// code, scoped to this tab. No shared token in Design.swift carries
-/// these values (checked: no ink/muted/faint/surface-solid token
-/// exists), so they live here and no other tab moves. Dark values are
-/// the v.126 dark theme. `--link` is NOT duplicated: it matches the
-/// existing `PlatonColor.accent` in both themes, so link-colored
-/// elements keep using `accent`.
-private enum HydrationColor {
-    private static func dynamic(light: UIColor, dark: UIColor) -> Color {
-        Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light })
-    }
-
-    /// Primary text: Light #0e2a47, Dark #eef6ff.
-    static let ink = dynamic(
-        light: UIColor(red: 0.055, green: 0.165, blue: 0.278, alpha: 1),
-        dark: UIColor(red: 0.933, green: 0.965, blue: 1.0, alpha: 1)
-    )
-    /// Secondary text: Light #47617e, Dark #a9c2dc.
-    static let muted = dynamic(
-        light: UIColor(red: 0.278, green: 0.380, blue: 0.494, alpha: 1),
-        dark: UIColor(red: 0.663, green: 0.761, blue: 0.863, alpha: 1)
-    )
-    /// Tertiary text: Light #6a87a5, Dark #7d97b5.
-    static let faint = dynamic(
-        light: UIColor(red: 0.416, green: 0.529, blue: 0.647, alpha: 1),
-        dark: UIColor(red: 0.490, green: 0.592, blue: 0.710, alpha: 1)
-    )
-    /// Drink-row card fill (`--surface-solid`): Light #e8f2fc,
-    /// Dark #26374d. Opaque in both themes — not white.
-    static let surfaceSolid = dynamic(
-        light: UIColor(red: 0.910, green: 0.949, blue: 0.988, alpha: 1),
-        dark: UIColor(red: 0.149, green: 0.216, blue: 0.302, alpha: 1)
-    )
-    /// Hairline border (`--glass-line`): white 0.65 Light, 0.16 Dark.
-    static let glassLine = dynamic(
-        light: UIColor(white: 1.0, alpha: 0.65),
-        dark: UIColor(white: 1.0, alpha: 0.16)
-    )
-    /// Day-pager circle fill (`--surface`, resolved from the v.126
-    /// code in Patch 58): Light rgba(255,255,255,0.42), Dark
-    /// rgba(140,180,235,0.08). Distinct from `--surface-2`
-    /// (`PlatonColor.surfaceSecondary`), which the "+" button uses.
-    static let surface = dynamic(
-        light: UIColor(white: 1.0, alpha: 0.42),
-        dark: UIColor(red: 0.549, green: 0.706, blue: 0.922, alpha: 0.08)
-    )
-    /// Goal-pill fill (`--link-soft`): Light rgba(15,111,214,0.12),
-    /// Dark rgba(109,179,242,0.16).
-    static let linkSoft = dynamic(
-        light: UIColor(red: 0.059, green: 0.435, blue: 0.839, alpha: 0.12),
-        dark: UIColor(red: 0.427, green: 0.702, blue: 0.949, alpha: 0.16)
-    )
-}
-
-/// Web token `fs-footnote` (12px). No 12pt size exists in
-/// `PlatonType` (hero 34 / title 26 / title2 20 / title3 18 /
-/// body 16 / sub 14 / caption 11 / micro 10), so the 12px
-/// elements (pager date, row sublines) use this Hydration-local
-/// value instead of changing a shared token.
-private enum HydrationType {
-    static let footnote: CGFloat = 12
-    /// Goal-pill text (`--badge-fs` → `--fs-caption` → 0.6875rem
-    /// = 11px at the 16px root, weight 700; resolved from the
-    /// v.126 code in Patch 58 — Patch 57 built 12/semibold
-    /// from a screenshot estimate).
-    static let badge: CGFloat = 11
-}
+/// Patch 59: the Hydration-local color/type enums (`HydrationColor` /
+/// `HydrationType`, Patch 57/58) are deleted — every value now comes
+/// from the shared `PlatonColor` / `PlatonType` tokens, which carry
+/// the identical v.126 values (verified literal-for-literal at
+/// migration). The goal pill uses `PlatonType.caption` (11) + bold;
+/// 12pt elements use `PlatonType.footnote`. `--link` was never
+/// duplicated: link-colored elements keep using `PlatonColor.accent`.
 
 /// Large-title appearance (Patch 57): the reference title is 26pt
 /// bold slate-ink (`h1.greeting`: 26px, weight 700, `--text`), but
@@ -232,6 +171,11 @@ struct HydrationView: View {
     /// Goal-editor dialog (Patch 45): a centered dialog over the
     /// tab, matching the reference — not a pushed page.
     @State private var showingGoalDialog = false
+    /// Logged-entry delete confirmation (Patch 59, D-27): the
+    /// centered `.pop` dialog must cover the whole tab, so the
+    /// pending entry lives here at the root and the row only
+    /// reports the request — the row itself hosts no dialog.
+    @State private var entryPendingDelete: HydrationEntry?
 
     private var profile: Profile? { profiles.first }
     private var goalOz: Double { profile?.hydrationGoalOz ?? 128 }
@@ -270,7 +214,7 @@ struct HydrationView: View {
                                 Text(relativeDayLabel)
                                     .font(.system(size: PlatonType.body, weight: .bold))
                                     .tracking(-0.24)
-                                    .foregroundStyle(HydrationColor.ink)
+                                    .foregroundStyle(PlatonColor.text)
                                 Spacer()
                                 // Reference form (Patch 45): a LIGHT
                                 // pill with blue text — not the solid
@@ -284,13 +228,13 @@ struct HydrationView: View {
                                 // letter-spacing.
                                 Button { showingGoalDialog = true } label: {
                                     Text("Goal \(goalOz.cleanNumber) oz/day · Edit")
-                                        .font(.system(size: HydrationType.badge, weight: .bold))
+                                        .font(.system(size: PlatonType.caption, weight: .bold))
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.8)
                                         .padding(.horizontal, 9)
                                         .padding(.vertical, 4)
                                         .frame(minHeight: 32)
-                                        .background(HydrationColor.linkSoft)
+                                        .background(PlatonColor.linkSoft)
                                         .foregroundStyle(PlatonColor.accent)
                                         .clipShape(Capsule())
                                 }
@@ -300,16 +244,16 @@ struct HydrationView: View {
                                 Text("\(totalOz.cleanNumber)")
                                     .font(.system(size: PlatonType.hero, weight: .bold).monospacedDigit())
                                     .tracking(-0.68)
-                                    .foregroundStyle(HydrationColor.ink)
+                                    .foregroundStyle(PlatonColor.text)
                                 Text("oz")
                                     .font(.system(size: PlatonType.sub, weight: .semibold))
                                     .tracking(-0.28)
-                                    .foregroundStyle(HydrationColor.muted)
+                                    .foregroundStyle(PlatonColor.muted)
                             }
                             .padding(.top, 12)
                             Text("of \(goalOz.cleanNumber) oz goal · \(ozToGo.cleanNumber) oz to go")
                                 .font(.system(size: PlatonType.sub, weight: .medium))
-                                .foregroundStyle(HydrationColor.muted)
+                                .foregroundStyle(PlatonColor.muted)
                                 .padding(.top, 6)
                             // Fill rule (v.126 code): aqua, volt once
                             // the goal is reached (`.bar i.hyd.goal`).
@@ -318,22 +262,14 @@ struct HydrationView: View {
                             HStack {
                                 Text("0 oz")
                                     .font(.system(size: PlatonType.caption, weight: .semibold))
-                                    .foregroundStyle(HydrationColor.faint)
+                                    .foregroundStyle(PlatonColor.faint)
                                 Spacer()
                                 Text("\(goalOz.cleanNumber) oz goal")
                                     .font(.system(size: PlatonType.caption, weight: .semibold))
-                                    .foregroundStyle(HydrationColor.faint)
+                                    .foregroundStyle(PlatonColor.faint)
                             }
                             .padding(.top, 8)
                         }
-                        // Card-padding override (Patch 58, local
-                        // only): `PlatonCard` pads 16 on all sides,
-                        // but the code's card padding is 14px
-                        // vertical / 16px horizontal. The shared
-                        // component is NOT changed (every tab uses
-                        // it); -2pt vertical here makes Hydration's
-                        // own cards read 14pt top/bottom.
-                        .padding(.vertical, -2)
                     }
 
                     // Drinks log, collapsed by default. Header row
@@ -358,10 +294,10 @@ struct HydrationView: View {
                                         Text("Drinks")
                                             .font(.system(size: PlatonType.body, weight: .bold))
                                             .tracking(-0.24)
-                                            .foregroundStyle(HydrationColor.ink)
+                                            .foregroundStyle(PlatonColor.text)
                                         Image(systemName: drinksExpanded ? "chevron.up" : "chevron.down")
                                             .font(.system(size: PlatonType.sub))
-                                            .foregroundStyle(HydrationColor.faint)
+                                            .foregroundStyle(PlatonColor.faint)
                                         Spacer()
                                     }
                                 }
@@ -372,7 +308,7 @@ struct HydrationView: View {
                                         Circle()
                                             .fill(PlatonColor.surfaceSecondary)
                                             .frame(width: 36, height: 36)
-                                            .overlay(Circle().stroke(HydrationColor.glassLine, lineWidth: 1))
+                                            .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
                                         Image(systemName: "plus")
                                             .font(.system(size: PlatonType.body, weight: .semibold))
                                             .foregroundStyle(PlatonColor.accent)
@@ -393,10 +329,10 @@ struct HydrationView: View {
                                     VStack(spacing: 2) {
                                         Text("No drinks logged yet.")
                                             .font(.system(size: PlatonType.sub, weight: .medium))
-                                            .foregroundStyle(HydrationColor.faint)
+                                            .foregroundStyle(PlatonColor.faint)
                                         Text("Tap + to add your first beverage.")
                                             .font(.system(size: PlatonType.sub, weight: .medium))
-                                            .foregroundStyle(HydrationColor.faint)
+                                            .foregroundStyle(PlatonColor.faint)
                                     }
                                     .frame(maxWidth: .infinity)
                                     // `.drink-empty-note` padding:
@@ -407,9 +343,15 @@ struct HydrationView: View {
                                 } else {
                                     VStack(spacing: 9) {
                                         ForEach(dayEntries) { entry in
-                                            HydrationRow(entry: entry) {
-                                                path.append(.editEntry(entry.persistentModelID))
-                                            }
+                                            HydrationRow(
+                                                entry: entry,
+                                                onTap: {
+                                                    path.append(.editEntry(entry.persistentModelID))
+                                                },
+                                                onRequestDelete: {
+                                                    entryPendingDelete = entry
+                                                }
+                                            )
                                         }
                                     }
                                 }
@@ -418,14 +360,10 @@ struct HydrationView: View {
                                 // in the header.
                                 Text(dayEntries.count == 1 ? "1 drink logged" : "\(dayEntries.count) drinks logged")
                                     .font(.system(size: PlatonType.sub, weight: .medium))
-                                    .foregroundStyle(HydrationColor.faint)
+                                    .foregroundStyle(PlatonColor.faint)
                                     .padding(.top, 14)
                             }
                         }
-                        // Same 14pt-vertical card-padding override as
-                        // the hero card above; `PlatonCard` itself is
-                        // untouched (shared by every tab).
-                        .padding(.vertical, -2)
                     }
 
                     // The Drinks log is the single log for the day:
@@ -507,6 +445,25 @@ struct HydrationView: View {
             if showingGoalDialog, let profile {
                 HydrationGoalDialog(profile: profile) { showingGoalDialog = false }
             }
+            // Logged-entry delete confirmation (Patch 59, D-27):
+            // same shared `.pop` chrome as every other
+            // confirmation in this file; copy verbatim from the
+            // former system alert. Cancel leaves the row's Delete
+            // slot open, as before.
+            if let pendingDelete = entryPendingDelete {
+                HydrationConfirmDialog(
+                    title: "Delete this drink entry?",
+                    message: "“\(pendingDelete.drinkName)” (\(pendingDelete.amountOz.cleanNumber) oz) will be removed. This can't be undone.",
+                    confirmTitle: "Delete",
+                    cancelTitle: "Cancel",
+                    onConfirm: {
+                        modelContext.delete(pendingDelete)
+                        try? modelContext.save()
+                        entryPendingDelete = nil
+                    },
+                    onCancel: { entryPendingDelete = nil }
+                )
+            }
         }
         .onDisappear {
             showingGoalDialog = false
@@ -539,9 +496,9 @@ struct HydrationView: View {
             Button { moveDay(by: -1) } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(HydrationColor.ink)
+                    .foregroundStyle(PlatonColor.text)
                     .frame(width: 44, height: 44)
-                    .background(HydrationColor.surface)
+                    .background(PlatonColor.surface)
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)
@@ -558,10 +515,10 @@ struct HydrationView: View {
                     Text(relativeDayLabel)
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .tracking(-0.16)
-                        .foregroundStyle(HydrationColor.ink)
+                        .foregroundStyle(PlatonColor.text)
                     Text(shortDayDate)
-                        .font(.system(size: HydrationType.footnote, weight: .semibold))
-                        .foregroundStyle(HydrationColor.faint)
+                        .font(.system(size: PlatonType.footnote, weight: .semibold))
+                        .foregroundStyle(PlatonColor.faint)
                 }
             }
             .buttonStyle(.plain)
@@ -569,9 +526,9 @@ struct HydrationView: View {
             Button { moveDay(by: 1) } label: {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(isToday ? HydrationColor.faint : HydrationColor.ink)
+                    .foregroundStyle(isToday ? PlatonColor.faint : PlatonColor.text)
                     .frame(width: 44, height: 44)
-                    .background(HydrationColor.surface)
+                    .background(PlatonColor.surface)
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)
@@ -620,19 +577,21 @@ struct HydrationView: View {
 /// the content plus the reserved Delete slot, so the card reads
 /// full-width whether Delete is open or closed.
 ///
-/// Delete is confirmed (UM-13): tapping Delete asks first,
-/// consistent with the custom-drink two-tap pattern; Cancel
+/// Delete is confirmed (UM-13, Patch 59 D-27): tapping Delete
+/// reports the request to the tab root, which shows the shared
+/// centered `.pop` confirmation over the whole tab; Cancel
 /// leaves the row open. Tap-when-open closes: tapping the row
 /// (or the reserved slot) while Delete is open closes Delete
 /// instead of opening the editor — the only way to reach the
 /// editor is tapping a closed row.
 private struct HydrationRow: View {
-    @Environment(\.modelContext) private var modelContext
     var entry: HydrationEntry
     var onTap: () -> Void
+    /// Delete request (Patch 59): the row owns no dialog — the
+    /// confirmation lives at the tab root (see `HydrationView`).
+    var onRequestDelete: () -> Void
 
     @State private var isDeleteOpen = false
-    @State private var showDeleteConfirmation = false
     @GestureState private var dragTranslation: CGFloat = 0
 
     private let deleteWidth: CGFloat = 76
@@ -651,15 +610,15 @@ private struct HydrationRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.drinkName)
                         .font(.system(size: PlatonType.body, weight: .medium))
-                        .foregroundStyle(HydrationColor.ink)
+                        .foregroundStyle(PlatonColor.text)
                         .lineLimit(1)
                     // Log time (user preference, Nov 30, 2026 — keep):
                     // the reference shows the drink kind here, but
-                    // the user wants the time. Content unchanged;
-                    // only size/color change in this patch.
+                    // the user wants the time. Kept everywhere,
+                    // including pushed pages.
                     Text(entry.date, style: .time)
-                        .font(.system(size: HydrationType.footnote, weight: .medium))
-                        .foregroundStyle(HydrationColor.faint)
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .foregroundStyle(PlatonColor.faint)
                 }
                 Spacer()
                 // Reference form (Patch 45): the amount twice —
@@ -669,10 +628,10 @@ private struct HydrationRow: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(entry.amountOz.cleanNumber) oz")
                         .font(.system(size: PlatonType.sub, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(HydrationColor.ink)
+                        .foregroundStyle(PlatonColor.text)
                     Text("\(entry.amountOz.cleanNumber) oz")
-                        .font(.system(size: HydrationType.footnote, weight: .medium))
-                        .foregroundStyle(HydrationColor.faint)
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .foregroundStyle(PlatonColor.faint)
                 }
             }
             .padding(.vertical, 13)
@@ -693,7 +652,7 @@ private struct HydrationRow: View {
                 .overlay(alignment: .trailing) {
                     // Reference Delete (Patch 45): trash icon over
                     // the label, stacked in the reserved slot.
-                    Button { showDeleteConfirmation = true } label: {
+                    Button { onRequestDelete() } label: {
                         VStack(spacing: 2) {
                             Image(systemName: "trash")
                                 .font(.system(size: PlatonType.body, weight: .semibold))
@@ -720,7 +679,7 @@ private struct HydrationRow: View {
                     }
                 }
         }
-        .background(HydrationColor.surfaceSolid, in: RoundedRectangle(cornerRadius: 14))
+        .background(PlatonColor.surfaceSolid, in: RoundedRectangle(cornerRadius: 14))
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .animation(.easeOut(duration: 0.2), value: isDeleteOpen)
         // Simultaneous (Patch 45): a plain `.gesture` lost to the
@@ -748,28 +707,21 @@ private struct HydrationRow: View {
                     }
                 }
         )
-        .alert(
-            "Delete this drink entry?",
-            isPresented: $showDeleteConfirmation
-        ) {
-            Button("Delete", role: .destructive) {
-                modelContext.delete(entry)
-                try? modelContext.save()
-            }
-            Button("Cancel", role: .cancel) { }
-        } message: {
-            Text("“\(entry.drinkName)” (\(entry.amountOz.cleanNumber) oz) will be removed. This can't be undone.")
-        }
     }
 }
 
-/// Amount + unit picker row shared by the logged-entry editor
-/// and the custom-drink form (UM-16): at accessibility text
-/// sizes the picker drops to its own row instead of squeezing
-/// the amount field (assistant-chosen threshold:
-/// `isAccessibilitySize`); at default sizes the field and
-/// picker share one row, with the field flexible at a minimum
-/// width so the picker never crushes it.
+/// Amount + unit row for the custom-drink form (UM-16, Patch 59
+/// D-19): the reference `.prow` + `.pinput` + `.punit` pattern —
+/// an 84pt surface-2 amount field (`PlatonPInput`) and a surface-2
+/// unit pill (`Menu` presentation, `.punit` values). There is NO
+/// separate "Unit" label and no segmented picker. The `.prow`
+/// container itself is not duplicated here: the row already sits
+/// inside the form's `PlatonCard`, which is its container; the
+/// field and pill carry the `.pinput`/`.punit` values, and the
+/// field and pill sit at opposite ends (`.prow` space-between).
+/// At accessibility text sizes the pill drops to its own row
+/// instead of squeezing the amount field (assistant-chosen
+/// threshold: `isAccessibilitySize`, kept from the old row).
 private struct HydrationAmountUnitRow: View {
     @Binding var amountText: String
     @Binding var unit: String
@@ -781,48 +733,55 @@ private struct HydrationAmountUnitRow: View {
     var body: some View {
         if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                TextField(amountPlaceholder, text: $amountText)
-                    .keyboardType(.decimalPad)
-                    .platonField()
-                HStack {
-                    Text("Unit")
-                        .font(.system(size: PlatonType.body))
-                    Spacer()
-                    Picker("Unit", selection: $unit) {
-                        ForEach(units, id: \.self) { Text($0).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                }
+                PlatonPInput(placeholder: amountPlaceholder, text: $amountText)
+                unitMenu
             }
         } else {
             HStack(spacing: PlatonLayout.gap) {
-                TextField(amountPlaceholder, text: $amountText)
-                    .keyboardType(.decimalPad)
-                    .platonField()
-                    .frame(minWidth: 80)
-                    .layoutPriority(1)
-                // Visible "Unit" label beside the unit picker.
-                Text("Unit")
-                    .font(.system(size: PlatonType.body))
-                Picker("Unit", selection: $unit) {
-                    ForEach(units, id: \.self) { Text($0).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                PlatonPInput(placeholder: amountPlaceholder, text: $amountText)
+                Spacer()
+                unitMenu
             }
         }
     }
+
+    /// `.punit` pill selector (Menu presentation): surface-2 fill,
+    /// radius 10, link 16/700, padding 10/12 — the same values as
+    /// `PlatonUnitPill`, composed inline because the pill also
+    /// carries the `Menu` chevron. `PlatonUnitPill` itself is a
+    /// bare text label and cannot host the chevron/Menu label.
+    private var unitMenu: some View {
+        Menu {
+            ForEach(units, id: \.self) { unitOption in
+                Button(unitOption) { unit = unitOption }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(unit)
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+            }
+            .foregroundStyle(PlatonColor.accent)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(PlatonColor.surfaceSecondary)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .accessibilityLabel("Unit, \(unit)")
+    }
 }
 
-/// Drink detail page (Patch 45, Patch 48): the reference drink detail
-/// page. Reached two ways — tapping a drink in the picker (log
-/// mode) and tapping a logged entry (edit mode). Log mode carries
-/// the "Add Beverage" page title with the big bold drink-name title
-/// in the body above the subline; edit mode keeps the drink-name
-/// page title with no hero name in the body (no duplicated name).
-/// Both modes share the big total, the single-row Amount card, the
-/// goal line, and Log Beverage / Save. Amount editing lives
-/// HERE, not on the picker rows. Back asks first when the draft
-/// differs (the UM-18 pattern); edge swipe-back still bypasses
+/// Drink detail page (Patch 45, Patch 48, Patch 59): the reference
+/// drink detail page. Reached two ways — tapping a drink in the
+/// picker (log mode) and tapping a logged entry (edit mode). Both
+/// modes carry the `.dname` hero name in the body (20/700, Patch 59
+/// D-11 — the reference shows it in both modes, duplicating the
+/// edit-mode page title) above the subline, the `.d2-oz-big` total,
+/// the `.prow` Amount row, the goal line, and Log Beverage / Save.
+/// Amount editing lives HERE, not on the picker rows. Back asks
+/// first when the draft differs (the UM-18 pattern, Patch 59 D-27
+/// via the shared `.pop` dialog); edge swipe-back still bypasses
 /// the guard, as on the other pushed editors.
 private struct BeverageDetailPage: View {
     var drinkName: String
@@ -840,6 +799,7 @@ private struct BeverageDetailPage: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage("platonFavoriteDrinkNames") private var favoriteNamesJSON = "[]"
 
     @State private var amountText = ""
@@ -920,86 +880,100 @@ private struct BeverageDetailPage: View {
         // page title from `.platonPageTitle` at the destination.
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                // Log mode only (Patch 48): the big bold drink-name
-                // title in the body, above the subline. Edit mode
-                // shows no hero name — the page title already
-                // carries the drink name.
-                if !isEditMode {
+                // `.dname` hero (Patch 59, D-11): 20/700, −0.02em
+                // tracking, 22pt top margin, in BOTH modes — the
+                // reference shows the hero in the detail sheet
+                // regardless of mode. Subtitle sits 4pt below
+                // (inner stack spacing); line-height 1.2 is the
+                // default rendering — SwiftUI has no line-height
+                // modifier, so none is forced. Page title kept
+                // as-is at the destination.
+                VStack(alignment: .leading, spacing: 4) {
                     Text(drinkName)
-                        .font(.system(size: PlatonType.title, weight: .bold))
+                        .font(.system(size: PlatonType.title2, weight: .bold))
+                        .tracking(-0.4)
+                        .foregroundStyle(PlatonColor.text)
+                        .padding(.top, 22)
+                    if let subtitleText {
+                        Text(subtitleText)
+                            .font(.system(size: PlatonType.body, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
                 }
-                if let subtitleText {
-                    Text(subtitleText)
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
-                }
-                // Total restyle (Patch 48, both modes): huge number
-                // + smaller grey "{unit} total", baseline-aligned.
-                // The 56pt number size is a judgment call (no token
-                // exists for it); the suffix uses the 14pt sub token.
+                // `.d2-oz-big` total (Patch 59, D-13): 34/700,
+                // −0.02em tracking, line-height 1, 18pt top margin
+                // (12pt stack spacing + 6pt here); suffix 16/600
+                // muted. The "Enter an amount" fallback below is
+                // untouched (§10 gap — no reference prompt state).
                 if let totalNumberText {
                     HStack(alignment: .lastTextBaseline, spacing: 4) {
                         Text(totalNumberText)
-                            .font(.system(size: 56, weight: .bold))
+                            .font(.system(size: PlatonType.hero, weight: .bold))
+                            .tracking(-0.68)
+                            .foregroundStyle(PlatonColor.text)
                         Text("\(totalUnitText) total")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.muted)
                     }
+                    .padding(.top, 6)
                 } else {
                     Text("Enter an amount")
                         .font(.system(size: PlatonType.title, weight: .bold))
                         .foregroundStyle(.secondary)
                 }
-                PlatonCard {
-                    // Single-row Amount card (Patch 48): "Amount"
-                    // label left, white pill field (blue text) +
-                    // white pill unit Menu (blue text, oz/ml/cups).
-                    // Detail-page-only presentation: the shared
-                    // HydrationAmountUnitRow (segmented picker) is
-                    // left untouched for the custom-drink form.
-                    // Binding and conversion are unchanged — the
-                    // Menu writes the same `unit`, and `typedOz`
-                    // still converts via hydrationAmountInOz.
-                    HStack(spacing: 12) {
-                        Text("Amount")
-                            .font(.system(size: PlatonType.body))
-                            .fixedSize(horizontal: true, vertical: false)
-                        Spacer()
-                        TextField("Amount", text: $amountText)
-                            .keyboardType(.decimalPad)
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                            .foregroundStyle(PlatonColor.accent)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 9)
-                            .background(Color.white)
-                            .clipShape(Capsule())
-                            .frame(minWidth: 76, maxWidth: 110)
-                            .layoutPriority(1)
-                        Menu {
-                            ForEach(units, id: \.self) { unitOption in
-                                Button(unitOption) { unit = unitOption }
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text(unit)
-                                    .font(.system(size: PlatonType.body, weight: .semibold))
-                                Image(systemName: "chevron.down")
-                                    .font(.system(size: PlatonType.sub, weight: .semibold))
-                            }
-                            .foregroundStyle(PlatonColor.accent)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 9)
-                            .background(Color.white)
-                            .clipShape(Capsule())
+                // Amount row (Patch 59, D-14): the reference `.prow`
+                // — surface fill, radius 18, padding 14/16, 16/600
+                // label — with an 84pt `.pinput` field
+                // (`PlatonPInput`: surface-2, radius 10, link
+                // 16/700 centered, padding 10/4) and a `.punit`
+                // pill selector (surface-2, radius 10, link
+                // 16/700, padding 10/12). The unconditional
+                // `Color.white` capsule backgrounds are gone —
+                // wrong in Dark. Binding and conversion are
+                // unchanged — the Menu writes the same `unit`,
+                // and `typedOz` still converts via
+                // hydrationAmountInOz. The Log button stays in
+                // flow below (§10 gap — pinning has no reference
+                // value for a pushed page).
+                HStack(spacing: 12) {
+                    Text("Amount")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer()
+                    PlatonPInput(placeholder: "Amount", text: $amountText)
+                    Menu {
+                        ForEach(units, id: \.self) { unitOption in
+                            Button(unitOption) { unit = unitOption }
                         }
-                        .accessibilityLabel("Unit, \(unit)")
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(unit)
+                                .font(.system(size: PlatonType.body, weight: .bold))
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                        }
+                        .foregroundStyle(PlatonColor.accent)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(PlatonColor.surfaceSecondary)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
                     }
+                    .accessibilityLabel("Unit, \(unit)")
                 }
+                .padding(.vertical, 14)
+                .padding(.horizontal, 16)
+                .background(PlatonColor.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 18))
                 if effectiveOz > 0 {
+                    // Converted-amount note (Patch 59, D-15):
+                    // `.sheet-note`, left-aligned variant — 14/500
+                    // faint, 14pt top margin (12pt stack spacing
+                    // + 2pt here). Wording unchanged.
                     Text("= \(effectiveOz.cleanNumber) oz toward your \(goalOz.cleanNumber) oz goal")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.faint)
+                        .padding(.top, 2)
                 }
                 Button(isEditMode ? "Save" : "Log Beverage") {
                     saveOrLog()
@@ -1012,11 +986,13 @@ private struct BeverageDetailPage: View {
         }
         .background(PlatonField())
         .scrollDismissesKeyboard(.interactively)
-        // Reference back control (Patch 45): a white-circle arrow,
-        // not the "Back" text button the old editor used — the
-        // explicit colors keep the volt tab tint from greening it.
-        // The guard runs here because the system chevron cannot
-        // ask first. Edge swipe-back still bypasses this guard.
+        // Back control (Patch 59, D-17): `.sheet-back` — card-bg
+        // fill, 1pt glass-line border, card shadow, 19pt arrow.
+        // Arrow ink follows the sheet-scaffold precedent (muted);
+        // the shadow values are `PlatonCard`'s `--card-shadow`
+        // (radius 34 / y 14, per-theme colors). The guard runs
+        // here because the system chevron cannot ask first. Edge
+        // swipe-back still bypasses this guard.
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
@@ -1027,32 +1003,38 @@ private struct BeverageDetailPage: View {
                         dismiss()
                     }
                 } label: {
-                    ZStack {
-                        Circle()
-                            .fill(PlatonColor.surfaceSecondary)
-                            .frame(width: 36, height: 36)
-                        Image(systemName: "arrow.left")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                            .foregroundStyle(.primary)
-                    }
+                    Image(systemName: "arrow.left")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(width: 36, height: 36)
+                        .background(PlatonCardBackground())
+                        .clipShape(Circle())
+                        .shadow(
+                            color: colorScheme == .dark
+                                ? Color.black.opacity(0.35)
+                                : Color(red: 0.122, green: 0.306, blue: 0.549).opacity(0.13),
+                            radius: 34, x: 0, y: 14
+                        )
+                        .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
             }
-            // Reference star (Patch 48): white circle, filled
-            // dark/ink when this drink is a favorite — the
-            // reference shows a dark filled star, NOT amber.
-            // Detail page ONLY: the picker rows keep their amber
-            // stars (PlatonCardRow in Design.swift, untouched).
+            // `.favtoggle` star (Patch 59, D-16): 36pt circle, 1pt
+            // glass-line border, surface-2 fill, 21pt star,
+            // on-state link color, off-state muted. Link-colored
+            // in both states of starring, like the picker rows —
+            // never amber.
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button { toggleStar() } label: {
                     ZStack {
                         Circle()
                             .fill(PlatonColor.surfaceSecondary)
                             .frame(width: 36, height: 36)
+                            .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
                         Image(systemName: isStarred ? "star.fill" : "star")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                            .foregroundStyle(isStarred ? .primary : .secondary)
+                            .font(.system(size: 21, weight: .semibold))
+                            .foregroundStyle(isStarred ? PlatonColor.accent : PlatonColor.muted)
                     }
                 }
                 .buttonStyle(.plain)
@@ -1065,11 +1047,20 @@ private struct BeverageDetailPage: View {
                 Button("Done") { dismissKeyboard() }
             }
         }
-        .alert("Discard changes?", isPresented: $showDiscardAlert) {
-            Button("Discard", role: .destructive) { dismiss() }
-            Button("Keep editing", role: .cancel) { }
-        } message: {
-            Text(isEditMode ? "Your amount change hasn't been saved." : "This drink hasn't been logged yet.")
+        // Discard confirmation (Patch 59, D-27): the shared
+        // centered `.pop` dialog over the page — no system alert
+        // remains. Copy verbatim from the former alert.
+        .overlay {
+            if showDiscardAlert {
+                HydrationConfirmDialog(
+                    title: "Discard changes?",
+                    message: isEditMode ? "Your amount change hasn't been saved." : "This drink hasn't been logged yet.",
+                    confirmTitle: "Discard",
+                    cancelTitle: "Keep editing",
+                    onConfirm: { dismiss() },
+                    onCancel: { showDiscardAlert = false }
+                )
+            }
         }
         .onAppear {
             // cleanNumber, not full-Double precision: a stored
@@ -1110,15 +1101,17 @@ private struct BeverageDetailPage: View {
     }
 }
 
-/// Beverage picker (web "Add Beverage" page pattern): a pushed
-/// page with a pill search field, a Quick picks section of
-/// starred drinks, white-glass card rows, and "+ Create custom
-/// drink". Tapping a row (Patch 45) opens the drink detail page,
-/// where the amount and unit are edited before anything is
-/// logged. There is NO per-row amount field, Unit picker, or Log
-/// pill on the row (removed in Patch 24). Custom-drink create +
-/// two-tap delete live here too (create pushes NewDrinkPage in
-/// the same stack).
+/// Beverage picker (web "Add Beverage" page pattern, Patch 59):
+/// a pushed page with a pill search field, `.foodrow` drink rows,
+/// section headers, and "+ Create custom drink". Tapping a row
+/// (Patch 45) opens the drink detail page, where the amount and
+/// unit are edited before anything is logged. There is NO
+/// per-row amount field, Unit picker, or Log pill on the row
+/// (removed in Patch 24). Custom-drink create + two-tap delete
+/// live here too (create pushes NewDrinkPage in the same stack).
+/// The starred shortcut section was removed (Patch 59, D-02,
+/// decision 3): starring still exists on every row and on the
+/// detail page; only the starred shortcut section is gone.
 private struct BeverageSearchView: View {
     var date: Date
     var onCreateCustomDrink: () -> Void
@@ -1146,109 +1139,94 @@ private struct BeverageSearchView: View {
         return customDrinks.filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
 
-    /// Starred drinks, in catalogue order (bundled first, then
-    /// custom). Shown only when not searching: Quick picks is a
-    /// shortcut section, and a search already narrows the lists
-    /// below it.
-    private var quickPicks: [(name: String, amountOz: Double, category: String?, isCustom: Bool, drink: CustomDrink?)] {
-        let favorites = Set(favoriteNames)
-        let bundled = bundledDrinks
-            .filter { favorites.contains($0.name) }
-            .map { (name: $0.name, amountOz: $0.amountOz, category: $0.category, isCustom: false, drink: nil as CustomDrink?) }
-        let custom = customDrinks
-            .filter { favorites.contains($0.name) }
-            .map { (name: $0.name, amountOz: $0.defaultAmountOz, category: nil as String?, isCustom: true, drink: $0 as CustomDrink?) }
-        return bundled + custom
-    }
-
     private func isStarred(_ name: String) -> Bool { favoriteNames.contains(name) }
 
     private func toggleStar(_ name: String) {
         favoriteNamesJSON = encodeFavoriteDrinkNames(toggleFavoriteDrinkName(favoriteNames, name: name))
     }
 
+    /// `.list-head h3` / `.foodsec` section header (Patch 59,
+    /// D-01): 16/700, −0.015em tracking, 24pt top / 14pt bottom
+    /// spacing. Applied locally, not via `PlatonSectionHeader`:
+    /// that component carries only a 12pt bottom margin and no
+    /// top margin, so it cannot express the 24/14 pair without
+    /// stacked padding; the title values here equal its values
+    /// (16/700, −0.24pt tracking). Rendered gaps also carry the
+    /// 12pt stack spacing — see the fix log.
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: PlatonType.body, weight: .bold))
+            .tracking(-0.24)
+            .foregroundStyle(PlatonColor.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 24)
+            .padding(.bottom, 14)
+    }
+
+    /// `.sheet-note` empty note (Patch 59, D-03): centered, faint,
+    /// 14/500, 26pt top margin. The native per-list wordings are
+    /// kept — only the note STYLE is aligned to the reference.
+    private func sheetNote(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: PlatonType.sub, weight: .medium))
+            .foregroundStyle(PlatonColor.faint)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 26)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 // Placeholder per the reference ("Search
-                // beverages"). The magnifier is the accent blue
-                // here (Patch 45, reference form); the shared
-                // field stays grey everywhere else.
+                // beverages"). The magnifier is the accent blue:
+                // the shared search field now defaults to the
+                // link-colored magnifier (Phase 1, D-09); the
+                // explicit accent pass-through here is redundant
+                // but harmless, and is left as-is.
                 PlatonSearchField(placeholder: "Search beverages", text: $query, iconColor: PlatonColor.accent)
 
-                if query.isEmpty {
-                    HStack(alignment: .top) {
-                        Text("Quick picks")
-                            .font(.system(size: PlatonType.title3, weight: .semibold))
-                            .fixedSize(horizontal: true, vertical: false)
-                        Spacer()
-                        Text("Tap a drink to log it — star your favorites")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.trailing)
-                    }
-                    // The empty-state line stays as a subline under
-                    // the header: it does not fit the header row.
-                    if quickPicks.isEmpty {
-                        Text("No quick picks yet — star a drink below to pin it here.")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(quickPicks, id: \.name) { drink in
-                        DrinkRowView(
-                            name: drink.name,
-                            defaultOz: drink.amountOz,
-                            isCustom: drink.isCustom,
-                            drink: drink.drink,
-                            isStarred: true,
-                            subtitle: drink.category,
-                            onStar: { toggleStar(drink.name) },
-                            onRequestDelete: { drinkPendingDelete = $0 },
-                            onOpenDetail: { onOpenDrink(drink.name, drink.amountOz, drink.isCustom, drink.category) }
-                        )
-                    }
-                }
-
-                Text("Drinks")
-                    .font(.system(size: PlatonType.title3, weight: .semibold))
+                sectionHeader("Drinks")
                 if filteredBundled.isEmpty {
-                    Text(query.isEmpty ? "No drinks available." : "No drinks match “\(query)”.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(filteredBundled, id: \.name) { drink in
-                    DrinkRowView(
-                        name: drink.name,
-                        defaultOz: drink.amountOz,
-                        isCustom: false,
-                        drink: nil,
-                        isStarred: isStarred(drink.name),
-                        subtitle: drink.category,
-                        onStar: { toggleStar(drink.name) },
-                        onRequestDelete: { drinkPendingDelete = $0 },
-                        onOpenDetail: { onOpenDrink(drink.name, drink.amountOz, false, drink.category) }
-                    )
+                    sheetNote(query.isEmpty ? "No drinks available." : "No drinks match “\(query)”.")
+                } else {
+                    // `.foodrow` rows stack at 10pt (D-04).
+                    VStack(spacing: 10) {
+                        ForEach(filteredBundled, id: \.name) { drink in
+                            DrinkRowView(
+                                name: drink.name,
+                                defaultOz: drink.amountOz,
+                                isCustom: false,
+                                drink: nil,
+                                isStarred: isStarred(drink.name),
+                                subtitle: drink.category,
+                                onStar: { toggleStar(drink.name) },
+                                onRequestDelete: { drinkPendingDelete = $0 },
+                                onOpenDetail: { onOpenDrink(drink.name, drink.amountOz, false, drink.category) }
+                            )
+                        }
+                    }
                 }
 
-                Text("My drinks")
-                    .font(.system(size: PlatonType.title3, weight: .semibold))
+                sectionHeader("My drinks")
                 if filteredCustom.isEmpty {
-                    Text(query.isEmpty ? "No custom drinks yet." : "No custom drinks match “\(query)”.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(filteredCustom) { drink in
-                    DrinkRowView(
-                        name: drink.name,
-                        defaultOz: drink.defaultAmountOz,
-                        isCustom: true,
-                        drink: drink,
-                        isStarred: isStarred(drink.name),
-                        subtitle: nil,
-                        onStar: { toggleStar(drink.name) },
-                        onRequestDelete: { drinkPendingDelete = $0 },
-                        onOpenDetail: { onOpenDrink(drink.name, drink.defaultAmountOz, true, nil) }
-                    )
+                    sheetNote(query.isEmpty ? "No custom drinks yet." : "No custom drinks match “\(query)”.")
+                } else {
+                    VStack(spacing: 10) {
+                        ForEach(filteredCustom) { drink in
+                            DrinkRowView(
+                                name: drink.name,
+                                defaultOz: drink.defaultAmountOz,
+                                isCustom: true,
+                                drink: drink,
+                                isStarred: isStarred(drink.name),
+                                subtitle: nil,
+                                onStar: { toggleStar(drink.name) },
+                                onRequestDelete: { drinkPendingDelete = $0 },
+                                onOpenDetail: { onOpenDrink(drink.name, drink.defaultAmountOz, true, nil) }
+                            )
+                        }
+                    }
                 }
 
             }
@@ -1259,47 +1237,63 @@ private struct BeverageSearchView: View {
         // the Hydration root and the other pushed pages (previously
         // this page rendered on the plain system background).
         .background(PlatonField())
-        // "+ Create custom drink" floats pinned at the bottom
-        // (reference position), same creation flow as before:
-        // the safe-area inset keeps it above the tab bar and out
-        // of the scrolling list.
+        // "+ Create custom drink" pinned at the bottom (Patch 59,
+        // D-08): a full-width 52pt button in a `.logwrap` footer —
+        // 18pt top padding, 2pt bottom padding, sheet-bg
+        // background. The button keeps `.platonCompactSecondary()`
+        // (do NOT migrate it to `.platonSecondary()`): the compact
+        // style's surface-2 fill + text color ARE the reference
+        // `.logbtn` override, preserved explicitly by Phase 1.
+        // Full width comes from the label's max-width frame (the
+        // style's capsule fills the label); the pinned inset is
+        // kept (pinning in a pushed page has no reference value).
         .safeAreaInset(edge: .bottom) {
-            HStack {
-                Spacer()
-                Button("+ Create custom drink") { onCreateCustomDrink() }
-                    .platonCompactSecondary()
-                Spacer()
+            Button { onCreateCustomDrink() } label: {
+                Text("+ Create custom drink")
+                    .frame(maxWidth: .infinity)
             }
-            .padding(.vertical, 8)
+            .platonCompactSecondary()
+            .padding(.horizontal, PlatonLayout.margin)
+            .padding(.top, 18)
+            .padding(.bottom, 2)
+            .background(PlatonColor.sheetBg)
         }
-        .alert(
-            "Delete this custom drink?",
-            isPresented: Binding(
-                get: { drinkPendingDelete != nil },
-                set: { if !$0 { drinkPendingDelete = nil } }
-            ),
-            presenting: drinkPendingDelete
-        ) { drink in
-            // Second tap confirms the delete.
-            Button("Delete", role: .destructive) {
-                modelContext.delete(drink)
-                try? modelContext.save()
-                drinkPendingDelete = nil
+        // Custom-drink delete confirmation (Patch 59, D-26/D-27):
+        // the armed pill on the row asks first (two-tap); this
+        // shared `.pop` dialog is the confirmation — no system
+        // alert remains. Copy verbatim from the former alert.
+        .overlay {
+            if let drink = drinkPendingDelete {
+                HydrationConfirmDialog(
+                    title: "Delete this custom drink?",
+                    message: "“\(drink.name)” will be removed from your drinks. Logged entries are kept.",
+                    confirmTitle: "Delete",
+                    cancelTitle: "Cancel",
+                    onConfirm: {
+                        modelContext.delete(drink)
+                        try? modelContext.save()
+                        drinkPendingDelete = nil
+                    },
+                    onCancel: { drinkPendingDelete = nil }
+                )
             }
-            Button("Cancel", role: .cancel) { drinkPendingDelete = nil }
-        } message: { drink in
-            Text("“\(drink.name)” will be removed from your drinks. Logged entries are kept.")
         }
     }
 }
 
-/// One drink row in the beverage picker: the shared
-/// `PlatonCardRow` — star, name, category subline, trailing
-/// amounts — no amount field, no Unit picker, no Log pill. The
-/// subline is the catalogue category for bundled drinks; custom
-/// drinks carry no category and show none. The trailing shows
-/// the existing amount twice, per the reference: bold amount
-/// over the same amount grey.
+/// One drink row in the beverage picker (Patch 59, D-04–D-07,
+/// D-26): the reference `.foodrow` — star, name, category
+/// subline, trailing amounts — no amount field, no Unit picker,
+/// no Log pill. The subline is the catalogue category for
+/// bundled drinks; custom drinks carry no category and show
+/// none. The trailing shows the existing amount twice, per the
+/// reference: 14/600 tabular over 12/500 faint.
+/// The row is built LOCALLY, not from the shared `PlatonCardRow`:
+/// the shared row is the `.set-row` variant (radius 18, padding
+/// 14/16, min-height 56, subtitle 14/500 muted, amber star),
+/// which cannot express `.foodrow` (radius 18, padding
+/// 11/12/11/8, subtitle 12/500 faint, link star) — the values
+/// differ, so a shared-row call would render the wrong row.
 /// Tapping the row (Patch 45) opens the drink detail page, where
 /// the amount and unit are edited before anything is logged —
 /// the old tap-to-log-and-return behaviour is gone. A legacy
@@ -1318,6 +1312,12 @@ private struct DrinkRowView: View {
     var onRequestDelete: (CustomDrink) -> Void
     var onOpenDetail: () -> Void
 
+    /// Two-step delete arm (Patch 59, D-26): the first tap arms
+    /// the pill (danger-solid fill, white text); the second tap
+    /// requests the delete, which the picker confirms in the
+    /// shared `.pop` dialog. Arming is per-row state.
+    @State private var deleteArmed = false
+
     /// Whether the drink has a usable default amount: invalid
     /// defaults open the detail page with an empty amount.
     private var logOz: Double? {
@@ -1327,32 +1327,146 @@ private struct DrinkRowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            PlatonCardRow(
-                title: name,
-                subtitle: subtitle,
-                isStarred: isStarred,
-                onStar: onStar,
-                onTap: onOpenDetail
-            ) {
-                HStack(spacing: 12) {
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text("\(defaultOz.cleanNumber) oz")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                            .foregroundStyle(.primary)
-                        Text("\(defaultOz.cleanNumber) oz")
-                            .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
-                    }
-                    if isCustom, let drink {
-                        Button("Delete") { onRequestDelete(drink) }
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(PlatonColor.danger)
+            HStack(spacing: 8) {
+                // `.favbtn`: 36×44 hit area; starred = link color,
+                // unstarred = surface-3. Glyph size unchanged
+                // (20pt — the `.foodrow` favbtn glyph size has no
+                // reference value; §10 gap, not changed).
+                Button(action: onStar) {
+                    Image(systemName: isStarred ? "star.fill" : "star")
+                        .font(.system(size: PlatonType.title2))
+                        .foregroundStyle(isStarred ? PlatonColor.accent : PlatonColor.surface3)
+                        .frame(width: 36, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isStarred ? "Unstar \(name)" : "Star \(name)")
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .foregroundStyle(PlatonColor.faint)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 12) {
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text("\(defaultOz.cleanNumber) oz")
+                            .font(.system(size: PlatonType.sub, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(PlatonColor.text)
+                        Text("\(defaultOz.cleanNumber) oz")
+                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .foregroundStyle(PlatonColor.faint)
+                    }
+                    if isCustom, let drink {
+                        // `.bev-del` bordered pill (Patch 59,
+                        // D-26): 8/10 padding, radius 10, 1pt line
+                        // border, surface-2 fill, danger 14/700;
+                        // armed: danger-solid fill/border, white
+                        // text. The pill precedes the shared
+                        // `.pop` confirmation in the picker.
+                        Button {
+                            if deleteArmed {
+                                deleteArmed = false
+                                onRequestDelete(drink)
+                            } else {
+                                deleteArmed = true
+                            }
+                        } label: {
+                            Text("Delete")
+                                .font(.system(size: PlatonType.sub, weight: .bold))
+                                .foregroundStyle(deleteArmed ? Color.white : PlatonColor.danger)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                                .background(deleteArmed ? PlatonColor.dangerSolid : PlatonColor.surfaceSecondary)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .stroke(deleteArmed ? PlatonColor.dangerSolid : PlatonColor.line, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(deleteArmed ? "Confirm delete \(name)" : "Delete \(name)")
+                    }
+                }
+            }
+            .padding(.top, 11)
+            .padding(.trailing, 12)
+            .padding(.bottom, 11)
+            .padding(.leading, 8)
+            .background(PlatonColor.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .contentShape(Rectangle())
+            .onTapGesture {
+                // Opening the detail page disarms the pill: an
+                // armed state must not survive navigation away
+                // and back.
+                deleteArmed = false
+                onOpenDetail()
             }
             if logOz == nil {
                 Text("This drink has no usable default amount, so it cannot be logged. Delete it and create it again with an amount greater than 0.")
                     .font(.system(size: PlatonType.sub))
                     .foregroundStyle(PlatonColor.danger)
+            }
+        }
+    }
+}
+
+/// Centered confirmation dialog on the shared `.pop` chrome
+/// (Patch 59, D-27, user decision 4): every discard/delete
+/// confirmation in this file routes through this one helper —
+/// no system `.alert` confirmations remain in the audited areas.
+/// Chrome comes from `PlatonPopDialog` (surface-solid card,
+/// radius 22, padding 22, max-width 330, shared scrim, 32pt
+/// close circle; the X runs the cancel action). The message
+/// rides the `.pop-sub` subtitle slot; copy is passed verbatim
+/// from each former alert. Buttons use the `.pop-clear` /
+/// `.pop-stop` geometry (full width, 1pt line border, radius
+/// 12, 14/600, padding 11, min-height 44, 14pt top margin):
+/// the confirm action in danger ink, the cancel action in text
+/// ink — the CSS colors both classes danger, but both are
+/// Clear/Stop actions there; a danger-colored "Cancel" /
+/// "Keep editing" would misread, so the safe action takes text
+/// ink (flagged in the fix log). The 10pt gap between the two
+/// buttons is the `.dangeractions` column gap — the nearest
+/// quoted button-column rhythm; no pop-specific second-button
+/// gap is quoted. Present as a full-screen overlay (or a layer
+/// inside one); the component fills its container.
+private struct HydrationConfirmDialog: View {
+    var title: String
+    var message: String
+    var confirmTitle: String
+    var cancelTitle: String
+    var onConfirm: () -> Void
+    var onCancel: () -> Void
+
+    var body: some View {
+        PlatonPopDialog(title: title, subtitle: message, onClose: onCancel) {
+            VStack(spacing: 0) {
+                Button(confirmTitle, action: onConfirm)
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.danger)
+                    .padding(11)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(PlatonColor.line, lineWidth: 1)
+                    )
+                    .padding(.top, 14)
+                Button(cancelTitle, action: onCancel)
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+                    .padding(11)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(PlatonColor.line, lineWidth: 1)
+                    )
+                    .padding(.top, 10)
             }
         }
     }
@@ -1395,87 +1509,91 @@ private struct HydrationGoalDialog: View {
 
     var body: some View {
         ZStack {
-            // Dimmed backdrop. The X in the card is the close
-            // control (as in the reference): a backdrop tap
-            // cannot reach this layer past the ScrollView, so
-            // none is promised.
-            Color.black.opacity(0.35)
-                .ignoresSafeArea()
-            // Centered card in a ScrollView so the keyboard
-            // lifts it instead of covering the Save button.
-            GeometryReader { geometry in
-                ScrollView {
-                    VStack {
-                        Spacer(minLength: 0)
-                        dialogCard
-                        Spacer(minLength: 0)
+            // Shared `.pop` dialog (Patch 59, D-21–D-25): card,
+            // header, close control, backdrop scrim, and the Save
+            // geometry all come from `PlatonPopDialog` /
+            // `PlatonPopStartButtonStyle` — no hand-rolled card,
+            // backdrop color, or header. The shared dialog
+            // carries no ScrollView, so the keyboard-lift
+            // behavior of the old GeometryReader/ScrollView
+            // centering is gone; Save visibility above the
+            // keyboard on small phones, and keyboard dismissal
+            // with no scroll view to drag, are device-only
+            // checks (see fix log).
+            PlatonPopDialog(
+                title: "Daily goal",
+                subtitle: "How much you aim to drink each day.",
+                onClose: attemptDismiss
+            ) {
+                VStack(alignment: .leading, spacing: 0) {
+                    // `.wt-field` (D-22): surface-2 container,
+                    // radius 16, padding 16, 16pt top margin;
+                    // input 140pt, 34/700 centered tabular, faint
+                    // placeholder "128"; unit muted 16/600. Built
+                    // locally: the shared `PlatonPInput` is the
+                    // 16pt `.pinput` field and cannot express
+                    // the 34pt wt-field input.
+                    HStack(spacing: 8) {
+                        Spacer()
+                        TextField("", text: $goalText, prompt: Text("128").foregroundStyle(PlatonColor.faint))
+                            .keyboardType(.decimalPad)
+                            .font(.system(size: PlatonType.hero, weight: .bold).monospacedDigit())
+                            .foregroundStyle(PlatonColor.text)
+                            .multilineTextAlignment(.center)
+                            .frame(width: 140)
+                        Text("oz")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.muted)
+                        Spacer()
                     }
-                    .frame(minHeight: geometry.size.height)
-                    .padding(PlatonLayout.margin)
+                    .padding(16)
+                    .background(PlatonColor.surfaceSecondary)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .padding(.top, 16)
+                    if !goalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, goalValue == nil {
+                        Text("Enter a goal between 1 and 256 oz.")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.danger)
+                            .padding(.top, 12)
+                    }
+                    Button("Save goal") {
+                        if let value = goalValue {
+                            profile.hydrationGoalOz = value
+                            try? modelContext.save()
+                            onDismiss()
+                        }
+                    }
+                    .platonPopStart()
+                    .padding(.top, 14)
+                    .disabled(goalValue == nil)
+                    // Reference `:disabled` opacity 0.45 — the
+                    // shared pop-start style carries no disabled
+                    // handling, so it is applied here at the
+                    // call site (D-25).
+                    .opacity(goalValue == nil ? 0.45 : 1)
                 }
-                .scrollDismissesKeyboard(.interactively)
             }
-        }
-        .alert("Discard changes?", isPresented: $showDiscardAlert) {
-            Button("Discard", role: .destructive) { onDismiss() }
-            Button("Keep editing", role: .cancel) { }
-        } message: {
-            Text("Your goal change hasn't been saved.")
+            // Discard confirmation (D-27): the shared `.pop`
+            // dialog layered over the goal dialog — no system
+            // alert remains. Copy verbatim from the former alert.
+            if showDiscardAlert {
+                HydrationConfirmDialog(
+                    title: "Discard changes?",
+                    message: "Your goal change hasn't been saved.",
+                    confirmTitle: "Discard",
+                    cancelTitle: "Keep editing",
+                    onConfirm: { onDismiss() },
+                    onCancel: { showDiscardAlert = false }
+                )
+            }
         }
         .onAppear { goalText = profile.hydrationGoalOz.cleanNumber }
-    }
-
-    private var dialogCard: some View {
-        PlatonCard {
-            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Daily goal")
-                            .font(.system(size: PlatonType.title3, weight: .semibold))
-                        Text("How much you aim to drink each day.")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button { attemptDismiss() } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Close")
-                }
-                HStack {
-                    TextField("Ounces", text: $goalText)
-                        .keyboardType(.decimalPad)
-                        .platonField()
-                    Text("oz")
-                        .foregroundStyle(.secondary)
-                }
-                if !goalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, goalValue == nil {
-                    Text("Enter a goal between 1 and 256 oz.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(PlatonColor.danger)
-                }
-                Button("Save goal") {
-                    if let value = goalValue {
-                        profile.hydrationGoalOz = value
-                        try? modelContext.save()
-                        onDismiss()
-                    }
-                }
-                .platonPrimary()
-                .disabled(goalValue == nil)
-            }
-        }
     }
 }
 
 /// Custom-drink creation, pushed from the beverage picker in the
 /// same stack (was a sheet stacked over the picker sheet). Back
-/// discards the draft; Save stores and pops.
+/// discards the draft; Create Drink stores and pops.
 private struct NewDrinkPage: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -1522,10 +1640,36 @@ private struct NewDrinkPage: View {
         // clearance. Validation and save behaviour are untouched.
         ScrollView {
             VStack(spacing: PlatonLayout.gap) {
+                // `.dname` hero (Patch 59, D-18): 20/700,
+                // −0.02em tracking, 22pt top margin, above the
+                // form. Wording is the existing page title —
+                // no new copy. No `.dbrand` subline: no subtitle
+                // content exists for a drink not yet named.
+                Text("Custom drink")
+                    .font(.system(size: PlatonType.title2, weight: .bold))
+                    .tracking(-0.4)
+                    .foregroundStyle(PlatonColor.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 22)
                 PlatonCard {
-                    VStack(spacing: PlatonLayout.gap) {
-                        TextField("Drink name", text: $newDrinkName)
-                            .platonField()
+                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                        // `#dc-name` (Patch 59, D-18): 180pt,
+                        // left-aligned, padding 10/12, surface-2,
+                        // radius 10, link 16/700. Built locally:
+                        // `PlatonPInput` is centered with 10/4
+                        // padding and cannot express the
+                        // left-aligned 10/12 field; `PlatonTextInput`
+                        // is the 13/14 `.textin` variant, also the
+                        // wrong values. Placeholder faint, per the
+                        // field pattern.
+                        TextField("", text: $newDrinkName, prompt: Text("Drink name").foregroundStyle(PlatonColor.faint))
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .foregroundStyle(PlatonColor.accent)
+                            .padding(.vertical, 10)
+                            .padding(.horizontal, 12)
+                            .frame(width: 180, alignment: .leading)
+                            .background(PlatonColor.surfaceSecondary)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
                             .onChange(of: newDrinkName) { _, _ in didAttemptSave = true }
                         HydrationAmountUnitRow(amountText: $newDrinkAmount, unit: $newDrinkUnit, amountPlaceholder: "Default amount", units: units)
                             .onChange(of: newDrinkAmount) { _, _ in didAttemptSave = true }
@@ -1534,12 +1678,14 @@ private struct NewDrinkPage: View {
                 }
                 // Gated on the first edit attempt (UM-14): the
                 // empty form opens with no red error showing.
+                // `.formerr`: 14/600 danger (Patch 59, D-20).
                 if didAttemptSave, let message = newDrinkErrorMessage {
                     Text(message)
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.danger)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Button("Save drink") {
+                Button("Create Drink") {
                     didAttemptSave = true
                     guard newDrinkErrorMessage == nil,
                           let amountOz = hydrationLogOunces(typedAmountText: newDrinkAmount, defaultOz: 0, unit: newDrinkUnit) else { return }
@@ -1580,11 +1726,20 @@ private struct NewDrinkPage: View {
                 Button("Done") { dismissKeyboard() }
             }
         }
-        .alert("Discard changes?", isPresented: $showDiscardAlert) {
-            Button("Discard", role: .destructive) { dismiss() }
-            Button("Keep editing", role: .cancel) { }
-        } message: {
-            Text("Your custom drink hasn't been saved.")
+        // Discard confirmation (Patch 59, D-27): the shared
+        // centered `.pop` dialog over the page — no system alert
+        // remains. Copy verbatim from the former alert.
+        .overlay {
+            if showDiscardAlert {
+                HydrationConfirmDialog(
+                    title: "Discard changes?",
+                    message: "Your custom drink hasn't been saved.",
+                    confirmTitle: "Discard",
+                    cancelTitle: "Keep editing",
+                    onConfirm: { dismiss() },
+                    onCancel: { showDiscardAlert = false }
+                )
+            }
         }
     }
 
