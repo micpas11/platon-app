@@ -147,22 +147,83 @@ enum PlatonConversion {
 
 // MARK: - Tab bar (Patch 48)
 
+/// Tab-bar icon language (Patch 55, measured from the reference
+/// crop): all five glyphs are hand-drawn in one shared 22x16pt
+/// box and rendered at one 22x16 frame. The three outline glyphs
+/// (droplet, apple, grid) are stroked at 1.3pt — the reference's
+/// measured stroke (Patch 52's 1.8pt read visibly heavy). The
+/// dumbbell and chart are FILLED — the reference renders their
+/// plates/bars solid, not as outlines. Each glyph is drawn at
+/// its measured size, vertically centred in the box: droplet
+/// 11.3x12.3, apple 14.0x11.0, grid 15.3x15.3, dumbbell
+/// 16.3x10.0, chart 13.7x10.3 (all pt, from 3x pixel
+/// measurements; the grid is the tallest glyph and the
+/// dumbbell the shortest — the reference does NOT give all five
+/// one visible height, so the shared frame + centred glyphs +
+/// one stroke weight carry the rhythm instead).
+
+/// Droplet outline for the Hydration tab button. The SF `drop`
+/// symbol at 26pt rendered a 17.3pt glyph — far above the
+/// reference's 11.3x12.3pt droplet — so the glyph is drawn by
+/// hand: a teardrop with a pointed apex, widest just below
+/// mid-height, round base. Stroke-only, never filled.
+struct DropletOutlineShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 22
+        let sy = rect.height / 16
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+        }
+        var path = Path()
+        // Apex, left side out to the widest point, round base,
+        // mirrored right side back to the apex.
+        path.move(to: pt(11, 1.85))
+        path.addCurve(to: pt(5.35, 9.8), control1: pt(9.0, 4.5), control2: pt(5.35, 7.0))
+        path.addCurve(to: pt(11, 14.15), control1: pt(5.35, 12.2), control2: pt(7.6, 14.15))
+        path.addCurve(to: pt(16.65, 9.8), control1: pt(14.4, 14.15), control2: pt(16.65, 12.2))
+        path.addCurve(to: pt(11, 1.85), control1: pt(16.65, 7.0), control2: pt(13.0, 4.5))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// Grid outline for the Dashboard tab button. The SF
+/// `square.grid.2x2` symbol at 26pt rendered a 16.0pt glyph
+/// against the reference's 15.3x15.3pt grid, so the glyph is
+/// drawn by hand: four rounded squares, 6.7pt each, 2.0pt
+/// gaps, 1.3pt corner radius. Stroke-only, never filled.
+struct GridOutlineShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 22
+        let sy = rect.height / 16
+        func rrect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
+            CGRect(x: rect.minX + x * sx, y: rect.minY + y * sy, width: w * sx, height: h * sy)
+        }
+        var path = Path()
+        path.addRoundedRect(in: rrect(3.3, 0.3, 6.7, 6.7), cornerSize: CGSize(width: 1.3 * sx, height: 1.3 * sy))
+        path.addRoundedRect(in: rrect(12.0, 0.3, 6.7, 6.7), cornerSize: CGSize(width: 1.3 * sx, height: 1.3 * sy))
+        path.addRoundedRect(in: rrect(3.3, 8.9, 6.7, 6.7), cornerSize: CGSize(width: 1.3 * sx, height: 1.3 * sy))
+        path.addRoundedRect(in: rrect(12.0, 8.9, 6.7, 6.7), cornerSize: CGSize(width: 1.3 * sx, height: 1.3 * sy))
+        return path
+    }
+}
+
 /// Apple outline for the Nutrition tab button. There is NO SF Symbol
 /// for an apple, so the glyph is drawn here as a stroke-only
 /// shape: a two-lobed body with a centre dimple, a stem, and a
-/// leaf. Coordinates are authored in a 26pt box and scaled to
-/// the rect, so the glyph matches the SF tab icons (~26pt) at
-/// the 1.8pt stroke the custom tab bar draws it with. The
-/// shape is stroke-only on purpose — never filled — so it reads
-/// at the same visual weight as the outline SF symbols beside
-/// it. The custom tab bar (`PlatonFloatingTabBar`) strokes it
-/// directly as a `Shape` view; it is never rasterised.
+/// leaf. Coordinates are the Patch 49 26pt-box original mapped
+/// into the shared 22x16pt box at the reference apple's
+/// measured 14.0x11.0pt span (x: 4.0 + (x - 2.4) x 14.0/21.2;
+/// y: 2.5 + (y - 0.6) x 11.0/22.2), drawn at the 1.3pt
+/// reference stroke. The shape is stroke-only on purpose —
+/// never filled.
 struct AppleOutlineShape: Shape {
     func path(in rect: CGRect) -> Path {
-        let sx = rect.width / 26
-        let sy = rect.height / 26
+        let sx = rect.width / 22
+        let sy = rect.height / 16
         func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+            CGPoint(x: rect.minX + (4.0 + (x - 2.4) * 0.6604) * sx,
+                    y: rect.minY + (2.5 + (y - 0.6) * 0.4955) * sy)
         }
         var path = Path()
         // Body: top-centre dimple, left lobe, left side, bottom
@@ -190,66 +251,54 @@ struct AppleOutlineShape: Shape {
     }
 }
 
-/// Dumbbell outline for the Workout tab button, drawn as a
-/// stroke-only shape in the same 26pt box and 1.8pt stroke
-/// language as `AppleOutlineShape`: two short vertical plates
-/// joined by a thin bar. The SF `dumbbell` symbol rendered with
-/// heavy filled plates in this bar (Patch 49 device check), so
-/// the glyph is drawn by hand and never relies on a symbol
-/// weight variant.
-struct DumbbellOutlineShape: Shape {
+/// Dumbbell glyph for the Workout tab button, drawn as a FILLED
+/// shape in the shared 22x16pt box. The reference renders the
+/// plates solid, not as outlines (Patch 52's stroke-only plates
+/// read as two tall "0-0" capsules): a tall inner plate and a
+/// shorter outer plate on each side, joined by a thin bar at
+/// mid-height. Measured span 16.3x10.0pt. Filled, never
+/// stroked — the custom tab bar (`PlatonFloatingTabBar`) fills
+/// it directly as a `Shape` view.
+struct DumbbellShape: Shape {
     func path(in rect: CGRect) -> Path {
-        let sx = rect.width / 26
-        let sy = rect.height / 26
-        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
-        }
+        let sx = rect.width / 22
+        let sy = rect.height / 16
         func rrect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
             CGRect(x: rect.minX + x * sx, y: rect.minY + y * sy, width: w * sx, height: h * sy)
         }
         var path = Path()
-        // Left and right plates: short vertical rounded bars.
-        path.addRoundedRect(in: rrect(3.5, 7, 4, 12), cornerSize: CGSize(width: 2 * sx, height: 2 * sy))
-        path.addRoundedRect(in: rrect(18.5, 7, 4, 12), cornerSize: CGSize(width: 2 * sx, height: 2 * sy))
-        // Connector: plate edge to plate edge, centre height.
-        path.move(to: pt(7.5, 13))
-        path.addLine(to: pt(18.5, 13))
+        // Inner plates: tall, 1.3pt wide, 10.0pt tall.
+        path.addRoundedRect(in: rrect(5.15, 3.0, 1.3, 10.0), cornerSize: CGSize(width: 0.65 * sx, height: 0.65 * sy))
+        path.addRoundedRect(in: rrect(15.55, 3.0, 1.3, 10.0), cornerSize: CGSize(width: 0.65 * sx, height: 0.65 * sy))
+        // Outer plates: shorter, 1.0pt wide, 6.0pt tall.
+        path.addRoundedRect(in: rrect(2.85, 5.0, 1.0, 6.0), cornerSize: CGSize(width: 0.5 * sx, height: 0.5 * sy))
+        path.addRoundedRect(in: rrect(18.15, 5.0, 1.0, 6.0), cornerSize: CGSize(width: 0.5 * sx, height: 0.5 * sy))
+        // Bar: inner plate edge to inner plate edge, 0.6pt tall.
+        path.addRect(CGRect(x: rect.minX + 6.45 * sx, y: rect.minY + 7.7 * sy, width: 9.1 * sx, height: 0.6 * sy))
         return path
     }
 }
 
-/// Bar-chart outline for the Progress tab button, drawn as a
-/// stroke-only shape in the same 26pt box and 1.8pt stroke
-/// language as `AppleOutlineShape`: three ascending bars over a
-/// baseline. The SF `chart.bar` symbol rendered with heavy
-/// filled bars in this bar (Patch 49 device check), so the
-/// glyph is drawn by hand and never relies on a symbol weight
-/// variant. Each bar is an open-bottom U so its foot meets the
-/// baseline in a single stroke, never a doubled one.
-struct ChartOutlineShape: Shape {
+/// Bar-chart glyph for the Progress tab button, drawn as a
+/// FILLED shape in the shared 22x16pt box. The reference
+/// renders four solid ascending bars with NO baseline (Patch
+/// 52's three stroke-only U-bars over a baseline read stubby):
+/// heights 5.7 / 8.0 / 8.0 / 10.3pt, 1.4pt wide, flat feet on
+/// one baseline. Measured span 13.7x10.3pt. Filled, never
+/// stroked.
+struct ChartShape: Shape {
     func path(in rect: CGRect) -> Path {
-        let sx = rect.width / 26
-        let sy = rect.height / 26
-        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+        let sx = rect.width / 22
+        let sy = rect.height / 16
+        func rrect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
+            CGRect(x: rect.minX + x * sx, y: rect.minY + y * sy, width: w * sx, height: h * sy)
         }
         var path = Path()
-        // Bars: U shapes, ascending left to right.
-        path.move(to: pt(5, 21))
-        path.addLine(to: pt(5, 15))
-        path.addLine(to: pt(8.5, 15))
-        path.addLine(to: pt(8.5, 21))
-        path.move(to: pt(11.25, 21))
-        path.addLine(to: pt(11.25, 11))
-        path.addLine(to: pt(14.75, 11))
-        path.addLine(to: pt(14.75, 21))
-        path.move(to: pt(17.5, 21))
-        path.addLine(to: pt(17.5, 7))
-        path.addLine(to: pt(21, 7))
-        path.addLine(to: pt(21, 21))
-        // Baseline, closing the bars' feet.
-        path.move(to: pt(3, 21))
-        path.addLine(to: pt(23, 21))
+        // Bars, ascending left to right; feet all at y 13.15.
+        path.addRoundedRect(in: rrect(4.15, 7.45, 1.4, 5.7), cornerSize: CGSize(width: 0.6 * sx, height: 0.6 * sy))
+        path.addRoundedRect(in: rrect(8.15, 5.15, 1.4, 8.0), cornerSize: CGSize(width: 0.6 * sx, height: 0.6 * sy))
+        path.addRoundedRect(in: rrect(13.15, 5.15, 1.4, 8.0), cornerSize: CGSize(width: 0.6 * sx, height: 0.6 * sy))
+        path.addRoundedRect(in: rrect(16.45, 2.85, 1.4, 10.3), cornerSize: CGSize(width: 0.6 * sx, height: 0.6 * sy))
         return path
     }
 }
@@ -276,23 +325,31 @@ enum PlatonFloatingTabBarStyle {
             : Color(red: 0.36, green: 0.43, blue: 0.51)
     }
 
-    /// Active pill fill: opaque white in Light (the reference
-    /// pill); white at 0.16 alpha in Dark, the `PlatonCard`
-    /// border token's dark value, so the pill reads as glass
-    /// rather than a white block.
+    /// Active pill fill: the reference pill's sampled colour
+    /// (247, 252, 255) in Light — near-white with a faint blue
+    /// tint, NOT pure white (the current pure-white pill read
+    /// stark against the bar); white at 0.16 alpha in Dark, the
+    /// `PlatonCard` border token's dark value, so the pill reads
+    /// as glass rather than a white block.
     static func activePillColor(isDark: Bool) -> Color {
-        isDark ? Color(white: 1.0, opacity: 0.16) : Color.white
+        isDark ? Color(white: 1.0, opacity: 0.16) : Color(red: 247 / 255, green: 252 / 255, blue: 1.0)
     }
 
-    /// Bar background: the `PlatonCard` translucent white-glass
-    /// gradient (165deg), so the bar reads as part of the same
-    /// glass system as the cards.
+    /// Bar background: the reference bar's sampled fill, flat and
+    /// near-opaque — (229, 246, 255) at every sampled height, no
+    /// visible gradient and no field bleed-through. The
+    /// translucent white-glass gradient (white 0.52 -> 0.34) let
+    /// the blue field show through and read blue-grey (measured
+    /// (214-225, 230-237, 243-249) against the field), so Light
+    /// is now the flat sampled colour at full opacity. Dark
+    /// keeps the translucent glass values (no reference) and is
+    /// flagged for a device check.
     static func barBackground(isDark: Bool) -> LinearGradient {
         LinearGradient(
             stops: [
-                .init(color: Color.white.opacity(isDark ? 0.10 : 0.52), location: 0),
-                .init(color: Color.white.opacity(isDark ? 0.05 : 0.40), location: 0.55),
-                .init(color: Color.white.opacity(isDark ? 0.035 : 0.34), location: 1),
+                .init(color: isDark ? Color.white.opacity(0.10) : Color(red: 229 / 255, green: 246 / 255, blue: 1.0), location: 0),
+                .init(color: isDark ? Color.white.opacity(0.05) : Color(red: 229 / 255, green: 246 / 255, blue: 1.0), location: 0.55),
+                .init(color: isDark ? Color.white.opacity(0.035) : Color(red: 229 / 255, green: 246 / 255, blue: 1.0), location: 1),
             ],
             startPoint: UnitPoint(x: 0.35, y: 0),
             endPoint: UnitPoint(x: 0.65, y: 1)
