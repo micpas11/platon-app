@@ -3,38 +3,40 @@ import SwiftData
 import UIKit
 
 /// One entry of `beverages.json`, the single source for the drink
-/// catalogue. The JSON shape (verified read-only) is an array of
-/// objects with `name`, `defaultAmountOz`, and `unit` (all "oz" in
-/// the bundled file). No personal-plan drinks are in the file: every
-/// name is a generic drink.
+/// catalogue. The JSON shape is an array of objects with `name`,
+/// `defaultAmountOz`, `unit` (all "oz" in the bundled file), and
+/// `category` (the subline shown under the name, e.g. "Water").
+/// The bundled file holds a handful of basic generic drinks only
+/// (Patch 46, user decision): anything beyond those, people
+/// create themselves as custom drinks. No personal-plan drinks
+/// are in the file: every name is a generic drink.
 struct BeverageCatalogEntry: Decodable {
     var name: String
     var defaultAmountOz: Double
     var unit: String
+    var category: String?
 }
 
 /// Decodes the bundled `beverages.json` catalogue into
-/// (name, amountOz) pairs, keeping only entries whose unit is ounces
-/// with a non-empty name and a positive default amount. Returns []
-/// when the data does not decode, so the caller can fall back.
-func beverageCatalogEntries(from data: Data) -> [(name: String, amountOz: Double)] {
+/// (name, amountOz, category) triples, keeping only entries whose
+/// unit is ounces with a non-empty name and a positive default
+/// amount. Returns [] when the data does not decode, so the
+/// caller can fall back.
+func beverageCatalogEntries(from data: Data) -> [(name: String, amountOz: Double, category: String?)] {
     guard let decoded = try? JSONDecoder().decode([BeverageCatalogEntry].self, from: data) else {
         return []
     }
     return decoded
         .filter { $0.unit.lowercased() == "oz" && !$0.name.isEmpty && $0.defaultAmountOz > 0 }
-        .map { (name: $0.name, amountOz: $0.defaultAmountOz) }
+        .map { (name: $0.name, amountOz: $0.defaultAmountOz, category: $0.category) }
 }
 
 private enum BeverageCatalog {
     /// Loads `beverages.json` from the bundle. Falls back to the
-    /// hard-coded list verbatim (the pre-Patch-20 list) only when the
+    /// hard-coded list (the same basic five) only when the
     /// resource is missing, undecodable, or yields no usable entries.
-    /// The JSON values are truth when loadable: Water 16 oz (not 8),
-    /// Cola/Diet Cola (not "Soda"), Whole Milk, Orange Juice, and the
-    /// JSON-only drinks (Protein Shake, Almond Milk, Iced Tea, Energy
-    /// Drink, Lemonade) are all taken from the file.
-    static func load() -> [(name: String, amountOz: Double)] {
+    /// The JSON values are truth when loadable.
+    static func load() -> [(name: String, amountOz: Double, category: String?)] {
         if let url = Bundle.main.url(forResource: "beverages", withExtension: "json"),
            let data = try? Data(contentsOf: url) {
             let loaded = beverageCatalogEntries(from: data)
@@ -44,19 +46,14 @@ private enum BeverageCatalog {
     }
 }
 
-/// Fallback drink list (the pre-Patch-20 hard-coded list, verbatim),
+/// Fallback drink list (the same basic five as `beverages.json`),
 /// used only when `beverages.json` cannot be loaded or decoded.
-private let fallbackBundledDrinks: [(name: String, amountOz: Double)] = [
-    ("Water", 8),
-    ("Water bottle", 16.9),
-    ("Coffee", 8),
-    ("Black tea", 8),
-    ("Green tea", 8),
-    ("Sparkling water", 12),
-    ("Soda", 12),
-    ("Sports drink", 20),
-    ("Milk", 8),
-    ("Juice", 8),
+private let fallbackBundledDrinks: [(name: String, amountOz: Double, category: String?)] = [
+    ("Water", 12, "Water"),
+    ("Coffee", 8, "Coffee"),
+    ("Tea", 8, "Tea"),
+    ("Soda", 12, "Soda"),
+    ("Milk", 8, "Milk"),
 ]
 
 /// Millilitres-per-fluid-ounce lives in the single shared token
@@ -65,7 +62,7 @@ private let fallbackBundledDrinks: [(name: String, amountOz: Double)] = [
 
 /// Bundled generic drinks (not the user's personal plan drinks),
 /// loaded from `beverages.json` with the fallback above.
-private let bundledDrinks: [(name: String, amountOz: Double)] = BeverageCatalog.load()
+private let bundledDrinks: [(name: String, amountOz: Double, category: String?)] = BeverageCatalog.load()
 
 // MARK: - Favorite drinks (Quick picks)
 //
@@ -105,11 +102,13 @@ func toggleFavoriteDrinkName(_ names: [String], name: String) -> [String] {
 }
 
 /// Destinations inside the Hydration tab's single NavigationStack.
-/// The beverage picker, goal editor, logged-entry editor, and
-/// custom-drink form are all pushes — no stacked sheets.
+/// The beverage picker, drink detail page, and custom-drink form
+/// are all pushes — no stacked sheets. The goal editor is NOT a
+/// destination: it is a centered dialog over the tab (Patch 45,
+/// matching the reference), presented from the goal pill.
 private enum HydrationPage: Hashable {
     case beverages(date: Date)
-    case goal
+    case logDrink(name: String, defaultOz: Double, isCustom: Bool, date: Date, category: String?)
     case editEntry(PersistentIdentifier)
     case newDrink
 }
@@ -122,6 +121,9 @@ struct HydrationView: View {
     @State private var selectedDate = Date()
     @State private var drinksExpanded = false
     @State private var path: [HydrationPage] = []
+    /// Goal-editor dialog (Patch 45): a centered dialog over the
+    /// tab, matching the reference — not a pushed page.
+    @State private var showingGoalDialog = false
 
     private var profile: Profile? { profiles.first }
     private var goalOz: Double { profile?.hydrationGoalOz ?? 128 }
@@ -154,15 +156,19 @@ struct HydrationView: View {
                                 Text(relativeDayLabel)
                                     .font(.system(size: PlatonType.title3, weight: .semibold))
                                 Spacer()
-                                Button { path.append(.goal) } label: {
+                                // Reference form (Patch 45): a LIGHT
+                                // pill with blue text — not the solid
+                                // blue pill this was. Opens the goal
+                                // dialog (an overlay, not a push).
+                                Button { showingGoalDialog = true } label: {
                                     Text("Goal \(goalOz.cleanNumber) oz/day · Edit")
                                         .font(.system(size: PlatonType.sub, weight: .semibold))
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.8)
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 6)
-                                        .background(PlatonColor.accent)
-                                        .foregroundStyle(PlatonColor.buttonInk)
+                                        .background(PlatonColor.accent.opacity(0.14))
+                                        .foregroundStyle(PlatonColor.accent)
                                         .clipShape(Capsule())
                                 }
                                 .buttonStyle(.plain)
@@ -202,16 +208,13 @@ struct HydrationView: View {
                                 Button {
                                     drinksExpanded.toggle()
                                 } label: {
-                                    HStack {
+                                    HStack(spacing: 6) {
                                         Text("Drinks")
                                             .font(.system(size: PlatonType.title3, weight: .semibold))
-                                        Spacer()
-                                        Text("\(dayEntries.count) logged")
-                                            .font(.system(size: PlatonType.sub))
-                                            .foregroundStyle(.secondary)
                                         Image(systemName: drinksExpanded ? "chevron.up" : "chevron.down")
                                             .font(.system(size: PlatonType.sub))
                                             .foregroundStyle(.secondary)
+                                        Spacer()
                                     }
                                 }
                                 .buttonStyle(.plain)
@@ -234,7 +237,19 @@ struct HydrationView: View {
 
                             if drinksExpanded {
                                 if dayEntries.isEmpty {
-                                    PlatonEmptyState(message: isToday ? "No drinks logged yet today." : "No drinks logged on this day.", systemImage: "drop")
+                                    // Reference empty state (Patch 45):
+                                    // two centered lines, no icon. The
+                                    // reference shot is Today; past-day
+                                    // wording is assumed the same.
+                                    VStack(spacing: 2) {
+                                        Text("No drinks logged yet.")
+                                            .font(.system(size: PlatonType.body))
+                                        Text("Tap + to add your first beverage.")
+                                            .font(.system(size: PlatonType.sub))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
                                 } else {
                                     ForEach(dayEntries) { entry in
                                         HydrationRow(entry: entry) {
@@ -242,6 +257,12 @@ struct HydrationView: View {
                                         }
                                     }
                                 }
+                                // Reference count line (Patch 45): at
+                                // the BOTTOM of the expanded card, not
+                                // in the header.
+                                Text(dayEntries.count == 1 ? "1 drink logged" : "\(dayEntries.count) drinks logged")
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -273,18 +294,34 @@ struct HydrationView: View {
                     BeverageSearchView(
                         date: date,
                         onCreateCustomDrink: { path.append(.newDrink) },
-                        onLogged: { path.removeAll() }
+                        onOpenDrink: { name, oz, isCustom, category in
+                            path.append(.logDrink(name: name, defaultOz: oz, isCustom: isCustom, date: date, category: category))
+                        }
                     )
                     .platonPageTitle("Add Beverage")
-                case .goal:
-                    if let profile {
-                        HydrationGoalPage(profile: profile)
-                            .platonPageTitle("Daily goal")
-                    }
+                case .logDrink(let name, let oz, let isCustom, let date, let category):
+                    BeverageDetailPage(
+                        drinkName: name,
+                        defaultOz: oz,
+                        isCustom: isCustom,
+                        date: date,
+                        goalOz: goalOz,
+                        category: category,
+                        onLogged: { path.removeAll() }
+                    )
+                    .platonPageTitle(name)
                 case .editEntry(let id):
                     if let entry = allEntries.first(where: { $0.persistentModelID == id }) {
-                        HydrationEditPage(entry: entry)
-                            .platonPageTitle(entry.drinkName)
+                        BeverageDetailPage(
+                            drinkName: entry.drinkName,
+                            defaultOz: entry.amountOz,
+                            isCustom: entry.isCustomDrink,
+                            date: entry.date,
+                            goalOz: goalOz,
+                            category: bundledDrinks.first(where: { $0.name == entry.drinkName })?.category,
+                            entry: entry
+                        )
+                        .platonPageTitle(entry.drinkName)
                     } else {
                         // The entry was deleted while this page was
                         // in the stack: say so instead of showing a
@@ -298,6 +335,15 @@ struct HydrationView: View {
                 }
             }
         }
+        // Goal dialog (Patch 45): an overlay over the tab, not a
+        // pushed destination — the reference shows it as a
+        // centered dialog. Leaving the tab dismisses it.
+        .overlay {
+            if showingGoalDialog, let profile {
+                HydrationGoalDialog(profile: profile) { showingGoalDialog = false }
+            }
+        }
+        .onDisappear { showingGoalDialog = false }
     }
 
     /// Relative day label for the pager centre and the hero
@@ -355,6 +401,10 @@ struct HydrationView: View {
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)
+            // Reference (Patch 45): the forward chevron reads faded
+            // while viewing today. Dimmed only, NOT disabled —
+            // future days stay reachable, per the standing design.
+            .opacity(isToday ? 0.45 : 1)
         }
     }
 
@@ -429,8 +479,17 @@ private struct HydrationRow: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Text("\(entry.amountOz.cleanNumber) oz")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                // Reference form (Patch 45): the amount twice —
+                // bold over grey — matching the picker rows.
+                // Entries store ounces only, so both lines read
+                // the same value, as on the picker rows.
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("\(entry.amountOz.cleanNumber) oz")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                    Text("\(entry.amountOz.cleanNumber) oz")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                }
             }
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity)
@@ -447,7 +506,16 @@ private struct HydrationRow: View {
             Color.clear
                 .frame(width: deleteWidth)
                 .overlay(alignment: .trailing) {
-                    Button("Delete") { showDeleteConfirmation = true }
+                    // Reference Delete (Patch 45): trash icon over
+                    // the label, stacked in the reserved slot.
+                    Button { showDeleteConfirmation = true } label: {
+                        VStack(spacing: 2) {
+                            Image(systemName: "trash")
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                            Text("Delete")
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                        }
+                    }
                         .frame(width: revealedDeleteWidth)
                         .frame(maxHeight: .infinity)
                         .background(PlatonColor.danger)
@@ -457,7 +525,6 @@ private struct HydrationRow: View {
                         // white on the Light danger red and dark
                         // navy on the Dark danger salmon.
                         .foregroundStyle(PlatonColor.buttonInk)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
                         .clipped()
                         .disabled(!isDeleteOpen)
                 }
@@ -470,7 +537,14 @@ private struct HydrationRow: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .animation(.easeOut(duration: 0.2), value: isDeleteOpen)
-        .gesture(
+        // Simultaneous (Patch 45): a plain `.gesture` lost to the
+        // parent ScrollView's drag, so swiping a row scrolled the
+        // tab and Delete never appeared — the reported "delete
+        // doesn't exist". Recognizing alongside the scroll lets
+        // the row's drag track horizontal swipes while vertical
+        // scrolls still scroll (the width-only `onEnded` test
+        // ignores vertical drags, so a scroll never opens Delete).
+        .simultaneousGesture(
             DragGesture(minimumDistance: 12)
                 .updating($dragTranslation) { value, state, _ in
                     state = value.translation.width
@@ -553,83 +627,139 @@ private struct HydrationAmountUnitRow: View {
     }
 }
 
-/// Logged-entry editor, pushed from the Drinks log. The amount
-/// + unit picker stays HERE (the amount-edit path for a logged
-/// entry), not on the picker rows. Back discards the draft;
-/// Save converts and stores, then pops. PARITY CHECK (flagged):
-/// whether the web build offers amount editing on its picker
-/// rows is unknown from the screenshots — the native amount-edit
-/// path is this editor, reached by tapping a logged entry.
-private struct HydrationEditPage: View {
+/// Drink detail page (Patch 45): the reference drink detail
+/// page. Reached two ways — tapping a drink in the picker (log
+/// mode) and tapping a logged entry (edit mode) — with one
+/// layout for both: star top-right, subtitle, big total, Amount
+/// card, goal line, Log Beverage / Save. Amount editing lives
+/// HERE, not on the picker rows. Back asks first when the draft
+/// differs (the UM-18 pattern); edge swipe-back still bypasses
+/// the guard, as on the other pushed editors.
+private struct BeverageDetailPage: View {
+    var drinkName: String
+    var defaultOz: Double
+    var isCustom: Bool
+    var date: Date
+    var goalOz: Double
+    /// Catalogue category (nil for custom drinks and for names
+    /// no longer in the catalogue).
+    var category: String? = nil
+    /// Nil in log mode; the entry being edited in edit mode.
+    var entry: HydrationEntry? = nil
+    /// Log mode only: pops the whole stack back to the tab.
+    var onLogged: (() -> Void)? = nil
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
-    var entry: HydrationEntry
+    @AppStorage("platonFavoriteDrinkNames") private var favoriteNamesJSON = "[]"
 
     @State private var amountText = ""
     @State private var unit = "oz"
-    /// Discard confirmation (UM-18): set when Back is tapped
-    /// with unsaved changes.
     @State private var showDiscardAlert = false
 
     private let units = ["oz", "ml", "cups"]
+    private var isEditMode: Bool { entry != nil }
+    private var favoriteNames: [String] { decodeFavoriteDrinkNames(favoriteNamesJSON) }
+    private var isStarred: Bool { favoriteNames.contains(drinkName) }
 
-    /// Whether the editor holds changes Back would discard
-    /// (UM-18): the typed amount, converted from its unit,
-    /// differs from the stored ounces (see
-    /// `hydrationEditHasUnsavedChanges`).
-    private var hasUnsavedChanges: Bool {
-        hydrationEditHasUnsavedChanges(amountText: amountText, unit: unit, storedAmountOz: entry.amountOz)
+    /// Subtitle, reference form: log mode shows
+    /// "{category} · usually {default} oz" (the "usually" half
+    /// alone when the drink has no category); edit mode shows
+    /// the category alone. Nothing when there is neither.
+    private var subtitleText: String? {
+        if isEditMode { return category }
+        if let category, defaultOz.isFinite, defaultOz > 0 {
+            return "\(category) · usually \(defaultOz.cleanNumber) oz"
+        }
+        if defaultOz.isFinite, defaultOz > 0 {
+            return "Usually \(defaultOz.cleanNumber) oz"
+        }
+        return nil
     }
 
-    /// The typed amount is a finite positive number, or the Save
-    /// button stays disabled (pasted "inf" / overflow never saves).
-    private var isEditAmountValid: Bool {
-        guard let amount = Double(amountText), amount.isFinite, amount > 0 else { return false }
+    /// The typed amount converted to ounces, or nil when the
+    /// text is not a finite positive number.
+    private var typedOz: Double? {
+        guard let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)), amount.isFinite, amount > 0 else { return nil }
         let converted = hydrationAmountInOz(amount, unit: unit)
-        return converted.isFinite && converted > 0
+        guard converted.isFinite, converted > 0 else { return nil }
+        return converted
+    }
+    private var isAmountValid: Bool { typedOz != nil }
+    /// Ounces the button would store: the typed amount when
+    /// valid, else the default (logging untouched logs the
+    /// default, as the old tap-to-log did).
+    private var effectiveOz: Double { typedOz ?? (defaultOz.isFinite && defaultOz > 0 ? defaultOz : 0) }
+    /// Total-line echo: the typed amount in its unit when valid,
+    /// else the default in ounces; a prompt when neither exists
+    /// (a legacy custom drink with no usable default).
+    private var totalText: String {
+        if typedOz != nil {
+            return "\(amountText.trimmingCharacters(in: .whitespacesAndNewlines)) \(unit) total"
+        }
+        if defaultOz.isFinite, defaultOz > 0 {
+            return "\(defaultOz.cleanNumber) oz total"
+        }
+        return "Enter an amount"
+    }
+    private var isPlaceholderTotal: Bool { typedOz == nil && !(defaultOz.isFinite && defaultOz > 0) }
+
+    private var hasUnsavedChanges: Bool {
+        if let entry {
+            return hydrationEditHasUnsavedChanges(amountText: amountText, unit: unit, storedAmountOz: entry.amountOz)
+        }
+        // Log mode: any typed amount differing from the default
+        // (or an invalid non-empty draft) is worth guarding.
+        let trimmed = amountText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return false }
+        if let typed = typedOz {
+            return abs(typed - defaultOz) > 0.0005
+        }
+        return true
     }
 
     var body: some View {
         // Pushed-page chrome, identical to the other pushed detail
-        // pages: glass field background, card-wrapped controls, page
-        // title from `.platonPageTitle` at the destination, bottom
-        // clearance. Only the container changed: the amount field,
-        // Unit picker, and Save behaviour below are untouched.
+        // pages: glass field background, card-wrapped controls,
+        // page title from `.platonPageTitle` at the destination.
         ScrollView {
-            VStack(spacing: PlatonLayout.gap) {
-                PlatonCard {
-                    HydrationAmountUnitRow(amountText: $amountText, unit: $unit, amountPlaceholder: "Amount", units: units)
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                if let subtitleText {
+                    Text(subtitleText)
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
                 }
-                Button("Save") {
-                    // Save must not dismiss when invalid: the
-                    // button is disabled at <= 0 or non-finite,
-                    // and this guard is the second line of
-                    // defence.
-                    guard let amount = Double(amountText), amount.isFinite, amount > 0 else { return }
-                    // The entry stores amountOz only: the unit
-                    // picked here is a conversion aid and is NOT
-                    // preserved — reopening this editor always
-                    // shows ounces (see onAppear).
-                    let converted = hydrationAmountInOz(amount, unit: unit)
-                    guard converted.isFinite, converted > 0 else { return }
-                    entry.amountOz = converted
-                    try? modelContext.save()
-                    dismiss()
+                Text(totalText)
+                    .font(.system(size: PlatonType.title, weight: .bold))
+                    .foregroundStyle(isPlaceholderTotal ? .secondary : .primary)
+                PlatonCard {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Amount")
+                            .font(.system(size: PlatonType.body))
+                        HydrationAmountUnitRow(amountText: $amountText, unit: $unit, amountPlaceholder: "Amount", units: units)
+                    }
+                }
+                if effectiveOz > 0 {
+                    Text("= \(effectiveOz.cleanNumber) oz toward your \(goalOz.cleanNumber) oz goal")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                }
+                Button(isEditMode ? "Save" : "Log Beverage") {
+                    saveOrLog()
                 }
                 .platonPrimary()
-                .disabled(!isEditAmountValid)
+                .disabled(!isAmountValid)
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .background(PlatonField())
         .scrollDismissesKeyboard(.interactively)
-        // Custom back chevron (UM-18): the system chevron cannot
-        // ask first, so Back with unsaved changes shows the
-        // discard confirmation instead of popping silently.
-        // Edge swipe-back still bypasses this guard — SwiftUI
-        // offers no interception for it; that limit is flagged
-        // in the report, not hidden.
+        // Reference back control (Patch 45): a white-circle arrow,
+        // not the "Back" text button the old editor used — the
+        // explicit colors keep the volt tab tint from greening it.
+        // The guard runs here because the system chevron cannot
+        // ask first. Edge swipe-back still bypasses this guard.
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
@@ -640,11 +770,34 @@ private struct HydrationEditPage: View {
                         dismiss()
                     }
                 } label: {
-                    HStack(spacing: 2) {
-                        Image(systemName: "chevron.left")
-                        Text("Back")
+                    ZStack {
+                        Circle()
+                            .fill(PlatonColor.surfaceSecondary)
+                            .frame(width: 36, height: 36)
+                        Image(systemName: "arrow.left")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(.primary)
                     }
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back")
+            }
+            // Reference star (Patch 45): white circle, filled
+            // amber when this drink is a favorite — the app's
+            // star language, matching the picker rows.
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button { toggleStar() } label: {
+                    ZStack {
+                        Circle()
+                            .fill(PlatonColor.surfaceSecondary)
+                            .frame(width: 36, height: 36)
+                        Image(systemName: isStarred ? "star.fill" : "star")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(isStarred ? PlatonColor.amber : .secondary)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isStarred ? "Unstar \(drinkName)" : "Star \(drinkName)")
             }
             // Keyboard Done toolbar (UM-15, ProfileSetup pattern):
             // the decimal pad has no return key.
@@ -657,17 +810,39 @@ private struct HydrationEditPage: View {
             Button("Discard", role: .destructive) { dismiss() }
             Button("Keep editing", role: .cancel) { }
         } message: {
-            Text("Your amount change hasn't been saved.")
+            Text(isEditMode ? "Your amount change hasn't been saved." : "This drink hasn't been logged yet.")
         }
         .onAppear {
             // cleanNumber, not full-Double precision: a stored
             // 16.899999… oz must not reopen as a long decimal.
-            // The original unit is not preserved (amountOz
-            // only), so the unit picker restarts at ounces —
-            // assigned explicitly here, not left to fresh
-            // @State, so the comment and the code agree.
-            amountText = entry.amountOz.cleanNumber
+            // A drink with no usable default opens empty, so the
+            // user must type an amount. The original unit is not
+            // preserved (entries store ounces only), so the unit
+            // picker restarts at ounces — assigned explicitly
+            // here, not left to fresh @State.
+            amountText = (defaultOz.isFinite && defaultOz > 0) ? defaultOz.cleanNumber : ""
             unit = "oz"
+        }
+    }
+
+    private func toggleStar() {
+        favoriteNamesJSON = encodeFavoriteDrinkNames(toggleFavoriteDrinkName(favoriteNames, name: drinkName))
+    }
+
+    private func saveOrLog() {
+        guard let oz = typedOz else { return }
+        if let entry {
+            entry.amountOz = oz
+            try? modelContext.save()
+            dismiss()
+        } else {
+            modelContext.insert(HydrationEntry(date: hydrationLogDate(for: date), drinkName: drinkName, amountOz: oz, isCustomDrink: isCustom))
+            try? modelContext.save()
+            if let onLogged {
+                onLogged()
+            } else {
+                dismiss()
+            }
         }
     }
 
@@ -679,16 +854,19 @@ private struct HydrationEditPage: View {
 /// Beverage picker (web "Add Beverage" page pattern): a pushed
 /// page with a pill search field, a Quick picks section of
 /// starred drinks, white-glass card rows, and "+ Create custom
-/// drink". Tapping a row logs that drink at its default amount
-/// and returns to the Hydration tab. There is NO per-row amount
-/// field, Unit picker, or Log pill on the row (removed in Patch
-/// 24); amount editing for a logged entry lives in
-/// HydrationEditPage. Custom-drink create + two-tap delete live
-/// here too (create pushes NewDrinkPage in the same stack).
+/// drink". Tapping a row (Patch 45) opens the drink detail page,
+/// where the amount and unit are edited before anything is
+/// logged. There is NO per-row amount field, Unit picker, or Log
+/// pill on the row (removed in Patch 24). Custom-drink create +
+/// two-tap delete live here too (create pushes NewDrinkPage in
+/// the same stack).
 private struct BeverageSearchView: View {
     var date: Date
     var onCreateCustomDrink: () -> Void
-    var onLogged: () -> Void
+    /// Row tap (Patch 45): opens the drink detail page instead of
+    /// logging immediately — name, default ounces, custom flag,
+    /// catalogue category (nil for custom drinks).
+    var onOpenDrink: (String, Double, Bool, String?) -> Void
 
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \CustomDrink.name) private var customDrinks: [CustomDrink]
@@ -699,7 +877,7 @@ private struct BeverageSearchView: View {
 
     private var favoriteNames: [String] { decodeFavoriteDrinkNames(favoriteNamesJSON) }
 
-    private var filteredBundled: [(name: String, amountOz: Double)] {
+    private var filteredBundled: [(name: String, amountOz: Double, category: String?)] {
         if query.isEmpty { return bundledDrinks }
         return bundledDrinks.filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
@@ -713,14 +891,14 @@ private struct BeverageSearchView: View {
     /// custom). Shown only when not searching: Quick picks is a
     /// shortcut section, and a search already narrows the lists
     /// below it.
-    private var quickPicks: [(name: String, amountOz: Double, isCustom: Bool, drink: CustomDrink?)] {
+    private var quickPicks: [(name: String, amountOz: Double, category: String?, isCustom: Bool, drink: CustomDrink?)] {
         let favorites = Set(favoriteNames)
         let bundled = bundledDrinks
             .filter { favorites.contains($0.name) }
-            .map { (name: $0.name, amountOz: $0.amountOz, isCustom: false, drink: nil as CustomDrink?) }
+            .map { (name: $0.name, amountOz: $0.amountOz, category: $0.category, isCustom: false, drink: nil as CustomDrink?) }
         let custom = customDrinks
             .filter { favorites.contains($0.name) }
-            .map { (name: $0.name, amountOz: $0.defaultAmountOz, isCustom: true, drink: $0 as CustomDrink?) }
+            .map { (name: $0.name, amountOz: $0.defaultAmountOz, category: nil as String?, isCustom: true, drink: $0 as CustomDrink?) }
         return bundled + custom
     }
 
@@ -734,10 +912,10 @@ private struct BeverageSearchView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 // Placeholder per the reference ("Search
-                // beverages"). The magnifier stays the shared
-                // `PlatonSearchField` grey: a blue magnifier needs
-                // a Design.swift change, outside this file's scope.
-                PlatonSearchField(placeholder: "Search beverages", text: $query)
+                // beverages"). The magnifier is the accent blue
+                // here (Patch 45, reference form); the shared
+                // field stays grey everywhere else.
+                PlatonSearchField(placeholder: "Search beverages", text: $query, iconColor: PlatonColor.accent)
 
                 if query.isEmpty {
                     HStack(alignment: .top) {
@@ -763,11 +941,11 @@ private struct BeverageSearchView: View {
                             defaultOz: drink.amountOz,
                             isCustom: drink.isCustom,
                             drink: drink.drink,
-                            date: date,
                             isStarred: true,
+                            subtitle: drink.category,
                             onStar: { toggleStar(drink.name) },
                             onRequestDelete: { drinkPendingDelete = $0 },
-                            onLogged: onLogged
+                            onOpenDetail: { onOpenDrink(drink.name, drink.amountOz, drink.isCustom, drink.category) }
                         )
                     }
                 }
@@ -785,11 +963,11 @@ private struct BeverageSearchView: View {
                         defaultOz: drink.amountOz,
                         isCustom: false,
                         drink: nil,
-                        date: date,
                         isStarred: isStarred(drink.name),
+                        subtitle: drink.category,
                         onStar: { toggleStar(drink.name) },
                         onRequestDelete: { drinkPendingDelete = $0 },
-                        onLogged: onLogged
+                        onOpenDetail: { onOpenDrink(drink.name, drink.amountOz, false, drink.category) }
                     )
                 }
 
@@ -806,11 +984,11 @@ private struct BeverageSearchView: View {
                         defaultOz: drink.defaultAmountOz,
                         isCustom: true,
                         drink: drink,
-                        date: date,
                         isStarred: isStarred(drink.name),
+                        subtitle: nil,
                         onStar: { toggleStar(drink.name) },
                         onRequestDelete: { drinkPendingDelete = $0 },
-                        onLogged: onLogged
+                        onOpenDetail: { onOpenDrink(drink.name, drink.defaultAmountOz, true, nil) }
                     )
                 }
 
@@ -857,33 +1035,32 @@ private struct BeverageSearchView: View {
 }
 
 /// One drink row in the beverage picker: the shared
-/// `PlatonCardRow` — star, name, trailing amounts — no amount
-/// field, no Unit picker, no Log pill. There is NO category
-/// subline: no category data exists anywhere (beverages.json
-/// and CustomDrink carry name + default amount only), so none
-/// is invented. The trailing shows the existing amount twice,
-/// per the reference: bold amount over the same amount grey.
-/// Tapping the row logs the drink at its default amount (the
-/// web tap-to-log pattern) and returns to the Hydration tab
-/// via `onLogged`. A legacy custom drink with a non-positive
-/// default cannot be logged by tapping: the row says so
-/// instead of logging 0 oz (the old Log button was disabled
-/// in exactly that state).
+/// `PlatonCardRow` — star, name, category subline, trailing
+/// amounts — no amount field, no Unit picker, no Log pill. The
+/// subline is the catalogue category for bundled drinks; custom
+/// drinks carry no category and show none. The trailing shows
+/// the existing amount twice, per the reference: bold amount
+/// over the same amount grey.
+/// Tapping the row (Patch 45) opens the drink detail page, where
+/// the amount and unit are edited before anything is logged —
+/// the old tap-to-log-and-return behaviour is gone. A legacy
+/// custom drink with a non-positive default opens the detail
+/// page with an empty amount instead of logging 0 oz (the row
+/// says so below, as before).
 private struct DrinkRowView: View {
     var name: String
     var defaultOz: Double
     var isCustom: Bool
     var drink: CustomDrink?
-    var date: Date
     var isStarred: Bool
+    /// Catalogue category subline (nil for custom drinks).
+    var subtitle: String? = nil
     var onStar: () -> Void
     var onRequestDelete: (CustomDrink) -> Void
-    var onLogged: () -> Void
+    var onOpenDetail: () -> Void
 
-    @Environment(\.modelContext) private var modelContext
-
-    /// The amount a tap would log, or nil when the default is not
-    /// a finite positive amount: invalid defaults never log.
+    /// Whether the drink has a usable default amount: invalid
+    /// defaults open the detail page with an empty amount.
     private var logOz: Double? {
         guard defaultOz.isFinite, defaultOz > 0 else { return nil }
         return defaultOz
@@ -893,14 +1070,10 @@ private struct DrinkRowView: View {
         VStack(alignment: .leading, spacing: 4) {
             PlatonCardRow(
                 title: name,
+                subtitle: subtitle,
                 isStarred: isStarred,
                 onStar: onStar,
-                onTap: {
-                    guard let oz = logOz else { return }
-                    modelContext.insert(HydrationEntry(date: logDate, drinkName: name, amountOz: oz, isCustomDrink: isCustom))
-                    try? modelContext.save()
-                    onLogged()
-                }
+                onTap: onOpenDetail
             ) {
                 HStack(spacing: 12) {
                     VStack(alignment: .trailing, spacing: 2) {
@@ -924,67 +1097,103 @@ private struct DrinkRowView: View {
             }
         }
     }
-
-    /// The selected day, at the time the drink is actually logged.
-    /// HydrationEntry carries a single date field (no separate
-    /// logged-at timestamp), so the entry date is the selected day
-    /// combined with the current time of day.
-    private var logDate: Date {
-        let calendar = Calendar.current
-        let day = calendar.startOfDay(for: date)
-        let now = Date()
-        let time = calendar.dateComponents([.hour, .minute, .second], from: now)
-        return calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: time.second ?? 0, of: day) ?? now
-    }
 }
 
-/// Daily-goal editor: the ONLY place the hydration goal changes.
-/// (Settings carries no hydration field.) Pushed; back discards
-/// the draft, Save stores and pops.
-private struct HydrationGoalPage: View {
+/// Daily-goal editor as a centered dialog (Patch 45): the
+/// reference shows it floating over a dimmed tab, with an X to
+/// close — not a pushed page. Save behaviour and validation are
+/// the old pushed page's, unchanged (1–256 oz, decimal pad).
+private struct HydrationGoalDialog: View {
     var profile: Profile
+    var onDismiss: () -> Void
 
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
     @State private var goalText: String = ""
-    /// Discard confirmation (UM-18): set when Back is tapped
-    /// with an unsaved goal edit.
     @State private var showDiscardAlert = false
 
-    /// Whether the editor holds changes Back would discard:
+    /// Whether the dialog holds changes closing would discard:
     /// the typed goal differs from the stored goal (see
     /// `hydrationGoalHasUnsavedChanges`).
     private var hasUnsavedChanges: Bool {
         hydrationGoalHasUnsavedChanges(goalText: goalText, storedGoalOz: profile.hydrationGoalOz)
     }
 
-    /// Assistant-chosen bound: a daily goal above 256 oz is not
-    /// a sane target and was previously saveable without comment.
+    /// Assistant-chosen bound, carried over from the pushed
+    /// page: a daily goal above 256 oz is not a sane target.
     /// Fractional ounces stay allowed; cleanNumber displays them.
     private var goalValue: Double? {
         guard let value = Double(goalText.trimmingCharacters(in: .whitespacesAndNewlines)), value.isFinite, value > 0, value <= 256 else { return nil }
         return value
     }
 
+    private func attemptDismiss() {
+        if hasUnsavedChanges {
+            showDiscardAlert = true
+        } else {
+            onDismiss()
+        }
+    }
+
     var body: some View {
-        // Pushed-page chrome, identical to the other pushed detail
-        // pages: glass field background, card-wrapped field, bottom
-        // clearance. The page title comes from `.platonPageTitle`
-        // at the destination ("Daily goal"), so no in-body title
-        // repeats it. Save behaviour is untouched.
-        ScrollView {
+        ZStack {
+            // Dimmed backdrop. The X in the card is the close
+            // control (as in the reference): a backdrop tap
+            // cannot reach this layer past the ScrollView, so
+            // none is promised.
+            Color.black.opacity(0.35)
+                .ignoresSafeArea()
+            // Centered card in a ScrollView so the keyboard
+            // lifts it instead of covering the Save button.
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack {
+                        Spacer(minLength: 0)
+                        dialogCard
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: geometry.size.height)
+                    .padding(PlatonLayout.margin)
+                }
+                .scrollDismissesKeyboard(.interactively)
+            }
+        }
+        .alert("Discard changes?", isPresented: $showDiscardAlert) {
+            Button("Discard", role: .destructive) { onDismiss() }
+            Button("Keep editing", role: .cancel) { }
+        } message: {
+            Text("Your goal change hasn't been saved.")
+        }
+        .onAppear { goalText = profile.hydrationGoalOz.cleanNumber }
+    }
+
+    private var dialogCard: some View {
+        PlatonCard {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                Text("How much you aim to drink each day.")
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
-                PlatonCard {
-                    HStack {
-                        TextField("Ounces", text: $goalText)
-                            .keyboardType(.decimalPad)
-                            .platonField()
-                        Text("oz")
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Daily goal")
+                            .font(.system(size: PlatonType.title3, weight: .semibold))
+                        Text("How much you aim to drink each day.")
+                            .font(.system(size: PlatonType.sub))
                             .foregroundStyle(.secondary)
                     }
+                    Spacer()
+                    Button { attemptDismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
+                }
+                HStack {
+                    TextField("Ounces", text: $goalText)
+                        .keyboardType(.decimalPad)
+                        .platonField()
+                    Text("oz")
+                        .foregroundStyle(.secondary)
                 }
                 if !goalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, goalValue == nil {
                     Text("Enter a goal between 1 and 256 oz.")
@@ -995,52 +1204,13 @@ private struct HydrationGoalPage: View {
                     if let value = goalValue {
                         profile.hydrationGoalOz = value
                         try? modelContext.save()
-                        dismiss()
+                        onDismiss()
                     }
                 }
                 .platonPrimary()
                 .disabled(goalValue == nil)
             }
-            .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .background(PlatonField())
-        .scrollDismissesKeyboard(.interactively)
-        // Custom back chevron (UM-18) + keyboard Done toolbar
-        // (UM-15, ProfileSetup pattern). Edge swipe-back still
-        // bypasses the discard guard; see HydrationEditPage.
-        .navigationBarBackButtonHidden(true)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
-                Button {
-                    if hasUnsavedChanges {
-                        showDiscardAlert = true
-                    } else {
-                        dismiss()
-                    }
-                } label: {
-                    HStack(spacing: 2) {
-                        Image(systemName: "chevron.left")
-                        Text("Back")
-                    }
-                }
-            }
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { dismissKeyboard() }
-            }
-        }
-        .alert("Discard changes?", isPresented: $showDiscardAlert) {
-            Button("Discard", role: .destructive) { dismiss() }
-            Button("Keep editing", role: .cancel) { }
-        } message: {
-            Text("Your goal change hasn't been saved.")
-        }
-        .onAppear { goalText = profile.hydrationGoalOz.cleanNumber }
-    }
-
-    private func dismissKeyboard() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 }
 
@@ -1129,7 +1299,7 @@ private struct NewDrinkPage: View {
         .scrollDismissesKeyboard(.interactively)
         // Custom back chevron (UM-18) + keyboard Done toolbar
         // (UM-15, ProfileSetup pattern). Edge swipe-back still
-        // bypasses the discard guard; see HydrationEditPage.
+        // bypasses the discard guard; see BeverageDetailPage.
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
@@ -1165,6 +1335,19 @@ private struct NewDrinkPage: View {
 }
 
 // MARK: - Pure helpers (unit-tested in NutritionHydrationTests.swift)
+
+/// The date a drink log is stamped with: the selected day
+/// combined with the current time of day. HydrationEntry carries
+/// a single date field (no separate logged-at timestamp), so the
+/// entry date is the selected day at "now" o'clock.
+func hydrationLogDate(for date: Date) -> Date {
+    let calendar = Calendar.current
+    let day = calendar.startOfDay(for: date)
+    let now = Date()
+    let time = calendar.dateComponents([.hour, .minute, .second], from: now)
+    return calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: time.second ?? 0, of: day) ?? now
+}
+
 
 /// The amount in ounces a drink-row Log would insert, or nil when the
 /// amount is not positive. A typed amount (non-nil text) is parsed
