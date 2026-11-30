@@ -217,7 +217,7 @@ enum PlatonFloatingTabBarStyle {
     /// border token's dark value, so the pill reads as glass
     /// rather than a white block.
     static func activePillColor(isDark: Bool) -> Color {
-        isDark ? Color(white: 1.0, alpha: 0.16) : Color.white
+        isDark ? Color(white: 1.0, opacity: 0.16) : Color.white
     }
 
     /// Bar background: the `PlatonCard` translucent white-glass
