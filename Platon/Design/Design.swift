@@ -1765,7 +1765,7 @@ struct PlatonPgSwitchStyle: ToggleStyle {
     }
 }
 
-extension Toggle {
+extension View {
     /// Apply the `.meso-switch` style (46×28, volt on-state).
     func platonMesoSwitch() -> some View { toggleStyle(PlatonMesoSwitchStyle()) }
     /// Apply the `.pg-switch` style (52×32, volt on-state).

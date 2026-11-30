@@ -1055,9 +1055,9 @@ struct ProgressView: View {
                                             }
                                             UnevenRoundedRectangle(
                                                 topLeadingRadius: overTarget ? 0 : 7,
-                                                topTrailingRadius: overTarget ? 0 : 7,
                                                 bottomLeadingRadius: 3,
-                                                bottomTrailingRadius: 3
+                                                bottomTrailingRadius: 3,
+                                                topTrailingRadius: overTarget ? 0 : 7
                                             )
                                             .fill(overTarget ? PlatonColor.accent : (target != nil && value < (target ?? 0) ? PlatonColor.linkSoft2 : PlatonColor.accent))
                                             .frame(width: barWidth, height: max(height - (overTarget ? 5 : 0), 0))
