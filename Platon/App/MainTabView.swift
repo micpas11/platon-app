@@ -44,9 +44,11 @@ struct MainTabView: View {
         // tab's own root view above (toolbar visibility resolves
         // per navigation context, and DashboardView owns a
         // NavigationStack, so the TabView-level modifier alone
-        // did not suppress it).
+        // did not suppress it). `toolbarVisibility` needs iOS 18
+        // and the project targets iOS 17, so it goes through the
+        // availability-gated helper below (Patch 53).
         .toolbar(.hidden, for: .tabBar)
-        .toolbarVisibility(.hidden, for: .tabBar)
+        .hideTabBarVisibilityIfAvailable()
         .toolbarBackground(.hidden, for: .tabBar)
         .onAppear {
             _ = ensureProfile(in: modelContext, existing: profiles)
@@ -180,6 +182,22 @@ private struct PlatonFloatingTabBar: View {
             ChartOutlineShape()
                 .stroke(color, lineWidth: 1.8)
                 .frame(width: 26, height: 26)
+        }
+    }
+}
+
+private extension View {
+    /// Applies `.toolbarVisibility(.hidden, for: .tabBar)` only where it
+    /// exists (iOS 18+). The project targets iOS 17, where the bare
+    /// modifier is a compile error; below iOS 18 the `.toolbar(.hidden)`
+    /// modifiers on the TabView and each tab root are the fallback.
+    /// On the user's iOS 27 device the iOS 18 branch always runs.
+    @ViewBuilder
+    func hideTabBarVisibilityIfAvailable() -> some View {
+        if #available(iOS 18.0, *) {
+            toolbarVisibility(.hidden, for: .tabBar)
+        } else {
+            self
         }
     }
 }
