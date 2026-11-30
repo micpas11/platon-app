@@ -113,6 +113,95 @@ private enum HydrationPage: Hashable {
     case newDrink
 }
 
+/// Hydration-local colors (Patch 57): the exact `--text` / `--muted` /
+/// `--faint` / `--surface-solid` / `--glass-line` values from the v.126
+/// code, scoped to this tab. No shared token in Design.swift carries
+/// these values (checked: no ink/muted/faint/surface-solid token
+/// exists), so they live here and no other tab moves. Dark values are
+/// the v.126 dark theme. `--link` is NOT duplicated: it matches the
+/// existing `PlatonColor.accent` in both themes, so link-colored
+/// elements keep using `accent`.
+private enum HydrationColor {
+    private static func dynamic(light: UIColor, dark: UIColor) -> Color {
+        Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
+
+    /// Primary text: Light #0e2a47, Dark #eef6ff.
+    static let ink = dynamic(
+        light: UIColor(red: 0.055, green: 0.165, blue: 0.278, alpha: 1),
+        dark: UIColor(red: 0.933, green: 0.965, blue: 1.0, alpha: 1)
+    )
+    /// Secondary text: Light #47617e, Dark #a9c2dc.
+    static let muted = dynamic(
+        light: UIColor(red: 0.278, green: 0.380, blue: 0.494, alpha: 1),
+        dark: UIColor(red: 0.663, green: 0.761, blue: 0.863, alpha: 1)
+    )
+    /// Tertiary text: Light #6a87a5, Dark #7d97b5.
+    static let faint = dynamic(
+        light: UIColor(red: 0.416, green: 0.529, blue: 0.647, alpha: 1),
+        dark: UIColor(red: 0.490, green: 0.592, blue: 0.710, alpha: 1)
+    )
+    /// Drink-row card fill (`--surface-solid`): Light #e8f2fc,
+    /// Dark #26374d. Opaque in both themes — not white.
+    static let surfaceSolid = dynamic(
+        light: UIColor(red: 0.910, green: 0.949, blue: 0.988, alpha: 1),
+        dark: UIColor(red: 0.149, green: 0.216, blue: 0.302, alpha: 1)
+    )
+    /// Hairline border (`--glass-line`): white 0.65 Light, 0.16 Dark.
+    static let glassLine = dynamic(
+        light: UIColor(white: 1.0, alpha: 0.65),
+        dark: UIColor(white: 1.0, alpha: 0.16)
+    )
+}
+
+/// Web token `fs-footnote` (12px). No 12pt size exists in
+/// `PlatonType` (hero 34 / title 26 / title2 20 / title3 18 /
+/// body 16 / sub 14 / caption 11 / micro 10), so the 12px
+/// elements (pager date, goal pill, row sublines) use this
+/// Hydration-local value instead of changing a shared token.
+private enum HydrationType {
+    static let footnote: CGFloat = 12
+}
+
+/// Large-title appearance (Patch 57): the reference title is 26pt
+/// bold slate-ink (`h1.greeting`: 26px, weight 700, `--text`), but
+/// the system large title renders 34pt black. There is no
+/// per-view SwiftUI API for the large-title font, so the size and
+/// color go through the appearance proxy, applied on appear and
+/// restored verbatim on disappear. Only `largeTitleTextAttributes`
+/// are touched, and Hydration is the app's only `.large` title
+/// (every other title in the app is `.inline`), so no other view
+/// can observe the change. Previous attributes are saved once and
+/// restored exactly.
+private enum HydrationLargeTitleAppearance {
+    private static var savedAttributes: [NSAttributedString.Key: Any]?
+    private static var didSave = false
+
+    static func apply() {
+        let appearance = UINavigationBar.appearance()
+        if !didSave {
+            savedAttributes = appearance.largeTitleTextAttributes
+            didSave = true
+        }
+        appearance.largeTitleTextAttributes = [
+            .font: UIFont.systemFont(ofSize: 26, weight: .bold),
+            .foregroundColor: UIColor { traits in
+                traits.userInterfaceStyle == .dark
+                    ? UIColor(red: 0.933, green: 0.965, blue: 1.0, alpha: 1)
+                    : UIColor(red: 0.055, green: 0.165, blue: 0.278, alpha: 1)
+            },
+            // h1.greeting letter-spacing -0.022em at 26px.
+            .kern: -0.57,
+        ]
+    }
+
+    static func restore() {
+        UINavigationBar.appearance().largeTitleTextAttributes = savedAttributes ?? [:]
+        savedAttributes = nil
+        didSave = false
+    }
+}
+
 struct HydrationView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [Profile]
@@ -154,15 +243,20 @@ struct HydrationView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Text(relativeDayLabel)
-                                    .font(.system(size: PlatonType.title3, weight: .semibold))
+                                    .font(.system(size: PlatonType.body, weight: .bold))
+                                    .foregroundStyle(HydrationColor.ink)
                                 Spacer()
                                 // Reference form (Patch 45): a LIGHT
                                 // pill with blue text — not the solid
                                 // blue pill this was. Opens the goal
                                 // dialog (an overlay, not a push).
+                                // Size (Patch 57): v.126 goal control
+                                // text measures ~12px (no dedicated
+                                // rule in the code; screenshot
+                                // cap height 24px) — footnote, not sub.
                                 Button { showingGoalDialog = true } label: {
                                     Text("Goal \(goalOz.cleanNumber) oz/day · Edit")
-                                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                                        .font(.system(size: HydrationType.footnote, weight: .semibold))
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.8)
                                         .padding(.horizontal, 12)
@@ -176,22 +270,23 @@ struct HydrationView: View {
                             HStack(alignment: .lastTextBaseline, spacing: 4) {
                                 Text("\(totalOz.cleanNumber)")
                                     .font(.system(size: PlatonType.hero, weight: .bold))
+                                    .foregroundStyle(HydrationColor.ink)
                                 Text("oz")
-                                    .font(.system(size: PlatonType.body, weight: .semibold))
-                                    .foregroundStyle(.secondary)
+                                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                                    .foregroundStyle(HydrationColor.muted)
                             }
                             Text("of \(goalOz.cleanNumber) oz goal · \(ozToGo.cleanNumber) oz to go")
-                                .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(.secondary)
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .foregroundStyle(HydrationColor.muted)
                             PlatonBar(value: totalOz, topOfRange: goalOz, fillColor: PlatonColor.aqua, height: 12)
                             HStack {
                                 Text("0 oz")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
+                                    .font(.system(size: PlatonType.caption, weight: .semibold))
+                                    .foregroundStyle(HydrationColor.faint)
                                 Spacer()
                                 Text("\(goalOz.cleanNumber) oz goal")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
+                                    .font(.system(size: PlatonType.caption, weight: .semibold))
+                                    .foregroundStyle(HydrationColor.faint)
                             }
                         }
                     }
@@ -210,10 +305,11 @@ struct HydrationView: View {
                                 } label: {
                                     HStack(spacing: 6) {
                                         Text("Drinks")
-                                            .font(.system(size: PlatonType.title3, weight: .semibold))
+                                            .font(.system(size: PlatonType.body, weight: .bold))
+                                            .foregroundStyle(HydrationColor.ink)
                                         Image(systemName: drinksExpanded ? "chevron.up" : "chevron.down")
                                             .font(.system(size: PlatonType.sub))
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(HydrationColor.faint)
                                         Spacer()
                                     }
                                 }
@@ -222,8 +318,9 @@ struct HydrationView: View {
                                 Button { path.append(.beverages(date: selectedDate)) } label: {
                                     ZStack {
                                         Circle()
-                                            .fill(Color.white)
+                                            .fill(PlatonColor.surfaceSecondary)
                                             .frame(width: 36, height: 36)
+                                            .overlay(Circle().stroke(HydrationColor.glassLine, lineWidth: 1))
                                         Image(systemName: "plus")
                                             .font(.system(size: PlatonType.body, weight: .semibold))
                                             .foregroundStyle(PlatonColor.accent)
@@ -243,10 +340,11 @@ struct HydrationView: View {
                                     // wording is assumed the same.
                                     VStack(spacing: 2) {
                                         Text("No drinks logged yet.")
-                                            .font(.system(size: PlatonType.body))
+                                            .font(.system(size: PlatonType.sub, weight: .medium))
+                                            .foregroundStyle(HydrationColor.faint)
                                         Text("Tap + to add your first beverage.")
-                                            .font(.system(size: PlatonType.sub))
-                                            .foregroundStyle(.secondary)
+                                            .font(.system(size: PlatonType.sub, weight: .medium))
+                                            .foregroundStyle(HydrationColor.faint)
                                     }
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 8)
@@ -261,8 +359,8 @@ struct HydrationView: View {
                                 // the BOTTOM of the expanded card, not
                                 // in the header.
                                 Text(dayEntries.count == 1 ? "1 drink logged" : "\(dayEntries.count) drinks logged")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
+                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .foregroundStyle(HydrationColor.faint)
                             }
                         }
                     }
@@ -335,6 +433,10 @@ struct HydrationView: View {
                 }
             }
         }
+        // Large-title size/color (Patch 57): see
+        // HydrationLargeTitleAppearance. Applied while this tab is
+        // visible, restored on leaving it.
+        .onAppear { HydrationLargeTitleAppearance.apply() }
         // Goal dialog (Patch 45): an overlay over the tab, not a
         // pushed destination — the reference shows it as a
         // centered dialog. Leaving the tab dismisses it.
@@ -343,7 +445,10 @@ struct HydrationView: View {
                 HydrationGoalDialog(profile: profile) { showingGoalDialog = false }
             }
         }
-        .onDisappear { showingGoalDialog = false }
+        .onDisappear {
+            showingGoalDialog = false
+            HydrationLargeTitleAppearance.restore()
+        }
     }
 
     /// Relative day label for the pager centre and the hero
@@ -370,7 +475,8 @@ struct HydrationView: View {
         HStack {
             Button { moveDay(by: -1) } label: {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: PlatonType.title3, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(HydrationColor.ink)
                     .frame(width: 44, height: 44)
                     .background(PlatonColor.surfaceSecondary)
                     .clipShape(Circle())
@@ -379,23 +485,27 @@ struct HydrationView: View {
             Spacer()
             // Centre tap returns to today (the old standalone
             // "Today" button's action, relocated onto the label
-            // so the reference two-line centre keeps it); inert
+            // so the reference two-line centre keeps it). Never
+            // disabled (Patch 57): `.disabled` dimmed the label
+            // grey on today, but the reference "Today" renders
+            // full-strength ink; the tap is a harmless no-op
             // while already on today.
             Button { selectedDate = Date() } label: {
                 VStack(spacing: 2) {
                     Text(relativeDayLabel)
-                        .font(.system(size: PlatonType.title3, weight: .semibold))
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .foregroundStyle(HydrationColor.ink)
                     Text(shortDayDate)
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: HydrationType.footnote, weight: .semibold))
+                        .foregroundStyle(HydrationColor.faint)
                 }
             }
             .buttonStyle(.plain)
-            .disabled(isToday)
             Spacer()
             Button { moveDay(by: 1) } label: {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: PlatonType.title3, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(isToday ? HydrationColor.faint : HydrationColor.ink)
                     .frame(width: 44, height: 44)
                     .background(PlatonColor.surfaceSecondary)
                     .clipShape(Circle())
@@ -404,7 +514,7 @@ struct HydrationView: View {
             // Reference (Patch 45): the forward chevron reads faded
             // while viewing today. Dimmed only, NOT disabled —
             // future days stay reachable, per the standing design.
-            .opacity(isToday ? 0.45 : 1)
+            .opacity(isToday ? 0.4 : 1)
         }
     }
 
@@ -442,7 +552,9 @@ struct HydrationView: View {
 /// the slot from the trailing edge, clipped to it. The name is
 /// single-line (truncating tail) so a long custom name can never
 /// wrap and jump the row height mid-gesture. The row sits on the
-/// card glass with no field-gradient background of its own.
+/// reference's opaque `--surface-solid` card (Patch 57), spanning
+/// the content plus the reserved Delete slot, so the card reads
+/// full-width whether Delete is open or closed.
 ///
 /// Delete is confirmed (UM-13): tapping Delete asks first,
 /// consistent with the custom-drink two-tap pattern; Cancel
@@ -473,10 +585,17 @@ private struct HydrationRow: View {
         HStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.drinkName).font(.system(size: PlatonType.body)).lineLimit(1)
+                    Text(entry.drinkName)
+                        .font(.system(size: PlatonType.body, weight: .medium))
+                        .foregroundStyle(HydrationColor.ink)
+                        .lineLimit(1)
+                    // Log time (user preference, Nov 30, 2026 — keep):
+                    // the reference shows the drink kind here, but
+                    // the user wants the time. Content unchanged;
+                    // only size/color change in this patch.
                     Text(entry.date, style: .time)
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: HydrationType.footnote, weight: .medium))
+                        .foregroundStyle(HydrationColor.faint)
                 }
                 Spacer()
                 // Reference form (Patch 45): the amount twice —
@@ -485,13 +604,15 @@ private struct HydrationRow: View {
                 // the same value, as on the picker rows.
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(entry.amountOz.cleanNumber) oz")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(HydrationColor.ink)
                     Text("\(entry.amountOz.cleanNumber) oz")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: HydrationType.footnote, weight: .medium))
+                        .foregroundStyle(HydrationColor.faint)
                 }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, 13)
+            .padding(.horizontal, 14)
             .frame(maxWidth: .infinity)
             .onTapGesture {
                 if isDeleteOpen {
@@ -535,7 +656,8 @@ private struct HydrationRow: View {
                     }
                 }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .background(HydrationColor.surfaceSolid, in: RoundedRectangle(cornerRadius: 14))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
         .animation(.easeOut(duration: 0.2), value: isDeleteOpen)
         // Simultaneous (Patch 45): a plain `.gesture` lost to the
         // parent ScrollView's drag, so swiping a row scrolled the
