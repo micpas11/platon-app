@@ -295,6 +295,50 @@ final class TDEETests: XCTestCase {
         XCTAssertEqual(negativeWeight.fat, 0...0)
         XCTAssertEqual(negativeWeight.carbs, 500...500)
     }
+
+    // Override split (Patch 49): when the user enters their own
+    // calorie target, blank macros are worked out from the goal
+    // percentage split, not from the weight-based engine ranges
+    // above. Protein rounds from its calorie share, fat rounds
+    // from its calorie share, carbs take the remainder. 1770 cal
+    // at the fat-loss split (40/30/30): protein round(1770*0.40/4)
+    // = 177, fat round(1770*0.30/9) = 59, carbs
+    // round((1770-708-531)/4) = round(132.75) = 133.
+    func testOverrideSplitFatLoss1770() {
+        let macros = GoalMacroSplit.split(for: .loseFat).macros(calories: 1770)
+        XCTAssertEqual(macros.protein, 177)
+        XCTAssertEqual(macros.carbs, 133)
+        XCTAssertEqual(macros.fat, 59)
+    }
+
+    // Muscle-gain split (30/45/25) at 2000 cal: protein
+    // round(2000*0.30/4) = 150, fat round(2000*0.25/9) =
+    // round(55.55) = 56, carbs (2000-600-504)/4 = 224.
+    func testOverrideSplitMuscleGain() {
+        let macros = GoalMacroSplit.split(for: .leanBulk).macros(calories: 2000)
+        XCTAssertEqual(macros.protein, 150)
+        XCTAssertEqual(macros.carbs, 224)
+        XCTAssertEqual(macros.fat, 56)
+    }
+
+    // Unset/unknown goal falls back to the maintenance split
+    // (25/45/30): protein round(2000*0.25/4) = 125, fat
+    // round(2000*0.30/9) = round(66.67) = 67, carbs
+    // (2000-500-603)/4 = round(224.25) = 224. Every split sums
+    // to 100%.
+    func testOverrideSplitUnknownGoalFallsBackToMaintenance() {
+        let fallback = GoalMacroSplit.split(for: nil).macros(calories: 2000)
+        XCTAssertEqual(fallback.protein, 125)
+        XCTAssertEqual(fallback.carbs, 224)
+        XCTAssertEqual(fallback.fat, 67)
+        let maintain = GoalMacroSplit.split(for: .maintain).macros(calories: 2000)
+        XCTAssertEqual(maintain.protein, fallback.protein)
+        XCTAssertEqual(maintain.carbs, fallback.carbs)
+        XCTAssertEqual(maintain.fat, fallback.fat)
+        for split in [GoalMacroSplit.fatLoss, .muscleGain, .maintenance] {
+            XCTAssertEqual(split.proteinPct + split.carbsPct + split.fatPct, 1.0, accuracy: 0.001)
+        }
+    }
 }
 
 // MARK: - Weight logic

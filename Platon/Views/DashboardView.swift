@@ -171,17 +171,28 @@ struct DashboardView: View {
         return checkInDate.dayStart < selectedDay.dayStart
     }
 
-    /// Completed count for the checklist card header ("N of 4
+    /// Completed count for the checklist card header ("N of M
     /// done"): the three always-rendered rows' existing done
     /// states, using the same expressions the rows use. The
     /// Weekly check-in row only ever renders undone (due or
     /// missed, with no check-in recorded that week), so it
-    /// contributes 0. The denominator stays 4 per the reference
-    /// header, even on days the check-in row does not render
-    /// (its existing conditional gating is preserved).
+    /// contributes 0. The denominator is the rendered-row
+    /// count (`checklistRowCount`), not a hardcoded 4 — see
+    /// that property. The rows' existing conditional gating
+    /// is preserved.
     private var checklistDoneCount: Int {
         let nutritionDone = calorieTarget.map { selectedDayCalories >= $0 } ?? false
         return [weighedInSelectedDay, workoutDoneSelectedDay, nutritionDone].filter { $0 }.count
+    }
+
+    /// Denominator for the checklist card header: the number of
+    /// rows actually rendered — the three always-rendered rows
+    /// plus 1 only when the Weekly check-in row renders
+    /// (`checkInDue` or `checkInMissed`, the same conditions
+    /// the rows below use), so the header reads "0 of 3 done"
+    /// in the 3-row state. Patch 48: no hardcoded 4.
+    private var checklistRowCount: Int {
+        3 + ((checkInDue || checkInMissed) ? 1 : 0)
     }
 
     private var enteredWeightLbs: Double? {
@@ -320,7 +331,8 @@ struct DashboardView: View {
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
             NavigationLink(destination: SettingsView()) {
-                Image(systemName: "gearshape.fill")
+                Image(systemName: "gearshape")
+                    .foregroundStyle(.primary)
                     .font(.system(size: PlatonType.title2))
                     .frame(width: 44, height: 44)
                     .background(Circle().fill(PlatonColor.surfaceSecondary))
@@ -333,15 +345,26 @@ struct DashboardView: View {
 
     @ViewBuilder
     private var streakAndDexaRow: some View {
-        // Streak + DEXA countdown, side by side.
-        HStack(spacing: PlatonLayout.gap) {
+        // Patch 48: the streak is a FULL-WIDTH vertical card
+        // (reference, DEXA off). The DEXA countdown, when it
+        // renders, is a separate full-width card BELOW the
+        // streak card, in the same PlatonCard style (see
+        // dexaCountdownTile, unchanged). DEXA-below placement
+        // is a JUDGMENT CALL, flagged in the Patch 48 report:
+        // the v.126 reference has DEXA off, so no stacked or
+        // side-by-side reference exists. The outer gate below
+        // duplicates dexaCountdownTile's own gate so the
+        // VStack holds no EmptyView (and no extra spacing)
+        // when DEXA is off; the tile's internal gate remains
+        // authoritative for what renders.
+        VStack(spacing: PlatonLayout.gap) {
             PlatonCard {
-                HStack(spacing: 12) {
-                    // Flame icon tile, the PlatonCardRow icon-tile
-                    // pattern (44pt, accent tint): accent, not
-                    // amber — amber is warnings only.
+                VStack(alignment: .leading, spacing: 12) {
+                    // Flame icon in a circle tile (44pt, accent
+                    // tint): accent, not amber — amber is
+                    // warnings only.
                     ZStack {
-                        RoundedRectangle(cornerRadius: 12)
+                        Circle()
                             .fill(PlatonColor.accent.opacity(0.12))
                             .frame(width: 44, height: 44)
                         Image(systemName: "flame.fill")
@@ -364,7 +387,9 @@ struct DashboardView: View {
                     }
                 }
             }
-            dexaCountdownTile
+            if profile?.dexaEnabled == true, profile?.dexaDate != nil {
+                dexaCountdownTile
+            }
         }
     }
 
@@ -462,11 +487,12 @@ struct DashboardView: View {
         // no not-due subline exists to render, so the row
         // is not forced visible on other days — only the
         // card header ("Today" + count) and row visuals
-        // change. The header denominator stays 4 per the
-        // reference even when the row is not rendered.
+        // change. The header denominator equals the number
+        // of rendered rows (Patch 48), so it reads 3 when
+        // the check-in row is not rendered.
         PlatonCard {
             VStack(spacing: PlatonLayout.gap) {
-                PlatonSectionHeader(title: "Today", trailing: "\(checklistDoneCount) of 4 done")
+                PlatonSectionHeader(title: "Today", trailing: "\(checklistDoneCount) of \(checklistRowCount) done")
                 ChecklistRow(
                     title: "Weight",
                     subline: weighedInSelectedDay
@@ -613,8 +639,8 @@ struct DashboardView: View {
                 // toolbar belongs to pushed pages via
                 // platonPageTitle. Do not apply the pushed-page
                 // helper here.
-                .navigationTitle("Dashboard")
-                .navigationBarTitleDisplayMode(.inline)
+                // Patch 48: no navigation title — the v.126
+                // reference has none. The NavigationStack stays.
             }
         }
     }
@@ -647,15 +673,15 @@ private struct DayCircle: View {
             GeometryReader { geometry in
                 let diameter = min(38, geometry.size.width)
                 ZStack {
-                    // Today is a blue RING (outline, not filled):
-                    // neutral fill + accent stroke, accent number.
-                    // A selected non-today day keeps the filled
-                    // accent circle + button ink, as before — the
-                    // ring replaces the fill only for today, so a
-                    // selected today reads as the ring and a
-                    // selected other day still reads as selected.
+                    // Patch 48: today is a blue RING only —
+                    // transparent fill + accent stroke, accent
+                    // number. Other days have no circle fill at
+                    // all (bare grey numbers). The transparent
+                    // fill keeps the number centered in the same
+                    // 38pt box; the ring is the only circle drawn,
+                    // and only for today.
                     Circle()
-                        .fill(isSelected && !isToday ? PlatonColor.accent : Color.primary.opacity(0.08))
+                        .fill(Color.clear)
                         .frame(width: diameter, height: diameter)
                     if isToday {
                         Circle()
@@ -664,14 +690,17 @@ private struct DayCircle: View {
                     }
                     Text(day, format: .dateTime.day())
                         .font(.system(size: PlatonType.body, weight: isToday ? .bold : .regular))
-                        // Ink on the blue (accent) selected circle uses
-                        // the button-ink token (white in Light, dark
-                        // ink in Dark), not a hard-coded literal.
-                        // Contrast is device-only to confirm, and the
-                        // test-build selected-day styling is a parity
-                        // check. Today-on-a-ring uses accent ink on
-                        // the neutral fill.
-                        .foregroundStyle(isToday ? PlatonColor.accent : (isSelected ? PlatonColor.buttonInk : .primary))
+                        // Patch 48: today uses accent ink on the
+                        // transparent ring; every other day is a
+                        // bare grey (.secondary) number with no
+                        // fill. No button-ink branch: with no
+                        // filled circle there is no filled
+                        // background for it to sit on. Which day
+                        // is selected is still shown by the
+                        // weekday label above (accent when
+                        // selected, untouched here), and the tap
+                        // target/behavior are unchanged.
+                        .foregroundStyle(isToday ? PlatonColor.accent : .secondary)
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
             }

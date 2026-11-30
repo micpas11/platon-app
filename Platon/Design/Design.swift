@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit
 
 // MARK: - Type scale (body 16pt base)
 
@@ -142,6 +143,130 @@ enum PlatonGradient {
 enum PlatonConversion {
     /// Millilitres in one US fluid ounce (1 fl oz = 29.5735 ml).
     static let mlPerFluidOunce: Double = 29.5735
+}
+
+// MARK: - Tab bar (Patch 48)
+
+/// Apple outline for the Nutrition tab item. There is NO SF Symbol
+/// for an apple, so the glyph is drawn here as a stroke-only
+/// shape: a two-lobed body with a centre dimple, a stem, and a
+/// leaf. Coordinates are authored in a 26pt box and scaled to
+/// the rect, so the glyph matches the SF tab icons (~26pt) at
+/// the 1.8pt stroke the tab bar image below renders with. The
+/// shape is stroke-only on purpose — never filled — so it reads
+/// at the same visual weight as the outline SF symbols beside
+/// it. Whether the stock tab bar renders it at the intended
+/// weight is device-only to verify (see `tabBarTemplateImage`).
+struct AppleOutlineShape: Shape {
+    /// Template image for the Nutrition `.tabItem`: the stock
+    /// tab bar extracts an `Image` from a `Label` icon, and only
+    /// an image (not an arbitrary view such as this shape used
+    /// directly) can become a `UITabBarItem` image, so the
+    /// shape's path is rasterised once, at 26pt with a 1.8pt
+    /// stroke, into an always-template image. Template rendering
+    /// lets the tab bar tint it: volt green when selected, the
+    /// slate `unselectedItemColor` when not — the same tinting
+    /// the SF symbols get. The black stroke colour is inert
+    /// under template rendering; only its alpha matters.
+    static let tabBarTemplateImage: UIImage = {
+        let size = CGSize(width: 26, height: 26)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let image = renderer.image { context in
+            let cgContext = context.cgContext
+            cgContext.addPath(AppleOutlineShape().path(in: CGRect(origin: .zero, size: size)).cgPath)
+            cgContext.setStrokeColor(UIColor.black.cgColor)
+            cgContext.setLineWidth(1.8)
+            cgContext.setLineCap(.round)
+            cgContext.setLineJoin(.round)
+            cgContext.strokePath()
+        }
+        return image.withRenderingMode(.alwaysTemplate)
+    }()
+
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 26
+        let sy = rect.height / 26
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+        }
+        var path = Path()
+        // Body: top-centre dimple, left lobe, left side, bottom
+        // cheeks with a shallow centre crease, mirrored right.
+        path.move(to: pt(13, 6.0))
+        path.addCurve(to: pt(6.8, 4.6), control1: pt(10.8, 3.4), control2: pt(8.8, 3.4))
+        path.addCurve(to: pt(2.6, 11.5), control1: pt(4.2, 6.2), control2: pt(2.4, 8.4))
+        path.addCurve(to: pt(6.0, 20.0), control1: pt(2.8, 14.6), control2: pt(3.6, 17.8))
+        path.addCurve(to: pt(13, 21.8), control1: pt(8.4, 22.8), control2: pt(10.6, 22.4))
+        path.addCurve(to: pt(20.0, 20.0), control1: pt(15.4, 22.4), control2: pt(17.6, 22.8))
+        path.addCurve(to: pt(23.4, 11.5), control1: pt(22.4, 17.8), control2: pt(23.2, 14.6))
+        path.addCurve(to: pt(19.2, 4.6), control1: pt(23.6, 8.4), control2: pt(21.8, 6.2))
+        path.addCurve(to: pt(13, 6.0), control1: pt(17.2, 3.4), control2: pt(15.2, 3.4))
+        path.closeSubpath()
+        // Stem: out of the dimple, up and to the right.
+        path.move(to: pt(13, 6.0))
+        path.addQuadCurve(to: pt(15.8, 1.9), control: pt(14.2, 3.6))
+        // Leaf: small pointed oval above the right lobe, off the
+        // top of the stem.
+        path.move(to: pt(15.6, 2.8))
+        path.addQuadCurve(to: pt(21.8, 1.6), control: pt(18.6, 0.6))
+        path.addQuadCurve(to: pt(15.6, 2.8), control: pt(18.4, 3.6))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// Stock-tab-bar styling values for the reference tab bar
+/// (Patch 48). Dark mode has NO reference: the bar and pill
+/// colours below are built from the existing glass tokens in
+/// `PlatonColor`, and dark mode as a whole is flagged for a
+/// device check. The slate unselected colour is an
+/// assistant-chosen slate grey-blue (no hex was specified);
+/// the selected colour is the volt token, matching `.tint`.
+enum PlatonTabBarStyle {
+    /// White rounded pill (Light) / glass pill (Dark) drawn
+    /// behind the selected tab item. A 56x40 capsule with
+    /// 20pt cap insets, stretched by the tab bar to the item
+    /// width while its ends stay round. Light: opaque white,
+    /// the reference pill. Dark: white at 0.16 alpha — the
+    /// `PlatonCard` border token's dark value — over the glass
+    /// bar, so the pill reads as glass rather than a white
+    /// block; whether it reads strongly enough on device is
+    /// part of the dark-mode check.
+    static func selectionIndicatorImage(isDark: Bool) -> UIImage {
+        let size = CGSize(width: 56, height: 40)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let image = renderer.image { _ in
+            let pill = UIBezierPath(
+                roundedRect: CGRect(origin: .zero, size: size),
+                cornerRadius: size.height / 2
+            )
+            (isDark ? UIColor(white: 1.0, alpha: 0.16) : UIColor.white).setFill()
+            pill.fill()
+        }
+        return image.resizableImage(
+            withCapInsets: UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20),
+            resizingMode: .stretch
+        )
+    }
+
+    /// Translucent glass bar background: the `surfaceSecondary`
+    /// token values, over the default blur. Light: white at
+    /// 0.58. Dark: the token's blue-grey at 0.13.
+    static func barBackgroundColor(isDark: Bool) -> UIColor {
+        isDark
+            ? UIColor(red: 0.549, green: 0.706, blue: 0.922, alpha: 0.13)
+            : UIColor(white: 1.0, alpha: 0.58)
+    }
+
+    /// Inactive icon + label colour: slate grey-blue.
+    /// Assistant-chosen (no hex specified): light #5C6E82,
+    /// dark a lighter slate so it stays readable on the deep
+    /// blue field.
+    static func unselectedItemColor(isDark: Bool) -> UIColor {
+        isDark
+            ? UIColor(red: 0.62, green: 0.70, blue: 0.79, alpha: 1)
+            : UIColor(red: 0.36, green: 0.43, blue: 0.51, alpha: 1)
+    }
 }
 
 // MARK: - Appearance

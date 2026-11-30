@@ -1095,6 +1095,27 @@ struct MesocycleDetailView: View {
                         Divider()
                         DatePicker("Cycle start date", selection: $startDate, displayedComponents: .date)
                             .font(.system(size: PlatonType.body))
+                        if let hardEnd = mesocycleHardTrainingEndDate(startDate: startDate, hardWeeks: hardWeeks),
+                           let deloadEnd = mesocycleDeloadEndDate(startDate: startDate, hardWeeks: hardWeeks) {
+                            Divider()
+                            HStack {
+                                Text("Hard training ends")
+                                    .font(.system(size: PlatonType.body))
+                                Spacer()
+                                Text(hardEnd.formatted(date: .abbreviated, time: .omitted))
+                                    .font(.system(size: PlatonType.body))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Divider()
+                            HStack {
+                                Text("Deload week ends")
+                                    .font(.system(size: PlatonType.body))
+                                Spacer()
+                                Text(deloadEnd.formatted(date: .abbreviated, time: .omitted))
+                                    .font(.system(size: PlatonType.body))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
                 }
 
@@ -1244,6 +1265,16 @@ struct NutritionTargetsDetailView: View {
     @State private var savedMessage: String?
     @State private var loaded = false
     @State private var showSaveConfirmation = false
+    /// Patch 49: whether the user typed in each macro field during
+    /// this editing session. A field the user has not typed in is
+    /// recomputed from the goal split whenever the calorie field
+    /// changes; a typed value wins and is never overwritten. The
+    /// flags are set only by the macro fields' bindings, never by
+    /// programmatic writes (load, save rewrite, split recompute),
+    /// which assign the @State directly and bypass the bindings.
+    @State private var proteinManuallyEdited = false
+    @State private var carbsManuallyEdited = false
+    @State private var fatManuallyEdited = false
 
     /// Patch 31 (SN-5c): the saved message has ONE source — the two
     /// `save()` success sites below both use it.
@@ -1298,15 +1329,76 @@ struct NutritionTargetsDetailView: View {
             || fatText.trimmingCharacters(in: .whitespaces) != (profile.customFatTop.map { $0.cleanNumber } ?? "")
     }
 
+    /// Split-computed macros for the calorie value currently in the
+    /// calorie field (Patch 49): the goal percentage split applied
+    /// to the entered target. Nil when the calorie field holds no
+    /// valid number. Drives the macro placeholders and the live
+    /// recompute below; the split lives in `GoalMacroSplit`, the
+    /// recommendation engine is not involved.
+    private var splitComputedMacros: (protein: Int, carbs: Int, fat: Int)? {
+        guard let calories = parsed(calorieText) else { return nil }
+        return GoalMacroSplit.split(for: profile.goal).macros(calories: Int(calories.rounded()))
+    }
+
+    /// Recomputes every macro field the user has not typed in from
+    /// the current calorie field, via the goal split. Called only
+    /// from the calorie field's binding (a user edit), never from
+    /// load/save/clear, which write the @State directly. Writes the
+    /// @State directly so the macro bindings' manual flags stay
+    /// untouched. No-op when the calorie field holds no valid
+    /// number: stale computed text is left alone rather than
+    /// wiped, and the placeholders fall back to the recommendation.
+    private func applySplitComputedMacros() {
+        guard let computed = splitComputedMacros else { return }
+        if !proteinManuallyEdited { proteinText = "\(computed.protein)" }
+        if !carbsManuallyEdited { carbsText = "\(computed.carbs)" }
+        if !fatManuallyEdited { fatText = "\(computed.fat)" }
+    }
+
+    /// Calorie field binding: a user edit recomputes the
+    /// not-manually-set macro fields live. Programmatic writes
+    /// (load, save, clear) assign `calorieText` directly and do not
+    /// trigger a recompute.
+    private var calorieFieldBinding: Binding<String> {
+        Binding(get: { calorieText }, set: { calorieText = $0; applySplitComputedMacros() })
+    }
+
+    /// Macro field bindings: typing in a field marks it manually
+    /// edited, so later calorie edits never overwrite it. Blank
+    /// fields keep showing the split-computed placeholder.
+    private var proteinFieldBinding: Binding<String> {
+        Binding(get: { proteinText }, set: { proteinText = $0; proteinManuallyEdited = true })
+    }
+
+    private var carbsFieldBinding: Binding<String> {
+        Binding(get: { carbsText }, set: { carbsText = $0; carbsManuallyEdited = true })
+    }
+
+    private var fatFieldBinding: Binding<String> {
+        Binding(get: { fatText }, set: { fatText = $0; fatManuallyEdited = true })
+    }
+
     /// Macro ranges derived from the final calorie centre, used to
-    /// fill in any macro the user leaves blank. Nil when there is no
-    /// calorie centre or no stored weight to derive from. The
-    /// fallback centre is the TRUE picker-only recommendation
-    /// (`recommendationCenter` above), never the override centre,
-    /// so a blank calorie field never silently re-derives macros
-    /// from the override.
+    /// fill in any macro the user leaves blank. When the calorie
+    /// field holds a value, the override path applies (Patch 49):
+    /// the goal percentage split at the entered calories, as
+    /// degenerate ranges so the existing upper-bound save code
+    /// writes the split values; no stored weight is needed. When
+    /// the calorie field is blank, the previous behaviour is
+    /// unchanged: the TRUE picker-only recommendation centre with
+    /// the weight-based engine ranges, so a blank calorie field
+    /// never silently re-derives macros from the override. Nil
+    /// when there is no calorie centre or (for the engine branch)
+    /// no stored weight to derive from.
     private var derivedMacros: (protein: ClosedRange<Int>, fat: ClosedRange<Int>, carbs: ClosedRange<Int>)? {
-        guard let center = parsed(calorieText) ?? recommendationCenter,
+        if let computed = splitComputedMacros {
+            return (
+                protein: computed.protein...computed.protein,
+                fat: computed.fat...computed.fat,
+                carbs: computed.carbs...computed.carbs
+            )
+        }
+        guard let center = recommendationCenter,
               let weight = profile.weightLbs else { return nil }
         return Platon.macroTargets(calorieCenter: Int(center.rounded()), weightLbs: weight)
     }
@@ -1388,29 +1480,29 @@ struct NutritionTargetsDetailView: View {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     overrideField(
                         label: "Override Target Calorie Intake",
-                        text: $calorieText,
+                        text: calorieFieldBinding,
                         placeholder: recommendationCenter.map { "\(Int($0.rounded()))" } ?? "e.g. 1720",
                         unit: "calories"
                     )
                     Divider()
                     overrideField(
                         label: "Protein",
-                        text: $proteinText,
-                        placeholder: recommendationMacros.map { "\(Int($0.protein.rounded()))" } ?? "—",
+                        text: proteinFieldBinding,
+                        placeholder: splitComputedMacros.map { "\($0.protein)" } ?? recommendationMacros.map { "\(Int($0.protein.rounded()))" } ?? "—",
                         unit: "g"
                     )
                     Divider()
                     overrideField(
                         label: "Carbs",
-                        text: $carbsText,
-                        placeholder: recommendationMacros.map { "\(Int($0.carbs.rounded()))" } ?? "—",
+                        text: carbsFieldBinding,
+                        placeholder: splitComputedMacros.map { "\($0.carbs)" } ?? recommendationMacros.map { "\(Int($0.carbs.rounded()))" } ?? "—",
                         unit: "g"
                     )
                     Divider()
                     overrideField(
                         label: "Fat",
-                        text: $fatText,
-                        placeholder: recommendationMacros.map { "\(Int($0.fat.rounded()))" } ?? "—",
+                        text: fatFieldBinding,
+                        placeholder: splitComputedMacros.map { "\($0.fat)" } ?? recommendationMacros.map { "\(Int($0.fat.rounded()))" } ?? "—",
                         unit: "g"
                     )
                     Text("Blank fields use the recommendation (or the value worked out from your calories). Leave every field blank to return to the recommendation.")
@@ -1557,6 +1649,9 @@ struct NutritionTargetsDetailView: View {
         proteinText = ""
         carbsText = ""
         fatText = ""
+        proteinManuallyEdited = false
+        carbsManuallyEdited = false
+        fatManuallyEdited = false
         try? modelContext.save()
         savedMessage = "Override cleared — the recommendation is used again."
         UINotificationFeedbackGenerator().notificationOccurred(.success)

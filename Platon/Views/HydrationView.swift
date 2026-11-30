@@ -309,7 +309,7 @@ struct HydrationView: View {
                         category: category,
                         onLogged: { path.removeAll() }
                     )
-                    .platonPageTitle(name)
+                    .platonPageTitle("Add Beverage")
                 case .editEntry(let id):
                     if let entry = allEntries.first(where: { $0.persistentModelID == id }) {
                         BeverageDetailPage(
@@ -627,11 +627,14 @@ private struct HydrationAmountUnitRow: View {
     }
 }
 
-/// Drink detail page (Patch 45): the reference drink detail
+/// Drink detail page (Patch 45, Patch 48): the reference drink detail
 /// page. Reached two ways — tapping a drink in the picker (log
-/// mode) and tapping a logged entry (edit mode) — with one
-/// layout for both: star top-right, subtitle, big total, Amount
-/// card, goal line, Log Beverage / Save. Amount editing lives
+/// mode) and tapping a logged entry (edit mode). Log mode carries
+/// the "Add Beverage" page title with the big bold drink-name title
+/// in the body above the subline; edit mode keeps the drink-name
+/// page title with no hero name in the body (no duplicated name).
+/// Both modes share the big total, the single-row Amount card, the
+/// goal line, and Log Beverage / Save. Amount editing lives
 /// HERE, not on the picker rows. Back asks first when the draft
 /// differs (the UM-18 pattern); edge swipe-back still bypasses
 /// the guard, as on the other pushed editors.
@@ -690,19 +693,26 @@ private struct BeverageDetailPage: View {
     /// valid, else the default (logging untouched logs the
     /// default, as the old tap-to-log did).
     private var effectiveOz: Double { typedOz ?? (defaultOz.isFinite && defaultOz > 0 ? defaultOz : 0) }
-    /// Total-line echo: the typed amount in its unit when valid,
-    /// else the default in ounces; a prompt when neither exists
-    /// (a legacy custom drink with no usable default).
-    private var totalText: String {
+    /// Total-line echo, split for the Patch 48 restyle (huge number
+    /// + smaller grey "{unit} total", baseline-aligned): the typed
+    /// amount in its unit when valid, else the default in ounces;
+    /// nil when neither exists (a legacy custom drink with no
+    /// usable default), when the body shows the prompt instead.
+    /// The number text is the raw trimmed typed text when typed
+    /// (as the old single-string total was), else the default's
+    /// cleanNumber; the suffix unit is the picked unit when typed,
+    /// else ounces. Values and conversion are unchanged — only
+    /// the presentation splits the string.
+    private var totalNumberText: String? {
         if typedOz != nil {
-            return "\(amountText.trimmingCharacters(in: .whitespacesAndNewlines)) \(unit) total"
+            return amountText.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         if defaultOz.isFinite, defaultOz > 0 {
-            return "\(defaultOz.cleanNumber) oz total"
+            return defaultOz.cleanNumber
         }
-        return "Enter an amount"
+        return nil
     }
-    private var isPlaceholderTotal: Bool { typedOz == nil && !(defaultOz.isFinite && defaultOz > 0) }
+    private var totalUnitText: String { typedOz != nil ? unit : "oz" }
 
     private var hasUnsavedChanges: Bool {
         if let entry {
@@ -724,19 +734,80 @@ private struct BeverageDetailPage: View {
         // page title from `.platonPageTitle` at the destination.
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                // Log mode only (Patch 48): the big bold drink-name
+                // title in the body, above the subline. Edit mode
+                // shows no hero name — the page title already
+                // carries the drink name.
+                if !isEditMode {
+                    Text(drinkName)
+                        .font(.system(size: PlatonType.title, weight: .bold))
+                }
                 if let subtitleText {
                     Text(subtitleText)
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(.secondary)
                 }
-                Text(totalText)
-                    .font(.system(size: PlatonType.title, weight: .bold))
-                    .foregroundStyle(isPlaceholderTotal ? .secondary : .primary)
+                // Total restyle (Patch 48, both modes): huge number
+                // + smaller grey "{unit} total", baseline-aligned.
+                // The 56pt number size is a judgment call (no token
+                // exists for it); the suffix uses the 14pt sub token.
+                if let totalNumberText {
+                    HStack(alignment: .lastTextBaseline, spacing: 4) {
+                        Text(totalNumberText)
+                            .font(.system(size: 56, weight: .bold))
+                        Text("\(totalUnitText) total")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("Enter an amount")
+                        .font(.system(size: PlatonType.title, weight: .bold))
+                        .foregroundStyle(.secondary)
+                }
                 PlatonCard {
-                    VStack(alignment: .leading, spacing: 8) {
+                    // Single-row Amount card (Patch 48): "Amount"
+                    // label left, white pill field (blue text) +
+                    // white pill unit Menu (blue text, oz/ml/cups).
+                    // Detail-page-only presentation: the shared
+                    // HydrationAmountUnitRow (segmented picker) is
+                    // left untouched for the custom-drink form.
+                    // Binding and conversion are unchanged — the
+                    // Menu writes the same `unit`, and `typedOz`
+                    // still converts via hydrationAmountInOz.
+                    HStack(spacing: 12) {
                         Text("Amount")
                             .font(.system(size: PlatonType.body))
-                        HydrationAmountUnitRow(amountText: $amountText, unit: $unit, amountPlaceholder: "Amount", units: units)
+                            .fixedSize(horizontal: true, vertical: false)
+                        Spacer()
+                        TextField("Amount", text: $amountText)
+                            .keyboardType(.decimalPad)
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.accent)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .background(Color.white)
+                            .clipShape(Capsule())
+                            .frame(minWidth: 76, maxWidth: 110)
+                            .layoutPriority(1)
+                        Menu {
+                            ForEach(units, id: \.self) { unitOption in
+                                Button(unitOption) { unit = unitOption }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(unit)
+                                    .font(.system(size: PlatonType.body, weight: .semibold))
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                            }
+                            .foregroundStyle(PlatonColor.accent)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .background(Color.white)
+                            .clipShape(Capsule())
+                        }
+                        .accessibilityLabel("Unit, \(unit)")
                     }
                 }
                 if effectiveOz > 0 {
@@ -782,9 +853,11 @@ private struct BeverageDetailPage: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
             }
-            // Reference star (Patch 45): white circle, filled
-            // amber when this drink is a favorite — the app's
-            // star language, matching the picker rows.
+            // Reference star (Patch 48): white circle, filled
+            // dark/ink when this drink is a favorite — the
+            // reference shows a dark filled star, NOT amber.
+            // Detail page ONLY: the picker rows keep their amber
+            // stars (PlatonCardRow in Design.swift, untouched).
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button { toggleStar() } label: {
                     ZStack {
@@ -793,7 +866,7 @@ private struct BeverageDetailPage: View {
                             .frame(width: 36, height: 36)
                         Image(systemName: isStarred ? "star.fill" : "star")
                             .font(.system(size: PlatonType.body, weight: .semibold))
-                            .foregroundStyle(isStarred ? PlatonColor.amber : .secondary)
+                            .foregroundStyle(isStarred ? .primary : .secondary)
                     }
                 }
                 .buttonStyle(.plain)

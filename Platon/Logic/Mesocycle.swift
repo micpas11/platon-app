@@ -65,6 +65,34 @@ public func phase(startDate: Date, today: Date, hardWeeks: Int, extraDeloadWeeks
     return .off
 }
 
+/// Last day of hard training for a cycle starting on `startDate`.
+///
+/// Week blocks are 7 calendar days from `startDate`, as in
+/// `phase()`: the hard block runs for `hardWeeks` weeks, so its
+/// last day is `startDate + (7 * hardWeeks - 1)` days, computed
+/// from start-of-day via the Gregorian calendar so a
+/// daylight-saving transition cannot shift the boundary. The
+/// deload week is fixed at 1 week (see
+/// `mesocycleDeloadEndDate`); there is no configurable
+/// deload-weeks value. A nil start date returns nil, so callers
+/// hide the date rather than showing a placeholder.
+public func mesocycleHardTrainingEndDate(startDate: Date?, hardWeeks: Int) -> Date? {
+    guard let startDate = startDate else { return nil }
+    let start = mesocycleCalendar.startOfDay(for: startDate)
+    return mesocycleCalendar.date(byAdding: .day, value: 7 * hardWeeks - 1, to: start)
+}
+
+/// Last day of the deload week for a cycle starting on
+/// `startDate`: the hard block (`hardWeeks` weeks) plus the fixed
+/// 1 deload week, so `startDate + (7 * (hardWeeks + 1) - 1)`
+/// days, computed from start-of-day exactly as in
+/// `mesocycleHardTrainingEndDate`. A nil start date returns nil.
+public func mesocycleDeloadEndDate(startDate: Date?, hardWeeks: Int) -> Date? {
+    guard let startDate = startDate else { return nil }
+    let start = mesocycleCalendar.startOfDay(for: startDate)
+    return mesocycleCalendar.date(byAdding: .day, value: 7 * (hardWeeks + 1) - 1, to: start)
+}
+
 /// Deload rep range: each bound of `repRange` scaled by `repsPct`
 /// (for example 0.6) and rounded to the nearest whole rep. The lower
 /// bound is at least 1, and the upper bound is at least the lower
