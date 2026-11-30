@@ -22,9 +22,12 @@
 
 name: Simulator screenshot checks
 
+# Manual-only (Patch 54): the push trigger was removed because the
+# screenshots arrive cropped to the top-left corner and cannot verify
+# anything, and the workflow fired (and failed) on every push. It now
+# runs only when started by hand from the Actions tab. The IPA build
+# workflow is unaffected and still runs on every push.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:
