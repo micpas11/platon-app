@@ -117,17 +117,17 @@ struct NutritionView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    Text("Nutrition")
+                        .font(.system(size: PlatonType.title, weight: .bold))
                     dayPager
+                    topControlsRow
                     calorieHeroCard
-                    macroColumnsRow
                     mealsCard
                 }
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
             }
             .background(PlatonField())
-            .navigationTitle("Nutrition")
-            .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 // Collapsed by default whenever the tab is opened.
                 expandedMeal = nil
@@ -272,13 +272,51 @@ struct NutritionView: View {
     // identical; only the expression is split so the compiler
     // type-checks each section separately.
 
-    /// Calorie hero card.
+    /// Calorie hero card (Patch 41, reference layout): huge number
+    /// + small "kcal" unit, the calorie bar, and the three macro
+    /// columns inside this card. Values, the bar rule, and the
+    /// remaining/over math are unchanged from the pre-Patch-41
+    /// hero; only placement moved — the segmented control and
+    /// Full Breakdown now sit in `topControlsRow` above the card,
+    /// and the macro columns moved in from the separate row.
     private var calorieHeroCard: some View {
         PlatonCard {
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Calories")
-                        .font(.system(size: PlatonType.title3, weight: .semibold))
+                HStack(alignment: .lastTextBaseline, spacing: 4) {
+                    if showConsumed {
+                        Text(calories.cleanNumber)
+                            .font(.system(size: PlatonType.hero, weight: .bold))
+                        Text("kcal")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                    } else if let top = heroCalorieTop {
+                        // Remaining headline at hero (34pt) scale,
+                        // matching Consumed mode (UM-8). Wording and
+                        // math are the existing remainingText value.
+                        Text(remainingText(consumed: calories, top: top, unit: "calories"))
+                            .font(.system(size: PlatonType.hero, weight: .bold))
+                    } else if calorieRangeTop != nil {
+                        // A target exists but is not positive:
+                        // honest about it instead of showing
+                        // remaining/over text against it.
+                        Text("Calorie target unavailable — check your targets.")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                    } else if profile == nil {
+                        // No profile, Remaining mode: the reference
+                        // no-target explainer, in the headline slot
+                        // the old "set up your profile" line occupied.
+                        // In Consumed mode the same explainer sits
+                        // below the macro columns instead (see below),
+                        // so it is never shown twice.
+                        Text("Set up your profile (Settings → Profile) to get calorie and macro targets for the day.")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Set up your profile to see a calorie target.")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                    }
                     Spacer()
                     if let over = overBadge {
                         // Over-range chip uses the amber token
@@ -286,35 +324,6 @@ struct NutritionView: View {
                         // only), never hard-coded .orange.
                         PlatonChip(text: "+\(over)", color: PlatonColor.amber)
                     }
-                }
-                // Segmented picker on its own row (UM-8,
-                // assistant-chosen): sharing the title row
-                // with a fixed 190pt picker squeezed the
-                // title/over badge on narrow screens.
-                Picker("View", selection: $showConsumed) {
-                    Text("Consumed").tag(true)
-                    Text("Remaining").tag(false)
-                }
-                .pickerStyle(.segmented)
-                if showConsumed {
-                    Text("\(calories.cleanNumber) cal")
-                        .font(.system(size: PlatonType.hero, weight: .bold))
-                } else if let top = heroCalorieTop {
-                    // Remaining headline at hero (34pt) scale,
-                    // matching Consumed mode (UM-8).
-                    Text(remainingText(consumed: calories, top: top, unit: "calories"))
-                        .font(.system(size: PlatonType.hero, weight: .bold))
-                } else if calorieRangeTop != nil {
-                    // A target exists but is not positive:
-                    // honest about it instead of showing
-                    // remaining/over text against it.
-                    Text("Calorie target unavailable — check your targets.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("Set up your profile to see a calorie target.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
                 }
                 if let top = heroCalorieTop {
                     // Only the calorie bar turns amber out of
@@ -334,26 +343,49 @@ struct NutritionView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                Button("Full Breakdown") { path.append(.breakdown) }
-                    .font(.system(size: PlatonType.sub))
+                HStack(spacing: PlatonLayout.gap) {
+                    MacroColumn(title: "Protein", value: protein, top: positiveTargetTop(macroTop?.protein), color: PlatonColor.protein, showsNoTargetCaption: profile != nil)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    MacroColumn(title: "Carbs", value: carbs, top: positiveTargetTop(macroTop?.carbs), color: PlatonColor.carbs, showsNoTargetCaption: profile != nil)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    MacroColumn(title: "Fat", value: fat, top: positiveTargetTop(macroTop?.fat), color: PlatonColor.fat, showsNoTargetCaption: profile != nil)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if profile == nil, showConsumed {
+                    // Reference no-target explainer (Consumed mode;
+                    // in Remaining mode it is the headline above).
+                    // Shown only when no profile exists.
+                    Text("Set up your profile (Settings → Profile) to get calorie and macro targets for the day.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                }
             }
         }
     }
 
-    /// Macros side by side in 3 columns. A non-positive macro
-    /// top is treated as no target (see positiveTargetTop),
-    /// never "of -12g". Equal widths (UM-10): each column
-    /// takes a third of the row so bars + remaining text are
-    /// never squeezed unevenly; the remaining line wraps
-    /// deliberately inside MacroColumn.
-    private var macroColumnsRow: some View {
+    /// Row above the hero card (Patch 41, reference layout): the
+    /// Consumed/Remaining segmented control on the left and the
+    /// white pill Full Breakdown button on the right. Both keep
+    /// their existing behavior: the picker is the same
+    /// @AppStorage-backed control that used to sit inside the hero
+    /// card, and the button pushes the same Full Breakdown page.
+    private var topControlsRow: some View {
         HStack(spacing: PlatonLayout.gap) {
-            MacroColumn(title: "Protein", value: protein, top: positiveTargetTop(macroTop?.protein), color: PlatonColor.protein)
-                .frame(maxWidth: .infinity)
-            MacroColumn(title: "Carbs", value: carbs, top: positiveTargetTop(macroTop?.carbs), color: PlatonColor.carbs)
-                .frame(maxWidth: .infinity)
-            MacroColumn(title: "Fat", value: fat, top: positiveTargetTop(macroTop?.fat), color: PlatonColor.fat)
-                .frame(maxWidth: .infinity)
+            Picker("View", selection: $showConsumed) {
+                Text("Consumed").tag(true)
+                Text("Remaining").tag(false)
+            }
+            .pickerStyle(.segmented)
+            Button { path.append(.breakdown) } label: {
+                HStack(spacing: 4) {
+                    Text("Full Breakdown")
+                    Image(systemName: "chevron.down")
+                }
+                .font(.system(size: PlatonType.sub, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.9)
+            }
+            .buttonStyle(WhitePillButtonStyle())
         }
     }
 
@@ -361,49 +393,74 @@ struct NutritionView: View {
     private var mealsCard: some View {
         PlatonCard {
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
+                HStack(spacing: 8) {
                     Text("Meals")
                         .font(.system(size: PlatonType.title3, weight: .semibold))
                     Spacer()
                     Button { path.append(.displaySettings) } label: {
                         Image(systemName: "gearshape")
                     }
+                    .buttonStyle(WhiteCircleButtonStyle())
                     .accessibilityLabel("Display settings")
                     Button { showCopyPopover = true } label: {
                         Image(systemName: "square.on.square")
                     }
+                    .buttonStyle(WhiteCircleButtonStyle())
                     .accessibilityLabel("Copy meals or save meal")
                 }
                 if dayEntries.isEmpty {
                     PlatonEmptyState(message: "No logged foods yet.", systemImage: "fork.knife")
                 }
-                ForEach(Meal.allCases, id: \.self) { meal in
-                    mealCard(meal)
+                ForEach(Meal.allCases.indices, id: \.self) { index in
+                    if index > 0 {
+                        Divider()
+                    }
+                    mealCard(Meal.allCases[index])
                 }
             }
         }
     }
 
+    /// Day pager (Patch 41, reference form): white circular arrow
+    /// buttons with "Today" (or the weekday name off today) bold
+    /// above the short date in grey. Arrows are the day-change
+    /// mechanism, as before; the old separate "Today" button is
+    /// gone with the old pager chrome.
     private var dayPager: some View {
         HStack {
             Button { moveDay(by: -1) } label: {
-                Image(systemName: "chevron.left").font(.system(size: PlatonType.title3, weight: .semibold))
+                Image(systemName: "chevron.left")
             }
+            .buttonStyle(WhiteCircleButtonStyle())
+            .accessibilityLabel("Previous day")
             Spacer()
-            Text(selectedDate, style: .date)
-                .font(.system(size: PlatonType.title3, weight: .semibold))
-            if !selectedDate.isSameDay(as: Date()) {
-                Button("Today") { selectedDate = Date() }
+            VStack(spacing: 2) {
+                Text(dayPagerTitle)
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                Text(selectedDate, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
                     .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
             }
             Spacer()
             Button { moveDay(by: 1) } label: {
-                Image(systemName: "chevron.right").font(.system(size: PlatonType.title3, weight: .semibold))
+                Image(systemName: "chevron.right")
             }
+            .buttonStyle(WhiteCircleButtonStyle())
+            .accessibilityLabel("Next day")
         }
     }
 
-    /// Day pager: chevron arrows + a "Today" button only. Swipe day
+    /// Pager centre line: "Today" on today, otherwise the weekday
+    /// name — the short date below always names the day, so the
+    /// centre never claims a non-today is today.
+    private var dayPagerTitle: String {
+        selectedDate.isSameDay(as: Date())
+            ? "Today"
+            : selectedDate.formatted(.dateTime.weekday(.wide))
+    }
+
+    /// Day pager: chevron arrows only (Patch 41 reference form;
+    /// the old separate "Today" button is gone). Swipe day
     /// navigation is optional in the standing design, not required,
     /// so none is added (a drag gesture here would fight the vertical
     /// scroll). Future days stay reachable: nothing is invented for
@@ -422,12 +479,13 @@ struct NutritionView: View {
         return VStack(alignment: .leading, spacing: 8) {
             // The + button is a SIBLING of the expand button, not
             // nested inside its label: a + tap must open search
-            // without also toggling expansion. Visual order is
-            // unchanged (label, chips, +, chevron); the chevron is
-            // now a plain indicator, and the label/chips area
-            // toggles expansion. Parity check needed against the
-            // test build (Nutrition, meal header + tap).
-            HStack {
+            // without also toggling expansion. Reference order is
+            // label/chips, chevron indicator, then the + button;
+            // the chevron is a plain indicator, and the
+            // label/chips area toggles expansion. Parity check
+            // needed against the test build (Nutrition, meal
+            // header + tap).
+            HStack(spacing: 8) {
                 Button {
                     expandedMeal = isExpanded ? nil : meal
                 } label: {
@@ -448,17 +506,16 @@ struct NutritionView: View {
                     }
                 }
                 .buttonStyle(.plain)
-                Button {
-                    searchMeal = meal
-                } label: {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.system(size: PlatonType.title2))
-                        .foregroundStyle(PlatonColor.accent)
-                }
-                .buttonStyle(.plain)
                 Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                     .font(.system(size: PlatonType.sub))
                     .foregroundStyle(.secondary)
+                Button {
+                    searchMeal = meal
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .buttonStyle(WhiteCircleButtonStyle())
+                .accessibilityLabel("Add food to \(meal.label)")
             }
             if isExpanded {
                 if mealEntries.isEmpty {
@@ -793,37 +850,89 @@ private struct RenameSavedMealPage: View {
     }
 }
 
+/// White circular icon button (Patch 41, file-local only — not a
+/// shared component): the reference Meals header and meal-row "+"
+/// buttons and the day-pager arrows. Solid white disc with a dark
+/// icon; no shared white-circle token exists in Design.swift, and
+/// Design.swift is outside this worker's scope.
+private struct WhiteCircleButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: PlatonType.body, weight: .semibold))
+            .frame(width: 36, height: 36)
+            .background(Color.white)
+            .foregroundStyle(.black)
+            .clipShape(Circle())
+            .shadow(color: .black.opacity(0.12), radius: 6, x: 0, y: 2)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+/// White pill button (Patch 41, file-local only — not a shared
+/// component): the reference "Full Breakdown" button above the
+/// hero card. Same white-disc treatment as
+/// `WhiteCircleButtonStyle`, in capsule form.
+private struct WhitePillButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color.white)
+            .foregroundStyle(.black)
+            .clipShape(Capsule())
+            .shadow(color: .black.opacity(0.12), radius: 6, x: 0, y: 2)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+/// One macro column inside the hero card (Patch 41): colored dot +
+/// name, value, mini bar, and the existing "of" / remaining-over
+/// lines. Previously three separate cards in their own row; the
+/// card wrapper is gone and the columns live in the hero card.
+/// A non-positive macro top is treated as no target (see
+/// positiveTargetTop), never "of -12g". Equal widths are set at
+/// the call site (UM-10): each column takes a third of the row so
+/// bars + remaining text are never squeezed unevenly; the
+/// remaining line wraps deliberately, never truncates.
 private struct MacroColumn: View {
     var title: String
     var value: Double
     var top: Double?
     var color: Color
+    /// Show the "No target yet" caption when there is no usable
+    /// target. False when no profile exists at all: the hero's
+    /// reference explainer already covers that state, so the
+    /// caption would duplicate it.
+    var showsNoTargetCaption: Bool = false
 
     var body: some View {
-        PlatonCard {
-            VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(color)
+                    .frame(width: 8, height: 8)
                 Text(title).font(.system(size: PlatonType.sub, weight: .semibold))
-                Text("\(value.cleanNumber)g")
-                    .font(.system(size: PlatonType.title2, weight: .semibold))
-                if let top {
-                    PlatonBar(value: value, topOfRange: top, fillColor: color, height: 8)
-                    Text("of \(top.cleanNumber)g")
-                        .font(.system(size: PlatonType.caption))
-                        .foregroundStyle(.secondary)
-                    // Remaining/over text for the macro bar, using the
-                    // same generic helper as the calorie hero.
-                    // Deliberate wrap (UM-10): the remaining line may
-                    // wrap to two lines in a narrow column; it must
-                    // never truncate.
-                    Text(remainingText(consumed: value, top: top, unit: "g"))
-                        .font(.system(size: PlatonType.caption))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text("No target yet")
-                        .font(.system(size: PlatonType.caption))
-                        .foregroundStyle(.secondary)
-                }
+            }
+            Text("\(value.cleanNumber)g")
+                .font(.system(size: PlatonType.title2, weight: .semibold))
+            if let top {
+                PlatonBar(value: value, topOfRange: top, fillColor: color, height: 8)
+                Text("of \(top.cleanNumber)g")
+                    .font(.system(size: PlatonType.caption))
+                    .foregroundStyle(.secondary)
+                // Remaining/over text for the macro bar, using the
+                // same generic helper as the calorie hero.
+                // Deliberate wrap (UM-10): the remaining line may
+                // wrap to two lines in a narrow column; it must
+                // never truncate.
+                Text(remainingText(consumed: value, top: top, unit: "g"))
+                    .font(.system(size: PlatonType.caption))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if showsNoTargetCaption {
+                Text("No target yet")
+                    .font(.system(size: PlatonType.caption))
+                    .foregroundStyle(.secondary)
             }
         }
     }

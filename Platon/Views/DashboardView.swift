@@ -16,7 +16,7 @@ struct DashboardView: View {
 
     /// Tab selection, owned by MainTabView: the Workout / Nutrition /
     /// check-in checklist rows switch to their tabs instead of
-    /// being dead chevrons. Defaults to Dashboard when constructed
+    /// being dead rows. Defaults to Dashboard when constructed
     /// standalone (previews).
     var tabSelection: Binding<Int> = .constant(2)
 
@@ -42,12 +42,29 @@ struct DashboardView: View {
         return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
     }
 
+    private var weekRangeLabel: String {
+        guard let first = weekDays.first, let last = weekDays.last else { return "" }
+        let firstLabel = first.formatted(.dateTime.month(.abbreviated).day())
+        if Calendar.current.isDate(first, equalTo: last, toGranularity: .month) {
+            return "\(firstLabel) – \(last.formatted(.dateTime.day()))"
+        }
+        return "\(firstLabel) – \(last.formatted(.dateTime.month(.abbreviated).day()))"
+    }
+
     private var greeting: String {
         let period = Date().greetingPeriod
         if let name = profile?.firstName, !name.isEmpty {
             return "Good \(period), \(name)"
         }
         return "Good \(period)"
+    }
+
+    private var dateEyebrow: String {
+        // Reference eyebrow ("SUNDAY, NOVEMBER 29"): weekday +
+        // full date, uppercase, for today — the same date the
+        // greeting is computed from. The week-view selection
+        // does not move the header.
+        Date().formatted(.dateTime.weekday(.wide).month(.wide).day()).uppercased()
     }
 
     /// Uniform active-day rule (Patch 31, SM-5, assistant-decided
@@ -136,6 +153,19 @@ struct DashboardView: View {
         let offset = (profile.checkInWeekday - firstWeekday + 7) % 7
         guard let checkInDate = Calendar.current.date(byAdding: .day, value: offset, to: weekStart) else { return false }
         return checkInDate.dayStart < selectedDay.dayStart
+    }
+
+    /// Completed count for the checklist card header ("N of 4
+    /// done"): the three always-rendered rows' existing done
+    /// states, using the same expressions the rows use. The
+    /// Weekly check-in row only ever renders undone (due or
+    /// missed, with no check-in recorded that week), so it
+    /// contributes 0. The denominator stays 4 per the reference
+    /// header, even on days the check-in row does not render
+    /// (its existing conditional gating is preserved).
+    private var checklistDoneCount: Int {
+        let nutritionDone = calorieTarget.map { selectedDayCalories >= $0 } ?? false
+        return [weighedInSelectedDay, workoutDoneSelectedDay, nutritionDone].filter { $0 }.count
     }
 
     private var enteredWeightLbs: Double? {
@@ -238,9 +268,14 @@ struct DashboardView: View {
     // above stay intact and are referenced from streakAndDexaRow.
     @ViewBuilder
     private var headerRow: some View {
-        HStack {
-            Text(greeting)
-                .font(.system(size: PlatonType.title, weight: .bold))
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(dateEyebrow)
+                    .font(.system(size: PlatonType.caption, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Text(greeting)
+                    .font(.system(size: PlatonType.title, weight: .bold))
+            }
             Spacer()
             // Pushed (one pattern): PhilosopherStubView is a
             // pushed page (Worker E converted it in Patch 24).
@@ -263,6 +298,7 @@ struct DashboardView: View {
                     }
                 }
                 .frame(width: 40, height: 40)
+                .background(Circle().fill(PlatonColor.surfaceSecondary).frame(width: 44, height: 44))
             }
             .accessibilityLabel("Ask the philosopher")
             .frame(minWidth: 44, minHeight: 44)
@@ -270,6 +306,8 @@ struct DashboardView: View {
             NavigationLink(destination: SettingsView()) {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: PlatonType.title2))
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(PlatonColor.surfaceSecondary))
             }
             .accessibilityLabel("Settings")
             .frame(minWidth: 44, minHeight: 44)
@@ -282,12 +320,32 @@ struct DashboardView: View {
         // Streak + DEXA countdown, side by side.
         HStack(spacing: PlatonLayout.gap) {
             PlatonCard {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(streak)")
-                        .font(.system(size: PlatonType.hero, weight: .bold))
-                    Text("day streak")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    // Flame icon tile, the PlatonCardRow icon-tile
+                    // pattern (44pt, accent tint): accent, not
+                    // amber — amber is warnings only.
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(PlatonColor.accent.opacity(0.12))
+                            .frame(width: 44, height: 44)
+                        Image(systemName: "flame.fill")
+                            .font(.system(size: PlatonType.title2))
+                            .foregroundStyle(PlatonColor.accent)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(streak)")
+                            .font(.system(size: PlatonType.hero, weight: .bold))
+                        Text("Day streak")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                        // No native subline exists: the reference
+                        // subline appears ONLY at streak 0. Above
+                        // 0 there is no subline — none is invented.
+                        if streak == 0 {
+                            Text("Log food daily to build it")
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
             }
             dexaCountdownTile
@@ -351,9 +409,9 @@ struct DashboardView: View {
 
     @ViewBuilder
     private var weekViewCard: some View {
-        // Week view: 7 day circles, no text under them.
         PlatonCard {
             VStack(spacing: 8) {
+                PlatonSectionHeader(title: "This week", trailing: weekRangeLabel)
                 HStack(spacing: 6) {
                     ForEach(weekDays, id: \.self) { day in
                         DayCircle(
@@ -383,9 +441,16 @@ struct DashboardView: View {
         // Progress has the check-in sheet; the row
         // appears only on the check-in weekday when no
         // check-in is recorded that week), not a
-        // checklist-rule violation.
+        // checklist-rule violation. That conditional
+        // gating is PRESERVED by the Patch 41 parity pass:
+        // no not-due subline exists to render, so the row
+        // is not forced visible on other days — only the
+        // card header ("Today" + count) and row visuals
+        // change. The header denominator stays 4 per the
+        // reference even when the row is not rendered.
         PlatonCard {
             VStack(spacing: PlatonLayout.gap) {
+                PlatonSectionHeader(title: "Today", trailing: "\(checklistDoneCount) of 4 done")
                 ChecklistRow(
                     title: "Weight",
                     subline: weighedInSelectedDay
@@ -544,6 +609,7 @@ private struct DayCircle: View {
     var body: some View {
         VStack {
             Text(day, format: .dateTime.weekday(.abbreviated))
+                .textCase(.uppercase)
                 .font(.system(size: PlatonType.caption))
                 // Selected-day weekday label adopts selected
                 // styling (UN-1h): accent when selected, not
@@ -562,9 +628,21 @@ private struct DayCircle: View {
             GeometryReader { geometry in
                 let diameter = min(38, geometry.size.width)
                 ZStack {
+                    // Today is a blue RING (outline, not filled):
+                    // neutral fill + accent stroke, accent number.
+                    // A selected non-today day keeps the filled
+                    // accent circle + button ink, as before — the
+                    // ring replaces the fill only for today, so a
+                    // selected today reads as the ring and a
+                    // selected other day still reads as selected.
                     Circle()
-                        .fill(isSelected ? PlatonColor.accent : Color.primary.opacity(0.08))
+                        .fill(isSelected && !isToday ? PlatonColor.accent : Color.primary.opacity(0.08))
                         .frame(width: diameter, height: diameter)
+                    if isToday {
+                        Circle()
+                            .stroke(PlatonColor.accent, lineWidth: 2)
+                            .frame(width: diameter, height: diameter)
+                    }
                     Text(day, format: .dateTime.day())
                         .font(.system(size: PlatonType.body, weight: isToday ? .bold : .regular))
                         // Ink on the blue (accent) selected circle uses
@@ -572,8 +650,9 @@ private struct DayCircle: View {
                         // ink in Dark), not a hard-coded literal.
                         // Contrast is device-only to confirm, and the
                         // test-build selected-day styling is a parity
-                        // check.
-                        .foregroundStyle(isSelected ? PlatonColor.buttonInk : .primary)
+                        // check. Today-on-a-ring uses accent ink on
+                        // the neutral fill.
+                        .foregroundStyle(isToday ? PlatonColor.accent : (isSelected ? PlatonColor.buttonInk : .primary))
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
             }
@@ -600,9 +679,9 @@ private struct ChecklistRow: View {
                     Text(subline).font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
+                // No chevron: the reference rows have none, and
+                // the whole row is the Button — removing the
+                // chevron removes no tap target or affordance.
             }
         }
         .buttonStyle(.plain)

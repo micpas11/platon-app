@@ -313,44 +313,230 @@ struct SettingsView: View {
     private func detailContent(_ detail: SettingsDetail, profile: Profile) -> some View {
         switch detail {
         case .appearance:
-            PlatonCard {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    // Patch 31 (UN-3c): no duplicate in-card
-                    // "Appearance" heading — the page title already
-                    // says it.
-                    Picker("Appearance", selection: Binding(
-                        get: { appearance },
-                        set: { appearanceRaw = $0.rawValue }
-                    )) {
-                        ForEach(PlatonAppearance.allCases, id: \.self) { appearance in
-                            Text(appearance.label).tag(appearance)
+            // Patch 41: reference pattern — heading + explainer +
+            // one card per option, each with a preview swatch tile
+            // and a green checkmark circle on the selected option.
+            // The heading duplicates the page title deliberately:
+            // the reference shows it in-page. Save behavior is
+            // unchanged: tapping a card writes appearanceRaw, the
+            // same value the segmented picker wrote.
+            // Swatch colors are the PlatonField field-gradient
+            // stops verbatim (Design.swift) — that view's
+            // fieldStops are private, so the stops are inlined
+            // here as fixed colors rather than dynamic
+            // PlatonColor tokens, so a Light swatch still reads
+            // light while the app is in Dark (and vice versa).
+            // No new colors are introduced.
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                Text("Appearance")
+                    .font(.system(size: PlatonType.title3, weight: .semibold))
+                Text("Liquid Glass, in two versions. Light and Dark pin one version; System switches with your phone — light by day, dark at night.")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(.secondary)
+                Button {
+                    appearanceRaw = PlatonAppearance.light.rawValue
+                } label: {
+                    PlatonCard {
+                        HStack(spacing: PlatonLayout.gap) {
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.663, green: 0.804, blue: 0.953),
+                                    Color(red: 0.765, green: 0.871, blue: 0.969),
+                                    Color(red: 0.847, green: 0.922, blue: 0.988),
+                                ],
+                                startPoint: UnitPoint(x: 0.5, y: 0),
+                                endPoint: UnitPoint(x: 0.65, y: 1)
+                            )
+                            .frame(width: 52, height: 52)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(Color.white.opacity(0.65), lineWidth: 1)
+                            )
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Light")
+                                    .font(.system(size: PlatonType.body, weight: .bold))
+                                Text("Liquid Glass Light — always light")
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if appearance == .light {
+                                ZStack {
+                                    Circle()
+                                        .fill(PlatonColor.volt)
+                                        .frame(width: 24, height: 24)
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: PlatonType.sub, weight: .bold))
+                                        .foregroundStyle(Color.white)
+                                }
+                            } else {
+                                Circle()
+                                    .stroke(Color.secondary, lineWidth: 1.5)
+                                    .frame(width: 24, height: 24)
+                            }
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    Text("System follows your phone: light by day, dark at night.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
                 }
+                .buttonStyle(.plain)
+                Button {
+                    appearanceRaw = PlatonAppearance.dark.rawValue
+                } label: {
+                    PlatonCard {
+                        HStack(spacing: PlatonLayout.gap) {
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.071, green: 0.188, blue: 0.345),
+                                    Color(red: 0.039, green: 0.102, blue: 0.184),
+                                    Color(red: 0.027, green: 0.078, blue: 0.149),
+                                ],
+                                startPoint: UnitPoint(x: 0.5, y: 0),
+                                endPoint: UnitPoint(x: 0.65, y: 1)
+                            )
+                            .frame(width: 52, height: 52)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(Color.white.opacity(0.65), lineWidth: 1)
+                            )
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Dark")
+                                    .font(.system(size: PlatonType.body, weight: .bold))
+                                Text("Liquid Glass Dark — always dark")
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if appearance == .dark {
+                                ZStack {
+                                    Circle()
+                                        .fill(PlatonColor.volt)
+                                        .frame(width: 24, height: 24)
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: PlatonType.sub, weight: .bold))
+                                        .foregroundStyle(Color.white)
+                                }
+                            } else {
+                                Circle()
+                                    .stroke(Color.secondary, lineWidth: 1.5)
+                                    .frame(width: 24, height: 24)
+                            }
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                Button {
+                    appearanceRaw = PlatonAppearance.system.rawValue
+                } label: {
+                    PlatonCard {
+                        HStack(spacing: PlatonLayout.gap) {
+                            HStack(spacing: 0) {
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 0.663, green: 0.804, blue: 0.953),
+                                        Color(red: 0.765, green: 0.871, blue: 0.969),
+                                        Color(red: 0.847, green: 0.922, blue: 0.988),
+                                    ],
+                                    startPoint: UnitPoint(x: 0.5, y: 0),
+                                    endPoint: UnitPoint(x: 0.65, y: 1)
+                                )
+                                .frame(width: 26, height: 52)
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 0.071, green: 0.188, blue: 0.345),
+                                        Color(red: 0.039, green: 0.102, blue: 0.184),
+                                        Color(red: 0.027, green: 0.078, blue: 0.149),
+                                    ],
+                                    startPoint: UnitPoint(x: 0.5, y: 0),
+                                    endPoint: UnitPoint(x: 0.65, y: 1)
+                                )
+                                .frame(width: 26, height: 52)
+                            }
+                            .frame(width: 52, height: 52)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(Color.white.opacity(0.65), lineWidth: 1)
+                            )
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("System (follows your phone)")
+                                    .font(.system(size: PlatonType.body, weight: .bold))
+                                Text("Switches between Light and Dark with your phone's setting")
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if appearance == .system {
+                                ZStack {
+                                    Circle()
+                                        .fill(PlatonColor.volt)
+                                        .frame(width: 24, height: 24)
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: PlatonType.sub, weight: .bold))
+                                        .foregroundStyle(Color.white)
+                                }
+                            } else {
+                                Circle()
+                                    .stroke(Color.secondary, lineWidth: 1.5)
+                                    .frame(width: 24, height: 24)
+                            }
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
             }
         case .dexa:
+            // Patch 41: reference pattern — TWO cards. Card 1 is
+            // the toggle (renamed to the reference label, same
+            // binding/save). Card 2, shown only when enabled, is
+            // the date row: an EMPTY white field while nothing is
+            // stored (first tap stores today, start of day, and
+            // saves exactly as the DatePicker setter does), and
+            // the compact DatePicker pill once a date is stored.
+            // Today is never displayed while nothing is stored.
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 PlatonCard {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        Toggle("DEXA enabled", isOn: Binding(
-                            get: { profile.dexaEnabled },
-                            set: { profile.dexaEnabled = $0; try? modelContext.save() }
-                        ))
-                        if profile.dexaEnabled {
-                            DatePicker("DEXA date", selection: Binding(
-                                get: { profile.dexaDate ?? Date() },
-                                set: { profile.dexaDate = $0; try? modelContext.save() }
-                            ), displayedComponents: .date)
+                    Toggle("DEXA countdown on", isOn: Binding(
+                        get: { profile.dexaEnabled },
+                        set: { profile.dexaEnabled = $0; try? modelContext.save() }
+                    ))
+                }
+                if profile.dexaEnabled {
+                    PlatonCard {
+                        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                            PlatonLabeledRow(label: "Next Dexa date") {
+                                if profile.dexaDate != nil {
+                                    DatePicker("", selection: Binding(
+                                        get: { profile.dexaDate ?? Date() },
+                                        set: { profile.dexaDate = $0; try? modelContext.save() }
+                                    ), displayedComponents: .date)
+                                    .labelsHidden()
+                                    .datePickerStyle(.compact)
+                                } else {
+                                    Button {
+                                        profile.dexaDate = Date().dayStart
+                                        try? modelContext.save()
+                                    } label: {
+                                        RoundedRectangle(cornerRadius: 8)
+                                            .fill(Color.white)
+                                            .frame(width: 148, height: 36)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 8)
+                                                    .stroke(Color.secondary.opacity(0.35), lineWidth: 1)
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Pick a DEXA date")
+                                }
+                            }
                             if let dexaDate = profile.dexaDate, daysUntil(from: Date(), to: dexaDate) < 0 {
                                 Text("This DEXA date has passed. Set a new date — the Dashboard shows “DEXA date passed” until you do.")
                                     .font(.system(size: PlatonType.sub))
                                     .foregroundStyle(PlatonColor.danger)
                             } else if profile.dexaDate == nil {
+                                Text("Pick the date of your next Dexa and the countdown appears on the Dashboard.")
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(.secondary)
                                 Text("No date set yet. Pick a date above — the Dashboard countdown appears once a date is set.")
                                     .font(.system(size: PlatonType.sub))
                                     .foregroundStyle(.secondary)

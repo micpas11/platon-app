@@ -142,55 +142,95 @@ struct HydrationView: View {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     dayPager
 
-                    // Hero bar vs goal, single left "oz to go".
+                    // Hero bar vs goal (reference layout): header row
+                    // with the day label + goal pill, huge total,
+                    // "of goal · to go" line, bar, axis labels.
+                    // Values and math are unchanged: ozToGo is the
+                    // existing max(0, goal - total), so over goal
+                    // still reads "0 oz to go".
                     PlatonCard {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                Text("\(totalOz.cleanNumber) oz")
-                                    .font(.system(size: PlatonType.hero, weight: .bold))
+                                Text(relativeDayLabel)
+                                    .font(.system(size: PlatonType.title3, weight: .semibold))
                                 Spacer()
-                                Text("of \(goalOz.cleanNumber) oz goal")
-                                    .font(.system(size: PlatonType.sub))
+                                Button { path.append(.goal) } label: {
+                                    Text("Goal \(goalOz.cleanNumber) oz/day · Edit")
+                                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .background(PlatonColor.accent)
+                                        .foregroundStyle(PlatonColor.buttonInk)
+                                        .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            HStack(alignment: .lastTextBaseline, spacing: 4) {
+                                Text("\(totalOz.cleanNumber)")
+                                    .font(.system(size: PlatonType.hero, weight: .bold))
+                                Text("oz")
+                                    .font(.system(size: PlatonType.body, weight: .semibold))
                                     .foregroundStyle(.secondary)
                             }
+                            Text("of \(goalOz.cleanNumber) oz goal · \(ozToGo.cleanNumber) oz to go")
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(.secondary)
                             PlatonBar(value: totalOz, topOfRange: goalOz, fillColor: PlatonColor.aqua, height: 12)
                             HStack {
-                                Text("\(ozToGo.cleanNumber) oz to go")
-                                    .font(.system(size: PlatonType.body, weight: .semibold))
-                                    .foregroundStyle(PlatonColor.aqua)
+                                Text("0 oz")
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(.secondary)
                                 Spacer()
-                                Button("Goal · Edit") { path.append(.goal) }
-                                    .font(.system(size: PlatonType.sub, weight: .semibold))
-                                    .foregroundStyle(PlatonColor.accent)
+                                Text("\(goalOz.cleanNumber) oz goal")
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
 
-                    Button { path.append(.beverages(date: selectedDate)) } label: {
-                        Label("Add a drink", systemImage: "plus.circle.fill")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                    }
-                    .platonPrimary()
-
-                    // Drinks log, collapsed by default.
+                    // Drinks log, collapsed by default. Header row
+                    // (reference form): "Drinks" + count + chevron
+                    // toggles the list; the white circle "+" beside
+                    // it is a SIBLING button (not nested in the
+                    // toggle label) opening the same Add Beverage
+                    // page the old full-width button opened.
                     PlatonCard {
                         VStack(alignment: .leading, spacing: 8) {
-                            Button {
-                                drinksExpanded.toggle()
-                            } label: {
-                                HStack {
-                                    Text(isToday ? "Today's Drinks" : "Drinks")
-                                        .font(.system(size: PlatonType.title3, weight: .semibold))
-                                    Spacer()
-                                    Text("\(dayEntries.count) logged")
-                                        .font(.system(size: PlatonType.sub))
-                                        .foregroundStyle(.secondary)
-                                    Image(systemName: drinksExpanded ? "chevron.up" : "chevron.down")
-                                        .font(.system(size: PlatonType.sub))
-                                        .foregroundStyle(.secondary)
+                            HStack(spacing: 12) {
+                                Button {
+                                    drinksExpanded.toggle()
+                                } label: {
+                                    HStack {
+                                        Text("Drinks")
+                                            .font(.system(size: PlatonType.title3, weight: .semibold))
+                                        Spacer()
+                                        Text("\(dayEntries.count) logged")
+                                            .font(.system(size: PlatonType.sub))
+                                            .foregroundStyle(.secondary)
+                                        Image(systemName: drinksExpanded ? "chevron.up" : "chevron.down")
+                                            .font(.system(size: PlatonType.sub))
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
+                                .buttonStyle(.plain)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                Button { path.append(.beverages(date: selectedDate)) } label: {
+                                    ZStack {
+                                        Circle()
+                                            .fill(Color.white)
+                                            .frame(width: 36, height: 36)
+                                        Image(systemName: "plus")
+                                            .font(.system(size: PlatonType.body, weight: .semibold))
+                                            .foregroundStyle(PlatonColor.accent)
+                                    }
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Add a drink")
                             }
-                            .buttonStyle(.plain)
 
                             if drinksExpanded {
                                 if dayEntries.isEmpty {
@@ -219,7 +259,7 @@ struct HydrationView: View {
             }
             .background(PlatonField())
             .navigationTitle("Hydration")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
             .onAppear {
                 // Collapsed by default whenever the tab is opened
                 // (same reset the Workout and Nutrition roots use):
@@ -260,31 +300,70 @@ struct HydrationView: View {
         }
     }
 
-    private var dayPager: some View {
-        HStack {
-            Button { moveDay(by: -1) } label: {
-                Image(systemName: "chevron.left").font(.system(size: PlatonType.title3, weight: .semibold))
-            }
-            Spacer()
-            Text(selectedDate, style: .date)
-                .font(.system(size: PlatonType.title3, weight: .semibold))
-            if !selectedDate.isSameDay(as: Date()) {
-                Button("Today") { selectedDate = Date() }
-                    .font(.system(size: PlatonType.sub))
-            }
-            Spacer()
-            Button { moveDay(by: 1) } label: {
-                Image(systemName: "chevron.right").font(.system(size: PlatonType.title3, weight: .semibold))
-            }
+    /// Relative day label for the pager centre and the hero
+    /// header: "Today" / "Yesterday" / "Tomorrow" for the days
+    /// around today, otherwise the weekday name. Pure formatting
+    /// of the existing selected date; no state change.
+    private var relativeDayLabel: String {
+        let calendar = Calendar.current
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()), to: calendar.startOfDay(for: selectedDate)).day ?? 0
+        switch days {
+        case 0: return "Today"
+        case -1: return "Yesterday"
+        case 1: return "Tomorrow"
+        default: return selectedDate.formatted(.dateTime.weekday(.wide))
         }
     }
 
-    /// Day pager: chevron arrows + a "Today" button only. Swipe day
-    /// navigation is optional in the standing design, not required,
-    /// so none is added (a drag gesture here would fight the vertical
-    /// scroll). Future days stay reachable: nothing is invented for
-    /// them — past and future days are honestly empty when nothing
-    /// was logged.
+    /// Short date under the pager label, e.g. "Sun, Nov 29".
+    private var shortDayDate: String {
+        selectedDate.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+    }
+
+    private var dayPager: some View {
+        HStack {
+            Button { moveDay(by: -1) } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: PlatonType.title3, weight: .semibold))
+                    .frame(width: 44, height: 44)
+                    .background(PlatonColor.surfaceSecondary)
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            Spacer()
+            // Centre tap returns to today (the old standalone
+            // "Today" button's action, relocated onto the label
+            // so the reference two-line centre keeps it); inert
+            // while already on today.
+            Button { selectedDate = Date() } label: {
+                VStack(spacing: 2) {
+                    Text(relativeDayLabel)
+                        .font(.system(size: PlatonType.title3, weight: .semibold))
+                    Text(shortDayDate)
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(isToday)
+            Spacer()
+            Button { moveDay(by: 1) } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: PlatonType.title3, weight: .semibold))
+                    .frame(width: 44, height: 44)
+                    .background(PlatonColor.surfaceSecondary)
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    /// Day pager: circular chevron arrows + centre-tap "Today".
+    /// Swipe day navigation is optional in the standing design,
+    /// not required, so none is added (a drag gesture here would
+    /// fight the vertical scroll). Future days stay reachable:
+    /// nothing is invented for them — past and future days are
+    /// honestly empty when nothing was logged.
     private func moveDay(by offset: Int) {
         if let moved = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) {
             selectedDate = moved
@@ -633,8 +712,7 @@ private struct BeverageSearchView: View {
     /// Starred drinks, in catalogue order (bundled first, then
     /// custom). Shown only when not searching: Quick picks is a
     /// shortcut section, and a search already narrows the lists
-    /// below it. Assistant-chosen; the web hint wording is
-    /// likewise assistant-chosen — parity check needed.
+    /// below it.
     private var quickPicks: [(name: String, amountOz: Double, isCustom: Bool, drink: CustomDrink?)] {
         let favorites = Set(favoriteNames)
         let bundled = bundledDrinks
@@ -655,14 +733,25 @@ private struct BeverageSearchView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                PlatonSearchField(placeholder: "Search drinks", text: $query)
+                // Placeholder per the reference ("Search
+                // beverages"). The magnifier stays the shared
+                // `PlatonSearchField` grey: a blue magnifier needs
+                // a Design.swift change, outside this file's scope.
+                PlatonSearchField(placeholder: "Search beverages", text: $query)
 
                 if query.isEmpty {
-                    Text("Quick picks")
-                        .font(.system(size: PlatonType.title3, weight: .semibold))
-                    Text("Tap the star on a drink to pin it here.")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                    HStack(alignment: .top) {
+                        Text("Quick picks")
+                            .font(.system(size: PlatonType.title3, weight: .semibold))
+                            .fixedSize(horizontal: true, vertical: false)
+                        Spacer()
+                        Text("Tap a drink to log it — star your favorites")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    // The empty-state line stays as a subline under
+                    // the header: it does not fit the header row.
                     if quickPicks.isEmpty {
                         Text("No quick picks yet — star a drink below to pin it here.")
                             .font(.system(size: PlatonType.sub))
@@ -725,8 +814,6 @@ private struct BeverageSearchView: View {
                     )
                 }
 
-                Button("+ Create custom drink") { onCreateCustomDrink() }
-                    .platonSecondary()
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
@@ -735,6 +822,19 @@ private struct BeverageSearchView: View {
         // the Hydration root and the other pushed pages (previously
         // this page rendered on the plain system background).
         .background(PlatonField())
+        // "+ Create custom drink" floats pinned at the bottom
+        // (reference position), same creation flow as before:
+        // the safe-area inset keeps it above the tab bar and out
+        // of the scrolling list.
+        .safeAreaInset(edge: .bottom) {
+            HStack {
+                Spacer()
+                Button("+ Create custom drink") { onCreateCustomDrink() }
+                    .platonCompactSecondary()
+                Spacer()
+            }
+            .padding(.vertical, 8)
+        }
         .alert(
             "Delete this custom drink?",
             isPresented: Binding(
@@ -757,13 +857,18 @@ private struct BeverageSearchView: View {
 }
 
 /// One drink row in the beverage picker: the shared
-/// `PlatonCardRow` — star, name, default amount — no amount
-/// field, no Unit picker, no Log pill. Tapping the row logs the
-/// drink at its default amount (the web tap-to-log pattern) and
-/// returns to the Hydration tab via `onLogged`. A legacy custom
-/// drink with a non-positive default cannot be logged by tapping:
-/// the row says so instead of logging 0 oz (the old Log button
-/// was disabled in exactly that state).
+/// `PlatonCardRow` — star, name, trailing amounts — no amount
+/// field, no Unit picker, no Log pill. There is NO category
+/// subline: no category data exists anywhere (beverages.json
+/// and CustomDrink carry name + default amount only), so none
+/// is invented. The trailing shows the existing amount twice,
+/// per the reference: bold amount over the same amount grey.
+/// Tapping the row logs the drink at its default amount (the
+/// web tap-to-log pattern) and returns to the Hydration tab
+/// via `onLogged`. A legacy custom drink with a non-positive
+/// default cannot be logged by tapping: the row says so
+/// instead of logging 0 oz (the old Log button was disabled
+/// in exactly that state).
 private struct DrinkRowView: View {
     var name: String
     var defaultOz: Double
@@ -797,12 +902,19 @@ private struct DrinkRowView: View {
                     onLogged()
                 }
             ) {
-                Text("\(defaultOz.cleanNumber) oz")
-                    .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
-                if isCustom, let drink {
-                    Button("Delete") { onRequestDelete(drink) }
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(PlatonColor.danger)
+                HStack(spacing: 12) {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("\(defaultOz.cleanNumber) oz")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(.primary)
+                        Text("\(defaultOz.cleanNumber) oz")
+                            .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
+                    }
+                    if isCustom, let drink {
+                        Button("Delete") { onRequestDelete(drink) }
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(PlatonColor.danger)
+                    }
                 }
             }
             if logOz == nil {

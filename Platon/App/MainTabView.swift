@@ -9,7 +9,7 @@ struct MainTabView: View {
     var body: some View {
         TabView(selection: $selection) {
             HydrationView()
-                .tabItem { Label("Hydration", systemImage: "drop.fill") }
+                .tabItem { Label("Hydration", systemImage: "drop") }
                 .tag(0)
 
             NutritionView()
@@ -17,18 +17,22 @@ struct MainTabView: View {
                 .tag(1)
 
             DashboardView(tabSelection: $selection)
-                .tabItem { Label("Dashboard", systemImage: "house.fill") }
+                .tabItem { Label("Dashboard", systemImage: "house") }
                 .tag(2)
 
             WorkoutView()
-                .tabItem { Label("Workout", systemImage: "dumbbell.fill") }
+                .tabItem { Label("Workout", systemImage: "dumbbell") }
                 .tag(3)
 
             ProgressView()
                 .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
                 .tag(4)
         }
-        .tint(PlatonColor.accent)
+        // Patch 41: outline icons + green (volt) active state, per
+        // the reference tab bar. Nutrition and Progress keep
+        // their current icons: neither has a fill/non-fill pair
+        // of the symbol in use (see report).
+        .tint(PlatonColor.volt)
         .onAppear {
             _ = ensureProfile(in: modelContext, existing: profiles)
         }

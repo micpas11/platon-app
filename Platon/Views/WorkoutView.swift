@@ -90,12 +90,12 @@ struct WorkoutView: View {
                     if activeProgram == nil {
                         PlatonCard {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("Set up your program")
+                                Text("No workout program yet")
                                     .font(.system(size: PlatonType.title3, weight: .semibold))
                                 Text("Answer a few questions and Platón will build your weekly program. You can also build one from scratch.")
                                     .font(.system(size: PlatonType.sub))
                                     .foregroundStyle(.secondary)
-                                Button("Set up your program") { showProgramWizard = true }
+                                Button("Set Up Your Program") { showProgramWizard = true }
                                     .platonPrimary()
                             }
                         }
@@ -109,7 +109,28 @@ struct WorkoutView: View {
                         }
                     }
 
-                    PlatonSectionHeader(title: "This Week's Schedule")
+                    // Reference title (Patch 41): large bold heading
+                    // with the overflow menu at its right — the SAME
+                    // menu the toolbar button opened, same four
+                    // actions, only the glyph/position changed.
+                    // The inline "Workout" navigation title above
+                    // is kept, as on the other tab roots.
+                    HStack(alignment: .top) {
+                        Text("This Week's Schedule")
+                            .font(.system(size: PlatonType.hero, weight: .bold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Menu {
+                            Button("Programs") { showPrograms = true }
+                            Button("Progress reviews") { showReviews = true }
+                            Button("How your plan evolves") { showEvolves = true }
+                            Button("Accessory workouts") { showAccessory = true }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: PlatonType.title3, weight: .semibold))
+                                .padding(6)
+                        }
+                    }
                     if weekPlans.isEmpty {
                         PlatonEmptyState(message: "No workouts scheduled this week.", systemImage: "calendar")
                     } else {
@@ -118,8 +139,39 @@ struct WorkoutView: View {
                         }
                     }
 
-                    Button("Exercise library") { showLibrary = true }
-                        .platonSecondary()
+                    // Reference bottom card (Patch 41): the SAME
+                    // exercise-library destination as the old plain
+                    // button, with the count computed from the
+                    // bundle — never hard-coded.
+                    Button {
+                        showLibrary = true
+                    } label: {
+                        PlatonCard {
+                            HStack(spacing: 12) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .fill(PlatonColor.accent.opacity(0.12))
+                                        .frame(width: 44, height: 44)
+                                    Image(systemName: "book.fill")
+                                        .font(.system(size: PlatonType.title2))
+                                        .foregroundStyle(PlatonColor.accent)
+                                }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Exercise Database")
+                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                        .foregroundStyle(.primary)
+                                    Text("\(ExerciseLibrary.loadAll().count) exercises · form guides, videos & history")
+                                        .font(.system(size: PlatonType.sub))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: PlatonType.title3))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
                 }
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
@@ -127,18 +179,8 @@ struct WorkoutView: View {
             .background(PlatonField())
             .navigationTitle("Workout")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button("Programs") { showPrograms = true }
-                        Button("Progress reviews") { showReviews = true }
-                        Button("How your plan evolves") { showEvolves = true }
-                        Button("Accessory workouts") { showAccessory = true }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
-                }
-            }
+            // No toolbar menu: the overflow menu lives in the
+            // "This Week's Schedule" title row (Patch 41).
             .onAppear {
                 buildWeekIfNeeded()
                 // Collapsed by default whenever the tab is opened.
@@ -432,49 +474,87 @@ struct WorkoutView: View {
         let dayActivities = activities.filter { $0.date.isSameDay(as: plan.date) }
         let exerciseCount = session?.exercises.count ?? 0
 
-        return PlatonCard {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Button {
-                        expandedDay = isExpanded ? nil : plan.date
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(plan.date, format: .dateTime.weekday(.wide).month().day())
-                                .font(.system(size: PlatonType.body, weight: .semibold))
-                            if !plan.workoutName.isEmpty {
-                                Text(plan.workoutName)
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
-                            } else if plan.isRest {
-                                Text("Rest day")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
+        // Reference row chrome (Patch 41): the weekday label sits
+        // OUTSIDE the card at the left (short form; today bold
+        // with a blue underline), and the card holds an icon tile,
+        // the session name, a chevron, and the "⋯" menu. Only the
+        // chrome changed: the expand/collapse behavior, the menu
+        // actions, and the expanded status/actions below are
+        // exactly as before. No per-day icon existed, so the tile
+        // uses the dumbbell glyph already used in this file and
+        // on the tab bar. Today also gets the green "Today" label
+        // above the session name and a green card border.
+        let isToday = Calendar.current.isDateInToday(plan.date)
+
+        return HStack(alignment: .top, spacing: 12) {
+            Text(plan.date, format: .dateTime.weekday(.abbreviated))
+                .lineLimit(1)
+                .font(.system(size: PlatonType.body, weight: isToday ? .bold : .regular))
+                .foregroundStyle(.primary)
+                .underline(isToday, color: PlatonColor.accent)
+                .frame(width: 36, alignment: .leading)
+                .padding(.top, 16)
+            PlatonCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(PlatonColor.accent.opacity(0.12))
+                                .frame(width: 44, height: 44)
+                            Image(systemName: "dumbbell.fill")
+                                .font(.system(size: PlatonType.title2))
+                                .foregroundStyle(PlatonColor.accent)
+                        }
+                        Button {
+                            expandedDay = isExpanded ? nil : plan.date
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                if isToday {
+                                    Text("Today")
+                                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                                        .foregroundStyle(PlatonColor.volt)
+                                }
+                                if !plan.workoutName.isEmpty {
+                                    Text(plan.workoutName)
+                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                } else if plan.isRest {
+                                    Text("Rest day")
+                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                }
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                        if isCompleted {
+                            PlatonChip(text: "Completed", color: PlatonColor.accent)
+                        }
+                        Button {
+                            expandedDay = isExpanded ? nil : plan.date
+                        } label: {
+                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                                .font(.system(size: PlatonType.body))
+                                .foregroundStyle(.secondary)
+                                .padding(6)
+                        }
+                        .buttonStyle(.plain)
+                        Menu {
+                            Button("Reorder") { showReorder = true }
+                            Button("Swap") { swapDay = plan }
+                            Button("Delete workout", role: .destructive) {
+                                // Confirmation first: deleting a
+                                // non-completed day wipes that
+                                // weekday's program template (see
+                                // deleteWorkout), so the warning
+                                // must precede it.
+                                deleteWorkoutPlan = plan
+                                showDeleteWorkoutAlert = true
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: PlatonType.body))
+                                .padding(6)
                         }
                     }
-                    .buttonStyle(.plain)
-                    Spacer()
-                    if isCompleted {
-                        PlatonChip(text: "Completed", color: PlatonColor.accent)
-                    }
-                    Menu {
-                        Button("Reorder") { showReorder = true }
-                        Button("Swap") { swapDay = plan }
-                        Button("Delete workout", role: .destructive) {
-                            // Confirmation first: deleting a
-                            // non-completed day wipes that
-                            // weekday's program template (see
-                            // deleteWorkout), so the warning
-                            // must precede it.
-                            deleteWorkoutPlan = plan
-                            showDeleteWorkoutAlert = true
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: PlatonType.body))
-                            .padding(6)
-                    }
-                }
 
                 if isExpanded {
                     if isCompleted {
@@ -537,6 +617,16 @@ struct WorkoutView: View {
                         }
                         .platonSecondary()
                     }
+                }
+            }
+        }
+            // Today card: green border (Patch 41). PlatonCard's
+            // own border cannot be parametrized from this file,
+            // so the green ring overlays it, same corner radius.
+            .overlay {
+                if isToday {
+                    RoundedRectangle(cornerRadius: 28)
+                        .stroke(PlatonColor.volt, lineWidth: 2)
                 }
             }
         }

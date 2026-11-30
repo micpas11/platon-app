@@ -98,6 +98,50 @@ struct ProgressView: View {
         return foodEntries.reduce(0) { $0 + $1.calories } / Double(days.count)
     }
 
+    // MARK: Summary-card display values (Patch 41, layout only)
+
+    /// These reformat EXISTING computed values for the three
+    /// summary-card headers only. No new data, scope, or
+    /// computation is introduced: the weight value is the
+    /// existing rolling 7-day average, the weight pill is the
+    /// existing latest weekly change from `datedWeeklyAverages`,
+    /// the nutrition value is the existing logged-food day count
+    /// (`microLoggedDaysCount`), the nutrition pill is the
+    /// existing average calories, the workouts value counts the
+    /// already-queried sessions, and the workouts pill counts
+    /// the existing personal records. No "Last 14 days" /
+    /// "Remaining Today" / "This week" scope label is shown:
+    /// none of those scopes is computed in this file (see
+    /// report), so no scope label is invented.
+    private var weightSummaryValue: String {
+        rollingAverage.map { "\($0.cleanNumber) lb" } ?? "—"
+    }
+
+    private var weightSummarySubline: String {
+        weighIns.isEmpty ? "No weigh-ins yet" : "Rolling 7-day average"
+    }
+
+    private var weightChangePillText: String {
+        guard let change = datedWeeklyAverages.last?.changeVsPrior else { return "—" }
+        return change >= 0 ? "↑ \(change.cleanNumber)" : "↓ \(abs(change).cleanNumber)"
+    }
+
+    private var nutritionSummaryValue: String {
+        "\(microLoggedDaysCount) days"
+    }
+
+    private var nutritionPillText: String {
+        averageCalories.map { "\($0.cleanNumber) cal" } ?? "—"
+    }
+
+    private var workoutsSummaryValue: String {
+        "\(sessions.count) session\(sessions.count == 1 ? "" : "s")"
+    }
+
+    private var workoutsPillText: String {
+        "\(personalRecords.count)"
+    }
+
     /// Blended TDEE: picker TDEE blended with measured activity from
     /// logged cardio calories only (bike, treadmill, soccer, other
     /// cardio — the same cardio-kind rule Dashboard and Nutrition
@@ -222,28 +266,58 @@ struct ProgressView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    // Goal card.
+                    // Header (reference): eyebrow + big title.
+                    // The inline `.navigationTitle("Progress")`
+                    // below is kept, as on Dashboard (in-content
+                    // greeting + inline nav title coexist there).
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("THE LONG VIEW")
+                            .font(.system(size: PlatonType.caption, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Text("Progress")
+                            .font(.system(size: PlatonType.hero, weight: .bold))
+                    }
+
+                    // Goal card (reference structure). The goal
+                    // name is huge; the subline is the pace portion
+                    // of the exact string this card computed before
+                    // ("<goal> · <pace> lb per week"), shown only
+                    // for Lose Fat / Lean Bulk — Maintain has no
+                    // weekly rate, as before, so it has no pace
+                    // subline. No stored goal-start date exists, so
+                    // the "starts" line carries no date: it is the
+                    // reference's generic wording, not a computed
+                    // date. The Change action and destination are
+                    // unchanged.
                     PlatonCard {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Goal")
-                                .font(.system(size: PlatonType.title3, weight: .semibold))
+                            HStack {
+                                Text("CURRENT GOAL")
+                                    .font(.system(size: PlatonType.caption, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button("Change >") { path.append(.goal) }
+                                    .font(.system(size: PlatonType.sub))
+                            }
                             if let profile {
-                                // Pace only applies to Lose Fat / Lean Bulk;
-                                // Maintain has no weekly rate.
-                                if profile.goal == .maintain {
-                                    Text(profile.goal.label)
-                                        .font(.system(size: PlatonType.body))
-                                } else {
-                                    Text("\(profile.goal.label) · \(profile.paceLbsPerWeek.cleanNumber) lb per week")
+                                Text(profile.goal.label)
+                                    .font(.system(size: PlatonType.hero, weight: .bold))
+                                if profile.goal != .maintain {
+                                    Text("\(profile.paceLbsPerWeek.cleanNumber) lb per week")
                                         .font(.system(size: PlatonType.body))
                                 }
+                                HStack(spacing: 6) {
+                                    Image(systemName: "calendar")
+                                        .font(.system(size: PlatonType.sub))
+                                    Text("Starts with your first logged day")
+                                        .font(.system(size: PlatonType.sub))
+                                }
+                                .foregroundStyle(.secondary)
                             } else {
                                 Text("No goal set yet.")
                                     .font(.system(size: PlatonType.sub))
                                     .foregroundStyle(.secondary)
                             }
-                            Button("Change") { path.append(.goal) }
-                                .font(.system(size: PlatonType.sub))
                         }
                     }
 
@@ -270,28 +344,67 @@ struct ProgressView: View {
                         }
                     }
 
-                    // Weight (expandable).
-                    expandableSection(title: "Weight", isExpanded: $weightExpanded) {
+                    // Three summary cards (reference). Each card
+                    // expands to the SAME detail content as before;
+                    // the expanded content is untouched. Collapsed
+                    // by default, as before (see onAppear).
+                    summaryCard(
+                        eyebrow: "WEIGHT",
+                        systemImage: "scalemass",
+                        value: weightSummaryValue,
+                        subline: weightSummarySubline,
+                        pillText: weightChangePillText,
+                        pillSystemImage: nil,
+                        pillColor: PlatonColor.accent,
+                        isExpanded: $weightExpanded
+                    ) {
                         weightSection
                     }
-                    // Nutrition (expandable).
-                    expandableSection(title: "Nutrition", isExpanded: $nutritionExpanded) {
+                    summaryCard(
+                        eyebrow: "NUTRITION",
+                        systemImage: "fork.knife",
+                        value: nutritionSummaryValue,
+                        subline: "With food logged",
+                        pillText: nutritionPillText,
+                        pillSystemImage: nil,
+                        pillColor: PlatonColor.calories,
+                        isExpanded: $nutritionExpanded
+                    ) {
                         nutritionSection
                     }
-                    // Workouts (expandable).
-                    expandableSection(title: "Workouts", isExpanded: $workoutsExpanded) {
+                    summaryCard(
+                        eyebrow: "WORKOUTS",
+                        systemImage: "dumbbell",
+                        value: workoutsSummaryValue,
+                        subline: "Finished workouts",
+                        pillText: workoutsPillText,
+                        pillSystemImage: "trophy.fill",
+                        pillColor: PlatonColor.accent,
+                        isExpanded: $workoutsExpanded
+                    ) {
                         workoutsSection
                     }
 
-                    // Bonus Tracking: vertical stack.
-                    PlatonSectionHeader(title: "Bonus Tracking")
+                    // Bonus Tracking: eyebrow header (reference),
+                    // then the Steps row and Progress Photos card.
+                    Text("BONUS TRACKING")
+                        .font(.system(size: PlatonType.caption, weight: .semibold))
+                        .foregroundStyle(.secondary)
                     VStack(spacing: PlatonLayout.gap) {
                         stepsRow
                         Button {
                             path.append(.photoTape)
                         } label: {
                             PlatonCard {
-                                HStack {
+                                HStack(spacing: 12) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 12)
+                                            .fill(PlatonColor.accent.opacity(0.12))
+                                            .frame(width: 44, height: 44)
+                                        Image(systemName: "camera")
+                                            .font(.system(size: PlatonType.title2))
+                                            .foregroundStyle(PlatonColor.accent)
+                                    }
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("Progress Photos")
                                             .font(.system(size: PlatonType.body, weight: .semibold))
@@ -398,16 +511,71 @@ struct ProgressView: View {
 
     // MARK: - Sections
 
-    private func expandableSection<Content: View>(title: String, isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content) -> some View {
+    /// One summary card (Patch 41, layout only): icon tile,
+    /// eyebrow, big value, subline, pill, and chevron in a
+    /// `PlatonCard`; tapping the card toggles the SAME expanded
+    /// detail content as before, rendered BELOW the card and
+    /// otherwise untouched. The chevron keeps the previous
+    /// up/down expanded-state direction. No scope label is
+    /// rendered under the pill: no scope for any section is
+    /// computed in this file. The icon tile copies the
+    /// `PlatonCardRow` tile (44pt, accent at 12% opacity).
+    /// Private to this file — no new shared component.
+    private func summaryCard<Content: View>(
+        eyebrow: String,
+        systemImage: String,
+        value: String,
+        subline: String,
+        pillText: String,
+        pillSystemImage: String?,
+        pillColor: Color,
+        isExpanded: Binding<Bool>,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
                 isExpanded.wrappedValue.toggle()
             } label: {
-                HStack {
-                    Text(title).font(.system(size: PlatonType.title2, weight: .semibold))
-                    Spacer()
-                    Image(systemName: isExpanded.wrappedValue ? "chevron.up" : "chevron.down")
-                        .foregroundStyle(.secondary)
+                PlatonCard {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(PlatonColor.accent.opacity(0.12))
+                                .frame(width: 44, height: 44)
+                            Image(systemName: systemImage)
+                                .font(.system(size: PlatonType.title2))
+                                .foregroundStyle(PlatonColor.accent)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(eyebrow)
+                                .font(.system(size: PlatonType.caption, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                            Text(value)
+                                .font(.system(size: PlatonType.title, weight: .semibold))
+                                .lineLimit(1)
+                            Text(subline)
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        if let pillSystemImage {
+                            HStack(spacing: 4) {
+                                Image(systemName: pillSystemImage)
+                                Text(pillText)
+                            }
+                            .lineLimit(1)
+                            .font(.system(size: PlatonType.caption, weight: .semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(pillColor.opacity(0.18))
+                            .foregroundStyle(pillColor)
+                            .clipShape(Capsule())
+                        } else {
+                            PlatonChip(text: pillText, color: pillColor)
+                        }
+                        Image(systemName: isExpanded.wrappedValue ? "chevron.up" : "chevron.down")
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             .buttonStyle(.plain)
@@ -793,8 +961,26 @@ struct ProgressView: View {
     }
 
     private var stepsRow: some View {
+        // STOPPED (Patch 41, flagged): the reference Steps row
+        // shows "N / goal steps today", a progress bar, a
+        // percent, and a chevron to a destination. None of
+        // those exists in this file — no step count, no step
+        // goal, no HealthKit fetch, and no destination — so
+        // inventing them would be invented data/behavior. Only
+        // the walking icon tile was added; every word, the
+        // "—" value, and the non-interactive behavior are
+        // exactly as before, including the "Not connected"
+        // text when Health sync is off.
         PlatonCard {
-            HStack {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(PlatonColor.accent.opacity(0.12))
+                        .frame(width: 44, height: 44)
+                    Image(systemName: "figure.walk")
+                        .font(.system(size: PlatonType.title2))
+                        .foregroundStyle(PlatonColor.accent)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Steps")
                         .font(.system(size: PlatonType.body, weight: .semibold))
