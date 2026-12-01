@@ -37,16 +37,15 @@ struct ProgressView: View {
     @State private var showStreakPopover = false
     @State private var showAvgCalPopover = false
     @State private var selectedWeightDate: Date?
-    /// Weight-chart range (Patch 59, D10): assistant-chosen labels
-    /// ("7D"/"30D"/"90D"/"All") — the reference quotes the
-    /// 4-option `.pg-range` group geometry only, not its labels.
-    /// Default "All" preserves the previous unfiltered chart.
-    @State private var weightRange: String = "All"
-    /// Weekly-macros chart metric (Patch 59, D17): the reference
-    /// quotes the 4-option `.pg-mtabs` group geometry only, not
-    /// its labels or default. "Protein" is the default, matching
-    /// the previous first bar row's order.
-    @State private var macroChartMetric: MacroChartMetric = .protein
+    /// Weight-chart range (Patch 59, D10): `.pg-range`
+    /// labels "14d/30d/6mo/All" (HTML L3555), card default
+    /// "14d" (`pgWState`, L40171), filtering days 14/30/183/
+    /// null (L40176).
+    @State private var weightRange: String = "14d"
+    /// Weekly-macros chart metric (D17): `.pg-mtabs`
+    /// "Calories, Protein, Carbs, Fat" (HTML L3602), default
+    /// Calories (`pgNState`, L40503).
+    @State private var macroChartMetric: MacroChartMetric = .calories
     /// Muscle-figure side (Patch 59, D21): front by default; the
     /// flip control toggles front/back. No per-muscle highlight
     /// data exists in this file, so no highlights are rendered.
@@ -55,6 +54,14 @@ struct ProgressView: View {
     /// labels — the reference quotes `.pg-metric` geometry only.
     /// All three values derive from the already-queried sessions.
     @State private var muscleMetric: MuscleMetric = .volume
+    /// Muscle-coverage week selector (D21, `.pg-weeknav`):
+    /// 0 = This Week, 1 = Last Week, clamped — the same two
+    /// states the reference renders.
+    @State private var muscleWeekOffset: Int = 0
+    /// Recent-workouts "See all" toggle (D20, `.pg-seeall`):
+    /// the reference shows 3 rows, the rest hidden until
+    /// "See all" (toggling to "Show less").
+    @State private var showAllWorkouts: Bool = false
 
     /// Decoded micro selection; unknown names in the stored string
     /// are dropped rather than shown as empty rows.
@@ -127,10 +134,18 @@ struct ProgressView: View {
     /// (`microLoggedDaysCount`), the nutrition pill is the
     /// existing average calories, the workouts value counts the
     /// already-queried sessions, and the workouts pill counts
-    /// the existing personal records. No "Last 14 days" /
-    /// "Remaining Today" / "This week" scope label is shown:
-    /// none of those scopes is computed in this file (see
-    /// report), so no scope label is invented.
+    /// the existing personal records. The `.pg-sec-sub` SIDE
+    /// sublines ("Last 14 days" / "Remaining Today" /
+    /// "This week") are the reference's fixed labels for
+    /// these three headers (HTML L3531/L3581/L3646) — shown
+    /// as labels, not computed scopes; the main sublines and
+    /// values keep their existing (pre-Patch-67) meanings.
+    /// The weight big value keeps its unit at big size: the
+    /// reference sets `pg-wt-big` to `fmtWt` text ("143.6
+    /// lbs") with no `<small>` — only Nutrition and Workouts
+    /// use `<small>` units. (Native "lb" spelling and the
+    /// rolling-average value are pre-existing and untouched
+    /// by the V-57 header fix; see report.)
     private var weightSummaryValue: String {
         rollingAverage.map { "\($0.cleanNumber) lb" } ?? "—"
     }
@@ -144,8 +159,16 @@ struct ProgressView: View {
         return change >= 0 ? "↑ \(change.cleanNumber)" : "↓ \(abs(change).cleanNumber)"
     }
 
+    /// Number-only big values: the unit renders as
+    /// `.pg-sec-big small` (14/600 muted) — "day"/"days" and
+    /// "session"/"sessions" with the reference's
+    /// singular/plural rule.
     private var nutritionSummaryValue: String {
-        "\(microLoggedDaysCount) days"
+        "\(microLoggedDaysCount)"
+    }
+
+    private var nutritionSummaryUnit: String {
+        microLoggedDaysCount == 1 ? "day" : "days"
     }
 
     private var nutritionPillText: String {
@@ -153,7 +176,11 @@ struct ProgressView: View {
     }
 
     private var workoutsSummaryValue: String {
-        "\(sessions.count) session\(sessions.count == 1 ? "" : "s")"
+        "\(sessions.count)"
+    }
+
+    private var workoutsSummaryUnit: String {
+        sessions.count == 1 ? "session" : "sessions"
     }
 
     private var workoutsPillText: String {
@@ -302,15 +329,20 @@ struct ProgressView: View {
                                 Button {
                                     path.append(.goal)
                                 } label: {
-                                    HStack(spacing: 3) {
+                                    HStack(spacing: 5) {
                                         Text("Change")
                                             .font(.system(size: PlatonType.sub, weight: .semibold))
                                         Image(systemName: "chevron.right")
                                             .font(.system(size: PlatonType.sub, weight: .semibold))
                                     }
                                 }
-                                .foregroundStyle(PlatonColor.muted)
-                                .padding(.vertical, 6)
+                                // Governing LATER `.pg-change` L2651
+                                // (link, gap 5, padding 8/2,
+                                // min-height 36) over base L2044
+                                // (muted, gap 3, padding 6/0).
+                                .foregroundStyle(PlatonColor.accent)
+                                .padding(.vertical, 8)
+                                .padding(.horizontal, 2)
                                 .frame(minHeight: 36)
                             }
                             if let profile {
@@ -374,6 +406,7 @@ struct ProgressView: View {
                         systemImage: "scalemass",
                         value: weightSummaryValue,
                         subline: weightSummarySubline,
+                        sideSubline: "Last 14 days",
                         pillText: weightChangePillText,
                         pillSystemImage: nil,
                         pillColor: PlatonColor.accent,
@@ -386,7 +419,9 @@ struct ProgressView: View {
                         eyebrow: "NUTRITION",
                         systemImage: "fork.knife",
                         value: nutritionSummaryValue,
+                        unit: nutritionSummaryUnit,
                         subline: "With food logged",
+                        sideSubline: "Remaining Today",
                         pillText: nutritionPillText,
                         pillSystemImage: nil,
                         pillColor: PlatonColor.calories,
@@ -398,10 +433,13 @@ struct ProgressView: View {
                         eyebrow: "WORKOUTS",
                         systemImage: "dumbbell",
                         value: workoutsSummaryValue,
+                        unit: workoutsSummaryUnit,
                         subline: "Finished workouts",
+                        sideSubline: "This week",
                         pillText: workoutsPillText,
                         pillSystemImage: "trophy.fill",
                         pillColor: PlatonColor.accent,
+                        pillKind: .gold,
                         isExpanded: $workoutsExpanded
                     ) {
                         workoutsSection
@@ -418,27 +456,40 @@ struct ProgressView: View {
                         Button {
                             path.append(.photoTape)
                         } label: {
-                            ProgressFlatTile(fill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
-                                HStack(spacing: 10) {
-                                    ZStack {
-                                        Circle()
-                                            .fill(PlatonGradient.primaryButton)
-                                            .frame(width: 26, height: 26)
-                                        Image(systemName: "plus")
-                                            .font(.system(size: PlatonType.sub, weight: .bold))
-                                            .foregroundStyle(PlatonColor.buttonInk)
-                                    }
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("Progress Photos")
-                                            .font(.system(size: PlatonType.body, weight: .bold))
-                                            .foregroundStyle(PlatonColor.linkLight)
-                                        Text("\(photoSets.count) entries · capture only, no body-fat estimate")
-                                            .font(.system(size: PlatonType.sub, weight: .medium))
-                                            .foregroundStyle(PlatonColor.faint)
-                                    }
-                                    Spacer()
+                            // `.pg-create` (governing LATER rule
+                            // L2646): min-height 56, padding
+                            // 14/16, radius 18, 1px glass-line,
+                            // surface; single centred 16/700
+                            // link-light line + 26pt plus circle
+                            // with a SOLID link fill. The flat
+                            // D31 tile is not used here — the
+                            // reference row carries a border.
+                            // (The entries-count subline is gone
+                            // with the single-line label; counts
+                            // still show in the entries list.)
+                            HStack(spacing: 10) {
+                                ZStack {
+                                    Circle()
+                                        .fill(PlatonColor.accent)
+                                        .frame(width: 26, height: 26)
+                                    Image(systemName: "plus")
+                                        .font(.system(size: PlatonType.sub, weight: .bold))
+                                        .foregroundStyle(PlatonColor.buttonInk)
                                 }
+                                Text("Progress Photos")
+                                    .font(.system(size: PlatonType.body, weight: .bold))
+                                    .foregroundStyle(PlatonColor.linkLight)
                             }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 56)
+                            .background(PlatonColor.surface)
+                            .clipShape(RoundedRectangle(cornerRadius: 18))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 18)
+                                    .stroke(PlatonColor.glassLine, lineWidth: 1)
+                            )
                         }
                         .buttonStyle(.plain)
                         .padding(.top, 4)
@@ -595,17 +646,23 @@ struct ProgressView: View {
 
     // MARK: - Sections
 
-    /// One summary header (Patch 59, D5–D9): the `.pg-sec-head`
-    /// borderless button — 40pt link-soft icon tile, 12/700
-    /// faint name, 20/700 big value, 12/500 subline, right-side
-    /// pill, single 17pt rotating chevron. The expanded body
-    /// renders INSIDE the section with a 16pt top gap.
-    /// Collapsed by default (see onAppear).
+    /// One summary section (Patch 59, D5–D9, fixed V-57):
+    /// a `<section class="card pg-sec">` — `PlatonCard`
+    /// (card bg/border/shadow/blur, radius 28) wrapping the
+    /// `.pg-sec-head` borderless button (40pt link-soft icon
+    /// tile, 12/700 faint name, 20/700 big value with a
+    /// 14/600-muted `<small>` unit, 12/500 subline, right-side
+    /// pill + `.pg-sec-sub` side subline, single 17pt
+    /// rotating chevron) and, when open, the body with a 16pt
+    /// top gap. Inner flat tiles stay flat — only the section
+    /// wrapper is a card. Collapsed by default (see onAppear).
     private func summaryCard<Content: View>(
         eyebrow: String,
         systemImage: String,
         value: String,
+        unit: String? = nil,
         subline: String,
+        sideSubline: String,
         pillText: String,
         pillSystemImage: String?,
         pillColor: Color,
@@ -613,67 +670,83 @@ struct ProgressView: View {
         isExpanded: Binding<Bool>,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                isExpanded.wrappedValue.toggle()
-            } label: {
-                HStack(spacing: 8) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(PlatonColor.linkSoft)
-                            .frame(width: 40, height: 40)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(PlatonColor.glassLine, lineWidth: 1)
+        PlatonCard {
+            VStack(alignment: .leading, spacing: 0) {
+                Button {
+                    isExpanded.wrappedValue.toggle()
+                } label: {
+                    HStack(spacing: 8) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(PlatonColor.linkSoft)
+                                .frame(width: 40, height: 40)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .stroke(PlatonColor.glassLine, lineWidth: 1)
+                                )
+                            // `.pg-ic` glyphs are 25×25 SVGs
+                            // (stroke 1.8/1.9 — no SF Symbol
+                            // equivalent; size only).
+                            Image(systemName: systemImage)
+                                .font(.system(size: 25))
+                                .foregroundStyle(PlatonColor.accent)
+                        }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(eyebrow)
+                                .font(.system(size: PlatonType.footnote, weight: .bold))
+                                .tracking(0.72)
+                                .foregroundStyle(PlatonColor.faint)
+                            (Text(value)
+                                .font(.system(size: PlatonType.title2, weight: .bold))
+                                .tracking(-0.4)
+                                .lineSpacing(20 * 0.05)
+                                .monospacedDigit()
+                                + (unit.map {
+                                    Text(" \($0)")
+                                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                                        .foregroundStyle(PlatonColor.muted)
+                                } ?? Text("")))
+                                .lineLimit(1)
+                            Text(subline)
+                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .lineSpacing(12 * 0.3)
+                                .foregroundStyle(PlatonColor.faint)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .trailing, spacing: 4) {
+                            ProgressPill(
+                                text: pillText,
+                                systemImage: pillSystemImage,
+                                kind: pillKind
                             )
-                        Image(systemName: systemImage)
-                            .font(.system(size: PlatonType.title2))
-                            .foregroundStyle(PlatonColor.accent)
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(eyebrow)
-                            .font(.system(size: PlatonType.footnote, weight: .bold))
-                            .tracking(0.72)
+                            Text(sideSubline)
+                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .lineSpacing(12 * 0.3)
+                                .foregroundStyle(PlatonColor.faint)
+                                .multilineTextAlignment(.trailing)
+                        }
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 17, weight: .medium))
                             .foregroundStyle(PlatonColor.faint)
-                        Text(value)
-                            .font(.system(size: PlatonType.title2, weight: .bold))
-                            .tracking(-0.4)
-                            .lineSpacing(20 * 0.05)
-                            .monospacedDigit()
-                            .lineLimit(1)
-                        Text(subline)
-                            .font(.system(size: PlatonType.footnote, weight: .medium))
-                            .lineSpacing(12 * 0.3)
-                            .foregroundStyle(PlatonColor.faint)
+                            .rotationEffect(.degrees(isExpanded.wrappedValue ? 180 : 0))
+                            .animation(.easeOut(duration: 0.25), value: isExpanded.wrappedValue)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    VStack(alignment: .trailing, spacing: 4) {
-                        ProgressPill(
-                            text: pillText,
-                            systemImage: pillSystemImage,
-                            kind: pillKind
-                        )
-                    }
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(PlatonColor.faint)
-                        .rotationEffect(.degrees(isExpanded.wrappedValue ? 180 : 0))
-                        .animation(.easeOut(duration: 0.25), value: isExpanded.wrappedValue)
                 }
-            }
-            .buttonStyle(.plain)
-            if isExpanded.wrappedValue {
-                content()
-                    .padding(.top, 16)
+                .buttonStyle(.plain)
+                if isExpanded.wrappedValue {
+                    content()
+                        .padding(.top, 16)
+                }
             }
         }
     }
 
     /// Weigh-ins in the selected `.pg-range` window (D10).
-    /// "All" is the previous unfiltered set.
+    /// Days follow `pgRenderWeight` (L40176): 14d → 14,
+    /// 30d → 30, 6mo → 183, All → unfiltered.
     private var rangedWeighIns: [WeighIn] {
         guard weightRange != "All" else { return weighIns }
-        let days = weightRange == "7D" ? 7 : weightRange == "30D" ? 30 : 90
+        let days = weightRange == "14d" ? 14 : weightRange == "30d" ? 30 : 183
         guard let start = Calendar.current.date(byAdding: .day, value: -(days - 1), to: Date().dayStart) else { return weighIns }
         return weighIns.filter { $0.date >= start }
     }
@@ -708,7 +781,7 @@ struct ProgressView: View {
                                         .foregroundStyle(PlatonColor.muted)
                                 }
                             }
-                            .frame(height: 160)
+                            .frame(height: 168)
                             .chartXSelection(value: $selectedWeightDate)
                             .chartYAxis {
                                 AxisMarks(position: .leading) { _ in
@@ -758,34 +831,38 @@ struct ProgressView: View {
                             }
                         }
 
-                        ProgressPillGroup(
-                            options: ["7D", "30D", "90D", "All"],
-                            selection: $weightRange,
-                            horizontalPadding: 0,
-                            minHeight: 40
-                        )
-                        .padding(.top, 14)
-
+                        // `.pg-legend` (L2092, HTML L3550–3553):
+                        // centred, gap 18, "Trend" (link swatch)
+                        // + "Scale weight" (faint swatch) only.
+                        // The reference card legend has no
+                        // "Period" item; period dots keep the
+                        // explainer below.
                         HStack(spacing: 18) {
                             HStack(spacing: 6) {
                                 RoundedRectangle(cornerRadius: 2)
                                     .fill(PlatonColor.accent)
                                     .frame(width: 20, height: 3)
-                                Text("Weight")
+                                Text("Trend")
                             }
-                            if showPeriodMarkers, !periodStarts.isEmpty {
-                                HStack(spacing: 6) {
-                                    Circle()
-                                        .fill(PlatonColor.cycle)
-                                        .frame(width: 9, height: 9)
-                                    Text("Period")
-                                }
+                            HStack(spacing: 6) {
+                                RoundedRectangle(cornerRadius: 2)
+                                    .fill(PlatonColor.faint)
+                                    .frame(width: 20, height: 3)
+                                Text("Scale weight")
                             }
-                            Spacer()
                         }
                         .font(.system(size: PlatonType.footnote, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
+                        .frame(maxWidth: .infinity)
                         .padding(.top, 9)
+
+                        ProgressPillGroup(
+                            options: ["14d", "30d", "6mo", "All"],
+                            selection: $weightRange,
+                            horizontalPadding: 0,
+                            minHeight: 40
+                        )
+                        .padding(.top, 14)
                     }
                 }
 
@@ -992,11 +1069,84 @@ struct ProgressView: View {
         }
     }
 
-    /// Weekly-macros bar chart (D17): 168pt plot, 30pt y-axis,
-    /// 42pt-max bars, dashed target band (only when a custom
-    /// daily target exists for the metric — no computed
-    /// recommendation is available in this file), x-labels, and
-    /// the 4-option `.pg-mtabs` group below.
+    /// Target range band `[low, high]` for one macro-chart
+    /// metric (`TARGETS` / `CAL_RANGE`, JS L40523–40528 +
+    /// L42081–42096 + L42105–42124). Calories: centre ± 50.
+    /// With all four custom values set, the highs are the
+    /// custom tops and the lows follow the reference override
+    /// rule (from body weight when known, else ratios of the
+    /// tops). Otherwise the recommendation ranges from the
+    /// native Logic (`Platon.macroTargets`) supply protein /
+    /// fat / carbs — the native carbs range is derived
+    /// differently from the reference's ±15% around the carbs
+    /// midpoint, a Logic difference outside this fix. Nil
+    /// when no target can be derived: no band renders.
+    private func targetBand(for metric: MacroChartMetric) -> (low: Double, high: Double)? {
+        guard let profile else { return nil }
+        let hasCustoms = profile.customCalorieCenter != nil
+            && profile.customProteinTop != nil
+            && profile.customCarbsTop != nil
+            && profile.customFatTop != nil
+        guard let center = PlatonTargets.calorieCenter(profile: profile, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:]) else { return nil }
+        switch metric {
+        case .calories:
+            return (center - 50, center + 50)
+        case .protein, .carbs, .fat:
+            if hasCustoms,
+               let proteinTop = profile.customProteinTop,
+               let carbsTop = profile.customCarbsTop,
+               let fatTop = profile.customFatTop {
+                let top: Double
+                let low: Double
+                if let weight = profile.weightLbs {
+                    let pLo = (0.7 * weight).rounded()
+                    let fLo = (0.3 * weight).rounded()
+                    let pMid = (pLo + (1.0 * weight).rounded()) / 2
+                    let fMid = (fLo + (0.45 * weight).rounded()) / 2
+                    let cMid = max(0, ((center - pMid * 4 - fMid * 9) / 4).rounded())
+                    switch metric {
+                    case .protein: top = proteinTop; low = pLo
+                    case .fat: top = fatTop; low = fLo
+                    case .carbs: top = carbsTop; low = max(0, (cMid * 0.85).rounded())
+                    case .calories: top = 0; low = 0
+                    }
+                } else {
+                    switch metric {
+                    case .protein: top = proteinTop; low = (proteinTop * 0.7).rounded()
+                    case .fat: top = fatTop; low = (fatTop * (0.3 / 0.45)).rounded()
+                    case .carbs: top = carbsTop; low = (carbsTop * (0.85 / 1.15)).rounded()
+                    case .calories: top = 0; low = 0
+                    }
+                }
+                return (low, top)
+            }
+            guard let weight = profile.weightLbs else { return nil }
+            let ranges = Platon.macroTargets(calorieCenter: Int(center.rounded()), weightLbs: weight)
+            switch metric {
+            case .protein: return (Double(ranges.protein.lowerBound), Double(ranges.protein.upperBound))
+            case .fat: return (Double(ranges.fat.lowerBound), Double(ranges.fat.upperBound))
+            case .carbs: return (Double(ranges.carbs.lowerBound), Double(ranges.carbs.upperBound))
+            case .calories: return nil
+            }
+        }
+    }
+
+    /// Thousands-separated integers, as the reference's
+    /// `toLocaleString("en-US")` tick labels.
+    private func groupedInteger(_ value: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en-US")
+        formatter.numberStyle = .decimal
+        formatter.maximumFractionDigits = 0
+        return formatter.string(from: NSNumber(value: value)) ?? "\(Int(value.rounded()))"
+    }
+
+    /// Weekly-macros bar chart (D17): 168pt plot, 30pt y-axis
+    /// with 5 ticks, range band spanning the metric's target
+    /// range, single-letter x-labels, legend + weeknav, and
+    /// the 4-option `.pg-mtabs` group below. No "Weekly
+    /// macros" heading — the reference renders none. Bar
+    /// geometry (widths, radii, gaps) is unchanged.
     private var weeklyMacroChart: some View {
         let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile?.weekStart ?? .monday)
         let days = (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: weekStart) }
@@ -1005,48 +1155,110 @@ struct ProgressView: View {
                 .filter { $0.date.dayStart == day.dayStart }
                 .reduce(0) { $0 + macroChartMetric.value(from: $1) }
         }
-        let target: Double? = {
-            switch macroChartMetric {
-            case .protein: return profile?.customProteinTop
-            case .carbs: return profile?.customCarbsTop
-            case .fat: return profile?.customFatTop
-            case .calories: return profile?.customCalorieCenter
+        let band = targetBand(for: macroChartMetric)
+        // Y-axis max (JS L40523–40532): with a band, from the
+        // band high (×1.2 rounded to 100 for calories, ×1.25
+        // rounded to 10 otherwise); without one, from the
+        // values (×1.2, same rounding).
+        let maxValue: Double = {
+            if let band {
+                if macroChartMetric == .calories { return max(1, (band.high * 1.2 / 100).rounded(.up) * 100) }
+                return max(1, (band.high * 1.25 / 10).rounded(.up) * 10)
             }
+            let raw = max(10, (values.max() ?? 0) * 1.2)
+            if macroChartMetric == .calories { return (raw / 100).rounded(.up) * 100 }
+            return (raw / 10).rounded(.up) * 10
         }()
-        let maxValue = max(values.max() ?? 0, target ?? 0, 1)
+        let ticks = [maxValue, (maxValue * 0.75).rounded(), (maxValue * 0.5).rounded(), (maxValue * 0.25).rounded(), 0]
         let symbols = Calendar.current.shortWeekdaySymbols
         let firstWeekday = Calendar.current.component(.weekday, from: weekStart)
-        let labels = (0..<7).map { symbols[(firstWeekday - 1 + $0) % 7] }
+        // Single letters "SMTWTFS" (JS L40513).
+        let labels = (0..<7).map { String(symbols[(firstWeekday - 1 + $0) % 7].prefix(1)) }
         return ProgressFlatTile(fill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Weekly macros")
-                    .font(.system(size: PlatonType.body, weight: .bold))
-                    .tracking(-0.24)
                 if foodEntries.isEmpty {
                     ProgressEmptyText(message: "No logged foods yet.", variant: .slot)
                 } else {
+                    // `.pg-weeknav` (L2103–2106): the reference
+                    // forces the week to 0 on every tap ("the
+                    // app holds this week only", L40721), so the
+                    // chevrons re-render this week and the label
+                    // stays "This Week".
+                    HStack(spacing: 16) {
+                        Button {} label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 16, weight: .semibold))
+                                .frame(minWidth: 30, minHeight: 30)
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                        .buttonStyle(.plain)
+                        Text("This Week")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                        Button {} label: {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 16, weight: .semibold))
+                                .frame(minWidth: 30, minHeight: 30)
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 4)
                     HStack(alignment: .top, spacing: 7) {
                         VStack(alignment: .trailing, spacing: 0) {
-                            Text(maxValue.cleanNumber)
-                            Spacer()
-                            Text((maxValue / 2).cleanNumber)
-                            Spacer()
-                            Text("0")
+                            ForEach(ticks.indices, id: \.self) { index in
+                                Group {
+                                    Text(groupedInteger(ticks[index]))
+                                    if index < ticks.count - 1 {
+                                        Spacer()
+                                    }
+                                }
+                            }
                         }
                         .font(.system(size: PlatonType.caption, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.faint)
-                        .frame(width: 30, height: 166)
-                        .padding(.vertical, 1)
+                        .frame(width: 30, height: 168)
                         GeometryReader { geometry in
                             let columnWidth = (geometry.size.width - 30) / 7
                             let barWidth = min(columnWidth * 0.72, 42)
                             ZStack(alignment: .bottom) {
+                                // `.pg-band` (L2110): range band —
+                                // link-soft fill, 2px dashed link
+                                // top + bottom, opacity .55 —
+                                // spanning [low, high].
+                                if let band {
+                                    let bandHeight = max(0, 168 * (band.high - band.low) / maxValue)
+                                    let bandBottom = 168 * band.low / maxValue
+                                    Rectangle()
+                                        .fill(PlatonColor.linkSoft)
+                                        .frame(height: bandHeight)
+                                        .overlay(
+                                            VStack(spacing: 0) {
+                                                Path { path in
+                                                    path.move(to: CGPoint(x: 0, y: 1))
+                                                    path.addLine(to: CGPoint(x: geometry.size.width, y: 1))
+                                                }
+                                                .stroke(PlatonColor.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                                                .frame(height: 2)
+                                                Spacer()
+                                                Path { path in
+                                                    path.move(to: CGPoint(x: 0, y: 1))
+                                                    path.addLine(to: CGPoint(x: geometry.size.width, y: 1))
+                                                }
+                                                .stroke(PlatonColor.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                                                .frame(height: 2)
+                                            }
+                                        )
+                                        .padding(.bottom, bandBottom)
+                                        .opacity(0.55)
+                                }
                                 HStack(alignment: .bottom, spacing: 5) {
                                     ForEach(values.indices, id: \.self) { index in
                                         let value = values[index]
-                                        let height = maxValue > 0 ? 168 * value / maxValue : 0
-                                        let overTarget = (target ?? 0) > 0 && value > (target ?? 0)
+                                        let height = min(168, maxValue > 0 ? 168 * value / maxValue : 0)
+                                        let underTarget = band != nil && value < band!.low
+                                        let overTarget = band != nil && value > band!.high
                                         VStack(spacing: 0) {
                                             if overTarget {
                                                 UnevenRoundedRectangle(topLeadingRadius: 7, topTrailingRadius: 7)
@@ -1059,20 +1271,11 @@ struct ProgressView: View {
                                                 bottomTrailingRadius: 3,
                                                 topTrailingRadius: overTarget ? 0 : 7
                                             )
-                                            .fill(overTarget ? PlatonColor.accent : (target != nil && value < (target ?? 0) ? PlatonColor.linkSoft2 : PlatonColor.accent))
+                                            .fill(underTarget ? PlatonColor.linkSoft2 : PlatonColor.accent)
                                             .frame(width: barWidth, height: max(height - (overTarget ? 5 : 0), 0))
                                         }
                                         .frame(maxWidth: .infinity)
                                     }
-                                }
-                                if let target, target > 0 {
-                                    let y = 168 * (1 - target / maxValue)
-                                    Path { path in
-                                        path.move(to: CGPoint(x: 0, y: y))
-                                        path.addLine(to: CGPoint(x: geometry.size.width, y: y))
-                                    }
-                                    .stroke(PlatonColor.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                                    .opacity(0.55)
                                 }
                             }
                         }
@@ -1092,6 +1295,33 @@ struct ProgressView: View {
                         }
                     }
                     .padding(.top, 8)
+                    // `.pg-legend` (HTML L3595–3600): centred,
+                    // gap 18 — Target Met / Under Target /
+                    // Target Range.
+                    HStack(spacing: 18) {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(PlatonColor.accent)
+                                .frame(width: 9, height: 9)
+                            Text("Target Met")
+                        }
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(PlatonColor.linkSoft2)
+                                .frame(width: 9, height: 9)
+                            Text("Under Target")
+                        }
+                        HStack(spacing: 6) {
+                            RoundedRectangle(cornerRadius: 3)
+                                .stroke(PlatonColor.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                                .frame(width: 11, height: 11)
+                            Text("Target Range")
+                        }
+                    }
+                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 9)
                     ProgressPillGroup(
                         options: MacroChartMetric.allCases,
                         selection: $macroChartMetric,
@@ -1161,8 +1391,9 @@ struct ProgressView: View {
                     .foregroundStyle(PlatonColor.faint)
             }
         }
-        .padding(.top, isFirst ? 4 : 13)
-        .padding(.bottom, 13)
+        // `.pg-micro-row` (L2248): padding 13px 0 only;
+        // first row padding-top 4, no top divider.
+        .padding(EdgeInsets(top: isFirst ? 4 : 13, leading: 0, bottom: 13, trailing: 0))
         .overlay(alignment: .top) {
             if !isFirst {
                 Rectangle()
@@ -1207,15 +1438,17 @@ struct ProgressView: View {
                     .tracking(-0.24)
                     .padding(.top, 20)
                     .padding(.bottom, 10)
-                ForEach(Array(sessions.prefix(5).enumerated()), id: \.offset) { index, session in
+                // `.pg-wrow` (L2275–2278): name + date ONLY —
+                // no exercises/duration subline. The reference
+                // shows 3 rows with the rest hidden behind
+                // `.pg-seeall` (L40896/L40900), toggling to
+                // "Show less" — the same toggle here, in place
+                // (no separate destination exists in this tab).
+                let visibleSessions = showAllWorkouts ? Array(sessions) : Array(sessions.prefix(3))
+                ForEach(Array(visibleSessions.enumerated()), id: \.offset) { index, session in
                     HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(session.workoutName)
-                                .font(.system(size: PlatonType.body, weight: .semibold))
-                            Text("\(session.exercises.count) exercises · \(session.durationMinutes.map { "\($0) min" } ?? "duration not recorded")")
-                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                .foregroundStyle(PlatonColor.faint)
-                        }
+                        Text(session.workoutName)
+                            .font(.system(size: PlatonType.body, weight: .semibold))
                         Spacer()
                         Text(session.date, style: .date)
                             .font(.system(size: PlatonType.sub, weight: .medium))
@@ -1229,6 +1462,25 @@ struct ProgressView: View {
                                 .frame(height: 1)
                         }
                     }
+                }
+                if sessions.count > 3 {
+                    Button {
+                        showAllWorkouts.toggle()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(showAllWorkouts ? "Show less" : "See all")
+                            Image(systemName: "arrow.right")
+                                .font(.system(size: 15, weight: .semibold))
+                        }
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                    }
+                    // Governing LATER rule L2651 (shared with
+                    // `.pg-change`): link, gap 5, padding 8/2,
+                    // min-height 36.
+                    .foregroundStyle(PlatonColor.accent)
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, 2)
+                    .frame(minHeight: 36)
                 }
 
                 HStack(spacing: 8) {
@@ -1253,28 +1505,25 @@ struct ProgressView: View {
                 if prs.isEmpty {
                     ProgressEmptyText(message: "No personal records yet.", variant: .slot)
                 } else {
+                    // `.pg-pr` template (JS L40941–40942): name +
+                    // date (`.ps`) on the left; `W × R` badge +
+                    // `.bl` "lbs · best set" on the right. No
+                    // `.pg-thumb` — the template never renders
+                    // one (CSS L2127 is unused by it).
                     ForEach(Array(prs.enumerated()), id: \.offset) { _, record in
                         HStack(spacing: 12) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 12)
-                                    .fill(PlatonColor.linkSoft)
-                                    .frame(width: 48, height: 48)
-                                Image(systemName: "trophy.fill")
-                                    .font(.system(size: PlatonType.title2))
-                                    .foregroundStyle(PlatonColor.accent)
-                            }
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(record.name)
                                     .font(.system(size: PlatonType.body, weight: .semibold))
                                     .lineSpacing(16 * 0.3)
-                                Text("Estimated 1RM")
+                                Text(record.date, style: .date)
                                     .font(.system(size: PlatonType.footnote, weight: .medium))
                                     .monospacedDigit()
                                     .foregroundStyle(PlatonColor.faint)
                             }
-                            Spacer()
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             VStack(alignment: .trailing, spacing: 4) {
-                                Text("\(record.estimate.cleanNumber) lb")
+                                Text("\(record.weight.cleanNumber) × \(record.reps)")
                                     .font(.system(size: PlatonType.footnote, weight: .bold))
                                     .monospacedDigit()
                                     .padding(.horizontal, 10)
@@ -1282,7 +1531,7 @@ struct ProgressView: View {
                                     .background(PlatonColor.volt.opacity(0.15))
                                     .foregroundStyle(PlatonColor.volt)
                                     .clipShape(Capsule())
-                                Text(record.date, style: .date)
+                                Text("lbs · best set")
                                     .font(.system(size: PlatonType.footnote, weight: .medium))
                                     .foregroundStyle(PlatonColor.faint)
                             }
@@ -1339,65 +1588,101 @@ struct ProgressView: View {
         }
     }
 
-    /// Muscle figure block (D21, `.pg-muscle` grid `1fr / 118px`):
-    /// top exercises by working volume on the left, the reused
-    /// `HumanSilhouette` figure on the right (stroke 2, link
-    /// color; fills from the `--fig-*` tokens). FLAGGED: the
-    /// figure art is the existing Workout-tab silhouette, NOT
-    /// the reference SVG; no per-muscle highlights are rendered
-    /// because no per-muscle data exists in this file (sessions
-    /// carry exercise names/sets only); the pips map to the last
-    /// 7 days' uniform active-day status (mapping unconfirmed);
-    /// the `.pg-complete` pill wording is assistant-chosen from
-    /// the consistency count (semantics unconfirmed); the metric
-    /// selector labels are assistant-chosen.
+    /// Muscle figure block (D21, `.pg-muscle` grid `1fr /
+    /// 118px`): per-muscle set rows + pips on the left, the
+    /// reused `HumanSilhouette` figure on the right (stroke 2,
+    /// link color; fills from the `--fig-*` tokens). FLAGGED:
+    /// the figure art is the existing Workout-tab silhouette,
+    /// NOT the reference SVG, and no per-muscle figure
+    /// highlights are rendered. Counts are completed
+    /// working/drop sets per muscle in the selected week,
+    /// mapped from the library entry's `group` to the ten
+    /// `PG_MUSCLES` buckets (unmapped groups are skipped, as
+    /// the reference skips exercises with no bucket). The
+    /// metric selector + per-workout rows below the grid are
+    /// a different surface: the reference's `.pg-metric`
+    /// (Weight/Volume/1RM) belongs to Exercise Progress in
+    /// the analysis sheet, not to this block — kept here
+    /// verbatim and flagged, not conflated with the weeknav.
     private var muscleFigureBlock: some View {
-        let activeCount = consistencyActiveDays
+        let coverage = muscleCoverage
         return VStack(alignment: .leading, spacing: 0) {
+            // `.pg-weeknav` (L2103–2106, sheet form): centred,
+            // gap 16, 15px chevrons, 30pt buttons. The
+            // reference clamps the week to 0/1 and steps by
+            // the button's signed value (L41140–41144) — the
+            // left chevron steps back toward This Week, the
+            // right toward Last Week, as coded.
+            HStack(spacing: 16) {
+                Button { muscleWeekOffset = max(0, muscleWeekOffset - 1) } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(minWidth: 30, minHeight: 30)
+                }
+                .buttonStyle(.plain)
+                Text(muscleWeekOffset == 0 ? "This Week" : "Last Week")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                Button { muscleWeekOffset = min(1, muscleWeekOffset + 1) } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(minWidth: 30, minHeight: 30)
+                }
+                .buttonStyle(.plain)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, 4)
+            // `.pg-complete` (L2300): `<b>pct%</b> complete`
+            // — muscle coverage %, link-soft pill, 14/600,
+            // 7/13 padding, margin-top 12.
+            (Text("\(coverage.pct)%")
+                .font(.system(size: PlatonType.sub, weight: .heavy))
+                + Text(" complete")
+                    .font(.system(size: PlatonType.sub, weight: .semibold)))
+                .padding(.horizontal, 13)
+                .padding(.vertical, 7)
+                .background(PlatonColor.linkSoft)
+                .foregroundStyle(PlatonColor.linkLight)
+                .clipShape(Capsule())
+                .padding(.top, 12)
             HStack(alignment: .top, spacing: 6) {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(exerciseVolumeRows.prefix(5), id: \.name) { row in
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(row.name)
-                                .font(.system(size: PlatonType.body, weight: .semibold))
-                                .monospacedDigit()
-                                .lineLimit(1)
-                            Text("\(row.volume.cleanNumber)")
-                                .font(.system(size: PlatonType.body, weight: .bold))
-                                .monospacedDigit()
-                            Text("of \(row.sharePercent)%")
-                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                .foregroundStyle(PlatonColor.faint)
-                            Spacer()
-                        }
-                        .padding(.vertical, 9)
-                    }
-                    if exerciseVolumeRows.isEmpty {
-                        Text("No working sets logged yet.")
+                    if coverage.rows.isEmpty {
+                        Text("No sets logged this week — finish workouts and coverage builds from them.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                             .padding(.vertical, 9)
-                    }
-                    HStack(spacing: 4) {
-                        ForEach(lastSevenDays, id: \.self) { day in
-                            Capsule()
-                                .fill(loggedDays.contains(day) ? PlatonColor.accent : PlatonColor.surface3)
-                                .frame(width: 15, height: 21)
+                    } else {
+                        ForEach(coverage.rows, id: \.name) { row in
+                            VStack(alignment: .leading, spacing: 0) {
+                                // `.pg-mrow .mn` (L2294–2296):
+                                // `Name | <b>count</b> of 10 sets`.
+                                (Text(row.name + " | ")
+                                    .font(.system(size: PlatonType.body, weight: .semibold))
+                                    + Text("\(row.count)")
+                                        .font(.system(size: PlatonType.body, weight: .bold))
+                                    + Text(" of 10 sets")
+                                        .font(.system(size: PlatonType.sub, weight: .medium))
+                                        .foregroundStyle(PlatonColor.faint))
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                                // `.pg-pips` (L2289–2291): 10 pips,
+                                // radius 6, height 21, gap 4;
+                                // `on` when `i < min(count, 10)`.
+                                HStack(spacing: 4) {
+                                    ForEach(0..<10, id: \.self) { index in
+                                        RoundedRectangle(cornerRadius: 6)
+                                            .fill(index < min(row.count, 10) ? PlatonColor.accent : PlatonColor.surface3)
+                                            .frame(maxWidth: 15)
+                                            .frame(height: 21)
+                                    }
+                                }
+                                .padding(.top, 8)
+                            }
+                            .padding(.vertical, 9)
                         }
                     }
-                    .padding(.top, 8)
-                    HStack(spacing: 4) {
-                        Text("\(activeCount)")
-                            .font(.system(size: PlatonType.sub, weight: .black))
-                        Text("of 28 days active")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                    }
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 7)
-                    .background(PlatonColor.linkSoft)
-                    .foregroundStyle(PlatonColor.linkLight)
-                    .clipShape(Capsule())
-                    .padding(.top, 12)
                 }
                 ZStack(alignment: .topTrailing) {
                     VStack(spacing: 4) {
@@ -1467,39 +1752,36 @@ struct ProgressView: View {
         }
     }
 
-    /// Distinct active days in the last 28 days, under the same
-    /// uniform rule as `consistencyText`.
-    private var consistencyActiveDays: Int {
-        let calendar = Calendar.current
-        let end = calendar.startOfDay(for: Date())
-        guard let start = calendar.date(byAdding: .day, value: -27, to: end) else { return 0 }
-        return loggedDays.filter { $0 >= start && $0 <= end }.count
-    }
-
-    /// The last 7 day-starts, oldest first, for the pips.
-    private var lastSevenDays: [Date] {
-        let end = Calendar.current.startOfDay(for: Date())
-        return (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0 - 6, to: end) }.map(\.dayStart)
-    }
-
-    /// Top exercises by working volume (same counting rule as
-    /// `WorkoutSession.workingVolume`: completed working/drop
-    /// sets only), with each exercise's share of total volume.
-    private var exerciseVolumeRows: [(name: String, volume: Double, sharePercent: Int)] {
-        var totals: [String: Double] = [:]
-        for session in sessions {
+    /// Muscle coverage for the selected week
+    /// (`pgMuscleCompute`, L41081–41105): completed counting
+    /// sets per `PG_MUSCLES` bucket in [weekStart, weekStart+7),
+    /// rows only for buckets with sets, coverage % = mean of
+    /// min(1, count/10) over all ten buckets, rounded.
+    private var muscleCoverage: (rows: [(name: String, count: Int)], pct: Int) {
+        let muscles = ["Chest", "Back", "Shoulders", "Biceps", "Triceps", "Quadriceps", "Hamstrings", "Glutes", "Calves", "Abs"]
+        let groupMap: [String: String] = [
+            "CHEST": "Chest", "BACK": "Back", "SHOULDERS": "Shoulders", "BICEPS": "Biceps",
+            "TRICEPS": "Triceps", "QUADRICEPS": "Quadriceps", "HAMSTRINGS": "Hamstrings",
+            "GLUTES": "Glutes", "CALVES": "Calves", "ABS / CORE": "Abs",
+        ]
+        var counts: [String: Int] = Dictionary(uniqueKeysWithValues: muscles.map { ($0, 0) })
+        let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile?.weekStart ?? .monday)
+        guard let start = Calendar.current.date(byAdding: .day, value: -muscleWeekOffset * 7, to: weekStart),
+              let end = Calendar.current.date(byAdding: .day, value: 7, to: start) else { return ([], 0) }
+        let library = Dictionary(uniqueKeysWithValues: ExerciseLibrary.loadAll().map { ($0.id, $0) })
+        for session in sessions where session.date >= start && session.date < end {
             for exercise in session.exercises {
-                let volume = exercise.sets
-                    .filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }
-                    .reduce(0) { $0 + $1.weight * Double($1.reps) }
-                totals[exercise.exerciseName, default: 0] += volume
+                guard let muscle = library[exercise.exerciseId].flatMap({ groupMap[$0.group] }) else { continue }
+                let sets = exercise.sets.filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }.count
+                counts[muscle, default: 0] += sets
             }
         }
-        let total = totals.values.reduce(0, +)
-        guard total > 0 else { return [] }
-        return totals
-            .map { (name: $0.key, volume: $0.value, sharePercent: Int(($0.value / total * 100).rounded())) }
-            .sorted { $0.volume > $1.volume }
+        let rows = muscles.compactMap { name -> (name: String, count: Int)? in
+            let count = counts[name] ?? 0
+            return count > 0 ? (name, count) : nil
+        }
+        let pct = Int((muscles.reduce(0.0) { $0 + min(1, Double(counts[$1] ?? 0) / 10) } / Double(muscles.count) * 100).rounded())
+        return (rows, pct)
     }
 
     /// Per-workout metric rows for the `.pg-metric` selector.
@@ -1563,15 +1845,20 @@ struct ProgressView: View {
 
     /// Structured PR rows (Patch 59, D20): the same global-best
     /// computation as before, kept structured so the `.pg-pr`
-    /// rows can render name, estimate badge, and date separately
-    /// instead of one preformatted string.
-    private var personalRecords: [(name: String, estimate: Double, date: Date)] {
+    /// rows can render name, `W × R` badge, "lbs · best set",
+    /// and date separately instead of one preformatted string.
+    /// The badge carries the best set's weight × reps (the
+    /// reference template's `fmtW(w) × r`); the best set is
+    /// the max-estimated-1RM counting set, as before — the
+    /// reference picks the heaviest set, a computation
+    /// difference outside the V-63 rendering fix.
+    private var personalRecords: [(name: String, estimate: Double, date: Date, weight: Double, reps: Int)] {
         // Keyed by exerciseId (sessions carry it): same-named
         // exercises from different library entries no longer merge
         // into one record. The displayed name is the name on the
         // entry that set the best, and the date is the session date
         // that set it (sets carry no date of their own).
-        var best: [String: (name: String, estimate: Double, date: Date)] = [:]
+        var best: [String: (name: String, estimate: Double, date: Date, weight: Double, reps: Int)] = [:]
         for session in sessions {
             for exercise in session.exercises {
                 for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
@@ -1580,7 +1867,7 @@ struct ProgressView: View {
                     // unticked sets (H-9: unticked sets count for nothing).
                     let estimate = estimated1RM(weight: set.weight, reps: set.reps)
                     if estimate > (best[exercise.exerciseId]?.estimate ?? 0) {
-                        best[exercise.exerciseId] = (name: exercise.exerciseName, estimate: estimate, date: session.date)
+                        best[exercise.exerciseId] = (name: exercise.exerciseName, estimate: estimate, date: session.date, weight: set.weight, reps: set.reps)
                     }
                 }
             }
@@ -1658,69 +1945,106 @@ struct ProgressView: View {
         }
     }
 
+    /// Recovery (main tab, `.pg-sec` card + `.pg-tiles.c2`):
+    /// the section is a card (head: 25pt heart icon, name,
+    /// "From Apple Health, when connected" subline) with a
+    /// 2-column grid of `.pg-tile`s below it. The enable
+    /// row / switch below the tiles is unchanged (see
+    /// below): it writes the same stored flag the Settings
+    /// Apple Health row owns. Gating is unchanged: this
+    /// section renders only when Health sync is on.
     private var recoverySection: some View {
-        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            PlatonSectionHeader(title: "Recovery")
-            Text("Connect Apple Health on your iPhone to import sleep, resting heart rate, HRV, and steps. No data has been imported in this build.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
-                .foregroundStyle(PlatonColor.muted)
-            // Enable row (D24, `.pg-sync`): the switch writes the
-            // same stored flag the Settings Apple Health row owns
-            // (write + save, no authorization request here — the
-            // Settings row owns authorization; this build imports
-            // no Health data either way). Gating is unchanged:
-            // this section renders only when Health sync is on.
-            HStack(spacing: 15) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 13)
-                        .fill(PlatonColor.surfaceSecondary)
-                        .frame(width: 46, height: 46)
-                    Image(systemName: "heart.fill")
-                        .font(.system(size: PlatonType.title2))
-                        .foregroundStyle(PlatonColor.danger)
+        PlatonCard {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(PlatonColor.linkSoft)
+                            .frame(width: 40, height: 40)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(PlatonColor.glassLine, lineWidth: 1)
+                            )
+                        Image(systemName: "heart.fill")
+                            .font(.system(size: 25))
+                            .foregroundStyle(PlatonColor.accent)
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("RECOVERY")
+                            .font(.system(size: PlatonType.footnote, weight: .bold))
+                            .tracking(0.72)
+                            .foregroundStyle(PlatonColor.faint)
+                        Text("From Apple Health, when connected")
+                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .lineSpacing(12 * 0.3)
+                            .foregroundStyle(PlatonColor.faint)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Apple Health")
-                        .font(.system(size: PlatonType.body, weight: .bold))
-                    Text("Sleep, resting heart rate, HRV, and steps")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12) {
+                    recoveryTile(title: "Sleep", value: "—")
+                    recoveryTile(title: "Resting HR", value: "—")
+                    recoveryTile(title: "HRV", value: "—")
+                    recoveryTile(title: "Steps", value: "—")
                 }
-                Spacer()
-                if let profile {
-                    Toggle("", isOn: Binding(
-                        get: { profile.healthSyncEnabled },
-                        set: {
-                            profile.healthSyncEnabled = $0
-                            try? modelContext.save()
-                        }
-                    ))
-                    .labelsHidden()
-                    .platonPgSwitch()
+                .padding(.top, 12)
+                // Enable row (D24, `.pg-sync`): the switch writes the
+                // same stored flag the Settings Apple Health row owns
+                // (write + save, no authorization request here — the
+                // Settings row owns authorization; this build imports
+                // no Health data either way). Gating is unchanged:
+                // this section renders only when Health sync is on.
+                HStack(spacing: 15) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 13)
+                            .fill(PlatonColor.surfaceSecondary)
+                            .frame(width: 46, height: 46)
+                        Image(systemName: "heart.fill")
+                            .font(.system(size: PlatonType.title2))
+                            .foregroundStyle(PlatonColor.danger)
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Apple Health")
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                        Text("Sleep, resting heart rate, HRV, and steps")
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                    Spacer()
+                    if let profile {
+                        Toggle("", isOn: Binding(
+                            get: { profile.healthSyncEnabled },
+                            set: {
+                                profile.healthSyncEnabled = $0
+                                try? modelContext.save()
+                            }
+                        ))
+                        .labelsHidden()
+                        .platonPgSwitch()
+                    }
                 }
-            }
-            .padding(.top, 12)
-            HStack(spacing: PlatonLayout.gap) {
-                recoveryTile(title: "Sleep", value: "—")
-                recoveryTile(title: "Resting HR", value: "—")
-                recoveryTile(title: "HRV", value: "—")
-                recoveryTile(title: "Steps", value: "—")
+                .padding(.top, 12)
             }
         }
     }
 
+    /// `.pg-tile` (L2078–2082): flat surface-2 tile, label
+    /// 12/600 muted, value 20/700 (5pt top margin), subline
+    /// 12/500 faint (3pt top margin). The previous 14/600
+    /// values matched the analysis-sheet `.pg-mtile`, not
+    /// the main-tab tile.
     private func recoveryTile(title: String, value: String) -> some View {
         ProgressFlatTile(fill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(title)
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .font(.system(size: PlatonType.footnote, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
                 Text(value)
                     .font(.system(size: PlatonType.title2, weight: .bold))
                     .monospacedDigit()
-                    .padding(.top, 6)
-                Text("No data yet")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .padding(.top, 5)
+                Text("Connect Apple Health on your iPhone to see this here")
+                    .font(.system(size: PlatonType.footnote, weight: .medium))
                     .foregroundStyle(PlatonColor.faint)
                     .padding(.top, 3)
             }
@@ -1895,11 +2219,15 @@ struct ProgressFlatTile<Content: View>: View {
 enum ProgressPillKind {
     case plain
     case delta
+    /// `.pg-pill.gold` (L2067): amber 15% background, amber
+    /// text — the Workouts pill.
+    case gold
 }
 
-/// `.pg-pill` / `.pg-delta` (D7): 11pt/700, tabular, padding
-/// 4/9, radius 99. Plain = surface-2 fill + text color; delta =
-/// volt 15% fill + volt text.
+/// `.pg-pill` / `.pg-delta` / `.pg-pill.gold` (D7): 11pt/700,
+/// tabular, padding 4/9, radius 99. Plain = surface-2 fill +
+/// text color; delta = volt 15% fill + volt text; gold =
+/// amber 15% fill + amber text.
 struct ProgressPill: View {
     var text: String
     var systemImage: String?
@@ -1917,8 +2245,16 @@ struct ProgressPill: View {
         .monospacedDigit()
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
-        .background(kind == .delta ? PlatonColor.volt.opacity(0.15) : PlatonColor.surfaceSecondary)
-        .foregroundStyle(kind == .delta ? PlatonColor.volt : PlatonColor.text)
+        .background(
+            kind == .delta ? PlatonColor.volt.opacity(0.15)
+            : kind == .gold ? PlatonColor.amber.opacity(0.15)
+            : PlatonColor.surfaceSecondary
+        )
+        .foregroundStyle(
+            kind == .delta ? PlatonColor.volt
+            : kind == .gold ? PlatonColor.amber
+            : PlatonColor.text
+        )
         .clipShape(Capsule())
     }
 }
@@ -2021,29 +2357,30 @@ struct ProgressPillGroup<Value: Hashable>: View {
     }
 }
 
-/// Weekly-macros chart metric (D17). Labels are assistant-chosen;
-/// the reference quotes the `.pg-mtabs` geometry only.
+/// Weekly-macros chart metric (D17): `.pg-mtabs` order
+/// "Calories, Protein, Carbs, Fat" (HTML L3602), default
+/// Calories.
 enum MacroChartMetric: String, CaseIterable, Hashable {
+    case calories
     case protein
     case carbs
     case fat
-    case calories
 
     var label: String {
         switch self {
+        case .calories: return "Calories"
         case .protein: return "Protein"
         case .carbs: return "Carbs"
         case .fat: return "Fat"
-        case .calories: return "Calories"
         }
     }
 
     func value(from entry: FoodEntry) -> Double {
         switch self {
+        case .calories: return entry.calories
         case .protein: return entry.protein
         case .carbs: return entry.carbs
         case .fat: return entry.fat
-        case .calories: return entry.calories
         }
     }
 }
@@ -2191,7 +2528,6 @@ private struct GoalPickerPage: View {
                             },
                             selectedFill: PlatonColor.linkSoft2,
                             selectedBorderColor: PlatonColor.accent,
-                            unselectedFill: PlatonColor.surfaceSecondary,
                             checkmarkColor: PlatonColor.voltInk
                         )
                     }
@@ -2209,7 +2545,6 @@ private struct GoalPickerPage: View {
                                         action: { pace = String(preset) },
                                         selectedFill: PlatonColor.linkSoft2,
                                         selectedBorderColor: PlatonColor.accent,
-                                        unselectedFill: PlatonColor.surfaceSecondary,
                                         checkmarkColor: PlatonColor.voltInk
                                     )
                                 }

@@ -473,8 +473,14 @@ struct FoodSearchView: View {
                 // not double-applied). Its 12pt top padding plus
                 // the parent stack's 12pt gap gives the reference
                 // 24pt top margin; row spacing is 10.
+                // V-21: heading→first-row rendered 12 (header
+                // bottom padding) + 10 (stack spacing) = 22;
+                // `.foodsec` margin-bottom is 14 (source L799).
+                // Compensate locally with −8 on the header —
+                // the shared header is NOT changed.
                 PlatonSectionHeader(title: "Recents")
                     .padding(.top, 12)
+                    .padding(.bottom, -8)
                 ForEach(recentItems, id: \.id) { item in
                     foodRow(item)
                 }
@@ -674,18 +680,15 @@ struct FoodSearchView: View {
 /// for this file (UM-32, Patch 31), used by both `foodRow` and
 /// the Describe rows, so the two lists cannot drift apart.
 ///
-/// Tap precedence (UH-4): the star is a real Button and a
-/// SIBLING of the row-tap Button, never nested inside it, with
-/// a 44pt hit area (`.contentShape(Rectangle())` + frame). A
-/// star tap toggles the favorite and never opens Add Food; a
-/// tap anywhere else on the row opens Add Food and never
-/// toggles the star. The optional Log button is a third
-/// sibling control with the same precedence. The star is
-/// always shown (outline when not a favorite, filled amber
-/// when it is — the one star color, `PlatonColor.amber`,
-/// matching `PlatonCardRow`); previously it appeared only on
-/// favorites and was not tappable. Device confirmation of the
-/// precedence remains outstanding.
+/// Tap precedence (UH-4): the star is a real Button inside
+/// the icon tile (a 24×24 badge, see below) and a SIBLING of
+/// the row-tap Button, never nested inside it. A star tap
+/// toggles the favorite and never opens Add Food; a tap
+/// anywhere else on the row opens Add Food and never toggles
+/// the star. The optional Log button is a third sibling
+/// control with the same precedence. The star is always shown
+/// (filled, surface-3 when not a favorite, link when it is).
+/// Device confirmation of the precedence remains outstanding.
 /// Full-width tap zone (UM-7): the row-tap label fills the
 /// card width, so tapping the middle/right of a row opens Add
 /// Food; only the star and Log controls keep their own taps.
@@ -693,26 +696,29 @@ struct FoodSearchView: View {
 /// for this file (UM-32, Patch 31), used by both `foodRow` and
 /// the Describe rows, so the two lists cannot drift apart.
 ///
-/// D11 rebuild: `.foodrow` geometry + two-sided layout — surface
-/// fill, radius 18, padding 11/12/11/8; 44x44 radius-13
-/// foodicon; name 16/600, subline 12/500 faint; right meta
-/// 14/600 tabular + 12/500 faint; 24x24 radio circle, 2px faint
-/// border; 36x44 star hit area (glyph size unchanged — no
-/// reference value, §10). The star is a badge on the icon in
-/// the reference; here it stays the leading sibling control
-/// (tap precedence preserved) and the icon tile follows it —
-/// flagged. The subline is brand-only per the reference, falling
-/// back to the food's source when no brand is listed (flagged).
+/// D11 rebuild (V-12, Patch 67): `.foodrow` geometry +
+/// two-sided layout — surface fill, radius 18, padding
+/// 11/12/11/8; 44x44 radius-13 foodicon with the 24x24
+/// `.favbtn` badge INSIDE it (absolute −9px, surface circle,
+/// 13px filled star, surface-3 off / link on); name 16/600,
+/// brand-only subline 12/500 faint; right meta 14/600 tabular
+/// + 12/500 faint; 24x24 radio circle, 2px faint border.
+/// Text-to-meta gap is 10 (`.foodmain` gap 10). The star is a
+/// badge on the icon in the reference, and here too — the
+/// leading-sibling control is gone, tap precedence preserved
+/// (badge Button is a sibling of the row-tap Button, inside
+/// the icon tile). The subline is brand-only, empty when
+/// unbranded, never the source.
 ///
-/// Tap precedence (UH-4): the star is a real Button and a
-/// SIBLING of the row-tap Button, never nested inside it, with
-/// a 36x44 hit area. A star tap toggles the favorite and never
+/// Tap precedence (UH-4): the star is a real Button inside
+/// the icon tile and a SIBLING of the row-tap Button, never
+/// nested inside it. A star tap toggles the favorite and never
 /// opens Add Food; a tap anywhere else on the row opens Add
 /// Food and never toggles the star. The optional Log button is
 /// a third sibling control with the same precedence. The star
-/// is always shown (outline when not a favorite, filled amber
-/// when it is). Device confirmation of the precedence remains
-/// outstanding.
+/// is always shown (filled, surface-3 when not a favorite,
+/// link when it is). Device confirmation of the precedence
+/// remains outstanding.
 private struct SearchResultRow: View {
     var item: FoodItem
     var isFavorite: Bool
@@ -723,62 +729,77 @@ private struct SearchResultRow: View {
     var quickLogServing: LastUsedServing? = nil
     var onQuickLog: ((LastUsedServing) -> Void)? = nil
 
-    /// Brand-only subline, falling back to the source when the
-    /// food lists no brand.
+    /// Brand-only subline (V-09/V-12): `food.brand`, empty
+    /// when unbranded, never the source.
     private var sublineText: String {
-        if let brand = item.brand, !brand.isEmpty { return brand }
-        return item.source
+        item.brand ?? ""
     }
 
     var body: some View {
         HStack(spacing: 8) {
-            Button(action: onToggleFavorite) {
-                Image(systemName: isFavorite ? "star.fill" : "star")
-                    .font(.system(size: PlatonType.caption))
-                    .foregroundStyle(isFavorite ? PlatonColor.amber : .secondary)
-                    .frame(width: 36, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isFavorite ? "Unstar \(item.name)" : "Star \(item.name)")
             // `.foodicon`: 44x44, radius 13, `--bg` fill, muted
-            // glyph. The SF fork.knife stands in for the
-            // reference cloche SVG (no cloche SF Symbol exists)
-            // — glyph rendering is device-only.
-            ZStack {
+            // glyph, with the `.favbtn` badge INSIDE it (V-12):
+            // absolute top/left −9px, 24x24 surface circle,
+            // 13px filled star, surface-3 when off, link when on
+            // (`.foodicon .favbtn`, source L801; base colour
+            // L770–774; the 13px size is the nested rule — the
+            // 17px SVG is constrained by it). The SF fork.knife
+            // stands in for the reference cloche SVG (no cloche
+            // SF Symbol exists) — glyph rendering is device-only.
+            // The badge Button sits in this tile, a sibling of
+            // the row-tap Button below, never nested in it.
+            ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 13)
                     .fill(PlatonColor.bg)
                     .frame(width: 44, height: 44)
                 Image(systemName: "fork.knife")
                     .font(.system(size: 22))
                     .foregroundStyle(PlatonColor.muted)
+                Button(action: onToggleFavorite) {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.surface3)
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(PlatonColor.surface))
+                        .shadow(color: Color.black.opacity(0.18), radius: 4, x: 0, y: 1)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isFavorite ? "Unstar \(item.name)" : "Star \(item.name)")
+                .offset(x: -9, y: -9)
             }
             Button(action: onTap) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.name)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                        .foregroundStyle(PlatonColor.text)
-                        .lineLimit(2)
-                    Text(sublineText)
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
-                        .foregroundStyle(PlatonColor.faint)
-                        .lineLimit(1)
+                // `.foodmain`: text-to-meta gap 10 (source
+                // L775–778); the outer HStack keeps the
+                // `.foodrow` gap of 8.
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.name)
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .lineLimit(2)
+                        if !sublineText.isEmpty {
+                            Text(sublineText)
+                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .foregroundStyle(PlatonColor.faint)
+                                .lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text("\(item.calories.cleanNumber) Cal • \(item.protein.cleanNumber) P")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(PlatonColor.text)
+                            .lineLimit(1)
+                        Text("\(item.serving.cleanNumber) \(item.servingUnit)")
+                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .foregroundStyle(PlatonColor.faint)
+                            .lineLimit(1)
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            VStack(alignment: .trailing, spacing: 1) {
-                Text("\(item.calories.cleanNumber) Cal • \(item.protein.cleanNumber) P")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(PlatonColor.text)
-                    .lineLimit(1)
-                Text("\(item.serving.cleanNumber) \(item.servingUnit)")
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
-                    .foregroundStyle(PlatonColor.faint)
-                    .lineLimit(1)
-            }
             // Decorative radio circle (reference: non-interactive).
             Circle()
                 .strokeBorder(PlatonColor.faint, lineWidth: 2)
@@ -915,16 +936,17 @@ private struct BarcodePage: View {
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                 // `.scanrow`: `.pinput.grow` barcode input + a
-                // `.mealpick` Look up button (surface-2, radius
-                // 10, link 700, padding 10/14). The input is the
-                // grow variant — full width, left-aligned — so
-                // it is composed here from the quoted values
-                // rather than the fixed-84pt PlatonPInput.
-                // Code39 barcodes carry letters, so the keyboard
-                // must accept letters, not digits only; no
-                // autocapitalisation/correction.
-                HStack(spacing: 8) {
-                    TextField("", text: $barcode, prompt: Text("Barcode").foregroundStyle(PlatonColor.faint))
+                // `.mealpick` Look up button (surface, radius
+                // 10, link 700, padding 10/14; gap 9 — the
+                // `.scanrow` override governs over surface-2).
+                // The input is the grow variant — full width,
+                // left-aligned — so it is composed here from the
+                // quoted values rather than the fixed-84pt
+                // PlatonPInput. Code39 barcodes carry letters,
+                // so the keyboard must accept letters, not digits
+                // only; no autocapitalisation/correction.
+                HStack(spacing: 9) {
+                    TextField("", text: $barcode, prompt: Text("Barcode digits").foregroundStyle(PlatonColor.faint))
                         .keyboardType(.default)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -933,14 +955,14 @@ private struct BarcodePage: View {
                         .padding(.vertical, 10)
                         .padding(.horizontal, 12)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(PlatonColor.surfaceSecondary)
+                        .background(PlatonColor.surface)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                     Button("Look up") { lookUp() }
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .foregroundStyle(PlatonColor.accent)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .background(PlatonColor.surfaceSecondary)
+                        .background(PlatonColor.surface)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                         .opacity(barcode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLookingUp ? 0.45 : 1)
                         .disabled(barcode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLookingUp)
@@ -1025,8 +1047,11 @@ private struct BarcodePage: View {
     }
 }
 
-/// D20 guide box: 24% horizontal / 11% vertical inset, 2.5pt
-/// white .92 border, radius 14, with 30% dimming around it.
+/// D20 guide box (V-16, Patch 67): `.scanguide` inset
+/// `24% 11%` means 24% top/bottom, 11% left/right → left
+/// 11%, width 78%, top 24%, height 52% (landscape box; the
+/// axes were swapped before this fix). 2.5pt white .92
+/// border, radius 14, with 30% dimming around it.
 /// SwiftUI shadows have no spread, so the dimming is an
 /// even-odd cutout fill instead of the reference
 /// `box-shadow: 0 0 0 999px rgba(0,0,0,.30)` (flagged
@@ -1036,10 +1061,10 @@ private struct BarcodeGuideOverlay: View {
     var body: some View {
         GeometryReader { geo in
             let guide = CGRect(
-                x: geo.size.width * 0.24,
-                y: geo.size.height * 0.11,
-                width: geo.size.width * 0.52,
-                height: geo.size.height * 0.78
+                x: geo.size.width * 0.11,
+                y: geo.size.height * 0.24,
+                width: geo.size.width * 0.78,
+                height: geo.size.height * 0.52
             )
             ZStack {
                 Path { path in
@@ -1278,8 +1303,8 @@ private struct DescribePage: View {
                     .foregroundStyle(.secondary)
             }
             // Shared `SearchResultRow` (UM-32): the same row
-            // helper the main search list uses — star, name,
-            // brand/serving subtitle — with the same tap
+            // helper the main search list uses — star badge, name,
+            // brand-only subline — with the same tap
             // precedence (UH-4) and full-width tap zone (UM-7).
             // There is no quick-Log button here (rows open Add
             // Food). Ranking and row content are unchanged.

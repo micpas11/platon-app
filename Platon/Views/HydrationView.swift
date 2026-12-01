@@ -390,6 +390,10 @@ struct HydrationView: View {
             .navigationDestination(for: HydrationPage.self) { page in
                 switch page {
                 case .beverages(let date):
+                    // Titles live in each page's `.sheet-top` row
+                    // (Patch 67, D-39) — no `.platonPageTitle` here:
+                    // the system navigation bar is hidden on these
+                    // pushed pages.
                     BeverageSearchView(
                         date: date,
                         onCreateCustomDrink: { path.append(.newDrink) },
@@ -397,7 +401,6 @@ struct HydrationView: View {
                             path.append(.logDrink(name: name, defaultOz: oz, isCustom: isCustom, date: date, category: category))
                         }
                     )
-                    .platonPageTitle("Add Beverage")
                 case .logDrink(let name, let oz, let isCustom, let date, let category):
                     BeverageDetailPage(
                         drinkName: name,
@@ -408,7 +411,6 @@ struct HydrationView: View {
                         category: category,
                         onLogged: { path.removeAll() }
                     )
-                    .platonPageTitle("Add Beverage")
                 case .editEntry(let id):
                     if let entry = allEntries.first(where: { $0.persistentModelID == id }) {
                         BeverageDetailPage(
@@ -420,7 +422,6 @@ struct HydrationView: View {
                             category: bundledDrinks.first(where: { $0.name == entry.drinkName })?.category,
                             entry: entry
                         )
-                        .platonPageTitle(entry.drinkName)
                     } else {
                         // The entry was deleted while this page was
                         // in the stack: say so instead of showing a
@@ -430,7 +431,6 @@ struct HydrationView: View {
                     }
                 case .newDrink:
                     NewDrinkPage()
-                        .platonPageTitle("Custom drink")
                 }
             }
         }
@@ -605,9 +605,12 @@ private struct HydrationRow: View {
     }
 
     var body: some View {
+        // `.fs` / `.fp` margin-top 1px (v.126 L946/L949 — Patch
+        // 67, V-92): both stacks below space their two lines by
+        // 1pt, not 2pt. Nothing else on this row changes.
         HStack(spacing: 0) {
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text(entry.drinkName)
                         .font(.system(size: PlatonType.body, weight: .medium))
                         .foregroundStyle(PlatonColor.text)
@@ -625,7 +628,7 @@ private struct HydrationRow: View {
                 // bold over grey — matching the picker rows.
                 // Entries store ounces only, so both lines read
                 // the same value, as on the picker rows.
-                VStack(alignment: .trailing, spacing: 2) {
+                VStack(alignment: .trailing, spacing: 1) {
                     Text("\(entry.amountOz.cleanNumber) oz")
                         .font(.system(size: PlatonType.sub, weight: .semibold).monospacedDigit())
                         .foregroundStyle(PlatonColor.text)
@@ -711,17 +714,16 @@ private struct HydrationRow: View {
 }
 
 /// Amount + unit row for the custom-drink form (UM-16, Patch 59
-/// D-19): the reference `.prow` + `.pinput` + `.punit` pattern —
-/// an 84pt surface-2 amount field (`PlatonPInput`) and a surface-2
-/// unit pill (`Menu` presentation, `.punit` values). There is NO
-/// separate "Unit" label and no segmented picker. The `.prow`
-/// container itself is not duplicated here: the row already sits
-/// inside the form's `PlatonCard`, which is its container; the
-/// field and pill carry the `.pinput`/`.punit` values, and the
-/// field and pill sit at opposite ends (`.prow` space-between).
-/// At accessibility text sizes the pill drops to its own row
-/// instead of squeezing the amount field (assistant-chosen
-/// threshold: `isAccessibilitySize`, kept from the old row).
+/// D-19, Patch 67 V-99): the reference `.prow` + `.pinput` +
+/// `.punit` pattern — a surface row (radius 18, padding 14/16)
+/// with an "Amount" label, an 84pt surface-2 amount field
+/// (`PlatonPInput`), and a surface-2 unit pill (`Menu`
+/// presentation, `.punit` values). There is NO separate "Unit"
+/// label and no segmented picker. The `.prow` container matches
+/// the detail page's D-14 row. At accessibility text sizes the
+/// pill drops to its own row instead of squeezing the amount
+/// field (assistant-chosen threshold: `isAccessibilitySize`,
+/// kept from the old row).
 private struct HydrationAmountUnitRow: View {
     @Binding var amountText: String
     @Binding var unit: String
@@ -731,18 +733,39 @@ private struct HydrationAmountUnitRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                PlatonPInput(placeholder: amountPlaceholder, text: $amountText)
-                unitMenu
-            }
-        } else {
-            HStack(spacing: PlatonLayout.gap) {
-                PlatonPInput(placeholder: amountPlaceholder, text: $amountText)
-                Spacer()
-                unitMenu
+        // `.prow` chrome (Patch 67, V-99): surface fill, radius
+        // 18, padding 14/16 — the same container as the detail
+        // page's Amount row (D-14). The label and field/pill
+        // layout below is the `.prow` space-between form.
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    amountLabel
+                    PlatonPInput(placeholder: amountPlaceholder, text: $amountText)
+                    unitMenu
+                }
+            } else {
+                HStack(spacing: PlatonLayout.gap) {
+                    amountLabel
+                    Spacer()
+                    PlatonPInput(placeholder: amountPlaceholder, text: $amountText)
+                    unitMenu
+                }
             }
         }
+        .padding(.vertical, 14)
+        .padding(.horizontal, 16)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+    }
+
+    /// `.prow` label, matching the detail page's Amount label
+    /// (D-14): 16/600 in the text color.
+    private var amountLabel: some View {
+        Text("Amount")
+            .font(.system(size: PlatonType.body, weight: .semibold))
+            .foregroundStyle(PlatonColor.text)
+            .fixedSize(horizontal: true, vertical: false)
     }
 
     /// `.punit` pill selector (Menu presentation): surface-2 fill,
@@ -769,6 +792,69 @@ private struct HydrationAmountUnitRow: View {
             .clipShape(RoundedRectangle(cornerRadius: 10))
         }
         .accessibilityLabel("Unit, \(unit)")
+    }
+}
+
+/// `.sheet-top` chrome for the Hydration PUSHED pages (Patch 67,
+/// D-39 — user-decided Nov 30, 2026: "Match the reference's top
+/// bar"). The pages STAY PUSHED: the navigation model is
+/// unchanged — only the top-bar chrome changes, from the system
+/// navigation bar / toolbar buttons to the reference row.
+///
+/// WHY LOCAL (FLAG): the shared `PlatonSheetScaffold` (Design.swift)
+/// cannot be consumed here without editing Design.swift, which
+/// this patch must not touch. The scaffold owns its own
+/// `NavigationStack` + opaque sheet background — wrapping a
+/// pushed destination in it would nest a second stack inside
+/// the tab's stack — and it renders a 36pt clear spacer, not
+/// the reference 40px spacer, with its back circle on
+/// `PlatonCardBackground()` (V-04, the Design worker's scope).
+/// This row reproduces v.126 L738–750 exactly: 36pt back circle
+/// (surface-2 per the governing LATER rule L2619, glass-line
+/// border, muted 19pt arrow, NO shadow — neither `.sheet-back`
+/// rule declares one, V-97) + centred 16/700/−0.01em
+/// `.sheet-title` + trailing element. The trailing element is a
+/// 40px spacer on the search and create pages (v.126 L4590–4596,
+/// L5340–5346) and the `.favtoggle` star on the detail page
+/// (v.126 L4611–4618 — back 36 + star 36 keeps the title
+/// centred). Callers hide the system navigation bar and pass
+/// their own back action, so discard guards are preserved.
+/// If the scaffold later gains a pushed mode, this row should
+/// be deleted in favour of it.
+private struct HydrationSheetTopBar<Trailing: View>: View {
+    var title: String
+    var onBack: () -> Void
+    @ViewBuilder var trailing: () -> Trailing
+
+    init(title: String, onBack: @escaping () -> Void, @ViewBuilder trailing: @escaping () -> Trailing) {
+        self.title = title
+        self.onBack = onBack
+        self.trailing = trailing
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: onBack) {
+                Image(systemName: "arrow.left")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                    .frame(width: 36, height: 36)
+                    .background(PlatonColor.surfaceSecondary)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Back")
+            Text(title)
+                .font(.system(size: PlatonType.body, weight: .bold))
+                .tracking(-0.16)
+                .foregroundStyle(PlatonColor.text)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+            trailing()
+        }
+        .padding(.horizontal, PlatonLayout.margin)
+        .padding(.top, PlatonLayout.margin)
     }
 }
 
@@ -799,7 +885,6 @@ private struct BeverageDetailPage: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.colorScheme) private var colorScheme
     @AppStorage("platonFavoriteDrinkNames") private var favoriteNamesJSON = "[]"
 
     @State private var amountText = ""
@@ -811,12 +896,15 @@ private struct BeverageDetailPage: View {
     private var favoriteNames: [String] { decodeFavoriteDrinkNames(favoriteNamesJSON) }
     private var isStarred: Bool { favoriteNames.contains(drinkName) }
 
-    /// Subtitle, reference form: log mode shows
-    /// "{category} · usually {default} oz" (the "usually" half
-    /// alone when the drink has no category); edit mode shows
-    /// the category alone. Nothing when there is neither.
+    /// Subtitle (Patch 67, V-96): JS `openDrinkDetail` (v.126
+    /// L34430) sets the subtitle UNCONDITIONALLY to `kind +
+    /// " · usually " + qty + " " + unit` in BOTH modes — edit mode
+    /// used to show the category alone. The computation below is
+    /// now mode-blind: "{category} · usually {default} oz" (the
+    /// "usually" half alone when the drink has no category).
+    /// Nothing when there is neither a category nor a usable
+    /// default. Sizes stay: 16/medium, muted, 4pt gap (`.dbrand`).
     private var subtitleText: String? {
-        if isEditMode { return category }
         if let category, defaultOz.isFinite, defaultOz > 0 {
             return "\(category) · usually \(defaultOz.cleanNumber) oz"
         }
@@ -875,10 +963,47 @@ private struct BeverageDetailPage: View {
     }
 
     var body: some View {
-        // Pushed-page chrome, identical to the other pushed detail
-        // pages: glass field background, card-wrapped controls,
-        // page title from `.platonPageTitle` at the destination.
-        ScrollView {
+        // `.sheet-top` chrome (Patch 67, D-39) over the pushed-page
+        // glass field background. The system navigation bar is
+        // hidden (see `.toolbar(.hidden)` below); the title lives
+        // in the top bar — "Add Beverage" in log mode, the drink
+        // name in edit mode, matching the destination titles this
+        // replaces. The back circle is also the V-97 fix:
+        // surface-2 fill, no shadow. The discard guard runs on
+        // the top-bar back action; edge swipe-back still
+        // bypasses it.
+        VStack(spacing: 0) {
+            HydrationSheetTopBar(
+                title: isEditMode ? drinkName : "Add Beverage",
+                onBack: {
+                    if hasUnsavedChanges {
+                        showDiscardAlert = true
+                    } else {
+                        dismiss()
+                    }
+                }
+            ) {
+                // `.favtoggle` star (Patch 59, D-16), now the top
+                // bar's trailing element (v.126 L4611–4618): 36pt
+                // circle, 1pt glass-line border, surface-2 fill,
+                // 21pt star, on-state link color, off-state muted.
+                // Link-colored in both states of starring, like
+                // the picker rows — never amber.
+                Button { toggleStar() } label: {
+                    ZStack {
+                        Circle()
+                            .fill(PlatonColor.surfaceSecondary)
+                            .frame(width: 36, height: 36)
+                            .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                        Image(systemName: isStarred ? "star.fill" : "star")
+                            .font(.system(size: 21, weight: .semibold))
+                            .foregroundStyle(isStarred ? PlatonColor.accent : PlatonColor.muted)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isStarred ? "Unstar \(drinkName)" : "Star \(drinkName)")
+            }
+            ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 // `.dname` hero (Patch 59, D-11): 20/700, −0.02em
                 // tracking, 22pt top margin, in BOTH modes — the
@@ -886,8 +1011,7 @@ private struct BeverageDetailPage: View {
                 // regardless of mode. Subtitle sits 4pt below
                 // (inner stack spacing); line-height 1.2 is the
                 // default rendering — SwiftUI has no line-height
-                // modifier, so none is forced. Page title kept
-                // as-is at the destination.
+                // modifier, so none is forced.
                 VStack(alignment: .leading, spacing: 4) {
                     Text(drinkName)
                         .font(.system(size: PlatonType.title2, weight: .bold))
@@ -984,62 +1108,14 @@ private struct BeverageDetailPage: View {
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .background(PlatonField())
         .scrollDismissesKeyboard(.interactively)
-        // Back control (Patch 59, D-17): `.sheet-back` — card-bg
-        // fill, 1pt glass-line border, card shadow, 19pt arrow.
-        // Arrow ink follows the sheet-scaffold precedent (muted);
-        // the shadow values are `PlatonCard`'s `--card-shadow`
-        // (radius 34 / y 14, per-theme colors). The guard runs
-        // here because the system chevron cannot ask first. Edge
-        // swipe-back still bypasses this guard.
-        .navigationBarBackButtonHidden(true)
+        }
+        .background(PlatonField())
+        // System navigation bar hidden (Patch 67, D-39): the
+        // `.sheet-top` row above is the page chrome. The keyboard
+        // Done toolbar is a separate placement and is kept.
+        .toolbar(.hidden, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
-                Button {
-                    if hasUnsavedChanges {
-                        showDiscardAlert = true
-                    } else {
-                        dismiss()
-                    }
-                } label: {
-                    Image(systemName: "arrow.left")
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(PlatonColor.muted)
-                        .frame(width: 36, height: 36)
-                        .background(PlatonCardBackground())
-                        .clipShape(Circle())
-                        .shadow(
-                            color: colorScheme == .dark
-                                ? Color.black.opacity(0.35)
-                                : Color(red: 0.122, green: 0.306, blue: 0.549).opacity(0.13),
-                            radius: 34, x: 0, y: 14
-                        )
-                        .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Back")
-            }
-            // `.favtoggle` star (Patch 59, D-16): 36pt circle, 1pt
-            // glass-line border, surface-2 fill, 21pt star,
-            // on-state link color, off-state muted. Link-colored
-            // in both states of starring, like the picker rows —
-            // never amber.
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button { toggleStar() } label: {
-                    ZStack {
-                        Circle()
-                            .fill(PlatonColor.surfaceSecondary)
-                            .frame(width: 36, height: 36)
-                            .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
-                        Image(systemName: isStarred ? "star.fill" : "star")
-                            .font(.system(size: 21, weight: .semibold))
-                            .foregroundStyle(isStarred ? PlatonColor.accent : PlatonColor.muted)
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isStarred ? "Unstar \(drinkName)" : "Star \(drinkName)")
-            }
             // Keyboard Done toolbar (UM-15, ProfileSetup pattern):
             // the decimal pad has no return key.
             ToolbarItemGroup(placement: .keyboard) {
@@ -1101,6 +1177,32 @@ private struct BeverageDetailPage: View {
     }
 }
 
+/// Local compact-secondary style for the "+ Create custom drink"
+/// footer button (Patch 67, V-95): the shared
+/// `PlatonCompactButtonStyle` forces `.primary` text, but the
+/// reference create button renders `var(--text)` (#0e2a47 /
+/// #eef6ff) on surface-2 (v.126 L4608 inline style). Geometry is
+/// the shared compact geometry verbatim (36pt frame + 8/20
+/// padding, capsule, surface-2 fill, 16/700); ONLY the text
+/// color differs, so the style is reproduced locally rather
+/// than editing Design.swift. FLAG: if the shared style gains a
+/// text-color parameter, delete this copy and use it.
+private struct HydrationCreateDrinkButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .font(.system(size: PlatonType.body, weight: .bold))
+            .frame(minHeight: 36)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .background(PlatonColor.surfaceSecondary)
+            .foregroundStyle(PlatonColor.text)
+            .clipShape(Capsule())
+            .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
 /// Beverage picker (web "Add Beverage" page pattern, Patch 59):
 /// a pushed page with a pill search field, `.foodrow` drink rows,
 /// section headers, and "+ Create custom drink". Tapping a row
@@ -1121,6 +1223,7 @@ private struct BeverageSearchView: View {
     var onOpenDrink: (String, Double, Bool, String?) -> Void
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
     @Query(sort: \CustomDrink.name) private var customDrinks: [CustomDrink]
 
     @AppStorage("platonFavoriteDrinkNames") private var favoriteNamesJSON = "[]"
@@ -1146,38 +1249,59 @@ private struct BeverageSearchView: View {
     }
 
     /// `.list-head h3` / `.foodsec` section header (Patch 59,
-    /// D-01): 16/700, −0.015em tracking, 24pt top / 14pt bottom
-    /// spacing. Applied locally, not via `PlatonSectionHeader`:
-    /// that component carries only a 12pt bottom margin and no
-    /// top margin, so it cannot express the 24/14 pair without
-    /// stacked padding; the title values here equal its values
-    /// (16/700, −0.24pt tracking). Rendered gaps also carry the
-    /// 12pt stack spacing — see the fix log.
+    /// D-01; Patch 67, V-93): 16/700, −0.015em tracking, 24pt top
+    /// / 14pt bottom spacing. Applied locally, not via
+    /// `PlatonSectionHeader`: that component carries only a 12pt
+    /// bottom margin and no top margin, so it cannot express the
+    /// 24/14 pair without stacked padding; the title values here
+    /// equal its values (16/700, −0.24pt tracking). STACKING
+    /// COMPENSATION (V-93): this header sits in the page
+    /// `VStack(spacing: 12)`, so the rendered gaps are the stack
+    /// gap PLUS these paddings — 12pt top / 2pt bottom here
+    /// renders exactly 24pt above / 14pt below. Do not "fix"
+    /// these paddings back to 24/14 without also changing the
+    /// stack spacing.
     private func sectionHeader(_ title: String) -> some View {
         Text(title)
             .font(.system(size: PlatonType.body, weight: .bold))
             .tracking(-0.24)
             .foregroundStyle(PlatonColor.text)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 24)
-            .padding(.bottom, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 2)
     }
 
-    /// `.sheet-note` empty note (Patch 59, D-03): centered, faint,
-    /// 14/500, 26pt top margin. The native per-list wordings are
-    /// kept — only the note STYLE is aligned to the reference.
+    /// `.sheet-note` empty note (Patch 59, D-03; Patch 67, V-94):
+    /// centered, faint, 14/500, 26pt top margin. STACKING
+    /// COMPENSATION (V-94): the note sits in the same 12pt stack
+    /// directly below a section header (2pt bottom padding), so
+    /// 12pt top padding here renders exactly 26pt on top
+    /// (2 + 12 + 12 — the CSS margin-collapse value). The native
+    /// per-list wordings are kept — only the note STYLE is aligned
+    /// to the reference.
     private func sheetNote(_ text: String) -> some View {
         Text(text)
             .font(.system(size: PlatonType.sub, weight: .medium))
             .foregroundStyle(PlatonColor.faint)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
-            .padding(.top, 26)
+            .padding(.top, 12)
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+        // `.sheet-top` chrome (Patch 67, D-39) over the pushed-page
+        // glass field background. The system navigation bar is
+        // hidden (see `.toolbar(.hidden)` below); the back circle
+        // here is the fix for the page's missing back control —
+        // the page previously showed only the system chevron.
+        // Title "Add Beverage" matches the destination title this
+        // replaces (v.126 L4596).
+        VStack(spacing: 0) {
+            HydrationSheetTopBar(title: "Add Beverage", onBack: { dismiss() }) {
+                Color.clear.frame(width: 40, height: 36)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 // Placeholder per the reference ("Search
                 // beverages"). The magnifier is the accent blue:
                 // the shared search field now defaults to the
@@ -1233,26 +1357,30 @@ private struct BeverageSearchView: View {
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
+        }
         // Pushed-page chrome: the glass field background, matching
         // the Hydration root and the other pushed pages (previously
         // this page rendered on the plain system background).
         .background(PlatonField())
+        .toolbar(.hidden, for: .navigationBar)
         // "+ Create custom drink" pinned at the bottom (Patch 59,
-        // D-08): a full-width 52pt button in a `.logwrap` footer —
-        // 18pt top padding, 2pt bottom padding, sheet-bg
-        // background. The button keeps `.platonCompactSecondary()`
-        // (do NOT migrate it to `.platonSecondary()`): the compact
-        // style's surface-2 fill + text color ARE the reference
-        // `.logbtn` override, preserved explicitly by Phase 1.
-        // Full width comes from the label's max-width frame (the
-        // style's capsule fills the label); the pinned inset is
-        // kept (pinning in a pushed page has no reference value).
+        // D-08; Patch 67, V-95): a full-width 52pt button in a
+        // `.logwrap` footer — 18pt top padding, 2pt bottom
+        // padding, sheet-bg background. The button uses the LOCAL
+        // `HydrationCreateDrinkButtonStyle` (do NOT migrate it to
+        // `.platonSecondary()` or back to the shared compact
+        // style): surface-2 fill + `var(--text)` text is the
+        // reference `.logbtn` override, and the shared compact
+        // style forces `.primary` text. Full width comes from
+        // the label's max-width frame (the style's capsule fills
+        // the label); the pinned inset is kept (pinning in a
+        // pushed page has no reference value).
         .safeAreaInset(edge: .bottom) {
             Button { onCreateCustomDrink() } label: {
                 Text("+ Create custom drink")
                     .frame(maxWidth: .infinity)
             }
-            .platonCompactSecondary()
+            .buttonStyle(HydrationCreateDrinkButtonStyle())
             .padding(.horizontal, PlatonLayout.margin)
             .padding(.top, 18)
             .padding(.bottom, 2)
@@ -1352,7 +1480,10 @@ private struct DrinkRowView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 12) {
+                // `.bev-del` margin-left 8px (Patch 67, V-100):
+                // the gap between the amount stack and the delete
+                // pill is 8pt, not 12pt.
+                HStack(spacing: 8) {
                     VStack(alignment: .trailing, spacing: 1) {
                         Text("\(defaultOz.cleanNumber) oz")
                             .font(.system(size: PlatonType.sub, weight: .semibold).monospacedDigit())
@@ -1363,11 +1494,13 @@ private struct DrinkRowView: View {
                     }
                     if isCustom, let drink {
                         // `.bev-del` bordered pill (Patch 59,
-                        // D-26): 8/10 padding, radius 10, 1pt line
-                        // border, surface-2 fill, danger 14/700;
-                        // armed: danger-solid fill/border, white
-                        // text. The pill precedes the shared
-                        // `.pop` confirmation in the picker.
+                        // D-26; Patch 67, V-100): 8/10 padding,
+                        // radius 10, 1pt line border, surface-2
+                        // fill, danger 14/700; armed: danger-solid
+                        // fill/border, white text, label "Tap again
+                        // to delete", auto-clearing after 3000ms.
+                        // The pill precedes the shared `.pop`
+                        // confirmation in the picker.
                         Button {
                             if deleteArmed {
                                 deleteArmed = false
@@ -1376,7 +1509,7 @@ private struct DrinkRowView: View {
                                 deleteArmed = true
                             }
                         } label: {
-                            Text("Delete")
+                            Text(deleteArmed ? "Tap again to delete" : "Delete")
                                 .font(.system(size: PlatonType.sub, weight: .bold))
                                 .foregroundStyle(deleteArmed ? Color.white : PlatonColor.danger)
                                 .padding(.horizontal, 10)
@@ -1389,6 +1522,18 @@ private struct DrinkRowView: View {
                                 )
                         }
                         .buttonStyle(.plain)
+                        .task(id: deleteArmed) {
+                            // Armed state auto-clears after 3000ms
+                            // (JS `renderDrinkList`, v.126 L34462+:
+                            // `setTimeout(..., 3000)`). The task
+                            // restarts/cancels with `deleteArmed`,
+                            // so a second tap or navigation away
+                            // never leaves a stale armed pill.
+                            guard deleteArmed else { return }
+                            try? await Task.sleep(nanoseconds: 3_000_000_000)
+                            guard !Task.isCancelled else { return }
+                            deleteArmed = false
+                        }
                         .accessibilityLabel(deleteArmed ? "Confirm delete \(name)" : "Delete \(name)")
                     }
                 }
@@ -1635,24 +1780,58 @@ private struct NewDrinkPage: View {
     }
 
     var body: some View {
-        // Pushed-page chrome, identical to the other pushed detail
-        // pages: glass field background, card-wrapped fields, bottom
-        // clearance. Validation and save behaviour are untouched.
-        ScrollView {
-            VStack(spacing: PlatonLayout.gap) {
-                // `.dname` hero (Patch 59, D-18): 20/700,
-                // −0.02em tracking, 22pt top margin, above the
-                // form. Wording is the existing page title —
-                // no new copy. No `.dbrand` subline: no subtitle
-                // content exists for a drink not yet named.
-                Text("Custom drink")
-                    .font(.system(size: PlatonType.title2, weight: .bold))
-                    .tracking(-0.4)
-                    .foregroundStyle(PlatonColor.text)
+        // `.sheet-top` chrome (Patch 67, D-39) over the pushed-page
+        // glass field background. The system navigation bar is
+        // hidden (see `.toolbar(.hidden)` below); the top-bar
+        // title "Custom drink" matches the destination title this
+        // replaces (v.126 L5345 `.sheet-title`), while the hero
+        // below is "New drink" (V-98). The discard guard runs on
+        // the top-bar back action; edge swipe-back still bypasses
+        // it. Validation and save behaviour are untouched.
+        VStack(spacing: 0) {
+            HydrationSheetTopBar(title: "Custom drink", onBack: {
+                if hasUnsavedChanges {
+                    showDiscardAlert = true
+                } else {
+                    dismiss()
+                }
+            }) {
+                Color.clear.frame(width: 40, height: 36)
+            }
+            ScrollView {
+                VStack(spacing: PlatonLayout.gap) {
+                    // `.dname` hero + `.dbrand` subline (Patch 67,
+                    // V-98): hero "New drink" (static HTML L5347),
+                    // 20/700, −0.02em tracking, 22pt top margin;
+                    // subline "It joins your beverage list for
+                    // quick logging." (HTML L5348), 16/500 muted,
+                    // 4pt below the hero.
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("New drink")
+                            .font(.system(size: PlatonType.title2, weight: .bold))
+                            .tracking(-0.4)
+                            .foregroundStyle(PlatonColor.text)
+                        Text("It joins your beverage list for quick logging.")
+                            .font(.system(size: PlatonType.body, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 22)
-                PlatonCard {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    // `.prow` "Name" label row (Patch 67, V-98):
+                    // label "Name" + `.pinput` field (HTML
+                    // L5349–5352), matching the detail page's
+                    // D-14 row construction. The field values stay:
+                    // 180pt, left-aligned, padding 10/12,
+                    // surface-2, radius 10, link 16/700. The
+                    // glass `PlatonCard` wrapper is gone: the
+                    // reference rows are standalone `.prow`
+                    // surface rows, not children of a glass card.
+                    HStack(spacing: 12) {
+                        Text("Name")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .fixedSize(horizontal: true, vertical: false)
+                        Spacer()
                         // `#dc-name` (Patch 59, D-18): 180pt,
                         // left-aligned, padding 10/12, surface-2,
                         // radius 10, link 16/700. Built locally:
@@ -1661,8 +1840,9 @@ private struct NewDrinkPage: View {
                         // left-aligned 10/12 field; `PlatonTextInput`
                         // is the 13/14 `.textin` variant, also the
                         // wrong values. Placeholder faint, per the
-                        // field pattern.
-                        TextField("", text: $newDrinkName, prompt: Text("Drink name").foregroundStyle(PlatonColor.faint))
+                        // field pattern; placeholder text is the
+                        // reference's "e.g. Lemon water" (V-98).
+                        TextField("", text: $newDrinkName, prompt: Text("e.g. Lemon water").foregroundStyle(PlatonColor.faint))
                             .font(.system(size: PlatonType.body, weight: .bold))
                             .foregroundStyle(PlatonColor.accent)
                             .padding(.vertical, 10)
@@ -1671,11 +1851,18 @@ private struct NewDrinkPage: View {
                             .background(PlatonColor.surfaceSecondary)
                             .clipShape(RoundedRectangle(cornerRadius: 10))
                             .onChange(of: newDrinkName) { _, _ in didAttemptSave = true }
-                        HydrationAmountUnitRow(amountText: $newDrinkAmount, unit: $newDrinkUnit, amountPlaceholder: "Default amount", units: units)
-                            .onChange(of: newDrinkAmount) { _, _ in didAttemptSave = true }
-                            .onChange(of: newDrinkUnit) { _, _ in didAttemptSave = true }
                     }
-                }
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 16)
+                    .background(PlatonColor.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    // Amount row (Patch 67, V-99): the `.prow`
+                    // container + "Amount" label live inside
+                    // `HydrationAmountUnitRow`; placeholder "12"
+                    // (HTML L5355).
+                    HydrationAmountUnitRow(amountText: $newDrinkAmount, unit: $newDrinkUnit, amountPlaceholder: "12", units: units)
+                        .onChange(of: newDrinkAmount) { _, _ in didAttemptSave = true }
+                        .onChange(of: newDrinkUnit) { _, _ in didAttemptSave = true }
                 // Gated on the first edit attempt (UM-14): the
                 // empty form opens with no red error showing.
                 // `.formerr`: 14/600 danger (Patch 59, D-20).
@@ -1700,27 +1887,16 @@ private struct NewDrinkPage: View {
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .background(PlatonField())
         .scrollDismissesKeyboard(.interactively)
-        // Custom back chevron (UM-18) + keyboard Done toolbar
-        // (UM-15, ProfileSetup pattern). Edge swipe-back still
-        // bypasses the discard guard; see BeverageDetailPage.
-        .navigationBarBackButtonHidden(true)
+        }
+        .background(PlatonField())
+        // System navigation bar hidden (Patch 67, D-39): the
+        // `.sheet-top` row above is the page chrome. The keyboard
+        // Done toolbar is a separate placement and is kept. Edge
+        // swipe-back still bypasses the discard guard; see
+        // BeverageDetailPage.
+        .toolbar(.hidden, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
-                Button {
-                    if hasUnsavedChanges {
-                        showDiscardAlert = true
-                    } else {
-                        dismiss()
-                    }
-                } label: {
-                    HStack(spacing: 2) {
-                        Image(systemName: "chevron.left")
-                        Text("Back")
-                    }
-                }
-            }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button("Done") { dismissKeyboard() }

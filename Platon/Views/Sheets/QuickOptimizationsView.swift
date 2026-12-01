@@ -60,6 +60,12 @@ struct QuickOptimizationsView: View {
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
 
     @State private var decided: Set<String> = []
+    /// Which way each recorded decision went (true = Confirm).
+    /// The reference shows one of two distinct notes after a
+    /// decision (JS `qoMarkDecided`, L38131–38133) — the note
+    /// depends on the decision, so the outcome is stored
+    /// alongside the decided key.
+    @State private var decisionOutcomes: [String: Bool] = []
 
     /// Best completed working/drop set per exercise, over this
     /// workout's own recorded sessions only (other workout
@@ -123,14 +129,7 @@ struct QuickOptimizationsView: View {
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .lineSpacing(3)
                             .padding(.top, 10)
-                        if decided.contains(row.decisionKey) {
-                            // `.qo-done-note` (W-52): volt 700/14,
-                            // 12pt top margin.
-                            Text("Decision recorded.")
-                                .font(.system(size: PlatonType.sub, weight: .bold))
-                                .foregroundStyle(PlatonColor.volt)
-                                .padding(.top, 12)
-                        } else if row.showsDecisionButtons {
+                        if row.showsDecisionButtons {
                             // `.qo-btns` (W-52): gap 10, 12pt top
                             // margin; buttons flex 1, 46pt
                             // min-height, r99, 700/14 (Confirm =
@@ -138,13 +137,17 @@ struct QuickOptimizationsView: View {
                             // + line border). DISTINCT local
                             // styles — no shared button
                             // composition, so no 52pt/700
-                            // stacking. The button WORDING is a
-                            // §10 gap: "Confirm" / "Keep as is"
-                            // are kept verbatim.
+                            // stacking. After a decision the
+                            // buttons stay, DISABLED at opacity
+                            // 0.55 (`.qo-btns button:disabled`,
+                            // L2875), with one of two distinct
+                            // notes below — never removed, never
+                            // the single generic note.
                             HStack(spacing: 10) {
                                 Button("Confirm") {
                                     onDecision(row, true)
                                     decided.insert(row.decisionKey)
+                                    decisionOutcomes[row.decisionKey] = true
                                 }
                                 .font(.system(size: PlatonType.sub, weight: .bold))
                                 .frame(maxWidth: .infinity, minHeight: 46)
@@ -154,6 +157,7 @@ struct QuickOptimizationsView: View {
                                 Button("Keep as is") {
                                     onDecision(row, false)
                                     decided.insert(row.decisionKey)
+                                    decisionOutcomes[row.decisionKey] = false
                                 }
                                 .font(.system(size: PlatonType.sub, weight: .bold))
                                 .frame(maxWidth: .infinity, minHeight: 46)
@@ -163,7 +167,21 @@ struct QuickOptimizationsView: View {
                                 .overlay(Capsule().stroke(PlatonColor.line, lineWidth: 1))
                             }
                             .buttonStyle(.plain)
+                            .disabled(decided.contains(row.decisionKey))
+                            .opacity(decided.contains(row.decisionKey) ? 0.55 : 1)
                             .padding(.top, 12)
+                        }
+                        if decided.contains(row.decisionKey) {
+                            // `.qo-done-note` (W-52): volt 700/14,
+                            // 12pt top margin. Wording is the
+                            // `qoMarkDecided` pair (L38131–38133),
+                            // chosen by the recorded outcome.
+                            Text(decisionOutcomes[row.decisionKey] == true
+                                ? "Confirmed — this change applies from today's workout."
+                                : "Kept as is — your plan is unchanged.")
+                                .font(.system(size: PlatonType.sub, weight: .bold))
+                                .foregroundStyle(PlatonColor.volt)
+                                .padding(.top, 12)
                         }
                     }
                     .padding(.vertical, 14)

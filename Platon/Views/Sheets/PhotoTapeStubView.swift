@@ -20,16 +20,25 @@ struct PhotoTapeStubView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \ProgressPhotoSet.date, order: .reverse) private var photoSets: [ProgressPhotoSet]
+    @Query private var profiles: [Profile]
 
     @State private var note = ""
     @State private var entryDate = Date()
-    @State private var tapeSite = ""
-    @State private var tapeFirst = ""
-    @State private var tapeSecond = ""
-    @State private var tapeUnit = "in"
-    @State private var tapes: [TapeMeasurement] = []
+    /// Fixed tape sites (`.pc-site`, `PC_SITES`): each site
+    /// carries its two readings; a site is saved only when
+    /// both readings are entered (see `draftTapes`). The
+    /// unit follows the profile length preference, as the
+    /// reference follows `PREFS.length` — there is no
+    /// per-form unit picker.
+    @State private var siteDrafts: [TapeSiteDraft] = TapeSiteDraft.allSites
     @State private var tapeError: String?
     @State private var setPendingDelete: ProgressPhotoSet?
+
+    /// Tape unit from the profile length preference
+    /// ("in" unless centimetres is chosen).
+    private var tapeUnit: String {
+        profiles.first?.unitsLength == .centimeters ? "cm" : "in"
+    }
 
     private let prepItems = [
         "Same lighting and background each time.",
@@ -66,7 +75,9 @@ struct PhotoTapeStubView: View {
                             HStack(alignment: .top, spacing: 12) {
                                 ZStack {
                                     Circle()
-                                        .fill(PlatonGradient.primaryButton)
+                                        // `.pc-prep .n` (L2336):
+                                        // solid `var(--link)` fill.
+                                        .fill(PlatonColor.accent)
                                         .frame(width: 26, height: 26)
                                     Text("\(index + 1)")
                                         .font(.system(size: PlatonType.sub, weight: .bold))
@@ -123,101 +134,31 @@ struct PhotoTapeStubView: View {
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
 
-                // Tape measurements (D36/D39).
+                // Tape measurements (D36/D39, `.pc-site`):
+                // the eight fixed sites, each with its name
+                // (`.pc-sn` 700/16), description (`.pc-sd`),
+                // two full-width inputs (`.pc-sinputs` /
+                // `.pinput`), a live average, and the
+                // re-measure flag. Optional — skip any site.
                 stepKicker("TAPE")
-                stepPrompt("Tape measurements")
-                ProgressFlatTile(fill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("New measurement")
-                            .font(.system(size: PlatonType.body, weight: .bold))
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text("Site")
-                                .font(.system(size: PlatonType.footnote, weight: .semibold))
-                                .foregroundStyle(PlatonColor.faint)
-                            PlatonTextInput(placeholder: "Site (for example: waist)", text: $tapeSite)
-                        }
-                        .padding(.top, 12)
-                        HStack(alignment: .bottom, spacing: 10) {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("First")
-                                    .font(.system(size: PlatonType.footnote, weight: .semibold))
-                                    .foregroundStyle(PlatonColor.faint)
-                                PlatonPInput(placeholder: "First", text: $tapeFirst, width: 84)
-                            }
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("Second")
-                                    .font(.system(size: PlatonType.footnote, weight: .semibold))
-                                    .foregroundStyle(PlatonColor.faint)
-                                PlatonPInput(placeholder: "Second", text: $tapeSecond, width: 84)
-                            }
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("Unit")
-                                    .font(.system(size: PlatonType.footnote, weight: .semibold))
-                                    .foregroundStyle(PlatonColor.faint)
-                                Picker("Unit", selection: $tapeUnit) {
-                                    Text("in").tag("in")
-                                    Text("cm").tag("cm")
-                                }
-                                .pickerStyle(.segmented)
-                                .frame(width: 110)
-                            }
-                        }
-                        .padding(.top, 12)
-                        Button("Add measurement") {
-                            // Validation is surfaced, never
-                            // silent: the old guard returned
-                            // with no feedback at all. Site is
-                            // trimmed (whitespace-only fails),
-                            // readings must be finite, positive,
-                            // and within a sane range for a tape
-                            // reading (assistant-chosen bounds,
-                            // flagged: 0–120 in / 0–300 cm).
-                            let site = tapeSite.trimmingCharacters(in: .whitespacesAndNewlines)
-                            guard !site.isEmpty else {
-                                tapeError = "Enter a measurement site (for example: waist)."
-                                return
-                            }
-                            guard let first = Double(tapeFirst.trimmingCharacters(in: .whitespaces)),
-                                  let second = Double(tapeSecond.trimmingCharacters(in: .whitespaces)),
-                                  first.isFinite, second.isFinite else {
-                                tapeError = "Enter two numbers for the readings."
-                                return
-                            }
-                            let maxReading = tapeUnit == "cm" ? 300.0 : 120.0
-                            guard first > 0, second > 0, first <= maxReading, second <= maxReading else {
-                                tapeError = "Readings must be greater than 0 and no more than \(tapeUnit == "cm" ? "300 cm" : "120 in")."
-                                return
-                            }
-                            tapeError = nil
-                            tapes.append(TapeMeasurement(site: site, first: first, second: second, unit: tapeUnit))
-                            tapeSite = ""
-                            tapeFirst = ""
-                            tapeSecond = ""
-                        }
-                        .platonSecondary()
-                        .padding(.top, 12)
-                        if let tapeError {
-                            Text(tapeError)
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                .foregroundStyle(PlatonColor.danger)
-                                .padding(.top, 12)
-                        }
-                        if tapes.isEmpty {
-                            Text("No tape measurements entered yet.")
-                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                .foregroundStyle(PlatonColor.muted)
-                                .padding(.top, 12)
-                        }
-                    }
+                stepPrompt("Measure each site twice")
+                Text("Optional — skip any site. Averages update as you type, in \(tapeUnit == "cm" ? "centimetres" : "inches").")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .lineSpacing(14 * 0.5)
+                    .foregroundStyle(PlatonColor.muted)
+                    .padding(.top, 8)
+                ForEach($siteDrafts) { $draft in
+                    tapeSiteCard(draft: $draft)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18)
+                                .stroke(PlatonColor.amber, lineWidth: tapeSiteNeedsRemeasure(draft) ? 1.5 : 0)
+                        )
                 }
-                ForEach(tapes) { tape in
-                    ProgressFlatTile(fill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
-                        tapeContent(tape)
-                    }
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18)
-                            .stroke(PlatonColor.amber, lineWidth: tapeNeedsRemeasure(tape) ? 1.5 : 0)
-                    )
+                if let tapeError {
+                    Text(tapeError)
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.danger)
+                        .padding(.top, 12)
                 }
 
                 // Entry date: entries can be backdated (a
@@ -237,6 +178,19 @@ struct PhotoTapeStubView: View {
                 // Actions (D37, `.pc-actions`).
                 VStack(spacing: 10) {
                     Button("Save entry") {
+                        // Tape validation is surfaced, never
+                        // silent. A site with exactly one
+                        // reading, an unreadable reading, or a
+                        // reading outside the sane tape range
+                        // (assistant-chosen bounds, flagged:
+                        // 0–120 in / 0–300 cm) blocks the save
+                        // with the site named; complete sites
+                        // save as tape measurements.
+                        if let error = tapeValidationError {
+                            tapeError = error
+                            return
+                        }
+                        tapeError = nil
                         // No camera capture exists in this build, so
                         // photoFilenames is honestly empty: no photo
                         // was taken or stored. Tape measurements and
@@ -245,7 +199,7 @@ struct PhotoTapeStubView: View {
                         let set = ProgressPhotoSet(
                             date: entryDate,
                             photoFilenames: [],
-                            tapeMeasurements: tapes,
+                            tapeMeasurements: draftTapes,
                             note: trimmedNote.isEmpty ? nil : trimmedNote
                         )
                         modelContext.insert(set)
@@ -256,7 +210,7 @@ struct PhotoTapeStubView: View {
                     // Tape-only, note-only, or both may be saved. An
                     // entry with neither is not saved. Photo-only is
                     // impossible while no camera capture exists.
-                    .disabled(tapes.isEmpty && note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(draftTapes.isEmpty && note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 .padding(.top, 6)
 
@@ -267,34 +221,72 @@ struct PhotoTapeStubView: View {
                     ProgressEmptyText(message: "No progress photo entries yet.", variant: .hist)
                 } else {
                     ForEach(photoSets) { set in
-                        ProgressFlatTile(fill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
-                            VStack(alignment: .leading, spacing: 0) {
-                                HStack {
-                                    Text(set.date, style: .date)
-                                        .font(.system(size: PlatonType.body, weight: .bold))
-                                    Spacer()
-                                    Button("Delete") { setPendingDelete = set }
-                                        .font(.system(size: PlatonType.sub))
-                                        .foregroundStyle(PlatonColor.danger)
-                                }
-                                Text("\(set.photoFilenames.isEmpty ? "No photos stored in this build" : "\(set.photoFilenames.count) photos") · \(set.tapeMeasurements.count) tape measurements")
-                                    .font(.system(size: PlatonType.sub, weight: .medium))
-                                    .lineSpacing(14 * 0.4)
-                                    .foregroundStyle(PlatonColor.muted)
-                                    .padding(.top, 1)
-                                ForEach(set.tapeMeasurements) { tape in
-                                    tapeContent(tape)
+                        VStack(spacing: 10) {
+                            ProgressFlatTile(fill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
+                                VStack(alignment: .leading, spacing: 0) {
+                                    // `.pc-setrow`: 32×38 thumbs,
+                                    // date + subline, `.pc-chip`
+                                    // "No estimate computed". The
+                                    // thumbs are placeholders: no
+                                    // photos are stored in this
+                                    // build, so no photo is shown.
+                                    HStack(spacing: 12) {
+                                        HStack(spacing: 4) {
+                                            ForEach(["Front", "Side", "Back"], id: \.self) { label in
+                                                ZStack {
+                                                    RoundedRectangle(cornerRadius: 6)
+                                                        .fill(PlatonColor.surfaceSecondary)
+                                                    Image(systemName: "camera")
+                                                        .font(.system(size: 11))
+                                                        .foregroundStyle(PlatonColor.faint)
+                                                }
+                                                .frame(width: 32, height: 38)
+                                                .accessibilityLabel("\(label) photo placeholder")
+                                            }
+                                        }
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(set.date, style: .date)
+                                                .font(.system(size: PlatonType.body, weight: .bold))
+                                            Text("\(set.photoFilenames.isEmpty ? "No photos stored in this build" : "\(set.photoFilenames.count) photos") · \(set.tapeMeasurements.count) tape measurements")
+                                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                                .lineSpacing(14 * 0.4)
+                                                .foregroundStyle(PlatonColor.muted)
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        Text("No estimate computed")
+                                            .font(.system(size: PlatonType.caption, weight: .bold))
+                                            .padding(.horizontal, 9)
+                                            .padding(.vertical, 4)
+                                            .background(PlatonColor.surfaceSecondary)
+                                            .foregroundStyle(PlatonColor.muted)
+                                            .clipShape(Capsule())
+                                            .lineLimit(1)
+                                    }
+                                    ForEach(set.tapeMeasurements) { tape in
+                                        tapeContent(tape)
+                                            .padding(.top, 12)
+                                    }
+                                    if let note = set.note {
+                                        Text(note).font(.system(size: PlatonType.sub))
+                                            .padding(.top, 12)
+                                    }
+                                    Text("Capture only — no body-fat estimate is computed")
+                                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                                        .foregroundStyle(PlatonColor.faint)
                                         .padding(.top, 12)
                                 }
-                                if let note = set.note {
-                                    Text(note).font(.system(size: PlatonType.sub))
-                                        .padding(.top, 12)
-                                }
-                                Text("Capture only — no body-fat estimate is computed")
-                                    .font(.system(size: PlatonType.footnote, weight: .medium))
-                                    .foregroundStyle(PlatonColor.faint)
-                                    .padding(.top, 12)
                             }
+                            // Delete lives on the danger button
+                            // in the set view (`.dangerbtn`), not
+                            // as an in-row action — the tile
+                            // above IS the set view in this
+                            // build (no separate page exists).
+                            Button("Delete this entry") { setPendingDelete = set }
+                                .font(.system(size: PlatonType.body, weight: .bold))
+                                .foregroundStyle(PlatonColor.danger)
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                                .background(PlatonColor.surface)
+                                .clipShape(Capsule())
                         }
                     }
                 }
@@ -384,6 +376,128 @@ struct PhotoTapeStubView: View {
         .clipShape(RoundedRectangle(cornerRadius: 20))
     }
 
+    /// One `.pc-site` card: name + description, two
+    /// full-width inputs (`.pc-sinputs`), the live average
+    /// (`.pc-avg`), and the re-measure flag when the pair
+    /// differs by more than 0.5 in (1.3 cm).
+    private func tapeSiteCard(draft: Binding<TapeSiteDraft>) -> some View {
+        ProgressFlatTile(fill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(draft.wrappedValue.name)
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                Text(draft.wrappedValue.desc)
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .lineSpacing(14 * 0.5)
+                    .foregroundStyle(PlatonColor.muted)
+                    .padding(.top, 3)
+                HStack(alignment: .bottom, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("1st measure (\(tapeUnit))")
+                            .font(.system(size: PlatonType.footnote, weight: .semibold))
+                            .foregroundStyle(PlatonColor.faint)
+                        TapePInput(text: draft.first)
+                    }
+                    .frame(maxWidth: .infinity)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("2nd measure (\(tapeUnit))")
+                            .font(.system(size: PlatonType.footnote, weight: .semibold))
+                            .foregroundStyle(PlatonColor.faint)
+                        TapePInput(text: draft.second)
+                    }
+                    .frame(maxWidth: .infinity)
+                    VStack(alignment: .trailing, spacing: 8) {
+                        Text("Average")
+                            .font(.system(size: PlatonType.footnote, weight: .semibold))
+                            .foregroundStyle(PlatonColor.faint)
+                        Text(tapeSiteAverageText(draft.wrappedValue))
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
+                    .frame(minWidth: 76, alignment: .trailing)
+                }
+                .padding(.top, 12)
+                if tapeSiteNeedsRemeasure(draft.wrappedValue) {
+                    Text("These two readings differ by more than 0.5 in (1.3 cm). Re-measure this site — tape level and snug, not compressing — so the average is reliable.")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .lineSpacing(14 * 0.45)
+                        .foregroundStyle(PlatonColor.amber)
+                        .padding(.top, 10)
+                }
+            }
+        }
+    }
+
+    /// Parsed readings for a draft: nil for a blank field,
+    /// a value for a number, `.invalid` for unreadable text.
+    private func tapeSiteReadings(_ draft: TapeSiteDraft) -> (first: Double?, second: Double?, invalid: Bool) {
+        func parse(_ text: String) -> (value: Double?, invalid: Bool) {
+            let trimmed = text.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty { return (nil, false) }
+            guard let value = Double(trimmed), value.isFinite else { return (nil, true) }
+            return (value, false)
+        }
+        let first = parse(draft.first)
+        let second = parse(draft.second)
+        return (first.value, second.value, first.invalid || second.invalid)
+    }
+
+    /// Live average for a draft (JS `pcTapeAvgIn`): the mean
+    /// of the readings entered, or "—" when none is entered.
+    private func tapeSiteAverageText(_ draft: TapeSiteDraft) -> String {
+        let readings = tapeSiteReadings(draft)
+        let values = [readings.first, readings.second].compactMap { $0 }.filter { $0 > 0 }
+        guard !values.isEmpty else { return "—" }
+        let average = values.reduce(0, +) / Double(values.count)
+        return "\(average.cleanNumber) \(tapeUnit)"
+    }
+
+    /// Whether a draft's pair is flagged: both readings
+    /// present and positive, differing by more than 0.5 in
+    /// (1.3 cm) — the same threshold as the saved rows
+    /// (`tapeNeedsRemeasure`).
+    private func tapeSiteNeedsRemeasure(_ draft: TapeSiteDraft) -> Bool {
+        let readings = tapeSiteReadings(draft)
+        guard let first = readings.first, let second = readings.second,
+              first > 0, second > 0, !readings.invalid else { return false }
+        let threshold = tapeUnit == "cm" ? 1.3 : 0.5
+        return abs(first - second) > threshold
+    }
+
+    /// Complete sites as saved measurements: both readings
+    /// entered. A site with a single reading is NOT saved
+    /// (the stored model needs two readings, and a second
+    /// reading must never be invented) — see
+    /// `tapeValidationError`.
+    private var draftTapes: [TapeMeasurement] {
+        siteDrafts.compactMap { draft in
+            let readings = tapeSiteReadings(draft)
+            guard let first = readings.first, let second = readings.second, !readings.invalid else { return nil }
+            return TapeMeasurement(site: draft.name, first: first, second: second, unit: tapeUnit)
+        }
+    }
+
+    /// First blocking validation problem across the sites,
+    /// if any: a half-entered, unreadable, or out-of-range
+    /// site. Empty sites are skipped, never errors.
+    private var tapeValidationError: String? {
+        let maxReading = tapeUnit == "cm" ? 300.0 : 120.0
+        for draft in siteDrafts {
+            let readings = tapeSiteReadings(draft)
+            if readings.invalid {
+                return "Enter numbers for both readings at \(draft.name), or clear the site."
+            }
+            let entered = [readings.first, readings.second].compactMap { $0 }
+            if entered.count == 1 {
+                return "Enter both readings for \(draft.name), or clear the site — a single reading is not saved."
+            }
+            if entered.count == 2, entered.contains(where: { $0 <= 0 || $0 > maxReading }) {
+                return "Readings at \(draft.name) must be greater than 0 and no more than \(tapeUnit == "cm" ? "300 cm" : "120 in")."
+            }
+        }
+        return nil
+    }
+
     /// One tape measurement's content: site + readings on the
     /// left, the average column on the right (`.pc-avg`:
     /// min-width 76, faint 12/600 label, 16/700 tabular value),
@@ -402,7 +516,7 @@ struct PhotoTapeStubView: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 8) {
-                    Text("AVERAGE")
+                    Text("Average")
                         .font(.system(size: PlatonType.footnote, weight: .semibold))
                         .foregroundStyle(PlatonColor.faint)
                     Text("\(((tape.first + tape.second) / 2).cleanNumber) \(tape.unit)")
@@ -412,7 +526,7 @@ struct PhotoTapeStubView: View {
                 .frame(minWidth: 76, alignment: .trailing)
             }
             if tapeNeedsRemeasure(tape) {
-                Text("Re-measure: readings differ by more than \(tape.unit == "cm" ? "1.3 cm" : "0.5 in").")
+                Text("These two readings differ by more than 0.5 in (1.3 cm). Re-measure this site — tape level and snug, not compressing — so the average is reliable.")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .lineSpacing(14 * 0.45)
                     .foregroundStyle(PlatonColor.amber)
@@ -424,6 +538,52 @@ struct PhotoTapeStubView: View {
     private func tapeNeedsRemeasure(_ tape: TapeMeasurement) -> Bool {
         let threshold = tape.unit == "cm" ? 1.3 : 0.5
         return abs(tape.first - tape.second) > threshold
+    }
+}
+
+/// One fixed tape site's draft readings (`PC_SITES`,
+/// L41202–41211): name + description verbatim, two reading
+/// strings. The site list is fixed — no free-form site entry.
+private struct TapeSiteDraft: Identifiable {
+    var id: String
+    var name: String
+    var desc: String
+    var first: String = ""
+    var second: String = ""
+
+    static let allSites: [TapeSiteDraft] = [
+        TapeSiteDraft(id: "neck", name: "Neck", desc: "Around the middle of the neck, just below the Adam's apple. Tape level and snug — not compressing the skin."),
+        TapeSiteDraft(id: "shoulders", name: "Shoulders", desc: "Around the widest point of the shoulders and upper arms, arms relaxed at your sides. Tape level all the way round."),
+        TapeSiteDraft(id: "chest", name: "Chest", desc: "Around the fullest part of the chest, under the arms and across the shoulder blades. Breathe out normally; tape snug, not tight."),
+        TapeSiteDraft(id: "waist", name: "Waist", desc: "Around the narrowest point of the torso, usually just above the belly button. Stand relaxed — don't pull your stomach in."),
+        TapeSiteDraft(id: "abdomen", name: "Abdomen", desc: "Around the abdomen at the level of the belly button. Tape level and snug, not compressing."),
+        TapeSiteDraft(id: "hips", name: "Hips", desc: "Around the widest point of the hips and glutes, feet together. Tape level all the way round."),
+        TapeSiteDraft(id: "thigh", name: "Thigh", desc: "Around the fullest part of one thigh, just below the glute fold. Same leg each time, weight even on both feet."),
+        TapeSiteDraft(id: "arm", name: "Upper Arm", desc: "Around the fullest part of one upper arm, arm relaxed and hanging down. Same arm each time; tape snug, not compressing."),
+    ]
+}
+
+/// Full-width `.pinput` field for a tape reading. The shared
+/// `PlatonPInput` carries a fixed 84pt frame and cannot flex
+/// to the `.pc-sin` full width (`.pc-sin .pinput { width:
+/// 100% }`, L2368–2369), so this local field repeats its
+/// styling (surface-2, r10, link 700/16, 10/4 padding) with
+/// a flexible width. Design.swift is untouched.
+private struct TapePInput: View {
+    @Binding var text: String
+
+    var body: some View {
+        TextField("", text: $text, prompt: Text("—").foregroundStyle(PlatonColor.faint))
+            .font(.system(size: PlatonType.body, weight: .bold))
+            .monospacedDigit()
+            .foregroundStyle(PlatonColor.accent)
+            .multilineTextAlignment(.center)
+            .keyboardType(.decimalPad)
+            .padding(.vertical, 10)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity)
+            .background(PlatonColor.surfaceSecondary)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 }
 

@@ -397,9 +397,16 @@ struct DashboardView: View {
                     .font(.system(size: PlatonType.footnote, weight: .semibold))
                     .tracking(0.72)
                     .foregroundStyle(PlatonColor.faint)
+                // N-06 / Patch 67: h1.greeting line-height 1.12 (L383-389).
+                // FLAG — conversion: 26pt × 1.12 = 29.1pt target line box;
+                // SwiftUI's natural leading is ~26 × 1.2 = 31.2pt, so
+                // lineSpacing −2 (≈ 29.1 − 31.2) is the closest
+                // representable value. Single-line text: ~2pt line-box
+                // difference only; glyphs themselves are unaffected.
                 Text(greeting)
                     .font(.system(size: PlatonType.title, weight: .bold))
                     .tracking(-0.57)
+                    .lineSpacing(-2)
             }
             Spacer()
             // Pushed (one pattern): PhilosopherStubView is a
@@ -573,7 +580,13 @@ struct DashboardView: View {
     @ViewBuilder
     private var weekViewCard: some View {
         PlatonCard {
-            VStack(spacing: 8) {
+            // V-08 / Patch 67: VStack spacing ZERO. The shared
+            // PlatonSectionHeader already carries the reference
+            // `.card-head` 12pt bottom margin (L452), so any stack
+            // spacing here stacks on top of it (8 + 12 = 20pt
+            // header→strip gap). The daybar below the strip keeps
+            // its own 9pt vertical padding for separation.
+            VStack(spacing: 0) {
                 PlatonSectionHeader(title: "This week", trailing: weekRangeLabel)
                 HStack(spacing: 4) {
                     ForEach(weekDays, id: \.self) { day in

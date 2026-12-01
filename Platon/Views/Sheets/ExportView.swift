@@ -30,12 +30,15 @@ struct ExportView: View {
     @State private var shareURLs: [URL] = []
     @State private var isSharePresented = false
     @State private var showExportError = false
-    @State private var showPartialExportError = false
-    @State private var failedFilenames: [String] = []
     /// Patch 31 (UN-3f): true while CSV files are being written
     /// off the main thread; the button is disabled and a progress
     /// indicator shows instead of a frozen tap.
     @State private var isExporting = false
+
+    /// Sections that have been downloaded this session, by
+    /// filename: their `.td` rewrites to the "Downloaded · …"
+    /// wording (JS `renderExportPanel`, L39897).
+    @State private var downloadedFilenames: Set<String> = []
 
     var body: some View {
         ScrollView {
@@ -46,42 +49,59 @@ struct ExportView: View {
                 Text("Export your data")
                     .font(.system(size: PlatonType.body, weight: .bold))
                     .tracking(-0.24)
-                // Patch 59 (E-03): faint intro.
+                // Patch 67 (V-81): `.set-note` — faint 14/500,
+                // line-height 1.45. Wording is unchanged: the
+                // reference wording says "in this session"
+                // (the web prototype); native data persists on
+                // the device, so the session wording would be
+                // wrong here.
                 Text("One CSV file per section. Sections with no entries export headers only. Your data stays on your device; sharing sends the files only where you choose.")
-                    .font(.system(size: PlatonType.sub))
+                    .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.faint)
+                    .lineSpacing(3)
 
-                // Patch 59 (E-01): shared-row composition —
-                // surface fill, radius 18, padding 14/16 — in
-                // place of full glass cards. Name 16/600 left,
-                // detail muted 14/500 right (`.export-note`).
-                // Counts and contents are unchanged.
-                ForEach(exportSummary, id: \.0) { name, detail in
-                    HStack {
-                        Text(name)
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                        Spacer()
-                        Text(detail)
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
+                // Patch 67 (V-81): each section is a `.set-row`
+                // BUTTON (min-height 56, 14/16, r18) with `.tn`
+                // 700/16 + `.td` muted 14/500 + the download
+                // icon (the reference's download SVG in the
+                // `.rchev` slot, L39892); tapping a row
+                // downloads that section's CSV and rewrites its
+                // `.td`. The separate "Export CSV files" button
+                // is gone: every file is reachable from its own
+                // row, as in the reference — the one-at-a-time
+                // share sheet is the native download path (see
+                // `downloadSection`). FLAGGED: the bulk
+                // share-all-in-one-tap convenience is gone with
+                // it; restore the button if that is wanted.
+                ForEach(exportSections, id: \.filename) { section in
+                    Button {
+                        downloadSection(section)
+                    } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(section.name)
+                                    .font(.system(size: PlatonType.body, weight: .bold))
+                                    .tracking(-0.16)
+                                    .foregroundStyle(PlatonColor.text)
+                                Text(sectionDetail(for: section))
+                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .foregroundStyle(PlatonColor.muted)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            Image(systemName: "arrow.down.to.line")
+                                .font(.system(size: 17))
+                                .foregroundStyle(PlatonColor.faint)
+                        }
+                        .padding(.vertical, 14)
+                        .padding(.horizontal, 16)
+                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                        .background(PlatonColor.surface)
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                     }
-                    .padding(.vertical, 14)
-                    .padding(.horizontal, 16)
-                    .background(PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                    .buttonStyle(.plain)
+                    .disabled(isExporting)
                 }
 
-                Button("Export CSV files") { prepareShare() }
-                    .platonPrimary()
-                    .disabled(isExporting)
-                    .alert("Some files could not be written", isPresented: $showPartialExportError) {
-                        Button("Share the files that were written") {
-                            isSharePresented = true
-                        }
-                        Button("Cancel", role: .cancel) {}
-                    } message: {
-                        Text("These sections failed to write and will not be in the shared export: \(failedFilenames.joined(separator: ", ")). Share the rest, or cancel and try again.")
-                    }
                 if isExporting {
                     HStack(spacing: 8) {
                         ProgressView()
@@ -111,29 +131,89 @@ struct ExportView: View {
         }
     }
 
-    /// Summary counts match the CSV rows honestly: workout sessions
-    /// are labelled as sessions with their set-row count beside
-    /// them (the CSV has one row per set, plus a placeholder row
-    /// for a set-less exercise), and saved meals, programs, and
-    /// recipes likewise. Tape rows count one placeholder row per
-    /// tape-less photo/tape set, matching tapeCSV.
-    private var exportSummary: [(String, String)] {
+    /// The `.td` subline for a section (JS `renderExportPanel`,
+    /// L39892/L39897): counts are CSV data rows, singular/plural
+    /// exact. After a download, the "Downloaded · …" wording.
+    private func sectionDetail(for section: ExportSection) -> String {
+        let count = section.rowCount
+        if downloadedFilenames.contains(section.filename) {
+            if count == 0 {
+                return "Downloaded · headers only — nothing logged yet"
+            }
+            return "Downloaded · \(count) \(count == 1 ? "entry" : "entries")"
+        }
+        if count == 0 {
+            return "Nothing logged yet · CSV with headers only"
+        }
+        return "\(count) \(count == 1 ? "entry logged" : "entries logged") · CSV"
+    }
+
+    /// One section's CSV definition: its display name, filename
+    /// (from `CSVExportService.exportFiles`, in the same order),
+    /// CSV data-row count (matching what its CSV will contain —
+    /// see the count helpers below), and a lazy CSV builder so
+    /// building one section's CSV never builds the other
+    /// fourteen.
+    private struct ExportSection {
+        let name: String
+        let filename: String
+        let rowCount: Int
+        let buildCSV: () -> String
+    }
+
+    /// All sections, in the reference/export order. Counts match
+    /// the CSV rows honestly: workout sessions, saved meals,
+    /// programs, and recipes count their CSV rows (one per set /
+    /// snapshot entry / program row / ingredient, plus a
+    /// placeholder row for an empty one), and tape rows count
+    /// one placeholder row per tape-less photo/tape set.
+    private var exportSections: [ExportSection] {
         [
-            ("Weigh-ins", "\(weighIns.count) rows"),
-            ("Food entries", "\(foodEntries.count) rows"),
-            ("Workouts", "\(sessions.count) sessions · \(workoutRowCount) rows"),
-            ("Hydration", "\(hydrationEntries.count) rows"),
-            ("Tape measurements", "\(tapeRowCount) rows"),
-            ("Activities", "\(activities.count) rows"),
-            ("Check-ins", "\(checkIns.count) rows"),
-            ("Cycle starts", "\(cycleStates.flatMap { $0.periodStarts }.count) rows"),
-            ("Profile & targets", "\(profiles.count) rows"),
-            ("Custom foods", "\(customFoods.count) rows"),
-            ("Saved meals", "\(savedMeals.count) meals · \(savedMealRowCount) rows"),
-            ("Training programs", "\(trainingPrograms.count) programs · \(programRowCount) rows"),
-            ("Favorite foods", "\(favoriteFoods.count) rows"),
-            ("Custom drinks", "\(customDrinks.count) rows"),
-            ("Recipes", "\(recipes.count) recipes · \(recipeRowCount) rows"),
+            ExportSection(name: "Weigh-ins", filename: "weigh-ins.csv", rowCount: weighIns.count) {
+                CSVExportService.weighInsCSV(weighIns)
+            },
+            ExportSection(name: "Food entries", filename: "food-entries.csv", rowCount: foodEntries.count) {
+                CSVExportService.foodEntriesCSV(foodEntries)
+            },
+            ExportSection(name: "Workouts", filename: "workouts.csv", rowCount: workoutRowCount) {
+                CSVExportService.workoutsCSV(sessions)
+            },
+            ExportSection(name: "Hydration", filename: "hydration.csv", rowCount: hydrationEntries.count) {
+                CSVExportService.hydrationCSV(hydrationEntries)
+            },
+            ExportSection(name: "Tape measurements", filename: "tape-measurements.csv", rowCount: tapeRowCount) {
+                CSVExportService.tapeCSV(photoSets)
+            },
+            ExportSection(name: "Activities", filename: "activities.csv", rowCount: activities.count) {
+                CSVExportService.activitiesCSV(activities)
+            },
+            ExportSection(name: "Check-ins", filename: "check-ins.csv", rowCount: checkIns.count) {
+                CSVExportService.checkInsCSV(checkIns)
+            },
+            ExportSection(name: "Cycle starts", filename: "cycle-starts.csv", rowCount: cycleStates.flatMap { $0.periodStarts }.count) {
+                CSVExportService.cycleStartsCSV(cycleStates)
+            },
+            ExportSection(name: "Profile & targets", filename: "profile-targets.csv", rowCount: profiles.count) {
+                CSVExportService.profileCSV(profiles)
+            },
+            ExportSection(name: "Custom foods", filename: "custom-foods.csv", rowCount: customFoods.count) {
+                CSVExportService.customFoodsCSV(customFoods)
+            },
+            ExportSection(name: "Saved meals", filename: "saved-meals.csv", rowCount: savedMealRowCount) {
+                CSVExportService.savedMealsCSV(savedMeals)
+            },
+            ExportSection(name: "Training programs", filename: "training-programs.csv", rowCount: programRowCount) {
+                CSVExportService.trainingProgramsCSV(trainingPrograms)
+            },
+            ExportSection(name: "Favorite foods", filename: "favorite-foods.csv", rowCount: favoriteFoods.count) {
+                CSVExportService.favoriteFoodsCSV(favoriteFoods)
+            },
+            ExportSection(name: "Custom drinks", filename: "custom-drinks.csv", rowCount: customDrinks.count) {
+                CSVExportService.customDrinksCSV(customDrinks)
+            },
+            ExportSection(name: "Recipes", filename: "recipes.csv", rowCount: recipeRowCount) {
+                CSVExportService.recipesCSV(recipes)
+            },
         ]
     }
 
@@ -171,70 +251,39 @@ struct ExportView: View {
         savedMeals.reduce(0) { $0 + max(1, $1.snapshotEntries.count) }
     }
 
-    /// Builds the CSV strings on the main actor (the strings are
-    /// read from the `@Query` models), then writes the files off
-    /// the main thread (Patch 31, UN-3f) with a progress state.
-    /// Only plain `(filename, csv)` pairs cross into the detached
-    /// task, so no SwiftData model is touched off the main actor.
-    /// The UI outcome (share sheet / partial / total failure) is
-    /// applied back on the main actor, exactly as before.
-    private func prepareShare() {
+    /// Builds one section's CSV string on the main actor (the
+    /// string is read from the `@Query` models), then writes
+    /// the file off the main thread (Patch 31, UN-3f) with a
+    /// progress state, and presents the share sheet for that
+    /// one file — the native download path. Only the plain
+    /// `(filename, csv)` pair crosses into the detached task,
+    /// so no SwiftData model is touched off the main actor.
+    /// A failed write shows the export-failed alert instead
+    /// of an empty share sheet; a successful write marks the
+    /// section downloaded, rewriting its `.td`.
+    private func downloadSection(_ section: ExportSection) {
         guard !isExporting else { return }
         isExporting = true
-        let files = CSVExportService.exportFiles(
-            weighIns: weighIns,
-            foodEntries: foodEntries,
-            sessions: sessions,
-            hydrationEntries: hydrationEntries,
-            photoSets: photoSets,
-            activities: activities,
-            checkIns: checkIns,
-            cycleStates: cycleStates,
-            profiles: profiles,
-            customFoods: customFoods,
-            savedMeals: savedMeals,
-            trainingPrograms: trainingPrograms,
-            favoriteFoods: favoriteFoods,
-            customDrinks: customDrinks,
-            recipes: recipes
-        )
-        let fileData = files.map { ($0.filename, $0.csv) }
+        let fileData = (section.filename, section.buildCSV())
         Task.detached {
-            let directory = FileManager.default.temporaryDirectory
-            var urls: [URL] = []
-            var failed: [String] = []
-            for file in fileData {
-                let url = directory.appendingPathComponent(file.0)
-                // Only share files that actually wrote: a failed
-                // write must not hand the share sheet a missing file.
-                do {
-                    try file.1.write(to: url, atomically: true, encoding: .utf8)
-                    urls.append(url)
-                } catch {
-                    failed.append(file.0)
-                    continue
-                }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileData.0)
+            // Only share a file that actually wrote: a failed
+            // write must not hand the share sheet a missing file.
+            let wrote: Bool
+            do {
+                try fileData.1.write(to: url, atomically: true, encoding: .utf8)
+                wrote = true
+            } catch {
+                wrote = false
             }
             await MainActor.run {
                 isExporting = false
-                // If every write failed, show an error instead of
-                // presenting an empty share sheet.
-                guard !urls.isEmpty else {
+                guard wrote else {
                     showExportError = true
                     return
                 }
-                shareURLs = urls
-                // A partial failure is surfaced, never silent: the
-                // user chooses whether to share the subset that
-                // wrote, knowing exactly which sections are
-                // missing. (The service itself never throws — it
-                // returns the CSV strings; failures happen at
-                // these writes, and are collected here.)
-                if !failed.isEmpty {
-                    failedFilenames = failed
-                    showPartialExportError = true
-                    return
-                }
+                shareURLs = [url]
+                downloadedFilenames.insert(section.filename)
                 isSharePresented = true
             }
         }

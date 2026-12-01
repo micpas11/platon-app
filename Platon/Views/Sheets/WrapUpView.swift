@@ -13,6 +13,20 @@ struct WrapUpView: View {
     var workingVolume: Double
     var personalRecords: [String]
     var perExerciseComparison: [(exerciseName: String, summary: String)]
+    /// Per-exercise volumes (V-54), parallel to
+    /// `perExerciseComparison` (same order, same count),
+    /// supplied by the caller — this view never recomputes
+    /// volumes. Each entry: the current session's counting
+    /// volume, the previous session's counting volume (nil
+    /// when there is none to compare), and whether the
+    /// exercise is new to this workout. The % in each row is
+    /// rendered from these values only; an estimated-1RM %
+    /// or best-set product would be the wrong quantity.
+    var perExerciseVolume: [(vol: Double, prevVol: Double?, isNew: Bool)] = []
+    /// Whether any prior completion of this workout exists
+    /// (the reference `wrapData.hasPrev`), supplied by the
+    /// caller alongside the volumes.
+    var hasPreviousCompletion: Bool = true
     var completionCount: Int
     var trendPoints: [(date: Date, volume: Double)]
 
@@ -36,74 +50,32 @@ struct WrapUpView: View {
             // prominently in the fix log.
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
                 WrapStatTile(value: durationMinutes.map { "\($0) min" } ?? "—", label: "DURATION")
-                // Volume is weight x reps, so the
-                // unit is lb x reps, not lb: "lb"
-                // alone would read as a weight.
-                // Weights are entered in lb
-                // throughout the live workout.
-                WrapStatTile(value: "\(workingVolume.cleanNumber) lb·reps", label: "VOLUME")
+                // `wrapVolText` (JS L37942–37944): rounded,
+                // thousands-separated + " lbs" (the unit is
+                // `wUnit()` — "lbs", not "lb"). The "lb·reps"
+                // unit was invented against that format.
+                WrapStatTile(value: workingVolume > 0 ? wrapVolumeText(workingVolume) : "—", label: "VOLUME")
                 WrapStatTile(value: "\(completionCount)", label: "COMPLETIONS")
             }
             .padding(.top, 4)
 
-            // PRs as `.wrap-row`s (W-49): gap 10, 13/0
-            // padding, top divider on every row; `.wn` name
-            // 600 flex 1; `.wrap-pr` badge (3/9, r8, 1.5px
-            // amber-65% border, amber 11/800 0.03em); the
-            // detail as `.wv2` muted 14/500 tabular. The
-            // "Name: detail" split is on the FIRST ": " — the
-            // builder's own format (see finish()); a string
-            // without ": " renders as name + badge only.
-            // The section is plain (no card): the divider rows
-            // span the full width, as the reference rule's
-            // zero horizontal padding implies. Flagged.
+            // Comparison rows (W-50): `.wo-sec` "Exercise by
+            // exercise" + the "First completion…" set-note, then
+            // `.wrap-row` dividers with the current best as
+            // `.wv2` (muted 14/500 tabular), the volume-change
+            // slot (V-54, from the caller's per-exercise
+            // volumes), and the `.wrap-pr` badge LAST in the
+            // row. The % is a % of per-exercise VOLUME only
+            // (L37990–37993) — never an estimated-1RM %: the
+            // estimated-1RM % this replaced was the wrong
+            // quantity, and a best-set product is not volume.
             VStack(alignment: .leading, spacing: 6) {
-                Text("Personal records").font(.system(size: PlatonType.title3, weight: .semibold))
-                if personalRecords.isEmpty {
-                    Text("No new personal records this session.")
-                        .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(personalRecords, id: \.self) { record in
-                            let parts = splitPR(record)
-                            VStack(spacing: 0) {
-                                Rectangle().fill(PlatonColor.line).frame(height: 1)
-                                HStack(spacing: 10) {
-                                    Text(parts.name)
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                    wrapPRBadge
-                                    if !parts.detail.isEmpty {
-                                        Text(parts.detail)
-                                            .font(.system(size: PlatonType.sub, weight: .medium))
-                                            .monospacedDigit()
-                                            .foregroundStyle(PlatonColor.muted)
-                                            .lineLimit(1)
-                                    }
-                                }
-                                .padding(.vertical, 13)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Comparison rows (W-50): `.wrap-row` dividers +
-            // `.wv2` this-time best (muted 14/500 nowrap
-            // tabular) + `.wrap-chg` % change in estimated 1RM
-            // (800/14 nowrap tabular; up volt, down amber).
-            // The % is computed from the builder's own summary
-            // format ("Best last time W lb × R. Best this time
-            // W lb × R."); a summary that does not parse falls
-            // back to the full text, muted — flagged. The
-            // `.new` (link-light) state never arises from these
-            // strings (comparisons only exist with a previous
-            // best), so it is not rendered.
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Compared with last time").font(.system(size: PlatonType.title3, weight: .semibold))
+                Text("Exercise by exercise").font(.system(size: PlatonType.title3, weight: .bold)).tracking(-0.27)
                 if perExerciseComparison.isEmpty {
-                    Text("No previous session of this workout to compare with yet.")
-                        .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
+                    Text("First completion of this workout — finish it again to see how each exercise compares.")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .lineSpacing(6)
+                        .foregroundStyle(PlatonColor.muted)
                 } else {
                     // Indices as identity: the same
                     // exercise can appear twice in one
@@ -114,7 +86,23 @@ struct WrapUpView: View {
                             VStack(spacing: 0) {
                                 Rectangle().fill(PlatonColor.line).frame(height: 1)
                                 if let parsed = parsedComparison(row.summary) {
-                                    comparisonChangeRow(row: row, parsed: parsed)
+                                    HStack(spacing: 10) {
+                                        Text(row.exerciseName)
+                                            .font(.system(size: PlatonType.body, weight: .semibold))
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                        Text("Best this time \(parsed.current.weight.cleanNumber) lb × \(parsed.current.reps)")
+                                            .font(.system(size: PlatonType.sub, weight: .medium))
+                                            .monospacedDigit()
+                                            .foregroundStyle(PlatonColor.muted)
+                                            .lineLimit(1)
+                                        if index < perExerciseVolume.count {
+                                            volumeChangeSlot(for: perExerciseVolume[index])
+                                        }
+                                        if prExerciseNames.contains(row.exerciseName) {
+                                            wrapPRBadge
+                                        }
+                                    }
+                                    .padding(.vertical, 13)
                                 } else {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(row.exerciseName).font(.system(size: PlatonType.body, weight: .semibold))
@@ -159,28 +147,84 @@ struct WrapUpView: View {
         .platonPageTitle(workoutName)
     }
 
-    /// One parsed comparison row (W-50): extracted so the
-    /// ViewBuilder branch stays free of local lets.
-    private func comparisonChangeRow(row: (exerciseName: String, summary: String), parsed: (prev: (weight: Double, reps: Int), current: (weight: Double, reps: Int))) -> some View {
-        let prev1RM = estimated1RM(weight: parsed.prev.weight, reps: parsed.prev.reps)
-        let cur1RM = estimated1RM(weight: parsed.current.weight, reps: parsed.current.reps)
-        let change = prev1RM > 0 ? (cur1RM - prev1RM) / prev1RM * 100 : 0
-        return HStack(spacing: 10) {
-            Text(row.exerciseName)
-                .font(.system(size: PlatonType.body, weight: .semibold))
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text("Best this time \(parsed.current.weight.cleanNumber) lb × \(parsed.current.reps)")
+    /// Exercise names carrying a PR badge in the
+    /// "Exercise by exercise" rows, derived from the caller's
+    /// PR strings ("Name: detail" — the split is on the first
+    /// ": "). "First logged best" records are NOT PRs in the
+    /// reference (JS `pr` needs a previous best to beat), so
+    /// they carry no badge. The caller's PR test is
+    /// estimated-1RM-based while the JS test beats the previous
+    /// best-ever set by weight then reps — a caller-side
+    /// difference this view cannot see.
+    private var prExerciseNames: Set<String> {
+        Set(personalRecords.filter { !$0.contains("first logged best") }.map { splitPR($0).name })
+    }
+
+    /// `wrapVolText` (JS L37942–37944): rounded,
+    /// thousands-separated, + " lbs". No kg conversion here:
+    /// this view has no units input, and weights are entered
+    /// in lb throughout the live workout.
+    private func wrapVolumeText(_ volume: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en-US")
+        formatter.numberStyle = .decimal
+        formatter.maximumFractionDigits = 0
+        formatter.roundingMode = .halfUp
+        return (formatter.string(from: NSNumber(value: volume)) ?? "\(Int(volume.rounded()))") + " lbs"
+    }
+
+    /// `.wrap-chg` slot (V-54, JS L37988–37994): the volume
+    /// change for one "Exercise by exercise" row, from the
+    /// caller's per-exercise volumes. Branch order follows
+    /// the reference exactly: no previous completion → plain
+    /// volume; new exercise → NEW; previous volume > 0 →
+    /// the integer % (or "no change vs. last time" at 0%);
+    /// otherwise plain volume. `.wrap-chg` is 800/sub
+    /// tabular — up volt, down amber, new link-light;
+    /// `.wv2` is muted 14/500 tabular. The % uses
+    /// JavaScript `Math.round` semantics (half up) via
+    /// `floor(x + 0.5)`, and the reference "−" minus sign.
+    @ViewBuilder
+    private func volumeChangeSlot(for entry: (vol: Double, prevVol: Double?, isNew: Bool)) -> some View {
+        if !hasPreviousCompletion {
+            Text(wrapVolumeText(entry.vol))
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(PlatonColor.muted)
                 .lineLimit(1)
-            Text(String(format: "%+.1f%%", change))
+        } else if entry.isNew {
+            Text("NEW — just added")
                 .font(.system(size: PlatonType.sub, weight: .heavy))
                 .monospacedDigit()
-                .foregroundStyle(change >= 0 ? PlatonColor.volt : PlatonColor.effortMax)
+                .foregroundStyle(PlatonColor.linkLight)
+                .lineLimit(1)
+        } else if let prevVol = entry.prevVol, prevVol > 0 {
+            let pct = Int(floor((entry.vol / prevVol - 1) * 100 + 0.5))
+            if pct == 0 {
+                Text("no change vs. last time")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(1)
+            } else {
+                Text((pct > 0 ? "+" : "−") + "\(abs(pct))%")
+                    .font(.system(size: PlatonType.sub, weight: .heavy))
+                    .monospacedDigit()
+                    .foregroundStyle(pct > 0 ? PlatonColor.volt : PlatonColor.amber)
+                    .lineLimit(1)
+                Text("volume vs. last time")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(1)
+            }
+        } else {
+            Text(wrapVolumeText(entry.vol))
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(PlatonColor.muted)
                 .lineLimit(1)
         }
-        .padding(.vertical, 13)
     }
 
     /// Splits a builder PR string ("Name: detail") on the
@@ -210,18 +254,19 @@ struct WrapUpView: View {
         return (prev, current)
     }
 
-    /// `.wrap-pr` badge (W-49): 3/9 padding, r8, 1.5px
-    /// amber-65% border, amber 11/800 0.03em. The badge text
-    /// "PR" follows the class name; the reference values quote
-    /// the geometry, not the text — flagged.
+    /// `.wrap-pr` badge (W-49, L2889–2891): 3/9 padding,
+    /// r8, 1.5px SOLID amber border, amber 11/800 text,
+    /// 0.03em tracking. Rendered LAST in each
+    /// "Exercise by exercise" row — there is no separate
+    /// "Personal records" section in the reference.
     private var wrapPRBadge: some View {
         Text("PR")
             .font(.system(size: PlatonType.caption, weight: .heavy))
             .tracking(0.33)
-            .foregroundStyle(PlatonColor.effortMax)
+            .foregroundStyle(PlatonColor.amber)
             .padding(.vertical, 3)
             .padding(.horizontal, 9)
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(PlatonColor.effortMax.opacity(0.65), lineWidth: 1.5))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(PlatonColor.amber, lineWidth: 1.5))
     }
 }
 

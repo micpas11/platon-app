@@ -696,10 +696,11 @@ struct PlatonField: View {
 
 // MARK: - Shared components (one primary + one secondary button hierarchy everywhere; the compact row size below shares the same fills)
 
-/// The shared card gradient (`--card-bg`, §1.4) on its own, so the
-/// sheet-back circle (`PlatonSheetScaffold`) can use the exact same
-/// stops as `PlatonCard` instead of duplicating them. Shadow, border,
-/// blur, and padding live on `PlatonCard`, not here.
+/// The shared card gradient (`--card-bg`, §1.4) on its own, for
+/// `PlatonCard`. The sheet-back circle does NOT use it: the
+/// governing later unified rule L2619 gives `.sheet-back` a
+/// surface-2 fill (Patch 67, V-04). Shadow, border, blur, and
+/// padding live on `PlatonCard`, not here.
 struct PlatonCardBackground: View {
     @Environment(\.colorScheme) private var colorScheme
 
@@ -780,6 +781,12 @@ struct PlatonCard<Content: View>: View {
 
 struct PlatonButtonStyle: ButtonStyle {
     var isPrimary: Bool
+    /// Patch 67 (V-01): the secondary split. `false` (default) is
+    /// `.plainbtn` (surface + link text); `true` is
+    /// `.logbtn.ghost` (surface + text). The background is surface
+    /// in both variants — only the text color differs. Existing
+    /// call sites pass no value and keep plain behavior.
+    var isGhost: Bool = false
 
     // Patch 59 (D-31): the disabled state reads through the
     // environment — `ButtonStyleConfiguration` carries no enabled
@@ -813,13 +820,17 @@ struct PlatonButtonStyle: ButtonStyle {
                     if isPrimary {
                         PlatonGradient.primaryButton
                     } else {
-                        // Patch 59 (D-31): secondary is the
-                        // `.plainbtn` / `.logbtn.ghost` pair —
-                        // surface fill + link/accent text — NOT
-                        // surface-2 + `.primary` text. The ONE
-                        // exception, Hydration's "+ Create custom
-                        // drink" button, does NOT use this style:
-                        // it uses `.platonCompactSecondary()`
+                        // Patch 59 (D-31) as split by Patch 67
+                        // (V-01): secondary is the `.plainbtn` /
+                        // `.logbtn.ghost` pair — surface fill in
+                        // both; link text for `.plainbtn`
+                        // (`isGhost: false`, the default) and
+                        // text for `.logbtn.ghost` (`isGhost:
+                        // true`, L814) — NOT surface-2 +
+                        // `.primary` text. The ONE exception,
+                        // Hydration's "+ Create custom drink"
+                        // button, does NOT use this style: it
+                        // uses `.platonCompactSecondary()`
                         // (`PlatonCompactButtonStyle`, whose
                         // surface-2 fill is unchanged), so its
                         // surface-2/text colors are preserved
@@ -831,7 +842,7 @@ struct PlatonButtonStyle: ButtonStyle {
                     }
                 }
             )
-            .foregroundStyle(isPrimary ? PlatonColor.buttonInk : PlatonColor.accent)
+            .foregroundStyle(isPrimary ? PlatonColor.buttonInk : (isGhost ? PlatonColor.text : PlatonColor.accent))
             .clipShape(Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
     }
@@ -918,27 +929,35 @@ extension View {
 struct PlatonChip: View {
     let text: String
     var color: Color = PlatonColor.accent
-    /// Reference `.pill` is uppercase; pass `false` for labels
-    /// that must keep their case (e.g. a future non-uppercased
-    /// chip variant). Defaults to the reference behavior.
-    var uppercase: Bool = true
+    /// Patch 67 (V-18): the shared chip now follows `.mchip`
+    /// (L710) — NO letter-spacing, NO uppercase, tabular
+    /// numerals. `uppercase` is kept (default `false`) only so
+    /// the existing `uppercase: false` call sites keep compiling
+    /// and a `.pill`-style (L618: uppercase + 0.04em tracking)
+    /// consumer can opt back in explicitly; no call site in the
+    /// tree passes `true` today. The single `color` is the text
+    /// ink; the fill defaults to that color at 0.15 opacity.
+    /// For the `.mchip.cal` pairing (L711: link-soft fill +
+    /// link-light text), pass `background: PlatonColor.linkSoft`
+    /// with `color: PlatonColor.linkLight` — the component
+    /// cannot infer the Cal variant from the ink alone.
+    var uppercase: Bool = false
+    var background: Color? = nil
 
     var body: some View {
-        // Patch 59 (D-33): `.pill` geometry — 11pt/700, uppercase,
-        // 0.04em tracking (0.44pt at 11pt), 9pt horizontal padding,
-        // 4pt vertical padding, radius 99. Fill opacity 0.15 is the
-        // midpoint of the reference 0.14–0.16 tint range (volt 15%,
-        // amber 14%) — a single generic chip has no per-variant
-        // fill. This is the generic pill ONLY: do NOT add
-        // macro-chip semantics (tabular numbers, per-macro soft
-        // fills) here; those belong to a separate component.
+        // Patch 67 (V-18): `.mchip` geometry — 11pt/700, 9pt
+        // horizontal padding, 4pt vertical padding, radius 99,
+        // tabular numerals, no letter-spacing, no uppercase.
+        // (Patch 59's `.pill` reading — uppercase + 0.44pt
+        // tracking — is superseded here for every consumer; see
+        // the Patch 67 report flag on the `.pill` consumers.)
         Text(uppercase ? text.uppercased() : text)
             .lineLimit(1) // Patch 40: a chip's label never wraps.
             .font(.system(size: PlatonType.caption, weight: .bold))
-            .tracking(0.44)
+            .monospacedDigit()
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
-            .background(color.opacity(0.15))
+            .background(background ?? color.opacity(0.15))
             .foregroundStyle(color)
             .clipShape(Capsule())
     }
@@ -985,8 +1004,9 @@ struct PlatonSheet<Content: View>: View {
 }
 
 /// Shared sheet chrome (Patch 59, D-39 — custom chrome, DECIDED):
-/// the reference `.sheet-top` row — a 36pt back circle (card-bg
-/// gradient, glass-line border) + a centered 16pt/700 title
+/// the reference `.sheet-top` row — a 36pt back circle
+/// (surface-2 fill per the governing unified rule L2619,
+/// glass-line border) + a centered 16pt/700 title
 /// (−0.01em tracking) — INSTEAD of the system navigation bar.
 /// The `NavigationStack` is kept (pushed content inside a sheet
 /// still needs it) but its bar is hidden (`.toolbar(.hidden)`),
@@ -1071,6 +1091,9 @@ struct PlatonSheetScaffold<Content: View>: View {
     /// semibold — glyph-shape equivalence is device-only. Glyph
     /// color is muted: the later unified rule (L2625) governs
     /// over the earlier `.sheet-back` text-color rule (L739).
+    /// Fill is surface-2: the governing later unified rule
+    /// L2619 beats the earlier card-bg rule (L739); neither
+    /// rule declares a shadow (Patch 67, V-04).
     private var sheetTopRow: some View {
         HStack(spacing: 12) {
             Button(action: { (onCancel ?? onDismiss)() }) {
@@ -1078,7 +1101,7 @@ struct PlatonSheetScaffold<Content: View>: View {
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
                     .frame(width: 36, height: 36)
-                    .background(PlatonCardBackground())
+                    .background(PlatonColor.surfaceSecondary)
                     .clipShape(Circle())
                     .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
             }
@@ -1143,10 +1166,11 @@ extension View {
     }
 }
 
-/// One shared selectable option row (Patch 31, UM-32): label left,
-/// checkmark when selected, tinted fill when selected. Previously
-/// a local helper in ProfileSetupView; now the shared component so
-/// option rows cannot drift between pages.
+/// One shared selectable option row (Patch 31, UM-32): label left
+/// (+ optional `.td` subtitle, Patch 67 V-06), `.theme-check`
+/// circle right (Patch 67 V-67), tinted fill when selected.
+/// Previously a local helper in ProfileSetupView; now the shared
+/// component so option rows cannot drift between pages.
 ///
 /// Patch 59 (D-40): the selected-state colors are parameters with
 /// defaults matching the governing `.pg-goal-opt.sel` rule (L2432:
@@ -1156,23 +1180,52 @@ extension View {
 /// page's pattern instead of one hard-coded style serving all.
 struct PlatonOptionRow: View {
     var label: String
+    /// Patch 67 (V-06): `.td` subtitle slot — muted 14/500 with
+    /// 1pt top margin, rendered only when non-nil. Consumers pass
+    /// it by this exact name.
+    var subtitle: String? = nil
     var isSelected: Bool
     var action: () -> Void
     var selectedFill: Color = PlatonColor.linkSoft2
     var selectedBorderColor: Color = PlatonColor.accent
-    var unselectedFill: Color = PlatonColor.surfaceSecondary
-    var checkmarkColor: Color = PlatonColor.accent
+    var unselectedFill: Color = PlatonColor.surface
+    /// Patch 67 (V-67): check ink for the `.theme-check` circle.
+    /// Default volt-ink: the selected circle is volt-filled, so
+    /// its check reads in volt-ink (L1101/L2427).
+    var checkmarkColor: Color = PlatonColor.voltInk
 
     var body: some View {
         Button(action: action) {
             HStack {
-                Text(label)
-                    .font(.system(size: PlatonType.body))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(label)
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .tracking(-0.16)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                }
                 Spacer()
-                if isSelected {
+                // Patch 67 (V-67): `.theme-check` circle — 25×25,
+                // 2px surface-3 ring when unselected; selected:
+                // volt fill + volt border + volt-ink check
+                // (L1097–1101). The ring renders in both states;
+                // only the check hides when unselected. Glyph
+                // size is unquoted in the source, so the prior
+                // 16pt semibold checkmark is kept unchanged.
+                ZStack {
+                    Circle()
+                        .fill(isSelected ? PlatonColor.volt : .clear)
+                        .frame(width: 25, height: 25)
+                        .overlay(
+                            Circle()
+                                .stroke(isSelected ? PlatonColor.volt : PlatonColor.surface3, lineWidth: 2)
+                        )
                     Image(systemName: "checkmark")
                         .font(.system(size: PlatonType.body, weight: .semibold))
-                        .foregroundStyle(checkmarkColor)
+                        .foregroundStyle(isSelected ? checkmarkColor : .clear)
                 }
             }
         }
@@ -1182,7 +1235,7 @@ struct PlatonOptionRow: View {
             selectedBorderColor: selectedBorderColor,
             unselectedFill: unselectedFill
         ))
-        .foregroundStyle(.primary)
+        .foregroundStyle(PlatonColor.text)
     }
 }
 
@@ -1210,7 +1263,10 @@ struct PlatonOptionRowStyle: ButtonStyle {
     /// link ring). The inset ring has no SwiftUI equivalent and
     /// is NOT rendered; the 1pt border below is the approximation.
     var selectedBorderColor: Color = PlatonColor.accent
-    var unselectedFill: Color = PlatonColor.surfaceSecondary
+    /// Patch 67 (V-05): unselected fill is surface — the
+    /// `.pg-goal-opt` base (L2417; the `.sel` surface-2 at L2419
+    /// is the selected state, not the base).
+    var unselectedFill: Color = PlatonColor.surface
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -1321,14 +1377,12 @@ struct PlatonSearchField: View {
     /// (nil resolves to the same link color).
     var iconColor: Color? = PlatonColor.accent
 
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        // Patch 59 (D-09): `.searchbar` — surface background (not
-        // surface-2), padding 0/16 (no container vertical padding;
-        // the input carries 13pt vertical), gap 10, link-colored
-        // magnifier. The 1pt capsule stroke is KEPT (the audit
-        // fix does not call for its removal). The clear button is
+        // Patch 67 (V-02): `.searchbar` (L756–764) — surface
+        // background (not surface-2), padding 0/16 (no container
+        // vertical padding; the input carries 13pt vertical),
+        // gap 10, link-colored magnifier, NO border: the 1pt
+        // capsule stroke overlay is removed. The clear button is
         // KEPT deliberately: it is assistant-chosen standard
         // search-field behavior with no reference counterpart;
         // removing it is optional and was not done.
@@ -1352,21 +1406,6 @@ struct PlatonSearchField: View {
         .padding(.horizontal, 16)
         .background(PlatonColor.surface)
         .clipShape(Capsule())
-        .overlay(
-            Capsule()
-                // Patch 31 (UN-1f, assistant-chosen): the stroke was
-                // hard-coded white in both schemes and read heavier
-                // in Dark. Light keeps the white stroke; Dark uses
-                // the secondary stroke, which stays visible over the
-                // deep-blue field without the white halo.
-                .stroke(searchStroke, lineWidth: 1)
-        )
-    }
-
-    private var searchStroke: Color {
-        colorScheme == .dark
-            ? Color.secondary.opacity(0.5)
-            : Color.white.opacity(0.65)
     }
 }
 
@@ -1448,10 +1487,14 @@ struct PlatonCardRow<Trailing: View>: View {
                 Button(action: onStar) {
                     Image(systemName: isStarred ? "star.fill" : "star")
                         .font(.system(size: PlatonType.title2))
-                        .foregroundStyle(isStarred ? PlatonColor.amber : .secondary)
+                        // Patch 67 (N-04): `.favbtn` (L770–774) —
+                        // surface-3 when off, link when on. Glyph
+                        // size is unquoted in the source, so the
+                        // prior 20pt glyph is kept unchanged.
+                        .foregroundStyle(isStarred ? PlatonColor.accent : PlatonColor.surface3)
                 }
                 .buttonStyle(.plain)
-                .frame(minWidth: 44, minHeight: 44)
+                .frame(width: 36, height: 44)
                 .contentShape(Rectangle())
                 .accessibilityLabel(isStarred ? "Unstar \(title)" : "Star \(title)")
             }
@@ -1473,7 +1516,9 @@ struct PlatonCardRow<Trailing: View>: View {
                 Text(title)
                     .font(.system(size: PlatonType.body, weight: .bold))
                     .tracking(-0.16)
-                    .foregroundStyle(.primary)
+                    // Patch 67 (V-07): `.set-row` (L1112) title
+                    // color is var(--text), not SwiftUI `.primary`.
+                    .foregroundStyle(PlatonColor.text)
                 if let subtitle {
                     Text(subtitle)
                         .font(.system(size: PlatonType.sub, weight: .medium))
@@ -1520,34 +1565,23 @@ func swipeableRevealedWidth(isOpen: Bool, dragTranslation: CGFloat, actionsWidth
 /// to reveal the actions, release past halfway to stay open, tap the
 /// row to close it, tap it while closed to run `onTap`.
 ///
-/// Geometry (Patch 31, UH-2 — rewritten): the content NEVER moves.
-/// The actions slide in from the trailing edge OVER the content's
-/// trailing area (clipped to the row bounds), tracking the finger
-/// via `swipeableRevealedWidth`. The previous implementation offset
-/// the content left by up to `actionsWidth` inside the clipped
-/// stack, pushing the leading name/serving text off-screen when
-/// open. With the content full-width and untranslated, its leading
-/// text stays visible at every reveal amount; the actions cover
-/// only trailing space (the Nutrition consumer's content ends in
-/// a `Spacer`, so nothing readable is covered there). Actions are
-/// tappable only when fully open, matching the Hydration local row.
-/// No per-row field gradient is painted here (UN-1g): the row sits
-/// on its parent's background, so no gradient seam can appear.
-///
-/// Patch 59 (D-36): the clip radius is 14 (reference `.swipe`),
-/// up from 10. The content-translate motion from the reference
-/// (content moves to reveal actions beneath) was NOT applied:
-/// the sole consumer, Nutrition's `FoodRow`, documents reliance
-/// on this overlay motion (its UH-2 comment, verified against
-/// this rewrite), and §7 scopes a translate-motion change
-/// Nutrition-local in that case. Changing the shared motion
-/// would silently change that consumer's verified behavior, so
-/// the motion stays overlay here; a Nutrition-local translate
-/// variant is a Phase 2 decision. The actions width stays
-/// caller-supplied (Nutrition passes 152; the reference width
-/// 148 is a call-site change in NutritionView, not this file).
-/// The Copy action fill stays caller-supplied (Nutrition owns
-/// the gradient) — nothing about fills changed here.
+/// Geometry (Patch 67, N-01): the content TRANSLATES left to
+/// reveal the actions beneath it (reference `.swipe .food`,
+/// L995: `transition: transform 0.22s ease`). The actions sit
+/// fixed at the trailing edge, under the content; the content
+/// offsets left by the revealed width, tracking the finger
+/// while dragging (CSS `transition: none` while dragging,
+/// L1000) and animating at 0.22s ease on release. The clip
+/// radius is 14 (reference `.swipe`). Actions are tappable
+/// only when fully open. No per-row field gradient is painted
+/// here (UN-1g): the row sits on its parent's background, so
+/// no gradient seam can appear. The actions width stays
+/// caller-supplied; the Copy action fill stays caller-supplied
+/// — nothing about fills changed here. NOTE: this shared
+/// component currently has NO live call site (Nutrition's
+/// `FoodRow` owns a local translate variant; Hydration rows
+/// are local too), so this motion change alters no live
+/// surface until a caller adopts the component.
 struct SwipeableRow<Content: View, Actions: View>: View {
     var onTap: () -> Void
     var actionsWidth: CGFloat
@@ -1575,24 +1609,25 @@ struct SwipeableRow<Content: View, Actions: View>: View {
 
     var body: some View {
         ZStack(alignment: .trailing) {
+            // Actions sit beneath, fixed at the trailing edge.
+            actions
+                .frame(width: actionsWidth)
+                .disabled(revealedWidth < actionsWidth)
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // Patch 67 (N-01): content translates left by the
+                // revealed width, revealing the actions beneath.
+                // CSS `ease` is cubic-bezier(0.25, 0.1, 0.25, 1).
+                .offset(x: -revealedWidth)
                 .onTapGesture {
                     if isOpen {
-                        withAnimation(.easeOut(duration: 0.2)) {
+                        withAnimation(.timingCurve(0.25, 0.1, 0.25, 1.0, duration: 0.22)) {
                             isOpen = false
                         }
                     } else {
                         onTap()
                     }
                 }
-            actions
-                .frame(width: actionsWidth)
-                // Revealed 0: offset by the full actions width, so
-                // the actions sit entirely outside the clipped row.
-                // Revealed == actionsWidth: offset 0, fully in.
-                .offset(x: actionsWidth - revealedWidth)
-                .disabled(revealedWidth < actionsWidth)
         }
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .gesture(
@@ -1606,7 +1641,7 @@ struct SwipeableRow<Content: View, Actions: View>: View {
                         dragTranslation: value.translation.width,
                         actionsWidth: actionsWidth
                     )
-                    withAnimation(.easeOut(duration: 0.2)) {
+                    withAnimation(.timingCurve(0.25, 0.1, 0.25, 1.0, duration: 0.22)) {
                         isOpen = revealed > actionsWidth / 2
                     }
                 }
@@ -1824,9 +1859,11 @@ struct PlatonSegmentControl<Value: Hashable>: View {
 /// `.pop-card` chrome only (reference §3.5, D-45): surface-solid
 /// fill, 1px glass-line border, radius 22, padding 22, stretches
 /// to the available width capped at 330, shadow
-/// `0 24px 60px rgba(0,0,0,0.45)`. Use when a dialog needs a
-/// custom header; otherwise use `PlatonPopDialog`, which adds
-/// the scrim, centering, and standard header.
+/// `0 24px 60px rgba(0,0,0,0.45)`, `max-height: 84vh` with
+/// vertical scroll for tall content (L1739–1743, Patch 67,
+/// N-03). Use when a dialog needs a custom header; otherwise
+/// use `PlatonPopDialog`, which adds the scrim, centering, and
+/// standard header.
 struct PlatonPopCard<Content: View>: View {
     let content: Content
 
@@ -1835,10 +1872,25 @@ struct PlatonPopCard<Content: View>: View {
     }
 
     var body: some View {
-        content
-            .padding(22)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        // Patch 67 (N-03): `.pop-card` (L1739–1743) —
+        // `max-height: 84vh; overflow-y: auto`. The GeometryReader
+        // measures the dialog container (84% of its height caps
+        // the card); the ScrollView scrolls tall content; the
+        // fixedSize keeps short content shrink-wrapped instead
+        // of stretching the card to the cap. The outer frame
+        // centers the card in the container. DEVICE CHECK: the
+        // rest-timer dialog's wheel Picker now sits inside a
+        // ScrollView — wheel drag feel vs the scroll view, and
+        // short-dialog card heights, are device-only.
+        GeometryReader { proxy in
+            ScrollView {
+                content
+                    .padding(22)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             .frame(maxWidth: 330)
+            .frame(maxHeight: proxy.size.height * 0.84)
+            .fixedSize(horizontal: false, vertical: true)
             .background(PlatonColor.surfaceSolid)
             .clipShape(RoundedRectangle(cornerRadius: 22))
             .overlay(
@@ -1846,6 +1898,8 @@ struct PlatonPopCard<Content: View>: View {
                     .stroke(PlatonColor.glassLine, lineWidth: 1)
             )
             .shadow(color: .black.opacity(0.45), radius: 60, x: 0, y: 24)
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
     }
 }
 
@@ -1856,12 +1910,15 @@ struct PlatonPopCard<Content: View>: View {
 /// 2pt top margin), and `.pop-x` (32×32 surface-2 circle, muted
 /// X). Present as a full-screen overlay (e.g. `.overlay { ... }`
 /// at a tab root); the component fills its container.
-/// The X glyph size (14pt semibold) is assistant-chosen — the
-/// CSS quotes the 32pt circle but no glyph size. Tapping the
-/// scrim does NOT dismiss (no reference rule quotes scrim-tap
-/// dismissal); only the X button runs `onClose`. Route nothing
-/// through this component in this patch — Phase 2 wires call
-/// sites. The `.pop-start` action button is
+/// The X glyph is the reference inline SVG: 16×16, stroke 2.4
+/// (e.g. L5203/5301/5326/5876; the info pop at L5921 uses a
+/// 15×15 SVG — the 16px majority governs). Tapping the scrim
+/// dismisses, per the JS backdrop-tap handlers (stype pop
+/// L37576, effort pop L37602, rest pop L37653, info pop L42368,
+/// weight pop L37489, goal pop L41757): the scrim tap runs the
+/// same `onClose` as the X. Pass `dismissOnScrimTap: false` to
+/// opt a call site out; no current call site does. The
+/// `.pop-start` action button is
 /// `PlatonPopStartButtonStyle` (`.platonPopStart()`); content
 /// owns the 14pt top margin before it (reference `.pop-start`
 /// `margin-top: 14px`).
@@ -1869,23 +1926,35 @@ struct PlatonPopDialog<Content: View>: View {
     var title: String
     var subtitle: String? = nil
     var onClose: () -> Void
+    /// Patch 67 (N-02): scrim-tap dismissal opt-out. Defaults to
+    /// `true` (dismissible); pass `false` only for a call site
+    /// that must not dismiss on scrim tap.
+    var dismissOnScrimTap: Bool = true
     let content: Content
 
     init(
         title: String,
         subtitle: String? = nil,
         onClose: @escaping () -> Void,
+        dismissOnScrimTap: Bool = true,
         @ViewBuilder content: () -> Content
     ) {
         self.title = title
         self.subtitle = subtitle
         self.onClose = onClose
+        self.dismissOnScrimTap = dismissOnScrimTap
         self.content = content()
     }
 
     var body: some View {
         ZStack {
             PlatonColor.scrim.ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if dismissOnScrimTap {
+                        onClose()
+                    }
+                }
             PlatonPopCard {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .top, spacing: 12) {
@@ -1903,7 +1972,9 @@ struct PlatonPopDialog<Content: View>: View {
                         Spacer()
                         Button(action: onClose) {
                             Image(systemName: "xmark")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                // Patch 67 (V-03): 16×16 SVG,
+                                // stroke 2.4 (was 14pt semibold).
+                                .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(PlatonColor.muted)
                                 .frame(width: 32, height: 32)
                                 .background(PlatonColor.surfaceSecondary)

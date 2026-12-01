@@ -298,7 +298,10 @@ struct CycleTrackingView: View {
     /// `.cy-research` block (v.126 L2838–L2846): surface fill,
     /// line border, radius 18, padding 16; h3 16/700; body
     /// 14/500 in the text color; research button cycle 700/14
-    /// with a top divider and 44pt min-height; research text
+    /// with a top divider, margin-top 12, and 44pt min-height
+    /// TOTAL including its 10pt top padding (Patch 67, V-87:
+    /// the 10pt padding sits INSIDE the 44pt frame — padding
+    /// applied outside the frame rendered 54pt); research text
     /// muted 14/500 with a 3px cycle left border. Research copy
     /// is the v.126 `CYCLE_GUIDANCE` text, verbatim — nothing
     /// invented. The chevron glyph is an SF symbol; the
@@ -334,10 +337,14 @@ struct CycleTrackingView: View {
                             .font(.system(size: PlatonType.sub, weight: .bold))
                             .foregroundStyle(PlatonColor.cycle)
                     }
+                    // `.cy-research-btn` padding `10px 0 0` INSIDE
+                    // the 44pt min-height (Patch 67, V-87): the
+                    // 10pt top padding is part of the 44pt total,
+                    // not added outside it.
+                    .padding(.top, 10)
                     .frame(minHeight: 44)
                 }
                 .buttonStyle(.plain)
-                .padding(.top, 10)
             }
             .padding(.top, 12)
             if expanded {
@@ -642,8 +649,9 @@ struct CyclePhasePill: View {
             // border, card bg/shadow, min-height 48; 10×10 cycle
             // dot; title 16/700. The `.cp-s` subline slot stays
             // EMPTY: the copy split is reference-value
-            // unavailable, so the single "Phase · day N" string
-            // is kept at 16/700 and no subline is invented.
+            // unavailable, so the single "Day N · {phase name}"
+            // string (Patch 67, V-76) is kept at 16/700 and no
+            // subline is invented.
             // Margin-top 12 is NOT added here: the Dashboard
             // stack gap (12pt) already provides it; adding it
             // would double the gap.
@@ -680,15 +688,28 @@ struct CyclePhasePill: View {
     }
 }
 
-/// Human-readable cycle phase from Logic's phaseForCycle.
-/// Returns "—" when Logic returns nil (no valid phase for today).
+/// Human-readable cycle phase for the Dashboard pill, in the
+/// reference `renderCyclePill` form (Patch 67, V-76): "Day N ·
+/// {phase name}" (JS v.126 L39631, names from `cyclePhase()`
+/// L39554). Returns "—" when Logic returns nil (no valid phase
+/// for today). The phase names are duplicated here rather than
+/// calling the hero's private `cyclePhaseDisplayName` — that
+/// helper is scoped to its view and this label is a free
+/// function. The hero display names are untouched.
 func cyclePhaseLabel(lastPeriodStart: Date, averageCycleLengthDays: Int?) -> String {
     guard let result = phaseForCycle(
         lastPeriodStart: lastPeriodStart,
         averageCycleLengthDays: averageCycleLengthDays,
         today: Date()
     ) else { return "—" }
-    return "\(result.phase.rawValue.capitalized) · day \(result.cycleDay)"
+    let name: String
+    switch result.phase {
+    case .period: name = "Your period"
+    case .follicular: name = "Follicular phase"
+    case .ovulation: name = "Ovulation window"
+    case .luteal: name = "Luteal phase"
+    }
+    return "Day \(result.cycleDay) · \(name)"
 }
 
 private struct CycleLogSheet: View {

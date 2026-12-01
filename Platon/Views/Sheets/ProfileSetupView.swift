@@ -237,28 +237,78 @@ struct ProfileSetupView: View {
                         Text("First name")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                         Spacer()
-                        // Patch 59 (F-03/F-04): `.pinput` field.
-                        // Width 160 is UNCHANGED — no quoted value.
-                        PlatonPInput(text: $firstName, width: 160, keyboardType: .default)
+                        // Patch 67 (V-82): `.pinput input.wide`
+                        // (L833): width 130, LEFT-aligned,
+                        // padding 10/12 — over the `.pinput input`
+                        // base (L913: surface-2, radius 10, link,
+                        // 700/16, padding 10/4). `PlatonPInput`
+                        // hard-codes centred text and 10/4
+                        // padding, so the wide field is rendered
+                        // locally here with the wide values.
+                        TextField("", text: $firstName)
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .foregroundStyle(PlatonColor.accent)
+                            .multilineTextAlignment(.leading)
+                            .keyboardType(.default)
+                            .padding(.vertical, 10)
+                            .padding(.horizontal, 12)
+                            .frame(width: 130)
+                            .background(PlatonColor.surfaceSecondary)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
                     }
 
                     Divider()
 
                     // Sex: section label + two big buttons. Female /
-                    // Male only, required. The selected fill is
-                    // unchanged (verified-clean); Patch 59 (F-01)
-                    // adds only the `.pf-check` badge, and (F-06)
-                    // the `.pf-sel-line` summary below.
+                    // Male only, required. Patch 67 (V-78):
+                    // `.pf-sex` (L2482–2493) — `.meso-pct`
+                    // buttons (governing L2642 geometry:
+                    // min-height 52, padding 14/12, radius 16,
+                    // 16/700), `.sel` link-bg fill + link-ink
+                    // text + the `0 6px 16px rgba(31,78,140,0.25)`
+                    // shadow; unselected surface + muted text +
+                    // line border. The `.pf-check` badge (18×18,
+                    // top 6 / right 8, volt/volt-ink) is kept.
+                    // The capsule `PlatonButtonStyle` buttons are
+                    // gone. The group label is `.pg-l` (muted
+                    // 14/600, V-80).
                     Text("Sex")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
-                    HStack(spacing: PlatonLayout.gap) {
+                        .foregroundStyle(PlatonColor.muted)
+                    HStack(spacing: 8) {
                         ForEach([Sex.female, Sex.male], id: \.self) { option in
                             ZStack(alignment: .topTrailing) {
                                 Button(option == .female ? "Female" : "Male") {
                                     sex = option
                                     showSexRequired = false
                                 }
-                                .buttonStyle(PlatonButtonStyle(isPrimary: sex == option))
+                                .buttonStyle(.plain)
+                                .font(.system(size: PlatonType.body, weight: .bold))
+                                .foregroundStyle(sex == option ? PlatonColor.buttonInk : PlatonColor.muted)
+                                .lineLimit(1)
+                                .padding(.vertical, 14)
+                                .padding(.horizontal, 12)
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                                .background(
+                                    Group {
+                                        if sex == option {
+                                            PlatonGradient.primaryButton
+                                        } else {
+                                            PlatonColor.surface
+                                        }
+                                    }
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: 16))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 16)
+                                        .stroke(sex == option ? .clear : PlatonColor.line, lineWidth: 1)
+                                )
+                                .shadow(
+                                    color: sex == option
+                                        ? Color(red: 31 / 255, green: 78 / 255, blue: 140 / 255, opacity: 0.25)
+                                        : .clear,
+                                    radius: 16, x: 0, y: 6
+                                )
                                 // `.pf-check`: 18×18 volt circle at
                                 // top 6 / right 8 of the selected
                                 // button, volt-ink check. (Check
@@ -279,18 +329,14 @@ struct ProfileSetupView: View {
                             }
                         }
                     }
-                    // `.pf-sel-line`: muted 14/600, 8pt top margin.
-                    // Wording reuses the existing "Sex" label and
-                    // the selected option's own word, with the
-                    // selected word bold in the text color — no
-                    // new copy is invented (the reference wording
-                    // is unquoted). Shown only once a sex is
-                    // selected.
+                    // `.pf-sel-line` (V-80): muted 14/600,
+                    // margin-top 8, wording `Selected: <b>…</b>`.
+                    // Shown only once a sex is selected.
                     if let selectedSex = sex {
                         // The selected word is the bold
-                        // text-colored segment; the "Sex: " lead
-                        // stays muted.
-                        (Text("Sex: ")
+                        // text-colored segment; the "Selected: "
+                        // lead stays muted.
+                        (Text("Selected: ")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
                         + Text(selectedSex == .female ? "Female" : "Male")
@@ -397,6 +443,66 @@ struct ProfileSetupView: View {
         }
     }
 
+    /// `.td` sublines for the step-2 option rows (Patch 67,
+    /// F-07), verbatim from the reference: goal descriptions
+    /// (static HTML L6023–6034), activity descriptions with
+    /// ×-factors (L5988–6005), pace labels/descriptions
+    /// (`GOAL_DEFS`, L6186–6194; pace `.td` format JS L42561).
+    /// Activity subtitles are matched by FACTOR, not by the
+    /// native level name: the native `active` level (×1.725)
+    /// is the reference's "Very active", and `veryActive`
+    /// (×1.90) is the reference's "Athlete" — the row titles
+    /// keep the native level labels (see the report flag).
+    private func goalOptionSubtitle(for option: Goal) -> String {
+        switch option {
+        case .loseFat: return "Lose weight at a steady pace"
+        case .maintain: return "Hold steady at your current weight"
+        case .leanBulk: return "Gain slowly, mostly muscle"
+        }
+    }
+
+    private func activityOptionSubtitle(for option: ActivityLevel) -> String {
+        switch option {
+        case .sedentary: return "Desk job, little or no exercise · ×1.20"
+        case .light: return "Light exercise 1–3 days a week · ×1.375"
+        case .moderate: return "Exercise 3–5 days a week · ×1.55"
+        case .active: return "Hard exercise 6–7 days a week · ×1.725"
+        case .veryActive: return "Twice-daily training or a physical job · ×1.90"
+        }
+    }
+
+    private func paceOptionTitle(for preset: Double) -> String {
+        var title = "\(preset.cleanNumber) lb/week"
+        if profile.unitsWeight == .kilograms {
+            title += " · \(String(format: "%.2f", lbsToKg(preset))) kg/week"
+        }
+        return title
+    }
+
+    private func paceOptionSubtitle(for preset: Double) -> String? {
+        let option: (label: String, desc: String)?
+        switch goal {
+        case .loseFat:
+            switch preset {
+            case 0.5: option = ("Gentle Pace", "Easier to stick to, week after week")
+            case 1.0: option = ("Moderate Pace", "The standard rate for a cut")
+            case 1.5: option = ("Fast Pace", "Demanding — best for shorter pushes")
+            default: option = nil
+            }
+        case .leanBulk:
+            switch preset {
+            case 0.25: option = ("Slow Gain", "The leanest surplus — minimal fat gain")
+            case 0.5: option = ("Steady Gain", "The standard lean-bulk rate")
+            case 0.75: option = ("Faster Gain", "A bigger surplus, with more spillover")
+            default: option = nil
+            }
+        case .maintain:
+            option = nil
+        }
+        guard let option else { return nil }
+        return "\(option.label) — \(option.desc)"
+    }
+
     private var stepTwo: some View {
         Group {
             PlatonCard {
@@ -404,43 +510,29 @@ struct ProfileSetupView: View {
                     Text("Goal")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                     ForEach([Goal.loseFat, Goal.maintain, Goal.leanBulk], id: \.self) { option in
-                        // Patch 43: plain Button + a button style —
-                        // the exact construction proven working on
-                        // step 1's sex buttons. PlatonOptionRow never
-                        // registered a tap on device or in the
-                        // simulator walk (Patches 37 + 42 did not fix
-                        // it), so the rows use the working pattern
-                        // until the row component itself is proven.
-                        // Patch 59 (F-07): the construction is
-                        // KEPT, but the style is now the shared
-                        // `PlatonOptionRowStyle` (56pt, 14/16,
-                        // radius 18, L2432 selected fill + link
-                        // border, content-shape tap fix) instead
-                        // of the 52pt capsule style — geometry and
-                        // selected fill without changing what the
-                        // user taps. Device tap check still owed.
-                        Button {
-                            goal = option
-                            if option == .maintain {
-                                // Clear the in-sheet pace too, so a
-                                // stored 0 sentinel never resurrects
-                                // as "0.0" when switching back.
-                                paceText = ""
-                                paceError = nil
-                                paceClampMessage = nil
-                            }
-                        } label: {
-                            HStack {
-                                Text(option.label)
-                                Spacer()
-                                if goal == option {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
-                                        .foregroundStyle(PlatonColor.accent)
+                        // Patch 67 (F-07): the shared
+                        // `PlatonOptionRow` with its `.td`
+                        // subtitle slot + `.theme-check` volt
+                        // circle (Design V-06/V-67), on the
+                        // proven Button + `PlatonOptionRowStyle`
+                        // construction. Device tap check still
+                        // owed for the shared component here.
+                        PlatonOptionRow(
+                            label: option.label,
+                            subtitle: goalOptionSubtitle(for: option),
+                            isSelected: goal == option,
+                            action: {
+                                goal = option
+                                if option == .maintain {
+                                    // Clear the in-sheet pace too, so a
+                                    // stored 0 sentinel never resurrects
+                                    // as "0.0" when switching back.
+                                    paceText = ""
+                                    paceError = nil
+                                    paceClampMessage = nil
                                 }
                             }
-                        }
-                        .buttonStyle(PlatonOptionRowStyle(isSelected: goal == option))
+                        )
                     }
                     if goal == .maintain {
                         Text("Maintain has no weekly pace — your calorie target is your estimated daily burn.")
@@ -454,20 +546,22 @@ struct ProfileSetupView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Pace (lb per week)")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
-                        HStack(spacing: PlatonLayout.gap) {
-                            ForEach(setupPresetPaces, id: \.self) { preset in
-                                // Patch 59 (F-07): pace presets take
-                                // the same option-row geometry as
-                                // the goal rows (no checkmark —
-                                // the presets never had one).
-                                Button {
+                        // Patch 67 (F-07): pace presets are
+                        // `.pg-goal-opt` rows, not side-by-side
+                        // chips — `.tn` "N lb/week" (+ the kg
+                        // equivalent in kg mode) + `.td`
+                        // "Label — desc" + `.theme-check` circle,
+                        // as in JS L42557–42562. Selecting one
+                        // sets the pace text, as before.
+                        ForEach(setupPresetPaces, id: \.self) { preset in
+                            PlatonOptionRow(
+                                label: paceOptionTitle(for: preset),
+                                subtitle: paceOptionSubtitle(for: preset),
+                                isSelected: Double(paceText) == preset,
+                                action: {
                                     paceText = String(preset)
-                                } label: {
-                                    Text("\(preset.cleanNumber) lb/week")
-                                        .frame(maxWidth: .infinity)
                                 }
-                                .buttonStyle(PlatonOptionRowStyle(isSelected: Double(paceText) == preset))
-                            }
+                            )
                         }
                         HStack {
                             Text("Custom pace")
@@ -497,25 +591,19 @@ struct ProfileSetupView: View {
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(PlatonColor.faint)
                     ForEach(ActivityLevel.allCases, id: \.self) { option in
-                        // Patch 43: same proven construction as the
-                        // goal rows above (see that comment).
-                        // Patch 59 (F-07): shared option-row style
-                        // for the geometry/selected fill.
-                        Button {
-                            activityLevel = option
-                            activityError = nil
-                        } label: {
-                            HStack {
-                                Text(option.label)
-                                Spacer()
-                                if activityLevel == option {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
-                                        .foregroundStyle(PlatonColor.accent)
-                                }
+                        // Patch 67 (F-07): shared `PlatonOptionRow`
+                        // as for the goal rows — `.tn` + `.td`
+                        // subline (description + ×-factor) +
+                        // `.theme-check` volt circle.
+                        PlatonOptionRow(
+                            label: option.label,
+                            subtitle: activityOptionSubtitle(for: option),
+                            isSelected: activityLevel == option,
+                            action: {
+                                activityLevel = option
+                                activityError = nil
                             }
-                        }
-                        .buttonStyle(PlatonOptionRowStyle(isSelected: activityLevel == option))
+                        )
                     }
                     if let activityError {
                         Text(activityError)

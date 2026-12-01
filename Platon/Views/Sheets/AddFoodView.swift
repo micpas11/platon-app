@@ -174,16 +174,21 @@ struct AddFoodView: View {
                         }
                     }
                     Spacer()
-                    // `.favtoggle`: 36x36, NO border/background
-                    // (direct CSS read — the summary's
-                    // glass-line/surface-2 description was
-                    // wrong), 21pt filled star, faint when off,
-                    // link when on.
+                    // `.favtoggle`, governing LATER unified rule
+                    // L2619–2628 (V-22): 36px circle, 1px
+                    // glass-line border, surface-2 background,
+                    // muted when off, link when on. The earlier
+                    // L751 transparency is superseded by that
+                    // later rule (verification report §8 #1/#25).
+                    // Size (36), glyph (21pt filled star) and
+                    // on-colour were already correct.
                     Button { isFavorite.toggle() } label: {
                         Image(systemName: "star.fill")
                             .font(.system(size: 21))
-                            .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.faint)
+                            .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.muted)
                             .frame(width: 36, height: 36)
+                            .background(Circle().fill(PlatonColor.surfaceSecondary))
+                            .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Favorite this food")

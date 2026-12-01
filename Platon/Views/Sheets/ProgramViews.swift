@@ -356,34 +356,95 @@ struct ProgramSetupWizardView: View {
     }
 
     /// One wizard option row (prioritize / emphasis / workout type /
-    /// split / gym presets): `.wk-type` geometry via
-    /// `WkTypeButtonStyle`, NOT `PlatonButtonStyle` or
-    /// `PlatonOptionRow` — no checkmark is quoted for these rows,
-    /// and the geometry differs from both shared styles. The
-    /// "Recommended" badge styling is retained as-is (caption /
-    /// semibold, muted — no quoted badge rule exists for these
-    /// rows). Row spacing comes from the step containers (8pt).
-    private func optionButton<Selection: Equatable>(label: String, value: Selection, selection: Binding<Selection>, badge: String? = nil) -> some View {
-        Button {
+    /// split / gym presets): a `.pg-goal-opt` row (Patch 67, V-74),
+    /// NOT `.wk-type` geometry — `.wk-type` is correct only for
+    /// the chiprow (multi-select) and day-grid steps. Surface
+    /// fill, radius 18, padding 14/16, min-height 56; `.tn`
+    /// 700/16 with −0.01em tracking; `.td` muted 14/500 with a
+    /// 1pt top margin; the `.theme-check` volt circle when
+    /// selected; selected fill link-soft-2 + link border per the
+    /// governing `.sel` rule (v.126 L2432 — the inset ring has
+    /// no SwiftUI equivalent, so the 1pt border is the
+    /// approximation, as in `PlatonOptionRowStyle`). The shared
+    /// `PlatonOptionRow` cannot express this row: it has no `.td`
+    /// subtitle slot and renders a bare checkmark, not the
+    /// `.theme-check` circle — so the row is built locally from
+    /// tokens, reusing the Settings `themeOption` check
+    /// rendering. Descriptions are the JS `wizRadio` `.td`
+    /// strings verbatim and exist only for the emphasis step,
+    /// whose three options map exactly onto the reference `ul`
+    /// step. Split, gym, prioritize, and workout-type rows
+    /// render title-only: the reference renders those choices
+    /// as chips or under different ids, so no description is
+    /// invented for them. The "Recommended" badge on split rows
+    /// is retained as-is (caption / semibold, muted — no quoted
+    /// badge rule exists for these rows). Row spacing comes
+    /// from the step containers (8pt).
+    private func optionRow<Selection: Equatable>(label: String, description: String? = nil, value: Selection, selection: Binding<Selection>, badge: String? = nil) -> some View {
+        let isSelected = selection.wrappedValue == value
+        return Button {
             selection.wrappedValue = value
         } label: {
-            HStack {
-                Text(label)
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(label)
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .tracking(-0.16)
+                        .foregroundStyle(PlatonColor.text)
+                    if let description {
+                        Text(description)
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                            .padding(.top, 1)
+                    }
+                }
                 Spacer()
                 if let badge {
                     Text(badge)
                         .font(.system(size: PlatonType.caption, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }
+                // `.theme-check` (Settings `themeOption`
+                // rendering): 25×25, 2px surface-3 ring when
+                // unselected; volt fill/border + volt-ink check
+                // when selected.
+                if isSelected {
+                    ZStack {
+                        Circle()
+                            .fill(PlatonColor.volt)
+                            .frame(width: 25, height: 25)
+                            .overlay(Circle().stroke(PlatonColor.volt, lineWidth: 2))
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(PlatonColor.voltInk)
+                    }
+                } else {
+                    Circle()
+                        .stroke(PlatonColor.surface3, lineWidth: 2)
+                        .frame(width: 25, height: 25)
+                }
             }
         }
-        .buttonStyle(WkTypeButtonStyle(isSelected: selection.wrappedValue == value))
+        .buttonStyle(PgGoalOptRowStyle(isSelected: isSelected))
+    }
+
+    /// `.td` descriptions for the emphasis step, verbatim from the
+    /// reference `ul` step in JS `renderWiz` (v.126 L43021–43025).
+    /// Local to this file: the `ProgramEmphasis` enum (Logic)
+    /// carries labels only, and no file outside this patch's
+    /// three may be edited.
+    private func emphasisDescription(_ emphasis: ProgramEmphasis) -> String {
+        switch emphasis {
+        case .upper: return "Upper-body days get an extra exercise; leg days run one lighter."
+        case .balanced: return "Upper and lower body get equal emphasis."
+        case .lower: return "Leg days get an extra exercise; upper-body days run one lighter."
+        }
     }
 
     private var prioritizeStep: some View {
         VStack(spacing: 8) {
             ForEach(ProgramPrioritize.allCases, id: \.self) { option in
-                optionButton(label: option.label, value: option, selection: $answers.prioritize)
+                optionRow(label: option.label, value: option, selection: $answers.prioritize)
             }
         }
     }
@@ -391,7 +452,7 @@ struct ProgramSetupWizardView: View {
     private var emphasisStep: some View {
         VStack(spacing: 8) {
             ForEach(ProgramEmphasis.allCases, id: \.self) { option in
-                optionButton(label: option.label, value: option, selection: $answers.emphasis)
+                optionRow(label: option.label, description: emphasisDescription(option), value: option, selection: $answers.emphasis)
             }
         }
     }
@@ -399,7 +460,7 @@ struct ProgramSetupWizardView: View {
     private var workoutTypeStep: some View {
         VStack(spacing: 8) {
             ForEach(ProgramWorkoutType.allCases, id: \.self) { option in
-                optionButton(label: option.label, value: option, selection: $answers.workoutType)
+                optionRow(label: option.label, value: option, selection: $answers.workoutType)
             }
         }
     }
@@ -407,7 +468,7 @@ struct ProgramSetupWizardView: View {
     private var splitStep: some View {
         VStack(spacing: 8) {
             ForEach(splitChoices) { option in
-                optionButton(
+                optionRow(
                     label: option.title, value: option.id, selection: $splitId,
                     badge: option.recommended ? "Recommended" : nil
                 )
@@ -441,10 +502,10 @@ struct ProgramSetupWizardView: View {
     /// exactly the ticked tags. Generation is therefore always
     /// constrained to exactly what is ticked.
     ///
-    /// Geometry (Patch 59): the preset rows go through
-    /// `optionButton` and therefore the local `WkTypeButtonStyle`
-    /// (`.wk-type` geometry — surface, transparent border, radius
-    /// 18, 600/16, 15/12, min-height 52). The equipment `Toggle` rows below were
+    /// Geometry (Patch 67, V-74): the preset rows go through
+    /// `optionRow` and therefore the local `.pg-goal-opt` row
+    /// (surface, radius 18, 14/16, min-height 56, `.theme-check`
+    /// volt circle). The equipment `Toggle` rows below were
     /// measured on the Nov 29 gym screenshot, not assumed: the
     /// switches span 359–421pt on a 440pt screen, i.e. their right
     /// edge sits at the 20pt page margin, so the toggles do NOT
@@ -459,7 +520,7 @@ struct ProgramSetupWizardView: View {
     private var gymStep: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(ProgramGymType.allCases, id: \.self) { option in
-                optionButton(label: option.label, value: option, selection: gymPresetSelection)
+                optionRow(label: option.label, value: option, selection: gymPresetSelection)
             }
             ForEach(equipmentGroups, id: \.title) { group in
                 Text(group.title)
@@ -588,14 +649,23 @@ struct ProgramSetupWizardView: View {
     /// Sumex rows: exercise name left, right "\(sets) ×
     /// \(lower)–\(upper)" muted 600 tabular nowrap, padding 7/0,
     /// bottom divider except after the last row of each day.
-    /// The program-name field (`.platonField()`) and the
+    /// The program-name field (`PlatonPInput`, `.pinput`) and the
     /// generation notes stay verbatim. Finish buttons: Start via
     /// `.platonPrimary()` (top margin 14) + Save via the local
     /// ghost style (min-height 50, top margin 10).
     private var summaryStep: some View {
         VStack(alignment: .leading, spacing: 0) {
-            TextField("Program name", text: $programName)
-                .platonField()
+            // `.pinput.pgm-namein` (Patch 67, V-90): the shared
+            // `PlatonPInput` IS the `.pinput` component —
+            // surface-2, radius 10, link 700/16, centered,
+            // padding 10/4, 84pt (`.pinput input`, v.126 L913;
+            // `.pgm-namein`, L3003, sizes the wrapper 100%).
+            // The `.wide` variant (130pt, left-aligned, 10/12,
+            // L833) applies only inside a `.prow` and does not
+            // govern this field, so it is not used here. The
+            // keyboard is the default text keyboard, not the
+            // field's decimal-pad default.
+            PlatonPInput(placeholder: "Program name", text: $programName, keyboardType: .default)
             if let generation {
                 ForEach(generation.notes, id: \.self) { note in
                     Text(note)
@@ -682,25 +752,60 @@ struct ProgramSetupWizardView: View {
     }
 }
 
-// MARK: - Program local styles (Patch 59)
+// MARK: - Program local styles (Patch 59, Patch 67)
 //
 // The `.wk-type` / `.pgm-*` / `.exrow` / `.tm-chip` surfaces below
 // are DISTINCT surfaces with their own reference values — they are
 // deliberately NOT composed from `PlatonButtonStyle` (52pt/700),
 // `PlatonCard` (14/16 padding), or `PlatonOptionRow` (56pt, always
-// a checkmark when selected). The wizard option rows carry no
-// checkmark in the reference (selection is fill + border only),
-// and their geometry (52pt, 15/12) differs from every shared
-// component, so each surface is built locally from tokens.
+// a checkmark when selected). The single-select wizard steps
+// render `.pg-goal-opt` rows via `optionRow` / `PgGoalOptRowStyle`
+// (Patch 67, V-74); `.wk-type` geometry applies only to the
+// day-grid and chiprow steps. Each surface is built locally from
+// tokens.
 
-/// `.wk-type` (v.126 L1274–L1278): surface bg, 1px transparent
-/// border, radius 18, 600/16, padding 15/12, min-height 52;
+/// `.pg-goal-opt` row (v.126 L2417–L2432, governing `.sel`
+/// L2432): surface fill, 1px transparent border, radius 18,
+/// padding 14/16, min-height 56 (the §D unified rule L2637–2641:
+/// `min-height: var(--row-btn-h)` = 56px — the base 52 is
+/// superseded); selected: link-soft-2 fill + link border. The inset ring in `.sel` has no SwiftUI
+/// equivalent and is not rendered (the 1pt border is the
+/// approximation, as in `PlatonOptionRowStyle`). The label
+/// (`.tn` / `.td` / `.theme-check`) is built by `optionRow`;
+/// this style carries only geometry, fill, and border, and
+/// makes the whole row rect tappable (`.contentShape`, the
+/// Patch 42 dead-zone fix). Pressed opacity 0.8.
+private struct PgGoalOptRowStyle: ButtonStyle {
+    var isSelected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .contentShape(Rectangle())
+            .background(isSelected ? PlatonColor.linkSoft2 : PlatonColor.surface)
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .overlay(
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                    .stroke(isSelected ? PlatonColor.accent : .clear, lineWidth: 1)
+            )
+            .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+/// `.wk-type` (v.126 L1274–L1278 base, geometry governed by the
+/// LATER unified rule L2642): surface bg, 1px transparent
+/// border, radius 16, 600/16, padding 14/12, min-height 52;
 /// selected: glass-line border, link-soft bg, link-light text.
-/// Variants via parameters: day-grid (12/4, centered) and chip
-/// rows (10/14, content-sized). Pressed opacity 0.8.
+/// Variants via parameters: day-grid (12/4, centered, L2965) and
+/// chip rows (10/14, content-sized, L2963) — the more-specific
+/// rules govern those, so their paddings are unchanged.
+/// Pressed opacity 0.8. (Patch 67, V-89: L2642 supersedes the
+/// base 15/12 + radius 18.)
 private struct WkTypeButtonStyle: ButtonStyle {
     var isSelected: Bool
-    var verticalPadding: CGFloat = 15
+    var verticalPadding: CGFloat = 14
     var horizontalPadding: CGFloat = 12
     var centered: Bool = false
     var fullWidth: Bool = true
@@ -714,9 +819,9 @@ private struct WkTypeButtonStyle: ButtonStyle {
             .padding(.horizontal, horizontalPadding)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 52, alignment: centered ? .center : .leading)
             .background(isSelected ? PlatonColor.linkSoft : PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
             .overlay(
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                RoundedRectangle(cornerRadius: 16)
                     .stroke(isSelected ? PlatonColor.glassLine : .clear, lineWidth: 1)
             )
             .opacity(configuration.isPressed ? 0.8 : 1)
@@ -866,7 +971,7 @@ private struct TargetMuscleChip: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 12)
                     .fill(PlatonColor.surface2)
-                ExerciseThumbnailView(exerciseId: exerciseId)
+                ExerciseThumbnailView(exerciseId: exerciseId, showsFallbackBorder: false)
             }
             .frame(width: 100, height: 108)
             VStack(alignment: .leading, spacing: 0) {
