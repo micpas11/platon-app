@@ -1042,6 +1042,7 @@ struct SettingsView: View {
 private struct DexaDetailContent: View {
     @Environment(\.modelContext) private var modelContext
     let profile: Profile
+    @State private var showDexaDatePicker = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
@@ -1053,35 +1054,28 @@ private struct DexaDetailContent: View {
                 prowRow {
                     PlatonLabeledRow(label: "Next Dexa date") {
                         if profile.dexaDate != nil {
-                            // Patch 81 (DEXA date-shift fix, user
-                            // report Dec 1, 2026): the Patch 80
-                            // ZStack fixed the picker's flashing
-                            // label, but the invisible picker still
-                            // drove the layout width — and its
-                            // intrinsic width changes when its
-                            // system label settles from the short
-                            // to the abbreviated form. The row pins
-                            // the control to the trailing edge
-                            // (Spacer), so the whole date shifted
-                            // left a few pixels. The picker now
-                            // rides as an overlay on our stable
-                            // text instead: overlays do not
-                            // contribute to layout size, so the
-                            // width comes only from the text, which
-                            // never changes. Same binding, same
-                            // calendar popover, same tap area.
-                            Text((profile.dexaDate ?? Date()).formatted(date: .abbreviated, time: .omitted))
-                                .font(.body)
-                                .accessibilityHidden(true)
-                                .overlay(alignment: .leading) {
-                                    DatePicker("", selection: Binding(
-                                        get: { profile.dexaDate ?? Date() },
-                                        set: { profile.dexaDate = $0; try? modelContext.save() }
-                                    ), displayedComponents: .date)
-                                    .labelsHidden()
-                                    .datePickerStyle(.compact)
-                                    .opacity(0.02)
-                                }
+                            // Patch 82 (DEXA picker regression,
+                            // user report Dec 1, 2026): the Patch
+                            // 81 overlay picker stopped receiving
+                            // taps, so the date could no longer be
+                            // changed. The hide-the-system-label
+                            // approach is abandoned: the date is
+                            // now a plain Button showing the same
+                            // stable abbreviated text, opening a
+                            // picker sheet that mirrors the
+                            // weigh-in reminder time sheet. No
+                            // system label is rendered anywhere,
+                            // so there is nothing to flash or
+                            // shift; the binding and immediate
+                            // save are unchanged.
+                            Button {
+                                showDexaDatePicker = true
+                            } label: {
+                                Text((profile.dexaDate ?? Date()).formatted(date: .abbreviated, time: .omitted))
+                                    .font(.body)
+                                    .foregroundStyle(PlatonColor.text)
+                            }
+                            .buttonStyle(.plain)
                         } else {
                             Button {
                                 profile.dexaDate = Date().dayStart
@@ -1121,6 +1115,36 @@ private struct DexaDetailContent: View {
                     .padding(.top, 4)
             }
         }
+        .sheet(isPresented: $showDexaDatePicker) {
+            dexaDatePickerSheet
+        }
+    }
+
+    /// Date picker sheet (Patch 82; title removed in Patch 83 —
+    /// the calendar + Done make the purpose obvious, per the user):
+    /// picker + full-width Done capsule. The graphical picker
+    /// writes through the same binding (immediate save, as the
+    /// compact picker did); Done only dismisses.
+    /// `.medium` detent: the graphical calendar needs more height
+    /// than the wheel time picker's fraction(0.4) — flagged.
+    private var dexaDatePickerSheet: some View {
+        VStack(spacing: 16) {
+            DatePicker("", selection: Binding(
+                get: { profile.dexaDate ?? Date() },
+                set: { profile.dexaDate = $0; try? modelContext.save() }
+            ), displayedComponents: .date)
+            .datePickerStyle(.graphical)
+            .labelsHidden()
+            Button("Done") { showDexaDatePicker = false }
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(PlatonGradient.primaryButton)
+                .foregroundStyle(PlatonColor.buttonInk)
+                .clipShape(Capsule())
+        }
+        .padding(PlatonLayout.margin)
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
     }
 }
 
