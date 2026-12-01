@@ -10,7 +10,7 @@ import UIKit
 // opening the workout preloads them. With no program, days fall
 // back to recorded sessions (Sunday rest), exactly as before.
 
-private struct WeekDayPlan: Identifiable {
+struct WeekDayPlan: Identifiable {
     let id = UUID()
     var date: Date
     var workoutName: String
@@ -35,6 +35,10 @@ struct WorkoutView: View {
     @State private var liveWorkoutDate: Date = Date()
     @State private var liveWorkoutTemplate: [LoggedExercise] = []
     @State private var liveSessionToReview: WorkoutSession?
+    /// Date of the day whose workout preview is pushed (Patch 68).
+    /// Nil = no preview. Set by "Open workout" / "Review"; cleared
+    /// when the live workout it started is dismissed.
+    @State private var previewDate: Date?
     @State private var showLibrary = false
     @State private var showReorder = false
     @State private var swapDay: WeekDayPlan?
@@ -326,7 +330,7 @@ struct WorkoutView: View {
             }
             .fullScreenCover(isPresented: Binding(
                 get: { liveSessionToReview != nil },
-                set: { if !$0 { liveSessionToReview = nil; expandedDay = nil } }
+                set: { if !$0 { liveSessionToReview = nil; expandedDay = nil; previewDate = nil } }
             )) {
                 if let session = liveSessionToReview {
                     LiveWorkoutView(workoutName: session.workoutName, date: session.date, existingSession: session, profile: profile)
@@ -340,6 +344,32 @@ struct WorkoutView: View {
             // same treatment as accessory live workouts).
             .navigationDestination(isPresented: $showLibrary) {
                 ExerciseLibraryView()
+            }
+            // PUSHED (Patch 68): the workout preview — the native
+            // counterpart of the reference workout-detail sheet
+            // (`woSheet`). The plan is re-derived from the live
+            // `weekPlans` on every evaluation, so edits saved in
+            // the day editor refresh the preview (no stale
+            // snapshots); the session is re-derived from the
+            // live `@Query` the same way.
+            .navigationDestination(isPresented: Binding(
+                get: { previewDate != nil },
+                set: { if !$0 { previewDate = nil } }
+            )) {
+                if let date = previewDate,
+                   let plan = weekPlans.first(where: { $0.date.isSameDay(as: date) }) {
+                    WorkoutPreviewView(
+                        plan: plan,
+                        session: sessions.first(where: { $0.date.isSameDay(as: date) }),
+                        onStart: { startWorkoutFromPreview(date: date) },
+                        onEdit: {
+                            if let dayPlan = weekPlans.first(where: { $0.date.isSameDay(as: date) }) {
+                                openDayEditor(for: dayPlan)
+                            }
+                        },
+                        onOpenLibrary: { showLibrary = true }
+                    )
+                }
             }
             .onChange(of: showLibrary) { _, isShowing in
                 if !isShowing { expandedDay = nil }
@@ -364,7 +394,10 @@ struct WorkoutView: View {
             }
             .onChange(of: showLiveWorkout) { _, isShowing in
                 // Collapsed by default on return from a workout.
-                if !isShowing { expandedDay = nil }
+                // The preview stays pushed under the live cover
+                // and pops when the workout is dismissed, so the
+                // user lands back on the schedule (Patch 68).
+                if !isShowing { expandedDay = nil; previewDate = nil }
             }
             .alert("Delete this workout?", isPresented: $showDeleteWorkoutAlert) {
                 Button("Delete", role: .destructive) {
@@ -486,6 +519,35 @@ struct WorkoutView: View {
         editingProgram = program
         editingWeekday = Calendar.current.component(.weekday, from: plan.date)
     }
+
+    /// Opens the live workout from the workout preview (Patch 68):
+    /// the recorded session when one exists for the day (Review),
+    /// else a fresh session from the program day's template
+    /// (the same resolution the old Open-workout / Review
+    /// actions used). The preview itself stays pushed under
+    /// the live cover and pops when the workout is dismissed
+    /// (see the `showLiveWorkout` / review-cover handlers) —
+    /// no pop-then-present sequencing race. When neither a
+    /// session nor a plan resolves (unreachable in practice:
+    /// the week always builds 7 plans), a blank fresh workout
+    /// opens rather than a dead button.
+    private func startWorkoutFromPreview(date: Date) {
+        if let session = sessions.first(where: { $0.date.isSameDay(as: date) }) {
+            liveSessionToReview = session
+            return
+        }
+        if let plan = weekPlans.first(where: { $0.date.isSameDay(as: date) }) {
+            liveWorkoutName = plan.workoutName.isEmpty ? "Workout" : plan.workoutName
+            liveWorkoutDate = plan.date
+            liveWorkoutTemplate = templateExercises(for: plan)
+        } else {
+            liveWorkoutName = "Workout"
+            liveWorkoutDate = date
+            liveWorkoutTemplate = []
+        }
+        showLiveWorkout = true
+    }
+
     /// Template exercises for opening a workout: the program day's
     /// exercises with their set counts, names resolved from the
     /// library, weights blank (the Previous column carries last
@@ -617,13 +679,11 @@ struct WorkoutView: View {
             guard !plan.exercises.isEmpty else { return nil }
             return plan.exercises.count == 1 ? "1 exercise" : "\(plan.exercises.count) exercises"
         }()
-        // Day target-muscle shares (N-09 — part of the
-        // authorized `.tm-row` block): the completed
-        // session's exercises when done, else the program
-        // day's exercises, resolved through the library.
-        let dayTargets = dayTargetMuscleShares(exerciseIds: isCompleted
-            ? (session?.exercises.map(\.exerciseId) ?? [])
-            : plan.exercises.map(\.exerciseId))
+        // (Patch 68: the `.tm-row` Target Muscles block that
+        // lived here was REMOVED — the percentage rows show
+        // only on the workout preview, `WorkoutPreviewView`,
+        // never on schedule cards. The expanded card is back
+        // to status + activities + actions only.)
 
         return HStack(alignment: .top, spacing: 12) {
             // Weekday gutter (`.wk-dow`, W-01): 12/700 faint,
@@ -706,22 +766,9 @@ struct WorkoutView: View {
                             .fill(PlatonColor.line)
                             .frame(height: 1)
                             .padding(.top, 16)
-                        // `.tm-row` (N-09) — BOUNDARY NOTE: this
-                        // block is the single authorized addition
-                        // above line 1066 (Patch 67 brief). The
-                        // reference renders `.tm-row` ONLY on the
-                        // workout-detail sheet, which has no
-                        // native counterpart; the expanded day is
-                        // the closest native surface, but expanded
-                        // days otherwise show status + actions
-                        // only, never the exercise list — the
-                        // parent adjudicates whether this block
-                        // stays. Rest days and muscle-less days
-                        // render nothing (reference: empty when
-                        // the program has no items).
-                        if !dayTargets.isEmpty {
-                            DayTargetMusclesRow(targets: dayTargets)
-                        }
+                        // (Patch 68: the `.tm-row` block was
+                        // removed here — it lives only on the
+                        // workout preview now.)
                         VStack(alignment: .leading, spacing: 0) {
                             if !dayActivities.isEmpty {
                                 Text("Activity")
@@ -783,7 +830,11 @@ struct WorkoutView: View {
                             VStack(spacing: 8) {
                                 if isCompleted {
                                     WkActionButton(label: "Review", systemImage: "checkmark") {
-                                        liveSessionToReview = session
+                                        // Patch 68: Review opens the
+                                        // workout preview; the
+                                        // preview's button opens the
+                                        // live view for the session.
+                                        previewDate = plan.date
                                     }
                                     WkActionButton(label: "Add activity", systemImage: "plus") {
                                         addActivityDay = plan.date
@@ -803,10 +854,11 @@ struct WorkoutView: View {
                                         showAddActivity = true
                                     }
                                     WkActionButton(label: "Open workout", systemImage: "play.fill", imageSize: 12) {
-                                        liveWorkoutName = plan.workoutName.isEmpty ? "Workout" : plan.workoutName
-                                        liveWorkoutDate = plan.date
-                                        liveWorkoutTemplate = templateExercises(for: plan)
-                                        showLiveWorkout = true
+                                        // Patch 68: Open workout opens
+                                        // the workout preview; the
+                                        // preview's button opens the
+                                        // live view.
+                                        previewDate = plan.date
                                     }
                                 }
                             }
@@ -5046,13 +5098,10 @@ func dayTargetMuscleShares(exerciseIds: [String]) -> [(name: String, percent: In
 /// + a horizontal snap-scroll row of 250px `.tm-chip` cards.
 /// Heading margin 26/0/14; row gap 8, padding 4/2/12, snap-x
 /// proximity (`.viewAligned` is the native approximation).
-/// Rendered ONLY in the expanded schedule-day card (the
-/// native counterpart of the reference workout-detail
-/// sheet, which has no native equivalent surface) — see the
-/// boundary note at the `dayRow` call site: expanded days
-/// otherwise show status + actions only, never the exercise
-/// list, and this block is the single authorized exception.
-private struct DayTargetMusclesRow: View {
+/// Rendered ONLY on the workout preview (`WorkoutPreviewView`,
+/// Patch 68) — never on schedule cards, never during the live
+/// workout (user decision, Nov 30, 2026).
+struct DayTargetMusclesRow: View {
     var targets: [(name: String, percent: Int, exerciseId: String)]
 
     var body: some View {
@@ -5085,7 +5134,7 @@ private struct DayTargetMusclesRow: View {
 /// 12/16/12/12, card bg + glass-line border + shadow —
 /// mirroring the day-editor `TargetMuscleChip` (private to
 /// ProgramViews.swift, so it cannot be shared).
-private struct DayTargetMuscleChip: View {
+struct DayTargetMuscleChip: View {
     var name: String
     var percent: Int
     var exerciseId: String
