@@ -6,15 +6,16 @@ import SwiftData
 /// callers (Dashboard and Settings) AND defensively inside
 /// `CycleTrackingView` itself (Patch 31, UM-28): a future caller
 /// that forgets the gate can never expose cycle UI to the wrong
-/// profile. Discreet mode hides phase detail everywhere: the
-/// hero, guidance sections, calendar, and history (start dates
-/// are phase history) are hidden, while the "Log period start"
-/// action stays — logging a start reveals no phase, and hiding
-/// the action would strand the user. The first CycleState is
-/// created inside CycleLogSheet's Save, so this view can log a
-/// first period with no state yet; reaching it the first time
-/// needs a Dashboard entry point (see the H-13 seam note in the
-/// Patch 20 report).
+/// profile. Discreet mode does NOT hide anything on this sheet
+/// (Patch 84, W-60): the reference `renderCycleSheet` has no
+/// discreet branch and shows full phase detail regardless —
+/// discreet gating applies only to the Dashboard pill
+/// (`renderCyclePill`, v.126 L39626). The discreet toggle row
+/// stays on the sheet as the reference renders it. The first
+/// CycleState is created inside CycleLogSheet's Save, so this
+/// view can log a first period with no state yet; reaching it
+/// the first time needs a Dashboard entry point (see the H-13
+/// seam note in the Patch 20 report).
 ///
 /// Patch 24 (one pattern): the tracking content is
 /// `CycleTrackingView` — plain content with no sheet and no
@@ -130,6 +131,13 @@ struct CycleTrackingView: View {
     @State private var editingStart: Date?
     @State private var pendingDeleteStart: Date?
     @State private var expandedResearchSections: Set<String> = []
+    /// Which reference panel is showing (Patch 84, G3): the
+    /// main sheet panel by default, or the calendar/history
+    /// panel after tapping "Calendar & history" in the hero.
+    /// A state-driven swap inside this one pushed page, mirroring
+    /// the reference `cycleShowPanel` hidden-panel swap
+    /// (v.126 L39712–39717) — the page never leaves the sheet.
+    @State private var showingCalendarPanel = false
 
     private var profile: Profile? { profiles.first }
     private var cycleState: CycleState? { cycleStates.first }
@@ -155,54 +163,83 @@ struct CycleTrackingView: View {
         }
     }
 
+    /// Back from the calendar panel returns to the main panel
+    /// (reference `cycle-close` handler, v.126 L39794–39797:
+    /// when the calendar panel is showing, close shows the main
+    /// panel instead of closing the sheet); otherwise it pops
+    /// the page, matching the chrome's default dismiss.
+    private func cycleBackTapped() {
+        if showingCalendarPanel {
+            showingCalendarPanel = false
+        } else {
+            dismiss()
+        }
+    }
+
+    @Environment(\.dismiss) private var dismiss
+
     private var trackingBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                if profile?.cycleDiscreetMode == true {
-                    // Discreet mode: phase detail stays hidden (hero,
-                    // sections, calendar, history). The Log action
-                    // stays — logging a start reveals no phase —
-                    // and the toggle row below is the on-page way
-                    // back out of discreet mode. No Edit/Delete
-                    // correction path exists in discreet mode
-                    // (UM-28, carried open): a discreet user must
-                    // leave discreet mode to correct a start.
-                    Text("Cycle tracking is in discreet mode. Phase details are hidden.")
-                        .font(.system(size: PlatonType.body))
-                    discreetToggleRow
-                    logPeriodButton
-                } else if let starts = cycleState?.periodStarts, !starts.isEmpty {
-                    cyHero(starts: starts)
-                    logPeriodButton
-                    if let phase = currentPhase(starts: starts),
-                       let guidance = cycleGuidance[phase.phase] {
-                        cycleSetNote(guidance.intro)
-                            .padding(.top, 2)
-                        Group {
-                            cycleSection(title: "Training", body: guidance.training, research: guidance.trainingResearch, key: "training")
-                            cycleSection(title: "Nutrition", body: guidance.nutrition, research: guidance.nutritionResearch, key: "nutrition")
-                            cycleSection(title: "Scale & weight", body: guidance.scale, research: guidance.scaleResearch, key: "scale")
+                // Patch 84 (G3/W-60): two reference panels, one
+                // pushed page. The main panel (hero + intro +
+                // guidance + toggle + trailing notes) shows by
+                // default; the calendar panel (grid + legend +
+                // note + history) shows only after the hero's
+                // "Calendar & history" button. No discreet
+                // branch: the sheet shows full phase detail
+                // regardless of discreet mode (W-60). With no
+                // starts, the empty state takes precedence over
+                // the panel flag, so a stale flag can never show
+                // an empty calendar panel.
+                if let starts = cycleState?.periodStarts, !starts.isEmpty {
+                    if showingCalendarPanel {
+                        calendarPanel(starts: starts)
+                    } else {
+                        cyHero(starts: starts)
+                        if let phase = currentPhase(starts: starts),
+                           let guidance = cycleGuidance[phase.phase] {
+                            cycleSetNote(guidance.intro)
+                                .padding(.top, 2)
+                            Group {
+                                cycleSection(title: "Training", body: guidance.training, research: guidance.trainingResearch, key: "training")
+                                cycleSection(title: "Nutrition", body: guidance.nutrition, research: guidance.nutritionResearch, key: "nutrition")
+                                cycleSection(title: "Scale & weight", body: guidance.scale, research: guidance.scaleResearch, key: "scale")
+                            }
+                        }
+                        // Toggle row + trailing notes share one
+                        // spacing-0 stack (Patch 84, G4): the
+                        // discreet note sits directly after the
+                        // toggle row (0), the birth-control note
+                        // 12 below it, the medical note 8 below
+                        // that — the reference inline margins
+                        // (v.126 L39741–39743).
+                        VStack(spacing: 0) {
+                            discreetToggleRow
+                            cycleTrailingNotes
                         }
                     }
-                    cycleCalendarBlock(starts: starts)
-                    cycleHistoryBlock(starts: starts)
-                    discreetToggleRow
-                    cycleTrailingNotes
                 } else {
-                    PlatonEmptyState(
-                        message: "No period logged yet.",
-                        systemImage: "calendar"
-                    )
-                    logPeriodButton
+                    cycleEmptyNotes
                 }
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
+        // The `.id` resets the scroll offset on every panel swap,
+        // mirroring `cycleShowPanel`'s `scrollTop = 0` (v.126
+        // L39716). The chrome title swaps with the panel, as the
+        // reference title does (L39715: "Calendar & History" /
+        // "Your Cycle"); the native main-panel title stays
+        // "Cycle" (Patch 73, SH-02).
+        .id(showingCalendarPanel)
         // Patch 31 (UH-1): the pushed-page chrome, owned by
         // this page (entry-point independent, Patch 73, SH-02) —
         // the field background is painted by the chrome wrapper.
-        .platonSheetTopChrome(title: "Cycle")
+        .platonSheetTopChrome(
+            title: showingCalendarPanel ? "Calendar & History" : "Cycle",
+            onBack: cycleBackTapped
+        ) { EmptyView() }
         .sheet(isPresented: $showLogSheet) {
             CycleLogSheet(initialDate: editingStart ?? Date(), replacingDate: editingStart)
         }
@@ -227,13 +264,12 @@ struct CycleTrackingView: View {
         }
     }
 
-    private var logPeriodButton: some View {
-        Button("Log period start") {
-            editingStart = nil
-            showLogSheet = true
-        }
-        .platonPrimary()
-    }
+    // Patch 84 (G3): NO "Log period start" button exists on
+    // this sheet — the reference sheet has none (logging happens
+    // via the daily weigh-in / Settings → Cycle tracking). The
+    // log form (`CycleLogSheet`) is still presented, but only
+    // from the retained Edit correction path in the calendar
+    // panel's history rows.
 
     private func currentPhase(starts: [Date]) -> (phase: CyclePhase2, cycleDay: Int)? {
         guard let last = starts.max() else { return nil }
@@ -278,12 +314,90 @@ struct CycleTrackingView: View {
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
                 .padding(.top, 4)
+            // "Calendar & history" sits INSIDE the hero (Patch 84,
+            // G3): it is part of the hero's HTML, after the
+            // next-period line, not a sibling below the hero.
+            calendarHistoryButton(starts: starts)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
         .background(PlatonColor.cycleSoft)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
         .padding(.top, 16)
+    }
+
+    /// "Calendar & history" `.wk-opt` button (v.126 L39735,
+    /// inside the hero): margin-top 14, surface-2 fill,
+    /// `.tn` 16/700 −0.01em + `.td` count subline "N period(s)
+    /// logged" (muted 14/500, margin-top 2), 16×16 `.rchev`.
+    /// `.wk-opt` geometry (L1261–1266): gap 12, padding
+    /// 14/16, radius 18 (`--radius-s`), min-height 56, 1px
+    /// transparent border (no visible effect — not drawn, per
+    /// the shared SH-11 pattern). The chevron takes the
+    /// button's own text color: `.wk-opt` sets
+    /// `color: var(--text)` and no `.rchev` color rule applies
+    /// to this button (the faint `.rchev` rules at L969/L1126
+    /// belong to `.copy-opt` / `.set-row` parents). Tapping
+    /// shows the calendar panel (the reference also calls
+    /// `renderCycleCalendar()` first, L39755 — native data is
+    /// live, so no re-render call is needed).
+    private func calendarHistoryButton(starts: [Date]) -> some View {
+        Button {
+            showingCalendarPanel = true
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Calendar & history")
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .tracking(-0.16)
+                        .foregroundStyle(PlatonColor.text)
+                    Text(starts.count == 1 ? "1 period logged" : "\(starts.count) periods logged")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .padding(.top, 2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+            }
+            .padding(.vertical, 14)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .background(PlatonColor.surfaceSecondary)
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 14)
+        .accessibilityLabel("Calendar and history")
+    }
+
+    /// The calendar panel (Patch 84, G3): the reference
+    /// `renderCycleCalendar` surface (v.126 L39760–39790) —
+    /// month grid + legend + note + cycle history — shown as
+    /// the second panel of this one pushed page, never as an
+    /// always-visible block on the main panel.
+    private func calendarPanel(starts: [Date]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            cycleCalendarBlock(starts: starts)
+            cycleHistoryBlock(starts: starts)
+        }
+    }
+
+    /// Empty state (Patch 84, G3/W-59): the reference
+    /// `renderCycleSheet` no-phase branch (v.126 L39727–39729)
+    /// renders exactly TWO verbatim `.set-note`s and returns —
+    /// no hero, no sections, no toggle row, and no log button.
+    /// The centered `PlatonEmptyState` + "Log period start"
+    /// button are removed. First note margin-top 18, second
+    /// margin-top 12 (the inline styles on L39727–39728).
+    private var cycleEmptyNotes: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            cycleSetNote("No period logged yet. Log one from the daily weigh-in — \"Period started? → Log it\" — or set your last period start in Settings → Cycle tracking, and your phase guidance will show here.")
+                .padding(.top, 18)
+            cycleSetNote("On hormonal birth control or don't get a period? Pregnancy and postpartum support is coming in a later release.")
+                .padding(.top, 12)
+        }
     }
 
     /// `.set-note` text: faint, 14/500 (v.126 L1082).
@@ -315,6 +429,10 @@ struct CycleTrackingView: View {
             Text(body)
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.text)
+                // Patch 84 (G4/W-61): `.cy-sec p` line-height
+                // 1.55 (v.126 L2840): 1.55 × 14 = 21.7, minus 14
+                // = lineSpacing(7.7).
+                .lineSpacing(7.7)
                 .padding(.top, 8)
             VStack(spacing: 0) {
                 Rectangle()
@@ -350,6 +468,10 @@ struct CycleTrackingView: View {
                 Text(research)
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
+                    // Patch 84 (G4/W-61): `.cy-research`
+                    // line-height 1.55 (v.126 L2844) — same
+                    // 7.7pt as the section body above.
+                    .lineSpacing(7.7)
                     .padding(.leading, 12)
                     .overlay(alignment: .leading) {
                         Rectangle()
@@ -383,11 +505,20 @@ struct CycleTrackingView: View {
     /// the reference — [4, 3] is used and flagged device-only.
     private func cycleCalendarBlock(starts: [Date]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            // Patch 84 (G3): the month heading is `.dname`
+            // (v.126 L900: 20/700, −0.02em, margin 22/0/0) with
+            // the calendar panel's INLINE margin-top:18px
+            // (L39784) overriding the 22 — the effective top
+            // margin is 18, not 22 and not 26. (The audit
+            // report's "26/700" for this heading is wrong; the
+            // code value governs.) 20pt at −0.02em = −0.4
+            // tracking, already correct — only the top margin
+            // changes, 6 → 18.
             Text(cycleMonthFormatter.string(from: Date()))
                 .font(.system(size: PlatonType.title2, weight: .bold))
                 .tracking(-0.4)
                 .foregroundStyle(PlatonColor.text)
-                .padding(.top, 6)
+                .padding(.top, 18)
             LazyVGrid(
                 columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7),
                 spacing: 4
@@ -528,11 +659,15 @@ struct CycleTrackingView: View {
     private func cycleHistoryBlock(starts: [Date]) -> some View {
         let ordered = starts.sorted(by: >)
         return VStack(alignment: .leading, spacing: 0) {
+            // Patch 84 (G3): `.wo-sec` (v.126 L1311: 18/700,
+            // −0.015em, margin 26/0/14) — top margin 26, not 14.
+            // The rows' top padding (14) below is the .wo-sec
+            // bottom margin and is unchanged.
             Text("Cycle history")
                 .font(.system(size: PlatonType.title3, weight: .bold))
                 .tracking(-0.27)
                 .foregroundStyle(PlatonColor.text)
-                .padding(.top, 14)
+                .padding(.top, 26)
             VStack(spacing: 0) {
                 ForEach(Array(ordered.enumerated()), id: \.offset) { index, start in
                     cycleHistoryRow(start: start, index: index, ordered: ordered)
@@ -617,11 +752,22 @@ struct CycleTrackingView: View {
         )
     }
 
+    /// Trailing notes (Patch 84, G4): spacing 0/12/8 — the
+    /// discreet note directly after the toggle row (no inline
+    /// margin, v.126 L39741), the birth-control note 12 below
+    /// it (L39742, `margin-top:12px`), the medical note 8
+    /// below that (L39743, `margin-top:8px`). Rendered as
+    /// explicit top paddings in a spacing-0 stack, inside the
+    /// spacing-0 toggle+notes group in `trackingBody`, so the
+    /// outer stack gap never lands between the toggle row and
+    /// the first note.
     private var cycleTrailingNotes: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             cycleSetNote("Discreet mode hides the phase from your Dashboard. Tracking and logging keep working.")
             cycleSetNote("On hormonal birth control or don't get a period? Pregnancy and postpartum support is coming in a later release.")
+                .padding(.top, 12)
             cycleSetNote("This guidance is general information about training, nutrition and the scale across the cycle — it is not medical advice. Anything that worries you about your cycle belongs with your doctor.")
+                .padding(.top, 8)
         }
     }
 }

@@ -107,8 +107,15 @@ public func deloadReps(repRange: ClosedRange<Int>, repsPct: Double) -> ClosedRan
 /// above counts as high soreness (the threshold fixed by the spec).
 /// High soreness combined with poor sleep extends a deload week that
 /// is already under way, or brings the deload forward when the user
-/// is not yet in one. Any other combination returns nil.
-public func fatigueSuggestion(soreness: Int, sleepPoor: Bool, inDeloadWeek: Bool) -> FatigueSuggestion? {
+/// is not yet in one. Any other combination returns nil — including
+/// prestart (W-31): `evalCheckin` produces no suggestion before the
+/// cycle's start date, so a check-in saved early must not suggest
+/// extending or moving a deload that has not begun. `isPrestart`
+/// defaults to false so existing 3-argument call sites (and the
+/// pinned tests) keep compiling; post-cycle `.off` is NOT prestart
+/// and keeps the bring-forward suggestion, per the W-31 scope.
+public func fatigueSuggestion(soreness: Int, sleepPoor: Bool, inDeloadWeek: Bool, isPrestart: Bool = false) -> FatigueSuggestion? {
+    guard !isPrestart else { return nil }
     guard soreness >= 4, sleepPoor else { return nil }
     if inDeloadWeek {
         return .extendDeload

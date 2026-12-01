@@ -59,13 +59,20 @@ struct WorkoutPreviewView: View {
     }
 
     /// Exercise ids the Target Muscles shares + the warmup check
-    /// resolve from: the recorded session when it has
-    /// exercises, else the program day.
+    /// resolve from: the PROGRAM items only (Patch 84, W-27).
+    /// The reference `renderWoBody` (v.126 L36723–36726) uses
+    /// `wkItemsStore(d)` program items, and the heading/rows
+    /// render only when program items exist — so the preview
+    /// must not describe a recorded session when the program
+    /// is empty, even if a session exists. The session-first
+    /// preference is removed; the counting math in
+    /// `dayTargetMuscleShares` is untouched (user-delegated
+    /// rule, deliberately different from `wkTargetsFor`,
+    /// L36396–36408). Chip name casing (raw vs `.capitalized`)
+    /// lives in `DayTargetMuscleChip` (`WorkoutView.swift:5155`)
+    /// — another worker's file, not changed here.
     private var sourceExerciseIds: [String] {
-        if let session, !session.exercises.isEmpty {
-            return session.exercises.map(\.exerciseId)
-        }
-        return plan.exercises.map(\.exerciseId)
+        plan.exercises.map(\.exerciseId)
     }
 
     private var targets: [(name: String, percent: Int, exerciseId: String)] {
@@ -336,15 +343,22 @@ struct WorkoutPreviewView: View {
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
     }
 
-    /// Row content: 60×60 thumb tile (surface-2, line border,
-    /// r12) holding the 48pt `ExerciseThumbnailView` centered
-    /// — the editor `.exrow` construction, mirrored exactly
-    /// (the reference photo fills the 60×60 tile, but the
-    /// verified native translation centers the 48pt
-    /// thumbnail; the one translation is kept everywhere) —
-    /// name (`.exn` 600/16, −0.01em), subline (`.exs` muted
-    /// 14/500 tabular; the sets run semibold in the text
-    /// color), faint kebab. The row is a button to the
+    /// Row content: the 60×60 thumb filled EDGE-TO-EDGE
+    /// (Patch 84, W-28) — `ExerciseThumbnailView(size: 60)`,
+    /// exactly the library `ExRowView` construction
+    /// (`WorkoutView.swift:6713+`): the photo fills the tile
+    /// with `scaledToFill` + r12 clip (v.126 L1354–1355:
+    /// `.exthumb img` 100% cover; `.exthumb:has(img)`
+    /// overflows hidden), and the no-photo fallback draws
+    /// its own surface-2 tile + line border. The old 48pt
+    /// thumbnail centered in a 60×60 tile is removed. Name
+    /// (`.exn` 600/16, −0.01em) is a SINGLE line with
+    /// ellipsis — the explicit nowrap+ellipsis rule is
+    /// `.wk-exn` (L1244); `.exrow .exn` (L1359) carries no
+    /// nowrap of its own, and the single-line truncation is
+    /// the task-specified translation of it. Subline (`.exs`
+    /// muted 14/500 tabular; the sets run semibold in the
+    /// text color), faint kebab. The row is a button to the
     /// exercise detail (v.126 `data-ex` behavior); the kebab
     /// is decorative there too — no preview-row menu exists
     /// natively, so none is invented (flagged). The first row
@@ -360,16 +374,7 @@ struct WorkoutPreviewView: View {
             }
         } label: {
             HStack(spacing: 13) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(PlatonColor.surface2)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(PlatonColor.line, lineWidth: 1)
-                        )
-                    ExerciseThumbnailView(exerciseId: row.exerciseId)
-                }
-                .frame(width: 60, height: 60)
+                ExerciseThumbnailView(exerciseId: row.exerciseId, size: 60)
                 VStack(alignment: .leading, spacing: 2) {
                     if isSupersetFirst {
                         HStack(spacing: 3) {
@@ -386,7 +391,8 @@ struct WorkoutPreviewView: View {
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .tracking(-0.16)
                         .foregroundStyle(PlatonColor.text)
-                        .lineLimit(2)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                     sublineText(for: row, hideSets: isSupersetFirst)
                         .monospacedDigit()
                 }
