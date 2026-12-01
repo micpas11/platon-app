@@ -311,15 +311,16 @@ struct ProfileSetupView: View {
                                 )
                                 // `.pf-check`: 18×18 volt circle at
                                 // top 6 / right 8 of the selected
-                                // button, volt-ink check. (Check
-                                // glyph size is unquoted.)
+                                // button, volt-ink check, 11×11
+                                // stroke 2.4 (L5947, Patch 73,
+                                // SH-06).
                                 if sex == option {
                                     ZStack {
                                         Circle()
                                             .fill(PlatonColor.volt)
                                             .frame(width: 18, height: 18)
                                         Image(systemName: "checkmark")
-                                            .font(.system(size: 10, weight: .bold))
+                                            .font(.system(size: 11, weight: .bold))
                                             .foregroundStyle(PlatonColor.voltInk)
                                     }
                                     .padding(.top, 6)
@@ -451,8 +452,9 @@ struct ProfileSetupView: View {
     /// Activity subtitles are matched by FACTOR, not by the
     /// native level name: the native `active` level (×1.725)
     /// is the reference's "Very active", and `veryActive`
-    /// (×1.90) is the reference's "Athlete" — the row titles
-    /// keep the native level labels (see the report flag).
+    /// (×1.90) is the reference's "Athlete" — and the row
+    /// titles now use those same reference labels (Patch 73,
+    /// SH-12), so title and subtitle agree.
     private func goalOptionSubtitle(for option: Goal) -> String {
         switch option {
         case .loseFat: return "Lose weight at a steady pace"
@@ -594,7 +596,9 @@ struct ProfileSetupView: View {
                         // Patch 67 (F-07): shared `PlatonOptionRow`
                         // as for the goal rows — `.tn` + `.td`
                         // subline (description + ×-factor) +
-                        // `.theme-check` volt circle.
+                        // `.theme-check` volt circle, 15pt glyph
+                        // for activity rows (L5989, Patch 73,
+                        // SH-06).
                         PlatonOptionRow(
                             label: option.label,
                             subtitle: activityOptionSubtitle(for: option),
@@ -602,7 +606,8 @@ struct ProfileSetupView: View {
                             action: {
                                 activityLevel = option
                                 activityError = nil
-                            }
+                            },
+                            checkmarkSize: 15
                         )
                     }
                     if let activityError {
@@ -1344,13 +1349,19 @@ extension Goal {
 }
 
 extension ActivityLevel {
+    /// Row titles, verbatim from the reference (L5988–6005,
+    /// Patch 73, SH-12): the ×-factor subtitles are matched by
+    /// factor, and the titles match them. This extension is the
+    /// ONE source of activity-level labels — `ProgressView`'s
+    /// duplicate `activityLevelLabel` is deleted; no calculation
+    /// reads labels (TDEE math uses `factor`, in TDEE.swift).
     var label: String {
         switch self {
         case .sedentary: return "Sedentary"
         case .light: return "Lightly active"
         case .moderate: return "Moderately active"
-        case .active: return "Active"
-        case .veryActive: return "Very active"
+        case .active: return "Very active"
+        case .veryActive: return "Athlete"
         }
     }
 }

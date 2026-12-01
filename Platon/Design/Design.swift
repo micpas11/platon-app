@@ -195,6 +195,14 @@ enum PlatonColor {
         light: UIColor(white: 1.0, alpha: 0.65),
         dark: UIColor(white: 1.0, alpha: 0.16)
     )
+    /// Floating tab bar fill (`--tabbar-bg`, Patch 73, SH-01):
+    /// white 0.55 Light, `rgba(13,30,52,0.55)` Dark (L196/L267).
+    /// Translucent: the bar blurs the field behind it through a
+    /// material, then tints with this color.
+    static let tabbarBg = dynamic(
+        light: UIColor(white: 1.0, alpha: 0.55),
+        dark: UIColor(red: 0.051, green: 0.118, blue: 0.204, alpha: 0.55)
+    )
     /// Volt ink (`--volt-ink`): white Light, #06230f Dark.
     static let voltInk = dynamic(
         light: UIColor(white: 1.0, alpha: 1),
@@ -391,10 +399,15 @@ enum PlatonConversion {
 /// mid-height, round base. Stroke-only, never filled.
 struct DropletOutlineShape: Shape {
     func path(in rect: CGRect) -> Path {
-        let sx = rect.width / 22
-        let sy = rect.height / 16
+        // Patch 73 (SH-01): authored in the 22×16 box; rendered
+        // in the square 20×20 glyph box with one uniform scale,
+        // centred, so the authored proportions survive (no axis
+        // stretch). The caller strokes at the 1.9pt bar language.
+        let s = min(rect.width / 22, rect.height / 16)
+        let ox = rect.minX + (rect.width - 22 * s) / 2
+        let oy = rect.minY + (rect.height - 16 * s) / 2
         func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+            CGPoint(x: ox + x * s, y: oy + y * s)
         }
         var path = Path()
         // Apex, left side out to the widest point, round base,
@@ -412,30 +425,31 @@ struct DropletOutlineShape: Shape {
         // box — left 32%, top 55% to right 44%, bottom 77% —
         // and placed by the same fractions of this droplet's
         // box, bowing left of its chord. Stroked at the same
-        // 1.3pt as the outline, as a separate subpath.
+        // 1.9pt as the outline, as a separate subpath.
         path.move(to: pt(9.0, 8.6))
         path.addQuadCurve(to: pt(10.3, 11.3), control: pt(8.9, 10.0))
         return path
     }
 }
 
-/// Grid outline for the Dashboard tab button. The SF
-/// `square.grid.2x2` symbol at 26pt rendered a 16.0pt glyph
-/// against the reference's 15.3x15.3pt grid, so the glyph is
-/// drawn by hand: four rounded squares, 6.7pt each, 2.0pt
-/// gaps, 1.3pt corner radius. Stroke-only, never filled.
+/// Grid outline for the Dashboard tab button. The reference's
+/// own SVG path data (tabbar HTML, 24×24 viewBox, stroke 1.9):
+/// four 7.5×7.5 rounded squares (rx 2) at 3.5/13. Stroke-only,
+/// never filled. (Patch 73, SH-01: the hand-measured Patch 55
+/// grid is superseded by the reference path data.)
 struct GridOutlineShape: Shape {
     func path(in rect: CGRect) -> Path {
-        let sx = rect.width / 22
-        let sy = rect.height / 16
+        let s = min(rect.width, rect.height) / 24
+        let ox = rect.minX + (rect.width - 24 * s) / 2
+        let oy = rect.minY + (rect.height - 24 * s) / 2
         func rrect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
-            CGRect(x: rect.minX + x * sx, y: rect.minY + y * sy, width: w * sx, height: h * sy)
+            CGRect(x: ox + x * s, y: oy + y * s, width: w * s, height: h * s)
         }
         var path = Path()
-        path.addRoundedRect(in: rrect(3.3, 0.3, 6.7, 6.7), cornerSize: CGSize(width: 1.3 * sx, height: 1.3 * sy))
-        path.addRoundedRect(in: rrect(12.0, 0.3, 6.7, 6.7), cornerSize: CGSize(width: 1.3 * sx, height: 1.3 * sy))
-        path.addRoundedRect(in: rrect(3.3, 8.9, 6.7, 6.7), cornerSize: CGSize(width: 1.3 * sx, height: 1.3 * sy))
-        path.addRoundedRect(in: rrect(12.0, 8.9, 6.7, 6.7), cornerSize: CGSize(width: 1.3 * sx, height: 1.3 * sy))
+        path.addRoundedRect(in: rrect(3.5, 3.5, 7.5, 7.5), cornerSize: CGSize(width: 2 * s, height: 2 * s))
+        path.addRoundedRect(in: rrect(13, 3.5, 7.5, 7.5), cornerSize: CGSize(width: 2 * s, height: 2 * s))
+        path.addRoundedRect(in: rrect(3.5, 13, 7.5, 7.5), cornerSize: CGSize(width: 2 * s, height: 2 * s))
+        path.addRoundedRect(in: rrect(13, 13, 7.5, 7.5), cornerSize: CGSize(width: 2 * s, height: 2 * s))
         return path
     }
 }
@@ -452,15 +466,19 @@ struct GridOutlineShape: Shape {
 /// the frame (the crop pair is 17.3pt tall against its own
 /// 18.7pt droplet; scaled to this bar's 12.3pt droplet rhythm
 /// while preserving the measured 12.3:17.3 width:height
-/// ratio). Stroke-only at the 1.3pt bar language — never
+/// ratio). Stroke-only at the 1.9pt bar language — never
 /// filled. Replaces `AppleOutlineShape` (Patch 56); the apple
 /// had no other use in the tree.
 struct ForkKnifeOutlineShape: Shape {
     func path(in rect: CGRect) -> Path {
-        let sx = rect.width / 22
-        let sy = rect.height / 16
+        // Patch 73 (SH-01): authored in the 22×16 box; rendered
+        // in the square 20×20 glyph box with one uniform scale,
+        // centred, so the authored proportions survive.
+        let s = min(rect.width / 22, rect.height / 16)
+        let ox = rect.minX + (rect.width - 22 * s) / 2
+        let oy = rect.minY + (rect.height - 16 * s) / 2
         func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+            CGPoint(x: ox + x * s, y: oy + y * s)
         }
         var path = Path()
         // Fork: left tine down, U-bend into the handle stem,
@@ -483,30 +501,37 @@ struct ForkKnifeOutlineShape: Shape {
     }
 }
 
-/// Dumbbell glyph for the Workout tab button, drawn as a FILLED
-/// shape in the shared 22x16pt box. The reference renders the
-/// plates solid, not as outlines (Patch 52's stroke-only plates
-/// read as two tall "0-0" capsules): a tall inner plate and a
-/// shorter outer plate on each side, joined by a thin bar at
-/// mid-height. Measured span 16.3x10.0pt. Filled, never
-/// stroked — the custom tab bar (`PlatonFloatingTabBar`) fills
-/// it directly as a `Shape` view.
+/// Dumbbell glyph for the Workout tab button: the reference's
+/// own SVG path data (tabbar HTML, 24×24 viewBox, `fill="none"`,
+/// stroke 1.9) — two vertical inner plates, two shorter outer
+/// plates, and the bar between them — drawn as a STROKED
+/// outline, never filled. (Patch 73, SH-01: the filled Patch 55
+/// reading — "the reference renders it solid" — was wrong; the
+/// reference dumbbell is a stroked outline like the other four
+/// glyphs. The caller strokes this shape; it must never be
+/// filled.)
 struct DumbbellShape: Shape {
     func path(in rect: CGRect) -> Path {
-        let sx = rect.width / 22
-        let sy = rect.height / 16
-        func rrect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
-            CGRect(x: rect.minX + x * sx, y: rect.minY + y * sy, width: w * sx, height: h * sy)
+        let s = min(rect.width, rect.height) / 24
+        let ox = rect.minX + (rect.width - 24 * s) / 2
+        let oy = rect.minY + (rect.height - 24 * s) / 2
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: ox + x * s, y: oy + y * s)
         }
         var path = Path()
-        // Inner plates: tall, 1.3pt wide, 10.0pt tall.
-        path.addRoundedRect(in: rrect(5.15, 3.0, 1.3, 10.0), cornerSize: CGSize(width: 0.65 * sx, height: 0.65 * sy))
-        path.addRoundedRect(in: rrect(15.55, 3.0, 1.3, 10.0), cornerSize: CGSize(width: 0.65 * sx, height: 0.65 * sy))
-        // Outer plates: shorter, 1.0pt wide, 6.0pt tall.
-        path.addRoundedRect(in: rrect(2.85, 5.0, 1.0, 6.0), cornerSize: CGSize(width: 0.5 * sx, height: 0.5 * sy))
-        path.addRoundedRect(in: rrect(18.15, 5.0, 1.0, 6.0), cornerSize: CGSize(width: 0.5 * sx, height: 0.5 * sy))
-        // Bar: inner plate edge to inner plate edge, 0.6pt tall.
-        path.addRect(CGRect(x: rect.minX + 6.45 * sx, y: rect.minY + 7.7 * sy, width: 9.1 * sx, height: 0.6 * sy))
+        // Inner plates.
+        path.move(to: pt(6.5, 6.5))
+        path.addLine(to: pt(6.5, 17.5))
+        path.move(to: pt(17.5, 6.5))
+        path.addLine(to: pt(17.5, 17.5))
+        // Outer plates.
+        path.move(to: pt(3.5, 9))
+        path.addLine(to: pt(3.5, 15))
+        path.move(to: pt(20.5, 9))
+        path.addLine(to: pt(20.5, 15))
+        // Bar.
+        path.move(to: pt(6.5, 12))
+        path.addLine(to: pt(17.5, 12))
         return path
     }
 }
@@ -519,15 +544,19 @@ struct DumbbellShape: Shape {
 /// foot along the bottom) with a separate rising zigzag
 /// polyline: low-left start, peak, shallow valley, high-right
 /// end, the polyline never touching the axis. Stroke-only at
-/// the 1.3pt bar language — never filled. Replaces
+/// the 1.9pt bar language — never filled. Replaces
 /// `ChartShape` (Patch 56); the filled bars had no other use
 /// in the tree.
 struct LineChartOutlineShape: Shape {
     func path(in rect: CGRect) -> Path {
-        let sx = rect.width / 22
-        let sy = rect.height / 16
+        // Patch 73 (SH-01): authored in the 22×16 box; rendered
+        // in the square 20×20 glyph box with one uniform scale,
+        // centred, so the authored proportions survive.
+        let s = min(rect.width / 22, rect.height / 16)
+        let ox = rect.minX + (rect.width - 22 * s) / 2
+        let oy = rect.minY + (rect.height - 16 * s) / 2
         func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+            CGPoint(x: ox + x * s, y: oy + y * s)
         }
         var path = Path()
         // Axis: stem down, foot right along the bottom.
@@ -544,27 +573,16 @@ struct LineChartOutlineShape: Shape {
 }
 
 /// Styling values for the custom floating tab bar
-/// (`PlatonFloatingTabBar` in MainTabView.swift), matching the
-/// reference crop: pale glass capsule, white active pill, slate
-/// inactive items. Dark mode has NO reference: the bar
-/// background, border, and shadow mirror the `PlatonCard`
-/// glass tokens, and the pill is white at 0.16 alpha over the
-/// glass bar — dark mode as a whole is flagged for a device
-/// check. The slate inactive colour and the pill values are
-/// carried over from the Patch 48 stock-bar attempt
-/// (`PlatonTabBarStyle`, removed with the system bar). The
-/// selected colour is the volt token.
+/// (`PlatonFloatingTabBar` in MainTabView.swift), from the
+/// reference `.tabbar` CSS (L510–533, Patch 73, SH-01): radius
+/// 28, padding 6, translucent `--tabbar-bg` fill over a backdrop
+/// blur, 1px glass-line border, shadow `inset 0 1px 0 white
+/// 0.18, 0 16px 40px black 0.5`. Buttons are 46pt with 10/600
+/// labels; inactive items use `--faint`; the active pill keeps
+/// its sampled fill (close enough in Light that SH-01 does not
+/// flag it). The Patch 55 crop-measured basis is superseded:
+/// the reference CSS existed all along.
 enum PlatonFloatingTabBarStyle {
-    /// Inactive icon + label colour: slate grey-blue.
-    /// Assistant-chosen (no hex specified): light #5C6E82,
-    /// dark a lighter slate so it stays readable on the deep
-    /// blue field.
-    static func inactiveColor(isDark: Bool) -> Color {
-        isDark
-            ? Color(red: 0.62, green: 0.70, blue: 0.79)
-            : Color(red: 0.36, green: 0.43, blue: 0.51)
-    }
-
     /// Active pill fill: the reference pill's sampled colour
     /// (247, 252, 255) in Light — near-white with a faint blue
     /// tint, NOT pure white (the current pure-white pill read
@@ -575,37 +593,17 @@ enum PlatonFloatingTabBarStyle {
         isDark ? Color(white: 1.0, opacity: 0.16) : Color(red: 247 / 255, green: 252 / 255, blue: 1.0)
     }
 
-    /// Bar background: the reference bar's sampled fill, flat and
-    /// near-opaque — (229, 246, 255) at every sampled height, no
-    /// visible gradient and no field bleed-through. The
-    /// translucent white-glass gradient (white 0.52 -> 0.34) let
-    /// the blue field show through and read blue-grey (measured
-    /// (214-225, 230-237, 243-249) against the field), so Light
-    /// is now the flat sampled colour at full opacity. Dark
-    /// keeps the translucent glass values (no reference) and is
-    /// flagged for a device check.
-    static func barBackground(isDark: Bool) -> LinearGradient {
-        LinearGradient(
-            stops: [
-                .init(color: isDark ? Color.white.opacity(0.10) : Color(red: 229 / 255, green: 246 / 255, blue: 1.0), location: 0),
-                .init(color: isDark ? Color.white.opacity(0.05) : Color(red: 229 / 255, green: 246 / 255, blue: 1.0), location: 0.55),
-                .init(color: isDark ? Color.white.opacity(0.035) : Color(red: 229 / 255, green: 246 / 255, blue: 1.0), location: 1),
-            ],
-            startPoint: UnitPoint(x: 0.35, y: 0),
-            endPoint: UnitPoint(x: 0.65, y: 1)
-        )
-    }
-
-    /// Bar border: the `PlatonCard` border token.
+    /// Bar border: the glass-line token in both themes (the one
+    /// `.tabbar` value the old bar already matched).
     static func borderColor(isDark: Bool) -> Color {
-        Color.white.opacity(isDark ? 0.16 : 0.65)
+        PlatonColor.glassLine
     }
 
-    /// Bar shadow: the `PlatonCard` shadow token.
+    /// Bar drop shadow: black at 0.5 in both themes (the `.tabbar`
+    /// `0 16px 40px rgba(0,0,0,0.5)`; the 1px inset highlight is
+    /// a separate overlay in the bar, as on `PlatonCard`).
     static func shadowColor(isDark: Bool) -> Color {
-        isDark
-            ? Color.black.opacity(0.35)
-            : Color(red: 0.122, green: 0.306, blue: 0.549).opacity(0.13)
+        Color.black.opacity(0.5)
     }
 }
 
@@ -652,13 +650,19 @@ struct PlatonField: View {
             )
             RadialGradient(
                 colors: [glowTop, .clear],
-                center: .topTrailing,
+                // Patch 73 (SH-15): governing `--field-bg` glow
+                // centre (L197/L268): 88% across, −8% up. The
+                // 320pt end radius stays a fixed approximation of
+                // the reference's relative 115%×55% / 60% fade.
+                center: UnitPoint(x: 0.88, y: -0.08),
                 startRadius: 0,
                 endRadius: 320
             )
             RadialGradient(
                 colors: [glowLeft, .clear],
-                center: .leading,
+                // Patch 73 (SH-15): governing `--field-bg` glow
+                // centre (L197/L268): −12% across, 4% down.
+                center: UnitPoint(x: -0.12, y: 0.04),
                 startRadius: 0,
                 endRadius: 320
             )
@@ -1085,18 +1089,60 @@ struct PlatonSheetScaffold<Content: View>: View {
         }
     }
 
-    /// `.sheet-top`: 36pt back circle + centered 16/700 title.
-    /// The back glyph is the reference 19×19 left arrow (SVG,
-    /// stroke 2.2) as the SF `arrow.left` symbol at 19pt
-    /// semibold — glyph-shape equivalence is device-only. Glyph
-    /// color is muted: the later unified rule (L2625) governs
-    /// over the earlier `.sheet-back` text-color rule (L739).
-    /// Fill is surface-2: the governing later unified rule
-    /// L2619 beats the earlier card-bg rule (L739); neither
-    /// rule declares a shadow (Patch 67, V-04).
+    /// `.sheet-top`: 36pt back circle + centered 16/700 title,
+    /// shared with pushed pages through `PlatonSheetTopBar`
+    /// (Patch 73, SH-02) — one bar, one set of values.
     private var sheetTopRow: some View {
+        PlatonSheetTopBar(
+            title: title,
+            onBack: { (onCancel ?? onDismiss)() },
+            backLabel: cancelLabel ?? "Back"
+        ) {
+            if let doneLabel, let onDone {
+                Button(doneLabel, action: onDone)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(minHeight: 36)
+            } else {
+                EmptyView()
+            }
+        }
+    }
+}
+
+/// The shared `.sheet-top` bar (Patch 73, SH-02): 36pt back
+/// circle + centered 16/700 title, used by `PlatonSheetScaffold`
+/// (sheets) and by `platonSheetTopChrome` (pushed pages) — one
+/// bar, one set of values, no per-page copies. Values from the
+/// reference `.sheet-top` (L738–745) + governing unified rules
+/// (L2619 surface-2 fill, L2625 muted glyph): 36pt circle,
+/// surface-2 fill, 1px glass-line border, muted 19pt semibold
+/// arrow glyph, title 16/700, −0.16pt tracking, 6pt vertical
+/// title padding, 12pt gap, page-margin horizontal + top
+/// padding. The trailing slot keeps the title centred: it is
+/// at least 36pt wide (the Done button, or an empty 36×36
+/// spacer when there is no trailing action).
+struct PlatonSheetTopBar<Trailing: View>: View {
+    let title: String
+    let onBack: () -> Void
+    let backLabel: String
+    let trailing: Trailing
+
+    init(
+        title: String,
+        onBack: @escaping () -> Void,
+        backLabel: String = "Back",
+        @ViewBuilder trailing: () -> Trailing
+    ) {
+        self.title = title
+        self.onBack = onBack
+        self.backLabel = backLabel
+        self.trailing = trailing()
+    }
+
+    var body: some View {
         HStack(spacing: 12) {
-            Button(action: { (onCancel ?? onDismiss)() }) {
+            Button(action: onBack) {
                 Image(systemName: "arrow.left")
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
@@ -1106,33 +1152,66 @@ struct PlatonSheetScaffold<Content: View>: View {
                     .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(cancelLabel ?? "Back")
+            .accessibilityLabel(backLabel)
             Text(title)
                 .font(.system(size: PlatonType.body, weight: .bold))
                 .tracking(-0.16)
                 .foregroundStyle(PlatonColor.text)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
-            if let doneLabel, let onDone {
-                Button(doneLabel, action: onDone)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .foregroundStyle(PlatonColor.accent)
-                    .frame(minHeight: 36)
-            } else {
-                Color.clear.frame(width: 36, height: 36)
-            }
+            trailing
+                .frame(minWidth: 36, minHeight: 36, alignment: .trailing)
         }
         .padding(.horizontal, PlatonLayout.margin)
         .padding(.top, PlatonLayout.margin)
     }
 }
 
-/// Pushed-page chrome (Patch 24, the one pattern): the inline
-/// title + opaque toolbar every pushed page carries, matching the
-/// web build's back-arrow pages. Apply to pushed content only;
-/// sheet roots use `PlatonSheetScaffold` instead, which owns the
-/// NavigationStack. The toolbar background is the opaque sheet
-/// background token, as every hand-rolled page used before.
+/// The `.sheet-top` chrome as a view modifier, for pushed pages
+/// (Patch 73, SH-02). The page's own content sits below the bar.
+/// `paintsField` (default true) paints the field background once,
+/// behind bar + content — every main-stack pushed page. Pass
+/// `false` for pages pushed INSIDE a sheet (the FoodSearchView
+/// destinations + AddFoodView): the sheet's opaque `sheetBg`
+/// (`PlatonSheet`) already governs there, and repainting the
+/// field would cover it. With `false` the wrapper stays
+/// transparent, so each context's own background shows through
+/// exactly as before the migration — AddFoodView is pushed from
+/// both the Nutrition stack (window field) and the search sheet
+/// (sheetBg), and `false` preserves both. The system navigation
+/// bar is hidden and the bar's back circle is the exit (default:
+/// `dismiss()`).
+private struct PlatonSheetTopChromeModifier<Trailing: View>: ViewModifier {
+    let title: String
+    let onBack: (() -> Void)?
+    let paintsField: Bool
+    let trailing: Trailing
+
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            PlatonSheetTopBar(title: title, onBack: onBack ?? { dismiss() }) { trailing }
+            content
+        }
+        .background {
+            if paintsField {
+                PlatonField()
+            }
+        }
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+/// Pushed-page chrome (Patch 24, the one pattern — SUPERSEDED
+/// for pushed pages by `platonSheetTopChrome`, Patch 73, SH-02):
+/// the inline title + opaque toolbar every pushed page used to
+/// carry. Kept ONLY for the setup wizard (`ProfileSetupView`,
+/// sheet/pushed hybrid with its own step-dependent back/discard
+/// semantics — see its `isPushed` flag). Do NOT apply to pushed
+/// pages: they use `platonSheetTopChrome` (36pt back circle +
+/// centered title, pages stay pushed).
 extension View {
     func platonPageTitle(_ title: String) -> some View {
         self
@@ -1142,27 +1221,54 @@ extension View {
             .toolbarBackground(.visible, for: .navigationBar)
     }
 
+    /// Pushed-page `.sheet-top` chrome (Patch 73, SH-02): the
+    /// shared `PlatonSheetTopBar` above the page's content, with
+    /// the field background painted once behind both (unless
+    /// `paintsField` is false — sheet-stack pages, see the
+    /// modifier). Back pops via `dismiss()`; pass `onBack` only
+    /// when back needs a guard (Mesocycle/Nutrition-targets
+    /// discard warnings). Trailing actions (Done) use the
+    /// scaffold's Done styling: 16/semibold, link accent, 36pt
+    /// min-height.
+    func platonSheetTopChrome(title: String, paintsField: Bool = true) -> some View {
+        modifier(PlatonSheetTopChromeModifier(title: title, onBack: nil, paintsField: paintsField, trailing: EmptyView()))
+    }
+
+    /// Pushed-page `.sheet-top` chrome with a trailing action
+    /// and/or a guarded back action (Patch 73, SH-02).
+    func platonSheetTopChrome<Trailing: View>(
+        title: String,
+        onBack: (() -> Void)? = nil,
+        paintsField: Bool = true,
+        @ViewBuilder trailing: () -> Trailing
+    ) -> some View {
+        modifier(PlatonSheetTopChromeModifier(title: title, onBack: onBack, paintsField: paintsField, trailing: trailing()))
+    }
+
     /// The ONE shared pushed-page chrome (Patch 31, UH-1/UH-9):
     /// the Patch 28 Hydration pattern — a `ScrollView` whose content
-    /// carries the page margin + 96pt bottom clearance, over the
-    /// glass field background. Apply it to the page's bare content
-    /// (the `VStack` of cards), NOT to a view that already is a
+    /// carries the page margin + 96pt bottom clearance. The glass
+    /// field background is painted by `platonSheetTopChrome`
+    /// (Patch 73, SH-02), NOT here: painting it in both places
+    /// would seam at the ScrollView's frame edge, so this helper
+    /// paints nothing and MUST only be used under
+    /// `.platonSheetTopChrome` (applied OUTSIDE this modifier, on
+    /// the result). Apply it to the page's bare content (the
+    /// `VStack` of cards), NOT to a view that already is a
     /// `ScrollView`: pages that already own a `ScrollView` use the
-    /// identical inline pattern instead (`.background(PlatonField())`
-    /// on the `ScrollView`, margin + clearance inside it), so no
-    /// page ever nests two `ScrollView`s. Apply
-    /// `.platonPageTitle(_)` OUTSIDE this modifier (on the result),
-    /// and keep sheet chrome (Cancel/Done) out of pushed pages.
-    /// Other workers adopt this helper for their pushed pages;
-    /// this patch applies it (or the inline pattern) to every
-    /// pushed page in the Patch 31 chrome scope.
+    /// identical inline pattern instead (margin + clearance
+    /// inside it, no field background of their own), so no page
+    /// ever nests two `ScrollView`s. Keep sheet chrome (Cancel/
+    /// Done) out of pushed pages — Done lives in the chrome
+    /// bar's trailing slot. Other workers adopt this helper for
+    /// their pushed pages; this patch applies it (or the inline
+    /// pattern) to every pushed page in the Patch 31 chrome scope.
     func platonPushedPage() -> some View {
         ScrollView {
             self
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .background(PlatonField())
     }
 }
 
@@ -1193,6 +1299,17 @@ struct PlatonOptionRow: View {
     /// Default volt-ink: the selected circle is volt-filled, so
     /// its check reads in volt-ink (L1101/L2427).
     var checkmarkColor: Color = PlatonColor.voltInk
+    /// Patch 73 (SH-06): the `.theme-check` glyph size for this
+    /// row's context — 13pt for goal/pace rows (L6027/L42561),
+    /// 15pt for activity rows (L5989). Theme rows (12pt) and sex
+    /// rows (11pt) do not use this component; their sizes live
+    /// in `themeOption` / the sex buttons.
+    var checkmarkSize: CGFloat = 13
+    /// Patch 73 (SH-07): the `.pg-goal-opt.sel` inset 1px link
+    /// ring (L2432), on by default — every current consumer is
+    /// a goal/pace/activity option row. Pass `false` for any
+    /// future non-goal context.
+    var showsInsetRing: Bool = true
 
     var body: some View {
         Button(action: action) {
@@ -1212,9 +1329,11 @@ struct PlatonOptionRow: View {
                 // 2px surface-3 ring when unselected; selected:
                 // volt fill + volt border + volt-ink check
                 // (L1097–1101). The ring renders in both states;
-                // only the check hides when unselected. Glyph
-                // size is unquoted in the source, so the prior
-                // 16pt semibold checkmark is kept unchanged.
+                // only the check hides when unselected. Glyph size
+                // is per-context (Patch 73, SH-06): 13pt goal/
+                // pace, 15pt activity — the old uniform 16pt
+                // semibold checkmark read heavier than the
+                // reference in every context.
                 ZStack {
                     Circle()
                         .fill(isSelected ? PlatonColor.volt : .clear)
@@ -1224,7 +1343,7 @@ struct PlatonOptionRow: View {
                                 .stroke(isSelected ? PlatonColor.volt : PlatonColor.surface3, lineWidth: 2)
                         )
                     Image(systemName: "checkmark")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .font(.system(size: checkmarkSize, weight: .semibold))
                         .foregroundStyle(isSelected ? checkmarkColor : .clear)
                 }
             }
@@ -1233,7 +1352,8 @@ struct PlatonOptionRow: View {
             isSelected: isSelected,
             selectedFill: selectedFill,
             selectedBorderColor: selectedBorderColor,
-            unselectedFill: unselectedFill
+            unselectedFill: unselectedFill,
+            showsInsetRing: showsInsetRing
         ))
         .foregroundStyle(PlatonColor.text)
     }
@@ -1260,13 +1380,20 @@ struct PlatonOptionRowStyle: ButtonStyle {
     /// page's selection style for all.
     var selectedFill: Color = PlatonColor.linkSoft2
     /// Selected border. Default link (L2432: link border + inset
-    /// link ring). The inset ring has no SwiftUI equivalent and
-    /// is NOT rendered; the 1pt border below is the approximation.
+    /// link ring — the ring renders as the inset overlay stroke
+    /// in `makeBody`, Patch 73, SH-07).
     var selectedBorderColor: Color = PlatonColor.accent
     /// Patch 67 (V-05): unselected fill is surface — the
     /// `.pg-goal-opt` base (L2417; the `.sel` surface-2 at L2419
     /// is the selected state, not the base).
     var unselectedFill: Color = PlatonColor.surface
+    /// Patch 73 (SH-07): the `.pg-goal-opt.sel` inset 1px link
+    /// ring (L2432), rendered as a second overlay stroke inset
+    /// 1pt inside the border, same link color. On by default:
+    /// the style's defaults already encode the L2432 selected
+    /// pattern (link-soft-2 + link border), and the ring
+    /// completes it.
+    var showsInsetRing: Bool = true
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -1295,6 +1422,13 @@ struct PlatonOptionRowStyle: ButtonStyle {
                 RoundedRectangle(cornerRadius: 18)
                     .stroke(isSelected ? selectedBorderColor : .clear, lineWidth: 1)
             )
+            .overlay {
+                if isSelected && showsInsetRing {
+                    RoundedRectangle(cornerRadius: 17)
+                        .stroke(selectedBorderColor, lineWidth: 1)
+                        .padding(1)
+                }
+            }
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
@@ -1508,7 +1642,13 @@ struct PlatonCardRow<Trailing: View>: View {
                                 .stroke(PlatonColor.glassLine, lineWidth: 1)
                         )
                     Image(systemName: systemImage)
-                        .font(.system(size: PlatonType.title2))
+                        // Patch 73 (SH-08): `.ric` glyphs are
+                        // 21×21 in the reference static HTML
+                        // (L4356–4406), stroke 1.9 — the old 20pt
+                        // read 1pt small on all 10 settings rows.
+                        // (The star glyph above keeps its 20pt:
+                        // `.favbtn` size is unquoted.)
+                        .font(.system(size: 21))
                         .foregroundStyle(PlatonColor.accent)
                 }
             }
@@ -1544,7 +1684,33 @@ struct PlatonCardRow<Trailing: View>: View {
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: 18))
+        // Patch 73 (SH-11): `.set-row { border: 1px solid
+        // transparent }` (L1108–1113) — border-box, no visible
+        // size difference; the border is transparent, so this
+        // overlay only records the rule.
+        .overlay(
+            RoundedRectangle(cornerRadius: 18)
+                .stroke(.clear, lineWidth: 1)
+        )
         .contentShape(Rectangle())
+    }
+}
+
+/// Pressed-state wash for card rows (Patch 73, SH-11): the
+/// reference `.set-row:active { background: var(--surface-2) }`
+/// (L1108–1113). Apply as the `ButtonStyle` of a `NavigationLink`
+/// whose label is a `PlatonCardRow` (the Settings list rows) —
+/// the wash overlays the row while pressed and vanishes on
+/// release. It replaces `.plain` on those links; it changes no
+/// activation behaviour, only the pressed rendering.
+struct PlatonPressedWashStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .overlay {
+                RoundedRectangle(cornerRadius: 18)
+                    .fill(PlatonColor.surface2)
+                    .opacity(configuration.isPressed ? 1 : 0)
+            }
     }
 }
 
@@ -1840,9 +2006,13 @@ struct PlatonSegmentControl<Value: Hashable>: View {
                 Button { selection = option } label: {
                     Text(title(option))
                         .font(.system(size: PlatonType.sub, weight: .semibold))
-                        .padding(.vertical, 7)
+                        // Patch 73 (SH-05): governing unified `.seg`
+                        // rule (L2664): 40pt min-height, 8/16
+                        // padding — the 36pt/7pt base rule (L1008)
+                        // is superseded (same specificity, later wins).
+                        .padding(.vertical, 8)
                         .padding(.horizontal, 16)
-                        .frame(minHeight: 36)
+                        .frame(minHeight: 40)
                         .background(isActive ? PlatonColor.linkSoft2 : .clear)
                         .foregroundStyle(isActive ? PlatonColor.linkLight : PlatonColor.muted)
                         .clipShape(Capsule())

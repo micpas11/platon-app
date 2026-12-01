@@ -294,11 +294,12 @@ struct PhotoTapeStubView: View {
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        // Patch 31 (UH-1): the field background (the ScrollView already
-        // carried margin + clearance); the Done toolbar item is removed
-        // (UM-22) — this is a pushed page, so the back chevron is the exit.
-        .background(PlatonField())
-        .platonPageTitle("Progress Photos")
+        // Patch 31 (UH-1): the shared `.sheet-top` chrome
+        // (Patch 73, SH-02) — the field background is painted by
+        // the chrome wrapper; the Done toolbar item is removed
+        // (UM-22) — this is a pushed page, so the chrome bar's
+        // back circle is the exit.
+        .platonSheetTopChrome(title: "Progress Photos")
         .alert(
             "Delete this entry?",
             isPresented: Binding(

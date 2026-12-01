@@ -137,14 +137,15 @@ struct WrapUpView: View {
         .padding(PlatonLayout.margin)
         .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        // Patch 31 (UH-1): the field background (the ScrollView
-        // already carried margin + clearance). Done is an in-body
-        // primary button (coordinator reconciliation, UH-7/UM-22):
-        // the wrap-up's completion action, not sheet chrome — it
-        // calls dismiss(), and the caller's explicit onChange path
-        // drives QO-or-dismiss. The back chevron pops the same way.
-        .background(PlatonField())
-        .platonPageTitle(workoutName)
+        // Patch 31 (UH-1): the shared `.sheet-top` chrome
+        // (Patch 73, SH-02) — the field background is painted by
+        // the chrome wrapper. Done is an in-body primary button
+        // (coordinator reconciliation, UH-7/UM-22): the wrap-up's
+        // completion action, not sheet chrome — it calls
+        // dismiss(), and the caller's explicit onChange path
+        // drives QO-or-dismiss. The chrome bar's back circle
+        // pops the same way.
+        .platonSheetTopChrome(title: workoutName)
     }
 
     /// Exercise names carrying a PR badge in the

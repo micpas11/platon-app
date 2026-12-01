@@ -151,8 +151,7 @@ struct CycleTrackingView: View {
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
             }
-            .background(PlatonField())
-            .platonPageTitle("Cycle")
+            .platonSheetTopChrome(title: "Cycle")
         }
     }
 
@@ -200,10 +199,10 @@ struct CycleTrackingView: View {
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        // Patch 31 (UH-1): the pushed-page field background,
-        // owned by this page (entry-point independent).
-        .background(PlatonField())
-        .platonPageTitle("Cycle")
+        // Patch 31 (UH-1): the pushed-page chrome, owned by
+        // this page (entry-point independent, Patch 73, SH-02) —
+        // the field background is painted by the chrome wrapper.
+        .platonSheetTopChrome(title: "Cycle")
         .sheet(isPresented: $showLogSheet) {
             CycleLogSheet(initialDate: editingStart ?? Date(), replacingDate: editingStart)
         }

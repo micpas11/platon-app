@@ -10,7 +10,7 @@ struct MainTabView: View {
         // Patch 49: the TabView carries CONTENT only. The system
         // tab bar is hidden and the custom floating tab bar
         // below owns the reference look (white active pill,
-        // outline icons, slate inactive items). The stock iOS 26
+        // outline icons, faint inactive items). The stock iOS 26
         // tab bar filled the glyphs black and owned the pill, so
         // no appearance-proxy attempt could guarantee the
         // reference crop; the screenshot walk now switches tabs
@@ -59,26 +59,19 @@ struct MainTabView: View {
     }
 }
 
-/// Custom floating tab bar matching the reference crop: a pale
-/// near-opaque capsule with side margins, a near-white pill
-/// behind the selected item, volt-green icon + label when
-/// selected, slate icon + label otherwise. Icons are all
-/// hand-drawn in one shared 22x16pt box
-/// (`DropletOutlineShape`, `ForkKnifeOutlineShape`,
-/// `GridOutlineShape`, `LineChartOutlineShape` stroked at
-/// 1.3pt; `DumbbellShape` filled — the reference renders it
-/// solid), each at its measured size and vertically centred:
-/// droplet 11.3x12.3 (plus inner highlight), fork-and-knife
-/// 10.6x14.2, grid 15.3x15.3, dumbbell 16.3x10.0, line chart
-/// 16.0x14.0. Geometry follows the
-/// reference crop, measured in Patch 55: 16pt icon frame + 3pt
-/// gap + 11pt label (~13pt line) + 11pt pill padding x 2 =
-/// 54pt pill, + 4pt bar padding = 62pt bar; the 11pt label
-/// leaves "Dashboard" (53.7pt in the reference crop) fitting
-/// its 61.6pt budget with ~8pt slack. Dark mode has NO
-/// reference: the glass, border, shadow, and pill values come
-/// from `PlatonFloatingTabBarStyle` and are flagged for a
-/// device check. Tapping a button only sets the selection — no
+/// Custom floating tab bar matching the reference `.tabbar`
+/// CSS (L510–533, Patch 73, SH-01): width
+/// `min(398px, 100% − 32px)`, bottom 12pt + safe area, radius
+/// 28, padding 6, translucent `--tabbar-bg` fill over a backdrop
+/// blur, 1px glass-line border, shadow `inset 0 1px 0 white
+/// 0.18, 0 16px 40px black 0.5`. Buttons are 46pt with 10/600
+/// labels and 20×20 stroked outline glyphs (stroke 1.9) — the
+/// grid and dumbbell use the reference's own SVG path data; the
+/// fork-and-knife (user-preferred, Patch 56), line chart
+/// (Patch 56), and droplet + inner highlight (Patch 56) keep
+/// their established shapes at the reference size and stroke.
+/// Inactive items use `--faint`; the active pill keeps its
+/// sampled fill. Tapping a button only sets the selection — no
 /// other behaviour.
 private struct PlatonFloatingTabBar: View {
     @Binding var selection: Int
@@ -113,22 +106,35 @@ private struct PlatonFloatingTabBar: View {
                 tabButton(item, isDark: isDark)
             }
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
-        // Exactly ONE capsule background + ONE border + ONE
-        // shadow: the Patch 49 container already had this
-        // shape, and no second background/border layer exists
-        // anywhere in the bar (verified by grep in Patch 52) —
-        // the doubled capsule in the device crop was the
-        // unhidden system tab bar, not this container.
-        .background(PlatonFloatingTabBarStyle.barBackground(isDark: isDark), in: Capsule())
+        .padding(6)
+        // One rounded-rect background + one border + one shadow:
+        // the translucent tabbar-bg tint over a backdrop-blur
+        // material (SwiftUI has no blur(28px) saturate(1.8)
+        // equivalent — the material's own blur/saturation
+        // applies; rendered glass read is device-only). The
+        // tint sits directly behind the content with the
+        // material behind it, so the field blurs through the
+        // 0.55 tint as in the reference.
+        .background(PlatonColor.tabbarBg, in: RoundedRectangle(cornerRadius: 28))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28))
         .overlay(
-            Capsule()
+            RoundedRectangle(cornerRadius: 28)
                 .stroke(PlatonFloatingTabBarStyle.borderColor(isDark: isDark), lineWidth: 1)
         )
-        .shadow(color: PlatonFloatingTabBarStyle.shadowColor(isDark: isDark), radius: 17, x: 0, y: 7)
-        .padding(.horizontal, PlatonLayout.margin)
-        .padding(.bottom, 8)
+        .shadow(color: PlatonFloatingTabBarStyle.shadowColor(isDark: isDark), radius: 40, x: 0, y: 16)
+        // The `.tabbar` inset highlight, as on `PlatonCard`: a
+        // 1pt top-edge line in white 0.18, inset by the 28pt
+        // corner radius so it spans the straight top edge.
+        .overlay(alignment: .top) {
+            RoundedRectangle(cornerRadius: 1)
+                .fill(Color.white.opacity(0.18))
+                .frame(height: 1)
+                .padding(.horizontal, 28)
+        }
+        .frame(maxWidth: 398)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
         .animation(.easeInOut(duration: 0.2), value: selection)
     }
 
@@ -136,35 +142,32 @@ private struct PlatonFloatingTabBar: View {
         let isSelected = selection == item.tag
         let color = isSelected
             ? PlatonColor.volt
-            : PlatonFloatingTabBarStyle.inactiveColor(isDark: isDark)
+            : PlatonColor.faint
         return Button {
             selection = item.tag
         } label: {
-            VStack(spacing: 3) {
+            VStack(spacing: 2) {
                 tabIcon(item.icon, color: color)
                 Text(item.label)
-                    .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(0.1)
                     .lineLimit(1)
                     // Large-text safety net only: at the default
-                    // size the 11pt label already fits (see the
-                    // struct comment), so shrinking must never
-                    // be the default-size fit mechanism.
+                    // size the 10pt label already fits, so
+                    // shrinking must never be the default-size
+                    // fit mechanism.
                     .minimumScaleFactor(0.8)
             }
             .foregroundStyle(color)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 8)
-            // Patch 55 padding equation: (54pt pill - 16pt icon
-            // frame - 3pt VStack spacing - ~13pt label line) / 2
-            // = 11pt. The reference pill carries large padding
-            // around small icons; Patch 52's 6pt padding belonged
-            // to the oversized 26pt icons.
-            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .padding(.top, 5)
+            .padding(.horizontal, 2)
+            .padding(.bottom, 4)
             .background(
                 isSelected ? PlatonFloatingTabBarStyle.activePillColor(isDark: isDark) : .clear,
-                in: Capsule()
+                in: RoundedRectangle(cornerRadius: 20)
             )
-            .contentShape(Capsule())
+            .contentShape(RoundedRectangle(cornerRadius: 20))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(item.label)
@@ -172,27 +175,31 @@ private struct PlatonFloatingTabBar: View {
 
     @ViewBuilder
     private func tabIcon(_ icon: TabIcon, color: Color) -> some View {
+        // All five glyphs are stroked outlines at the reference
+        // 1.9pt, round caps/joins, in a 20×20 box (CSS governs
+        // over the 21px SVG attributes).
+        let style = StrokeStyle(lineWidth: 1.9, lineCap: .round, lineJoin: .round)
         switch icon {
         case .droplet:
             DropletOutlineShape()
-                .stroke(color, lineWidth: 1.3)
-                .frame(width: 22, height: 16)
+                .stroke(color, style: style)
+                .frame(width: 20, height: 20)
         case .forkKnife:
             ForkKnifeOutlineShape()
-                .stroke(color, lineWidth: 1.3)
-                .frame(width: 22, height: 16)
+                .stroke(color, style: style)
+                .frame(width: 20, height: 20)
         case .grid:
             GridOutlineShape()
-                .stroke(color, lineWidth: 1.3)
-                .frame(width: 22, height: 16)
+                .stroke(color, style: style)
+                .frame(width: 20, height: 20)
         case .dumbbell:
             DumbbellShape()
-                .fill(color)
-                .frame(width: 22, height: 16)
+                .stroke(color, style: style)
+                .frame(width: 20, height: 20)
         case .lineChart:
             LineChartOutlineShape()
-                .stroke(color, lineWidth: 1.3)
-                .frame(width: 22, height: 16)
+                .stroke(color, style: style)
+                .frame(width: 20, height: 20)
         }
     }
 }

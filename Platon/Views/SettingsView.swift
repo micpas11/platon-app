@@ -229,9 +229,10 @@ struct SettingsView: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         // Patch 31 (UH-1): the pushed Settings root renders on the
-        // glass field, like every other tab root / pushed page.
-        .background(PlatonField())
-        .platonPageTitle("Settings")
+        // glass field, like every other tab root / pushed page —
+        // painted by the shared `.sheet-top` chrome (Patch 73,
+        // SH-02).
+        .platonSheetTopChrome(title: "Settings")
     }
 
     // MARK: - Rows
@@ -296,7 +297,11 @@ struct SettingsView: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        // Patch 73 (SH-11): the shared pressed wash (`.set-row:
+        // active` surface-2, L1108–1113) — the only feedback
+        // these plain NavigationLink rows had was none. The wash
+        // replaces `.plain`; activation behaviour is unchanged.
+        .buttonStyle(PlatonPressedWashStyle())
     }
 
     // MARK: - Appearance option rows (Patch 59, A-01–A-04)
@@ -361,8 +366,10 @@ struct SettingsView: View {
 
     /// `.theme-swatch`: 46×46, radius 14, glass-line border. The
     /// gradient is a fixed preview (it does not follow the
-    /// current theme). The reference inset top highlight has no
-    /// SwiftUI equivalent here and is not rendered — device-only.
+    /// current theme). The inset top highlight (L1087–1089:
+    /// white 0.22) renders as the 1pt top-edge line, as on
+    /// `PlatonCard` (Patch 73, SH-10) — the old "no SwiftUI
+    /// equivalent" admission is withdrawn.
     private func themeSwatch(_ gradient: LinearGradient) -> some View {
         gradient
             .frame(width: 46, height: 46)
@@ -371,6 +378,12 @@ struct SettingsView: View {
                 RoundedRectangle(cornerRadius: 14)
                     .stroke(PlatonColor.glassLine, lineWidth: 1)
             )
+            .overlay(alignment: .top) {
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(Color.white.opacity(0.22))
+                    .frame(height: 1)
+                    .padding(.horizontal, 14)
+            }
     }
 
     /// One `.theme-opt` check-in day row (Patch 67, V-71): surface
@@ -378,7 +391,7 @@ struct SettingsView: View {
     /// min-height 56 (governing L2637); `.tn` full weekday name
     /// 700/16, −0.01em; `.td` muted 14/500, margin-top 1; the
     /// `.theme-check` volt circle (25×25, 2px surface-3 ring
-    /// unselected; volt fill/border + volt-ink 13pt check when
+    /// unselected; volt fill/border + volt-ink 12pt check when
     /// selected). Selected rows take the glass-line border +
     /// surface-2 fill (`.theme-opt.sel`, L1089) — NOT the
     /// `.pg-goal-opt.sel` link fill, which is a different rule.
@@ -406,7 +419,11 @@ struct SettingsView: View {
                             .frame(width: 25, height: 25)
                             .overlay(Circle().stroke(PlatonColor.volt, lineWidth: 2))
                         Image(systemName: "checkmark")
-                            .font(.system(size: 13, weight: .bold))
+                            // Patch 73 (SH-06): 12pt — the
+                            // `.theme-check` size in a theme-row
+                            // context (L4534); the old 13pt read
+                            // 1pt heavy here.
+                            .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(PlatonColor.voltInk)
                     }
                 } else {
@@ -448,8 +465,11 @@ struct SettingsView: View {
             // NavigationStack (converted in Patch 24).
             LegalView(document: document)
         case .cycleLog:
+            // The `.sheet-top` chrome lives inside
+            // `CycleTrackingView` (Patch 73, SH-02) — it is also
+            // pushed bare from the Dashboard, so the chrome must
+            // travel with the view, not the push site.
             CycleTrackingView()
-                .platonPageTitle("Cycle")
         case .mesocycle:
             // MesocycleDetailView owns its own ScrollView + margin
             // + clearance + field background (Patch 31, UM-17), so
@@ -471,26 +491,27 @@ struct SettingsView: View {
                     .padding(PlatonLayout.margin)
                     .padding(.bottom, PlatonLayout.bottomClearance)
             }
-            .background(PlatonField())
-            .platonPageTitle(detail.title)
+            .platonSheetTopChrome(title: detail.title)
         case .appearance, .dexa, .checkin, .preferences, .health, .cycle:
             // Patch 31 (SM-12): every SettingsDetail case is
             // enumerated explicitly — no `default:` arm. These six
             // save-on-change pages share the generic pushed chrome:
-            // ScrollView + margin + clearance + field background.
+            // ScrollView + margin + clearance, with the field
+            // background painted by `platonSheetTopChrome`.
             ScrollView {
                 detailContent(detail, profile: profile)
                     .padding(PlatonLayout.margin)
                     .padding(.bottom, PlatonLayout.bottomClearance)
             }
-            .background(PlatonField())
-            .platonPageTitle(detail.title)
+            .platonSheetTopChrome(title: detail.title)
         }
     }
 
     /// The pushed content for a detail page: card-wrapped controls
     /// only, no sheet, no NavigationStack, no title (the
-    /// destination applies `.platonPageTitle`). Save-on-change
+    /// destination applies `.platonSheetTopChrome`, or the page
+    /// owns its chrome, as Mesocycle/Nutrition/Cycle do).
+    /// Save-on-change
     /// pages (all except Mesocycle and Nutrition) keep their
     /// existing immediate-save bindings; the back chevron is
     /// their exit. Gating is unchanged: Mesocycle/DEXA/cycle
@@ -516,7 +537,7 @@ struct SettingsView: View {
             // heading value is quoted in the reference notes, so
             // the shared `.set-sec` rule is applied and flagged.
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                setSectionHeading("Appearance")
+                setSectionHeading("Appearance", isFirst: true)
                 setNoteText("Liquid Glass, in two versions. Light and Dark pin one version; System switches with your phone — light by day, dark at night.")
                 VStack(spacing: 8) {
                     themeOption(
@@ -666,9 +687,8 @@ struct SettingsView: View {
             // matching DOW_FULL order; today is the current
             // Calendar weekday (1 = Sunday).
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                setSectionHeading("Check-in day")
+                setSectionHeading("Check-in day", isFirst: true)
                 setNoteText("Once a week, a Weekly check-in task appears on the Dashboard. It compares your weight trend with your goal's pace and suggests keeping, raising, or lowering your calories. The suggestion never changes your targets on its own.")
-                    .padding(.bottom, 2)
                 VStack(spacing: 8) {
                     ForEach(1...7, id: \.self) { weekday in
                         let name = weekdayName(weekday)
@@ -706,7 +726,7 @@ struct SettingsView: View {
             // beyond its 6pt: its 10pt margin is the collapsed
             // result above.
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                setSectionHeading("Units")
+                setSectionHeading("Units", isFirst: true)
                 setNoteText("Display only — your recorded numbers stay exactly as logged; only how they're shown changes, everywhere in the app.")
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Weight")
@@ -874,7 +894,6 @@ struct SettingsView: View {
                         Divider()
                         NavigationLink {
                             CycleTrackingView()
-                                .platonPageTitle("Cycle")
                         } label: {
                             Text("Open cycle tracking")
                                 .font(.system(size: PlatonType.body, weight: .semibold))
@@ -1079,28 +1098,35 @@ struct SettingsView: View {
 /// 16pt), margin 26px above / 4px below (L1081). The margins are
 /// stack arithmetic in the 12pt stacks that hold every call
 /// site: 14pt top padding (12 + 14 = 26 above) and −8pt bottom
-/// padding (12 − 8 = 4 below). First-heading cases (the first
-/// element of a pushed page, where the page margin also
-/// applies) are architecture-dependent and are left as this
-/// shared rendering — FLAGGED, not specially compensated.
+/// padding (12 − 8 = 4 below). First headings — the first
+/// element of a pushed page, where the 20pt page margin replaces
+/// the 12pt stack gap — pass `isFirst: true` for 26pt top
+/// padding (20 + 26 = 46, the sheet-in padding + section
+/// margin; Patch 73, SH-04).
 /// The Legal heading in the root list is NOT this function:
 /// its heading→first-row gap is 16pt (V-91), not 4pt.
-private func setSectionHeading(_ title: String) -> some View {
+private func setSectionHeading(_ title: String, isFirst: Bool = false) -> some View {
     Text(title)
         .font(.system(size: PlatonType.body, weight: .bold))
         .tracking(-0.24)
-        .padding(.top, 14)
+        .padding(.top, isFirst ? 26 : 14)
         .padding(.bottom, -8)
 }
 
 /// `.set-note` explainer: faint 14/500, line-height 1.45
 /// (14pt × 1.45 ≈ 20.3pt; the 3pt line spacing is the derived
-/// addition over SwiftUI's default leading for 14pt type).
+/// addition over SwiftUI's default leading for 14pt type), plus
+/// the literal 14pt bottom margin (L1082, Patch 73, SH-03) —
+/// the following block's gap is margin + stack gap, so theme
+/// rows read 26pt after a note (4pt over the reference 22pt;
+/// the reference's +8 follower margin has no visible rule and
+/// is not compensated — flagged residual).
 private func setNoteText(_ text: String) -> some View {
     Text(text)
         .font(.system(size: PlatonType.sub, weight: .medium))
         .foregroundStyle(PlatonColor.faint)
         .lineSpacing(3)
+        .padding(.bottom, 14)
 }
 
 /// `.prow` container: surface fill, radius 18, padding 14/16,
@@ -1257,18 +1283,21 @@ private struct NutritionDetailPage: View {
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .background(PlatonField())
-        .platonPageTitle(detail.title)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Done") {
-                    if dirty {
-                        showDiscardAlert = true
-                    } else {
-                        dismiss()
-                    }
+        // Patch 73 (SH-02): the shared `.sheet-top` chrome — the
+        // Done button moves from the system toolbar into the
+        // chrome bar's trailing slot, same guard, same styling
+        // as the scaffold's Done.
+        .platonSheetTopChrome(title: detail.title) {
+            Button("Done") {
+                if dirty {
+                    showDiscardAlert = true
+                } else {
+                    dismiss()
                 }
             }
+            .font(.system(size: PlatonType.body, weight: .semibold))
+            .foregroundStyle(PlatonColor.accent)
+            .frame(minHeight: 36)
         }
         .alert("Discard unsaved changes?", isPresented: $showDiscardAlert) {
             Button("Discard changes", role: .destructive) {
@@ -1475,7 +1504,7 @@ struct MesocycleDetailView: View {
         ScrollView {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             // Patch 59 (M-01): `.set-sec` headings.
-            setSectionHeading("Templates")
+            setSectionHeading("Templates", isFirst: true)
             // Patch 40: ONE equal-width row, never a wrapping
             // grid. The adaptive grid gave the long
             // "Hypertrophy" label a 104pt cell, so it wrapped
@@ -1638,32 +1667,26 @@ struct MesocycleDetailView: View {
         .padding(PlatonLayout.margin)
         .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        // Patch 31 (UM-17): the ScrollView + margin + clearance +
-        // field background live INSIDE this shared view (single
-        // owner), so the Settings push and the Workout-tab push
-        // carry identical chrome. Callers push this view bare.
-        .background(PlatonField())
-        .navigationBarBackButtonHidden(true)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
-                Button(action: backTapped) {
-                    HStack(spacing: 2) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: PlatonType.title3, weight: .semibold))
-                        Text("Back")
-                    }
+        // Patch 31 (UM-17): the ScrollView + margin + clearance
+        // live INSIDE this shared view (single owner), so the
+        // Settings push and the Workout-tab push carry identical
+        // chrome. Callers push this view bare. Patch 73 (SH-02):
+        // the custom "Back"+"Done" toolbar pair is replaced by
+        // the shared `.sheet-top` chrome — the guarded back
+        // action and the committing Done move into the bar, with
+        // the same behaviour.
+        .platonSheetTopChrome(title: "Mesocycle", onBack: backTapped) {
+            Button("Done") {
+                commit()
+                if let onDone {
+                    onDone()
+                } else {
+                    dismiss()
                 }
             }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Done") {
-                    commit()
-                    if let onDone {
-                        onDone()
-                    } else {
-                        dismiss()
-                    }
-                }
-            }
+            .font(.system(size: PlatonType.body, weight: .semibold))
+            .foregroundStyle(PlatonColor.accent)
+            .frame(minHeight: 36)
         }
         // Patch 31 (UM-18, assistant-chosen): Back with unsaved
         // draft changes asks before discarding. Done stays: it
@@ -1691,9 +1714,8 @@ struct MesocycleDetailView: View {
             }
         }
         // Owned by this shared view, not by each call site: the
-        // Settings push and the Workout-tab push then carry the
-        // same inline title + opaque toolbar (one pattern, P-03).
-        .platonPageTitle("Mesocycle")
+        // chrome lives inside the view (Patch 73, SH-02), so
+        // every push carries the same `.sheet-top` bar.
     }
 
     private func commit() {

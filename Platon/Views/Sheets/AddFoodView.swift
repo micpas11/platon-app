@@ -156,9 +156,9 @@ struct AddFoodView: View {
             // note, Meal prow (edit only), facts, Save. The
             // favorite control sits in the header row: the
             // reference `.favtoggle` lives in the sheet-top
-            // chrome, which this pushed page does not have, so
-            // the star goes beside the name instead of inventing
-            // chrome (flagged).
+            // chrome's trailing slot, which this page does not
+            // use, so the star goes beside the name instead of
+            // inventing chrome (flagged).
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 0) {
@@ -347,15 +347,18 @@ struct AddFoodView: View {
         // PATCH28: the pushed edit flow names this screen
         // "Edit food" (the same title NutritionView uses for
         // the edit entry point); a fresh add stays "Add food".
-        .navigationTitle(existingEntry == nil ? "Add food" : "Edit food")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+        // Patch 73 (SH-02): the shared `.sheet-top` chrome, with
+        // no field repaint — this page is pushed from both the
+        // Nutrition stack (window field shows through) and the
+        // search sheet's stack (opaque sheetBg governs), and
+        // repainting either background would break the other.
+        .platonSheetTopChrome(title: existingEntry == nil ? "Add food" : "Edit food", paintsField: false)
         .toolbar {
             // No Cancel toolbar item (UM-22): this page is
             // always pushed (inside the search sheet's stack or
-            // the Nutrition stack), so the back chevron is the
-            // exit; the Add/Save button below is the action.
+            // the Nutrition stack), so the chrome bar's back
+            // circle is the exit; the Add/Save button below is
+            // the action.
             // The amount field uses the decimal pad, which
             // has no return key: without this the keyboard
             // can only be dismissed by scrolling or tapping

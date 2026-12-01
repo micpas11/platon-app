@@ -1451,7 +1451,7 @@ private struct SwapDaySheet: View {
         }
         .platonPushedPage()
         .scrollDismissesKeyboard(.interactively)
-        .platonPageTitle("Swap workout")
+        .platonSheetTopChrome(title: "Swap workout")
     }
 }
 

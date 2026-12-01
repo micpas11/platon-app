@@ -427,7 +427,7 @@ struct HydrationView: View {
                         // in the stack: say so instead of showing a
                         // stale editor for a missing entry.
                         PlatonEmptyState(message: "This drink entry no longer exists.", systemImage: "drop")
-                            .platonPageTitle("Edit drink")
+                            .platonSheetTopChrome(title: "Edit drink")
                     }
                 case .newDrink:
                     NewDrinkPage()

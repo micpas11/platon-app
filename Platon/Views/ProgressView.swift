@@ -627,7 +627,7 @@ struct ProgressView: View {
             .navigationDestination(for: ProgressPage.self) { page in
                 switch page {
                 case .goal:
-                    if let profile { GoalPickerPage(profile: profile).platonPageTitle("Goal") }
+                    if let profile { GoalPickerPage(profile: profile).platonSheetTopChrome(title: "Goal") }
                 case .photoTape:
                     // Owned by Worker E (PhotoTapeStubView): a
                     // pushed page, no own NavigationStack
@@ -635,10 +635,10 @@ struct ProgressView: View {
                     PhotoTapeStubView()
                 case .microSettings:
                     MicroSettingsPage(selected: selectedMicrosBinding)
-                        .platonPageTitle("Micro Consumption")
+                        .platonSheetTopChrome(title: "Micro Consumption")
                 case .checkIn:
                     CheckInPage(profile: profile, datedWeeklyAverages: datedWeeklyAverages, weighInDates: weighIns.map(\.date), estimatedTDEE: estimatedTDEE)
-                        .platonPageTitle("Weekly check-in")
+                        .platonSheetTopChrome(title: "Weekly check-in")
                 }
             }
         }
@@ -2149,7 +2149,7 @@ struct ProgressView: View {
                 Text(breakdown.usedBlend ? "Blended estimate" : "Picker-only estimate")
                     .font(.system(size: PlatonType.body, weight: .semibold))
                 breakdownRow("BMR (Mifflin-St Jeor)", "\(breakdown.bmr.cleanNumber) cal")
-                breakdownRow("Activity picker (\(activityLevelLabel(profile.activityLevel)))", "\(breakdown.pickerTDEE.cleanNumber) cal")
+                breakdownRow("Activity picker (\(profile.activityLevel.label))", "\(breakdown.pickerTDEE.cleanNumber) cal")
                 if let measured = breakdown.measured {
                     breakdownRow("Measured activity — logged cardio only (28 days, recency-weighted, active days only)", "\(measured.cleanNumber) cal/day")
                 } else {
@@ -2165,16 +2165,6 @@ struct ProgressView: View {
                 Text("Set up your profile (sex, age, height, weight) to see an estimated TDEE.")
                     .font(.system(size: PlatonType.sub))
             }
-        }
-    }
-
-    private func activityLevelLabel(_ level: ActivityLevel) -> String {
-        switch level {
-        case .sedentary: return "Sedentary"
-        case .light: return "Lightly active"
-        case .moderate: return "Moderately active"
-        case .active: return "Active"
-        case .veryActive: return "Very active"
         }
     }
 
@@ -2513,9 +2503,9 @@ private struct GoalPickerPage: View {
     var body: some View {
         // Pushed-page chrome: shared `platonPushedPage()` (UH-1/UM-31)
         // (ScrollView + margin + 96pt clearance over the glass field).
-        // No Cancel toolbar item (UM-22): pushed page, back
-        // chevron is the exit; Save below is the draft-commit
-        // action and stays.
+        // No Cancel toolbar item (UM-22): pushed page, the chrome
+        // bar's back circle is the exit; Save below is the
+        // draft-commit action and stays.
             VStack(spacing: 8) {
                     ForEach([Goal.loseFat, Goal.maintain, Goal.leanBulk], id: \.self) { option in
                         PlatonOptionRow(

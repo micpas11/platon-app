@@ -338,18 +338,18 @@ struct FoodSearchView: View {
                         if liveLookupStatus == .unavailable {
                             Text("Live lookup unavailable — showing the built-in database only")
                                 .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(PlatonColor.faint)
                         }
                         if let justLoggedMessage {
                             Text(justLoggedMessage)
                                 .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(PlatonColor.faint)
                         }
                         if trimmedQuery.isEmpty {
                             if recentItems.isEmpty {
                                 Text("Search the built-in food database, or use a tile above.")
                                     .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(PlatonColor.faint)
                             } else {
                                 recentsList
                             }
@@ -839,7 +839,7 @@ private struct SearchTile: View {
                 Text(title).font(.system(size: PlatonType.footnote, weight: .semibold))
                 Text(subtitle ?? " ")
                     .font(.system(size: PlatonType.micro))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(PlatonColor.faint)
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
@@ -888,9 +888,10 @@ private struct BarcodePage: View {
         // Scroll container (UN-2m): the 260pt scanner plus the
         // fields must work at the largest accessibility size.
         // No field background: this page is pushed inside the
-        // sheet flow, whose opaque sheet background governs.
-        // No Cancel toolbar item (UM-22): pushed page, back
-        // chevron is the exit.
+        // sheet flow, whose opaque sheet background governs
+        // (the chrome wrapper does not repaint it).
+        // No Cancel toolbar item (UM-22): pushed page, the
+        // chrome bar's back circle is the exit.
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 // Target meal/date restated (UN-2k), as Add Food
@@ -898,7 +899,7 @@ private struct BarcodePage: View {
                 // search was opened for.
                 Text("Logging to \(meal.label) · \(date, style: .date)")
                     .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(PlatonColor.faint)
                 if scanning && !cameraDenied {
                     BarcodeScannerView(
                         onCode: { code in
@@ -972,13 +973,13 @@ private struct BarcodePage: View {
                         ProgressView()
                         Text("Looking up…")
                             .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(PlatonColor.faint)
                     }
                 }
                 if let message {
                     Text(message)
                         .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(PlatonColor.faint)
                 }
                 if let found {
                     // No dismiss here: the parent replaces this page
@@ -1001,10 +1002,7 @@ private struct BarcodePage: View {
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .navigationTitle("Barcode")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .platonSheetTopChrome(title: "Barcode", paintsField: false)
     }
 
     private func lookUp() {
@@ -1219,12 +1217,9 @@ private struct AIScanPage: View {
             Spacer()
         }
         .padding(PlatonLayout.margin)
-        .navigationTitle("AI Scan")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        // No Close toolbar item (UM-22): pushed page, back
-        // chevron returns to search.
+        .platonSheetTopChrome(title: "AI Scan", paintsField: false)
+        // No Close toolbar item (UM-22): pushed page, the
+        // chrome bar's back circle returns to search.
     }
 }
 
@@ -1300,7 +1295,7 @@ private struct DescribePage: View {
             if didSearch && results.isEmpty && !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("No foods matched all those words. Try fewer words.")
                     .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(PlatonColor.faint)
             }
             // Shared `SearchResultRow` (UM-32): the same row
             // helper the main search list uses — star badge, name,
@@ -1327,12 +1322,9 @@ private struct DescribePage: View {
             Spacer()
         }
         .padding(PlatonLayout.margin)
-        .navigationTitle("Describe")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        // No Cancel toolbar item (UM-22): pushed page, back
-        // chevron returns to search.
+        .platonSheetTopChrome(title: "Describe", paintsField: false)
+        // No Cancel toolbar item (UM-22): pushed page, the
+        // chrome bar's back circle returns to search.
     }
 
     private var favoriteKeys: Set<String> {
@@ -1407,14 +1399,15 @@ private struct QuickLogPage: View {
         // and lower fields. Keyboard Done toolbar + interactive
         // dismissal copied from Add Food. No field background:
         // pushed inside the sheet flow. No Cancel toolbar item
-        // (UM-22): pushed page, back chevron is the exit.
+        // (UM-22): pushed page, the chrome bar's back circle is
+        // the exit.
         ScrollView {
             VStack(spacing: PlatonLayout.gap) {
                 // Target meal/date restated (UN-2k), as Add Food
                 // does.
                 Text("Logging to \(meal.label) · \(date, style: .date)")
                     .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(PlatonColor.faint)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 PlatonTextInput(placeholder: "Food name", text: $name)
                     .focused($fieldFocused)
@@ -1473,10 +1466,7 @@ private struct QuickLogPage: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("Quick Log")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .platonSheetTopChrome(title: "Quick Log", paintsField: false)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -1560,7 +1550,7 @@ private struct CustomFoodPage: View {
                 // Target meal/date restated (UN-2k), as Add Food does.
                 Text("Logging to \(meal.label) · \(date, style: .date)")
                     .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(PlatonColor.faint)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 PlatonTextInput(placeholder: "Name", text: $name).focused($fieldFocused)
                 PlatonTextInput(placeholder: "Brand", text: $brand).focused($fieldFocused)
@@ -1625,14 +1615,11 @@ private struct CustomFoodPage: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("Custom food")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .platonSheetTopChrome(title: "Custom food", paintsField: false)
         .toolbar {
             // Keyboard Done toolbar copied from Add Food (UM-9);
-            // no Cancel item (UM-22): pushed page, back chevron
-            // is the exit.
+            // no Cancel item (UM-22): pushed page, the chrome
+            // bar's back circle is the exit.
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button("Done") { fieldFocused = false }

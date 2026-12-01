@@ -157,7 +157,7 @@ struct NutritionView: View {
                         )
                     } else {
                         PlatonEmptyState(message: "This food entry no longer exists.", systemImage: "fork.knife")
-                            .platonPageTitle("Edit food")
+                            .platonSheetTopChrome(title: "Edit food")
                     }
                 case .displaySettings:
                     DisplaySettingsPage(
@@ -166,17 +166,17 @@ struct NutritionView: View {
                         showCarbs: $showCarbsChip,
                         showFat: $showFatChip
                     )
-                    .platonPageTitle("Display Settings")
+                    .platonSheetTopChrome(title: "Display Settings")
                 case .breakdown:
                     FullBreakdownPage(entries: dayEntries, date: selectedDate, calorieTop: heroCalorieTop, macroTop: macroTop)
-                        .platonPageTitle("Full Breakdown")
+                        .platonSheetTopChrome(title: "Full Breakdown")
                 case .copyMeals:
                     CopyMealsPage(
                         destinationDate: selectedDate,
                         allEntries: allEntries,
                         onCopy: { source, meals in copyMealsFromDate(source: source, meals: meals, to: selectedDate) }
                     )
-                    .platonPageTitle("Copy Meals")
+                    .platonSheetTopChrome(title: "Copy Meals")
                 case .saveMeal:
                     SaveMealPage(
                         meal: $saveMealMeal,
@@ -185,14 +185,14 @@ struct NutritionView: View {
                         existingNames: savedMeals.map(\.name),
                         onSave: { saveMealAsSavedMeal(meal: saveMealMeal, name: saveMealName) }
                     )
-                    .platonPageTitle("Save Meal")
+                    .platonSheetTopChrome(title: "Save Meal")
                 case .savedMeals:
                     SavedMealsManagePage(
                         savedMeals: savedMeals,
                         onDelete: { deleteSavedMeal($0) },
                         onRenameRequest: { path.append(.renameMeal($0.persistentModelID)) }
                     )
-                    .platonPageTitle("Saved meals")
+                    .platonSheetTopChrome(title: "Saved meals")
                 case .renameMeal(let id):
                     if let meal = savedMeals.first(where: { $0.persistentModelID == id }) {
                         RenameSavedMealPage(
@@ -203,10 +203,10 @@ struct NutritionView: View {
                                 if !path.isEmpty { path.removeLast() }
                             }
                         )
-                        .platonPageTitle("Rename saved meal")
+                        .platonSheetTopChrome(title: "Rename saved meal")
                     } else {
                         PlatonEmptyState(message: "This saved meal no longer exists.", systemImage: "tray")
-                            .platonPageTitle("Rename saved meal")
+                            .platonSheetTopChrome(title: "Rename saved meal")
                     }
                 }
             }
