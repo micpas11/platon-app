@@ -1053,12 +1053,34 @@ private struct DexaDetailContent: View {
                 prowRow {
                     PlatonLabeledRow(label: "Next Dexa date") {
                         if profile.dexaDate != nil {
-                            DatePicker("", selection: Binding(
-                                get: { profile.dexaDate ?? Date() },
-                                set: { profile.dexaDate = $0; try? modelContext.save() }
-                            ), displayedComponents: .date)
-                            .labelsHidden()
-                            .datePickerStyle(.compact)
+                            // Patch 80 (DEXA date-flash fix, user
+                            // report Dec 1, 2026): the compact
+                            // picker's own label flashes the short
+                            // numeric format ("12/19/2026") for a
+                            // beat after the push before settling
+                            // on the abbreviated form. The picker
+                            // itself is unchanged (same binding,
+                            // same calendar popover); its label is
+                            // hidden behind our own stable text,
+                            // computed synchronously from the
+                            // stored date in the same abbreviated
+                            // format `dexaDateText` uses, so no
+                            // second format ever appears. The
+                            // overlay text is hidden from
+                            // VoiceOver so the picker itself stays
+                            // the one accessible element.
+                            ZStack(alignment: .leading) {
+                                Text((profile.dexaDate ?? Date()).formatted(date: .abbreviated, time: .omitted))
+                                    .font(.body)
+                                    .accessibilityHidden(true)
+                                DatePicker("", selection: Binding(
+                                    get: { profile.dexaDate ?? Date() },
+                                    set: { profile.dexaDate = $0; try? modelContext.save() }
+                                ), displayedComponents: .date)
+                                .labelsHidden()
+                                .datePickerStyle(.compact)
+                                .opacity(0.02)
+                            }
                         } else {
                             Button {
                                 profile.dexaDate = Date().dayStart

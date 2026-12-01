@@ -980,10 +980,11 @@ struct DashboardView: View {
 /// when no weigh-in exists yet; "—" when neither exists) and
 /// +/− step 0.1 in display units (the reference pop's
 /// `step="0.1"`). Saving always logs TODAY's weight, as the
-/// reference pop does. Reminders persist via @AppStorage only:
-/// no notification-scheduling infrastructure exists in the app,
-/// so the toggle + time are stored and nothing is scheduled
-/// (flagged follow-up — do not invent entitlements). Value
+/// reference pop does. Reminders persist via @AppStorage and are
+/// scheduled as daily on-device local notifications by
+/// WeighInReminderService (Patch 80, user-confirmed): the toggle
+/// asks permission on first switch-on, changing the time
+/// reschedules, switching off cancels. Value
 /// entry is stepper-only (flagged choice). The period row
 /// (D-14) shows only when cycle tracking is visible (Female +
 /// tracking on, discreet included — reference `cycleVisible()`).
@@ -1093,6 +1094,32 @@ private struct DailyWeighInSheet: View {
         )
     }
 
+    /// Reminder toggle (Patch 80): switching ON asks permission
+    /// first and the stored value is set only from the result, so
+    /// a denial leaves the toggle off with no visible flip-flop
+    /// (the system prompt is modal, so the toggle cannot be
+    /// re-tapped while it is up). Switching OFF cancels at once.
+    private var reminderToggleBinding: Binding<Bool> {
+        Binding(
+            get: { reminderEnabled },
+            set: { newValue in
+                guard newValue != reminderEnabled else { return }
+                if newValue {
+                    Task { @MainActor in
+                        reminderEnabled = await WeighInReminderService.sync(
+                            enabled: true,
+                            minutes: reminderMinutes,
+                            requestPermissionIfNeeded: true
+                        )
+                    }
+                } else {
+                    reminderEnabled = false
+                    WeighInReminderService.cancelReminder()
+                }
+            }
+        )
+    }
+
     private func stepWeight(by delta: Double) {
         // From empty, stepping starts at 0 and Save stays
         // disabled until the value reaches the valid range —
@@ -1161,6 +1188,21 @@ private struct DailyWeighInSheet: View {
             Spacer()
         }
         .padding(PlatonLayout.margin)
+        // Patch 80: a time change while reminders are on
+        // reschedules the daily notification. No permission
+        // request from here: if permission is gone, the toggle
+        // flips off so the UI stops claiming a reminder exists.
+        .onChange(of: reminderMinutes) { _, _ in
+            guard reminderEnabled else { return }
+            Task { @MainActor in
+                let scheduled = await WeighInReminderService.sync(
+                    enabled: true,
+                    minutes: reminderMinutes,
+                    requestPermissionIfNeeded: false
+                )
+                if !scheduled { reminderEnabled = false }
+            }
+        }
         .sheet(isPresented: $showTimePicker) {
             timePickerSheet
         }
@@ -1237,7 +1279,7 @@ private struct DailyWeighInSheet: View {
                 .font(.system(size: PlatonType.body, weight: .medium))
                 .foregroundStyle(PlatonColor.accent)
             Spacer()
-            Toggle("", isOn: $reminderEnabled)
+            Toggle("", isOn: reminderToggleBinding)
                 .labelsHidden()
                 .tint(PlatonColor.accent)
                 .accessibilityLabel("Daily reminders")

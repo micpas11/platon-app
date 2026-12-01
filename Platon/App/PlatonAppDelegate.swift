@@ -1,0 +1,59 @@
+import UIKit
+import UserNotifications
+
+/// App delegate (Patch 80). Exists only to own the notification
+/// centre delegate: the app has no other delegate duties, and
+/// `UNUserNotificationCenterDelegate` has no async/await variants,
+/// so both methods use the completion-handler forms.
+///
+/// Tap behaviour (user-confirmed): tapping the weigh-in reminder
+/// posts `.platonWeighInReminderOpened`, which MainTabView listens
+/// for and answers by selecting the Dashboard tab. The identifier
+/// check keeps other notifications (none exist today) from moving
+/// the tab. A cold launch already lands on the Dashboard tab
+/// (selection defaults to 2), so the event only matters when the
+/// app foregrounds from the background — where the listener is
+/// already attached. No categories, no custom actions: default
+/// tap behaviour only.
+///
+/// Foreground presentation (judgment call, flagged): when the
+/// reminder fires while the app is already open, it still shows a
+/// banner and plays the sound, matching the backgrounded behaviour.
+final class PlatonAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        if response.notification.request.identifier == WeighInReminderService.requestIdentifier {
+            NotificationCenter.default.post(name: .platonWeighInReminderOpened, object: nil)
+        }
+        completionHandler()
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        if notification.request.identifier == WeighInReminderService.requestIdentifier {
+            completionHandler([.banner, .sound])
+        } else {
+            completionHandler([])
+        }
+    }
+}
+
+extension Notification.Name {
+    /// Posted when the user taps the weigh-in reminder notification.
+    /// MainTabView selects the Dashboard tab on receipt.
+    static let platonWeighInReminderOpened = Notification.Name("platon.weighInReminderOpened")
+}

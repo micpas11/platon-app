@@ -4,6 +4,10 @@ import UIKit
 
 @main
 struct PlatonApp: App {
+    // Patch 80: owns the notification-centre delegate so tapping the
+    // weigh-in reminder can bring the user to the Dashboard tab.
+    @UIApplicationDelegateAdaptor(PlatonAppDelegate.self) private var appDelegate
+
     @AppStorage("platonAppearance") private var appearanceRaw: String = PlatonAppearance.light.rawValue
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

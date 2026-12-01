@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit
 
 struct MainTabView: View {
     @Environment(\.modelContext) private var modelContext
@@ -52,6 +53,22 @@ struct MainTabView: View {
         .toolbarBackground(.hidden, for: .tabBar)
         .onAppear {
             _ = ensureProfile(in: modelContext, existing: profiles)
+            // Patch 80: re-assert the weigh-in reminder from the
+            // stored values, so the pending request survives
+            // restarts. Never prompts from here.
+            Task { await WeighInReminderService.reassertFromStoredValues() }
+        }
+        // Patch 80: tapping the weigh-in reminder notification
+        // selects the Dashboard tab (tag 2). A cold launch already
+        // lands there by default; this covers foregrounding from
+        // the background, where the last tab would otherwise stay.
+        .onReceive(NotificationCenter.default.publisher(for: .platonWeighInReminderOpened)) { _ in
+            selection = 2
+        }
+        // Patch 80: re-assert on every foreground return, matching
+        // the Dashboard's greeting re-check. Never prompts.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            Task { await WeighInReminderService.reassertFromStoredValues() }
         }
         .safeAreaInset(edge: .bottom) {
             PlatonFloatingTabBar(selection: $selection)
