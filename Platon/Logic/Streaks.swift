@@ -63,3 +63,38 @@ public func bestStreak(loggedDays: Set<Date>) -> Int {
     }
     return best
 }
+
+/// Day-starts on which the user completed at least one daily
+/// checklist task (Patch 79, D-02 — user decision Dec 1, 2026,
+/// replacing the uniform active-day rule for the STREAK only):
+/// a weigh-in logged, a finished session, a `.fullWorkout`
+/// activity, or food totalling more than 0 calories that day.
+/// A bike/walk/accessory-only day does not count; a 0-calorie
+/// food day does not count; a weigh-in-only day does. The Weekly
+/// check-in row is weekly, not a daily task, so check-in
+/// records are not counted (proposed + flagged). The streak
+/// itself is still counted by `currentStreak` over the set this
+/// returns; day bucketing uses the same Gregorian calendar as
+/// `currentStreak`. The 4-week Consistency metric keeps the
+/// uniform rule (`uniformActiveDayStarts`) — a different
+/// concept, untouched.
+public func taskCompletedDayStarts(
+    weighInDates: [Date],
+    sessionDates: [Date],
+    fullWorkoutActivityDates: [Date],
+    foodEntries: [(date: Date, calories: Double)]
+) -> Set<Date> {
+    var days: Set<Date> = []
+    days.formUnion(weighInDates.map { streakCalendar.startOfDay(for: $0) })
+    days.formUnion(sessionDates.map { streakCalendar.startOfDay(for: $0) })
+    days.formUnion(fullWorkoutActivityDates.map { streakCalendar.startOfDay(for: $0) })
+    var caloriesByDay: [Date: Double] = [:]
+    for entry in foodEntries {
+        let day = streakCalendar.startOfDay(for: entry.date)
+        caloriesByDay[day, default: 0] += entry.calories
+    }
+    for (day, total) in caloriesByDay where total > 0 {
+        days.insert(day)
+    }
+    return days
+}

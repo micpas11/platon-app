@@ -141,17 +141,28 @@ struct DashboardView: View {
         Date().formatted(.dateTime.weekday(.wide).month(.wide).day()).uppercased()
     }
 
-    /// Uniform active-day rule (Patch 31, SM-5, assistant-decided
-    /// and identical in every worker's brief): a day counts as
-    /// active if it has a WeighIn, a FoodEntry, a WorkoutSession,
-    /// OR an ActivityLog of any kind. The predicate lives here, at
-    /// the day-set construction — Streaks.swift only counts
-    /// consecutive days in a set it is given, so it is untouched.
-    /// The TDEE blend is unchanged: cardioCaloriesByDay below
-    /// still counts cardio kinds only, per the delegated model.
+    /// Streak day rule (Patch 79, D-02 — user decision Dec 1,
+    /// 2026): a day counts when the user completes at least one
+    /// daily checklist task — a weigh-in, a finished session, a
+    /// `.fullWorkout` activity, or food totalling > 0 calories.
+    /// Replaces the uniform active-day rule (Patch 31, SM-5) for
+    /// the streak only. The set is built by the shared
+    /// `taskCompletedDayStarts` helper (Streaks.swift) so the
+    /// Dashboard and Progress streaks stay identical; the Weekly
+    /// check-in row does not count (weekly, not a daily task —
+    /// proposed + flagged). The TDEE blend is unchanged:
+    /// cardioCaloriesByDay below still counts cardio kinds only,
+    /// per the delegated model.
     private var streak: Int {
-        let loggedDays = Set(weighIns.map(\.date.dayStart) + foodEntries.map(\.date.dayStart) + sessions.map(\.date.dayStart) + activities.map(\.date.dayStart))
-        return currentStreak(loggedDays: loggedDays, today: Date())
+        currentStreak(
+            loggedDays: taskCompletedDayStarts(
+                weighInDates: weighIns.map(\.date),
+                sessionDates: sessions.map(\.date),
+                fullWorkoutActivityDates: activities.filter { $0.kind == .fullWorkout }.map(\.date),
+                foodEntries: foodEntries.map { (date: $0.date, calories: $0.calories) }
+            ),
+            today: Date()
+        )
     }
 
     private var weighedInSelectedDay: Bool {
@@ -413,18 +424,18 @@ struct DashboardView: View {
     // time"). Wording, gating, and tap targets are unchanged.
     @ViewBuilder
     private var dexaCountdownTile: some View {
-        if profile?.dexaEnabled == true, let dexaDate = profile?.dexaDate {
+        if let profile, profile.dexaEnabled, let dexaDate = profile.dexaDate {
             // A past DEXA date never renders a negative countdown:
-            // overdue wording with a tap target to Settings, where
-            // the DEXA date is set. daysUntil itself returns
+            // overdue wording with a tap target to the DEXA detail,
+            // where the DEXA date is set. daysUntil itself returns
             // negatives by design (DEXALogic) and is not changed
             // here. Gating is unchanged: tile only when enabled
             // and a date exists.
             let days = daysUntil(from: Date(), to: dexaDate)
             if days < 0 {
-                dexaOverdueTile(days: days, date: dexaDate)
+                dexaOverdueTile(days: days, date: dexaDate, profile: profile)
             } else {
-                dexaUpcomingTile(days: days, date: dexaDate)
+                dexaUpcomingTile(days: days, date: dexaDate, profile: profile)
             }
         }
     }
@@ -434,9 +445,11 @@ struct DashboardView: View {
     /// "day(s) ago" unit, label block "to next Dexa" /
     /// "Passed {date}" (the bold line is static HTML the
     /// reference JS never rewrites; only `whenEl` changes).
-    /// Tap-to-Settings is kept (D-22, Q9 decision pending).
-    private func dexaOverdueTile(days: Int, date: Date) -> some View {
-        NavigationLink(destination: SettingsView()) {
+    /// Tap-to-detail (D-22, decided Dec 1, 2026): the tile opens
+    /// the DEXA detail page directly (`DexaDetailView`, the exact
+    /// destination the Settings DEXA row opens).
+    private func dexaOverdueTile(days: Int, date: Date, profile: Profile) -> some View {
+        NavigationLink(destination: DexaDetailView(profile: profile)) {
             PlatonCard {
                 VStack(alignment: .leading, spacing: 7) {
                     ZStack {
@@ -481,9 +494,10 @@ struct DashboardView: View {
     /// 11/600 muted unit), label block (footnote 12: "to
     /// next Dexa" semibold text + the DEXA date, muted).
     /// "0 days" reads as "Today" with no unit. The tile is
-    /// tappable into Settings, where the date is set.
-    private func dexaUpcomingTile(days: Int, date: Date) -> some View {
-        NavigationLink(destination: SettingsView()) {
+    /// tappable into the DEXA detail (D-22, decided), where the
+    /// date is set.
+    private func dexaUpcomingTile(days: Int, date: Date, profile: Profile) -> some View {
+        NavigationLink(destination: DexaDetailView(profile: profile)) {
             PlatonCard {
                 // D-18: `.stat` gap 7 is icon↔wrapper; number→label
                 // is 4 (`.lbl` margin-top). D-19: maxHeight stretch
@@ -888,6 +902,7 @@ struct DashboardView: View {
             .sheet(isPresented: $showWeighIn) {
                 DailyWeighInSheet(
                     lastWeighIn: weighIns.first,
+                    todayWeighIn: weighIns.first { $0.date.isSameDay(as: Date()) },
                     profile: profile,
                     cycleState: cycleState
                 )
@@ -899,6 +914,18 @@ struct DashboardView: View {
             .onReceive(greetingTimer) { greetingTick = $0 }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
                 greetingTick = Date()
+                // Patch 79 (D-25, user decision): the selected day
+                // resets to today whenever the app returns to the
+                // foreground (closes/exits), so a stale selected
+                // day never survives leaving the app. Tab returns
+                // already reset via onAppear below (UM-1); fresh
+                // launches start at today by construction.
+                // Trigger flagged: every foreground entry,
+                // including brief backgroundings — not only
+                // process termination. The weigh-in sheet is
+                // unaffected: it always logs today regardless of
+                // the selection.
+                selectedDay = Date()
             }
             .onAppear {
                 // UM-1: reset the week-view selection to today on
@@ -962,6 +989,10 @@ struct DashboardView: View {
 /// tracking on, discreet included — reference `cycleVisible()`).
 private struct DailyWeighInSheet: View {
     let lastWeighIn: WeighIn?
+    /// Today's existing entry, if any — the upsert target
+    /// (Patch 79): saving again today overwrites this record
+    /// instead of inserting another one.
+    let todayWeighIn: WeighIn?
     let profile: Profile?
     let cycleState: CycleState?
 
@@ -981,8 +1012,9 @@ private struct DailyWeighInSheet: View {
     @State private var periodLoggedToday: Bool
     @State private var showTimePicker = false
 
-    init(lastWeighIn: WeighIn?, profile: Profile?, cycleState: CycleState?) {
+    init(lastWeighIn: WeighIn?, todayWeighIn: WeighIn?, profile: Profile?, cycleState: CycleState?) {
         self.lastWeighIn = lastWeighIn
+        self.todayWeighIn = todayWeighIn
         self.profile = profile
         self.cycleState = cycleState
         // Prefill (spec Part B): most recent logged weight, else
@@ -1074,7 +1106,18 @@ private struct DailyWeighInSheet: View {
         guard let lbs = weightLbs, (50...600).contains(lbs) else { return }
         let periodStarted = periodLoggedToday
             || (cycleState?.periodStarts.contains { $0.isSameDay(as: Date()) } ?? false)
-        modelContext.insert(WeighIn(date: Date(), weightLbs: lbs, periodStarted: periodStarted))
+        // Patch 79 (upsert rule, user decision): one entry per
+        // day — saving again today overwrites today's entry with
+        // the most recent value instead of inserting another
+        // record. An already-true periodStarted is preserved
+        // (OR — proposed + flagged). The same-day guard covers
+        // the sheet staying open across midnight.
+        if let existing = todayWeighIn, existing.date.isSameDay(as: Date()) {
+            existing.weightLbs = lbs
+            existing.periodStarted = existing.periodStarted || periodStarted
+        } else {
+            modelContext.insert(WeighIn(date: Date(), weightLbs: lbs, periodStarted: periodStarted))
+        }
         try? modelContext.save()
         dismiss()
     }

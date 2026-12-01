@@ -598,81 +598,7 @@ struct SettingsView: View {
                 }
             }
         case .dexa:
-            // Patch 41: reference pattern — toggle row + date
-            // block + status note. The toggle binding/save is
-            // unchanged; today is never displayed while nothing
-            // is stored (first tap stores today, start of day,
-            // exactly as the DatePicker setter does).
-            // Patch 59 (D-01–D-05) / Patch 67 (E-3): NO
-            // `.set-sec` heading — the DEXA panel L4507–4513
-            // has none; the `.meso-toggle-row` is the first
-            // element, and a heading would duplicate the
-            // pushed-page title. `.prow` date block with a
-            // `.meso-date`-styled empty field, and ONE status
-            // `.set-note` (faint 14/500, 16pt top margin: the
-            // 12pt stack gap plus 4pt here). The duplicated
-            // no-date text is removed (D-04); the past-date
-            // danger text is a distinct state and is kept.
-            // Toggle label wording is unchanged (no quoted
-            // value). The compact DatePicker's own rendering
-            // is system chrome (device-only); only the
-            // empty-state field takes the `.meso-date` styling,
-            // with no invented date.
-            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                mesoToggleRow(label: "DEXA countdown on", isOn: Binding(
-                    get: { profile.dexaEnabled },
-                    set: { profile.dexaEnabled = $0; try? modelContext.save() }
-                ))
-                if profile.dexaEnabled {
-                    prowRow {
-                        PlatonLabeledRow(label: "Next Dexa date") {
-                            if profile.dexaDate != nil {
-                                DatePicker("", selection: Binding(
-                                    get: { profile.dexaDate ?? Date() },
-                                    set: { profile.dexaDate = $0; try? modelContext.save() }
-                                ), displayedComponents: .date)
-                                .labelsHidden()
-                                .datePickerStyle(.compact)
-                            } else {
-                                Button {
-                                    profile.dexaDate = Date().dayStart
-                                    try? modelContext.save()
-                                } label: {
-                                    // `.meso-date`-styled empty
-                                    // field: surface-2 fill, line
-                                    // border, radius 10. The
-                                    // 148×36 footprint is the old
-                                    // box's, kept so the tap target
-                                    // and layout do not move; no
-                                    // date text is invented.
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .fill(PlatonColor.surface2)
-                                        .frame(width: 148, height: 36)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 10)
-                                                .stroke(PlatonColor.line, lineWidth: 1)
-                                        )
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Pick a DEXA date")
-                            }
-                        }
-                    }
-                    if let dexaDate = profile.dexaDate, daysUntil(from: Date(), to: dexaDate) < 0 {
-                        Text("This DEXA date has passed. Set a new date — the Dashboard shows “DEXA date passed” until you do.")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(PlatonColor.danger)
-                            .padding(.top, 4)
-                    } else if profile.dexaDate == nil {
-                        setNoteText("Pick the date of your next Dexa and the countdown appears on the Dashboard.")
-                            .padding(.top, 4)
-                    }
-                }
-                if !profile.dexaEnabled {
-                    setNoteText("Turn the countdown on to set your next DEXA date. It will appear beside your streak on the Dashboard.")
-                        .padding(.top, 4)
-                }
-            }
+            DexaDetailContent(profile: profile)
         case .checkin:
             // Patch 67 (V-71): `.set-sec` heading + `.set-note`
             // explainer (verbatim, static HTML L4440–4441) +
@@ -1105,6 +1031,93 @@ struct SettingsView: View {
 /// margin; Patch 73, SH-04).
 /// The Legal heading in the root list is NOT this function:
 /// its heading→first-row gap is 16pt (V-91), not 4pt.
+/// DEXA detail content (Patch 79, D-22): the exact content the
+/// Settings DEXA row opens, extracted verbatim from
+/// `detailContent(.dexa)` (Patch 41 reference pattern, Patch 59
+/// D-01–D-05, Patch 67 E-3 — no wording, gating, or save behavior
+/// changed) so the Dashboard DEXA tile can open the same detail.
+/// Uses the file-scope row helpers (`mesoToggleRow`, `prowRow`,
+/// `setNoteText`) and its own `modelContext` environment, exactly
+/// as the inline arm did.
+private struct DexaDetailContent: View {
+    @Environment(\.modelContext) private var modelContext
+    let profile: Profile
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            mesoToggleRow(label: "DEXA countdown on", isOn: Binding(
+                get: { profile.dexaEnabled },
+                set: { profile.dexaEnabled = $0; try? modelContext.save() }
+            ))
+            if profile.dexaEnabled {
+                prowRow {
+                    PlatonLabeledRow(label: "Next Dexa date") {
+                        if profile.dexaDate != nil {
+                            DatePicker("", selection: Binding(
+                                get: { profile.dexaDate ?? Date() },
+                                set: { profile.dexaDate = $0; try? modelContext.save() }
+                            ), displayedComponents: .date)
+                            .labelsHidden()
+                            .datePickerStyle(.compact)
+                        } else {
+                            Button {
+                                profile.dexaDate = Date().dayStart
+                                try? modelContext.save()
+                            } label: {
+                                // `.meso-date`-styled empty field:
+                                // surface-2 fill, line border,
+                                // radius 10. The 148×36 footprint
+                                // is the old box's, kept so the tap
+                                // target and layout do not move; no
+                                // date text is invented.
+                                RoundedRectangle(cornerRadius: 10)
+                                    .fill(PlatonColor.surface2)
+                                    .frame(width: 148, height: 36)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .stroke(PlatonColor.line, lineWidth: 1)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Pick a DEXA date")
+                        }
+                    }
+                }
+                if let dexaDate = profile.dexaDate, daysUntil(from: Date(), to: dexaDate) < 0 {
+                    Text("This DEXA date has passed. Set a new date — the Dashboard shows “DEXA date passed” until you do.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(PlatonColor.danger)
+                        .padding(.top, 4)
+                } else if profile.dexaDate == nil {
+                    setNoteText("Pick the date of your next Dexa and the countdown appears on the Dashboard.")
+                        .padding(.top, 4)
+                }
+            }
+            if !profile.dexaEnabled {
+                setNoteText("Turn the countdown on to set your next DEXA date. It will appear beside your streak on the Dashboard.")
+                    .padding(.top, 4)
+            }
+        }
+    }
+}
+
+/// Pushed DEXA detail destination (Patch 79, D-22): the exact
+/// destination the Settings DEXA row opens — same ScrollView,
+/// padding, and sheet-top chrome as `detailDestination(.dexa)`.
+/// The Dashboard DEXA tile links here directly (D-22, decided).
+struct DexaDetailView: View {
+    let profile: Profile
+
+    var body: some View {
+        ScrollView {
+            DexaDetailContent(profile: profile)
+                .padding(PlatonLayout.margin)
+                .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        .platonSheetTopChrome(title: SettingsDetail.dexa.title)
+    }
+}
+
 private func setSectionHeading(_ title: String, isFirst: Bool = false) -> some View {
     Text(title)
         .font(.system(size: PlatonType.body, weight: .bold))

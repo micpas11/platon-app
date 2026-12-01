@@ -91,17 +91,18 @@ struct ProgressView: View {
         cycleStates.first?.periodStarts ?? []
     }
 
-    /// Days with any logged activity under the uniform
-    /// active-day rule (SM-5, Patch 31): a day counts as active
-    /// if it has a WeighIn, a FoodEntry, a WorkoutSession, OR
-    /// an ActivityLog of any kind. See
-    /// `uniformActiveDayStarts` below.
+    /// Days on which the user completed at least one daily
+    /// checklist task (Patch 79, D-02 — user decision Dec 1,
+    /// 2026): the shared `taskCompletedDayStarts` helper, the
+    /// same set the Dashboard streak uses. The 4-week
+    /// Consistency metric below keeps the uniform active-day
+    /// rule — a different concept.
     private var loggedDays: Set<Date> {
-        uniformActiveDayStarts(
+        taskCompletedDayStarts(
             weighInDates: weighIns.map(\.date),
-            foodEntryDates: foodEntries.map(\.date),
             sessionDates: sessions.map(\.date),
-            activityDates: activities.map(\.date)
+            fullWorkoutActivityDates: activities.filter { $0.kind == .fullWorkout }.map(\.date),
+            foodEntries: foodEntries.map { (date: $0.date, calories: $0.calories) }
         )
     }
 
@@ -2102,7 +2103,7 @@ struct ProgressView: View {
             if showStreakPopover {
                 PlatonPopDialog(title: "Streak", onClose: closeTileDialogs) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("Streak counts consecutive days with at least one logged weigh-in, meal, workout, or activity of any kind. It counts through today when today is logged; when today is not logged yet, a streak through yesterday is still alive.")
+                        Text("Streak counts consecutive days on which you completed at least one daily task: logging your weight, finishing a workout, or logging food. A day with only a bike ride, walk, or other activity does not count. It counts through today when today is logged; when today is not logged yet, a streak through yesterday is still alive.")
                             .font(.system(size: PlatonType.body))
                             .lineSpacing(16 * 0.55)
                             .padding(.top, 8)
@@ -2398,10 +2399,10 @@ enum MuscleMetric: String, CaseIterable, Hashable {
 /// active-day rule (SM-5, Patch 31, assistant-decided uniform
 /// rule, identical in all Patch 31 workers' briefs): a day
 /// counts as active if it has a WeighIn, a FoodEntry, a
-/// WorkoutSession, OR an ActivityLog of any kind. Drives the
-/// streak, the streak popover wording, and consistency
-/// counting in Progress. TDEE blending is unchanged (the
-/// delegated model, untouched).
+/// WorkoutSession, OR an ActivityLog of any kind. Drives
+/// consistency counting in Progress (the streak now uses
+/// `taskCompletedDayStarts` — Patch 79, D-02). TDEE blending
+/// is unchanged (the delegated model, untouched).
 func uniformActiveDayStarts(
     weighInDates: [Date],
     foodEntryDates: [Date],
