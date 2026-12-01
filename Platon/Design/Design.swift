@@ -2230,10 +2230,14 @@ extension Date {
     var dayStart: Date { Calendar.current.startOfDay(for: self) }
 
     var greetingPeriod: String {
+        // Reference `updateGreeting` (index.html L6083–6086): h < 12
+        // morning, h < 17 afternoon, else evening — 00:00–04:59 is
+        // morning (not evening) and 17:00–17:59 is evening (not
+        // afternoon). Patch 78 (D-13).
         let hour = Calendar.current.component(.hour, from: self)
         switch hour {
-        case 5..<12: return "morning"
-        case 12..<18: return "afternoon"
+        case 0..<12: return "morning"
+        case 12..<17: return "afternoon"
         default: return "evening"
         }
     }

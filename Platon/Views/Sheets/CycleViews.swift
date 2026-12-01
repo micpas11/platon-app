@@ -646,11 +646,13 @@ struct CyclePhasePill: View {
             // `.cycle-pill` (v.126 L2825–L2832): full-width card
             // row, gap 10, padding 12/16, radius 18, glass-line
             // border, card bg/shadow, min-height 48; 10×10 cycle
-            // dot; title 16/700. The `.cp-s` subline slot stays
-            // EMPTY: the copy split is reference-value
-            // unavailable, so the single "Day N · {phase name}"
-            // string (Patch 67, V-76) is kept at 16/700 and no
-            // subline is invented.
+            // dot; title 16/700. Patch 78 (D-05): the trailing
+            // `.cp-s` slot carries muted 14/500 "Your Cycle"
+            // (static HTML L3160 — always rendered, never
+            // rewritten by JS), and the pill carries the
+            // `--card-shadow` inset top highlight PlatonCard
+            // reproduces (1pt top-edge line, inset by the 18pt
+            // corner radius).
             // Margin-top 12 is NOT added here: the Dashboard
             // stack gap (12pt) already provides it; adding it
             // would double the gap.
@@ -662,12 +664,21 @@ struct CyclePhasePill: View {
                     .font(.system(size: PlatonType.body, weight: .bold))
                     .foregroundStyle(PlatonColor.text)
                 Spacer()
+                Text("Your Cycle")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .background(PlatonCardBackground())
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .overlay(alignment: .top) {
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(Color.white.opacity(colorScheme == .dark ? 0.14 : 0.75))
+                    .frame(height: 1)
+                    .padding(.horizontal, PlatonLayout.radiusS)
+            }
             .overlay(
                 RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
                     .stroke(PlatonColor.glassLine, lineWidth: 1)

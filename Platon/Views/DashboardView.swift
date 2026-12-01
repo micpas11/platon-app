@@ -48,7 +48,17 @@ struct DashboardView: View {
     @AppStorage("platon.firstRunNeedsProgram") private var firstRunNeedsProgram = false
     @State private var showFirstRunWizard = false
     @State private var showWeighIn = false
-    @State private var weighInText = ""
+
+    /// Greeting refresh tick (Patch 78, D-13): the reference
+    /// re-checks the greeting every 60s (`setInterval`) and on
+    /// visibility change. SwiftUI only recomputes `greeting` on
+    /// redraw, so a 60s timer publisher (held in @State so it is
+    /// created once per view lifetime) plus a foreground
+    /// notification bump this state. New pattern for this
+    /// codebase — device-verify the greeting flips across a
+    /// boundary with the app left open.
+    @State private var greetingTick = Date()
+    @State private var greetingTimer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     private var profile: Profile? { profiles.first }
     private var cycleState: CycleState? { cycleStates.first }
@@ -83,9 +93,11 @@ struct DashboardView: View {
     ///   passed (strictly before today). FLAG: "passed" fills
     ///   the ball even with nothing logged — see fix log.
     /// - Rest: the active program's `ProgramDay.isRest` for the
-    ///   weekday, falling back to WorkoutView's rule (no
-    ///   program day + no session + Sunday) when no program
-    ///   day exists for the weekday.
+    ///   weekday, falling back to all-rest when there is no active
+    ///   program at all (Patch 78, D-15: the reference split ships
+    ///   blank — every day rest). An active program with no day
+    ///   for the weekday keeps the old Sunday-only fallback
+    ///   (flagged partial-program edge).
     /// - Label: "Rest" for rest days (WorkoutView's wording),
     ///   else the recorded session's name, else the scheduled
     ///   program day's name, else empty. Computed but NOT
@@ -95,7 +107,7 @@ struct DashboardView: View {
         let weekday = Calendar.current.component(.weekday, from: day)
         let session = sessions.first { $0.date.isSameDay(as: day) }
         let programDay = activeProgram?.day(forWeekday: weekday)
-        let isRest = programDay?.isRest ?? (session == nil && weekday == 1)
+        let isRest = programDay?.isRest ?? (activeProgram == nil ? true : (session == nil && weekday == 1))
         let isDone = session != nil || day.dayStart < Date().dayStart
         let whatLabel: String
         if isRest {
@@ -111,7 +123,10 @@ struct DashboardView: View {
     }
 
     private var greeting: String {
-        let period = Date().greetingPeriod
+        // Reads greetingTick (bumped every 60s + on foreground)
+        // so the greeting flips across noon/evening with the app
+        // left open (D-13).
+        let period = greetingTick.greetingPeriod
         if let name = profile?.firstName, !name.isEmpty {
             return "Good \(period), \(name)"
         }
@@ -143,20 +158,20 @@ struct DashboardView: View {
         weighIns.contains { $0.date.isSameDay(as: selectedDay) }
     }
 
-    /// Any ActivityLog satisfies the Workout checklist item — a
-    /// .bike Peloton ride included (SM-5 uniform rule). The
-    /// subline wording is unchanged ("Completed").
+    /// Workout-row done rule (Patch 78, D-10): a finished session,
+    /// OR a Full-kind outside activity — any other activity kind
+    /// (bike, treadmill, soccer, other cardio, accessory) never
+    /// completes the row. Matches reference `wkDayDone`.
     private var workoutDoneSelectedDay: Bool {
         sessions.contains { $0.date.isSameDay(as: selectedDay) }
-            || activities.contains { $0.date.isSameDay(as: selectedDay) }
+            || activities.contains { $0.date.isSameDay(as: selectedDay) && $0.kind == .fullWorkout }
     }
 
-    /// Nutrition checklist done state for the selected day:
-    /// logged calories at or above the calorie target (no
-    /// target → not done). The same expression the Nutrition
-    /// row and `checklistDoneCount` already used inline.
+    /// Nutrition-row done rule (Patch 78, D-11): ANY calories
+    /// logged marks the row done (reference `dashNutTodayDone =
+    /// totals.cal > 0`) — not reaching the full centre target.
     private var nutritionDoneSelectedDay: Bool {
-        calorieTarget.map { selectedDayCalories >= $0 } ?? false
+        selectedDayCalories > 0
     }
 
     private var selectedDayCalories: Double {
@@ -192,17 +207,21 @@ struct DashboardView: View {
         return byDay
     }
 
-    /// Check-in rows follow the selected day like everything
-    /// else in the checklist card (Patch 31, UN-1i,
-    /// assistant-chosen, flagged): due is evaluated for
-    /// the selected day's week, not for today. The onAppear reset
-    /// (UM-1) makes the selected day today on every tab return,
-    /// so the default view is unchanged.
+    /// Check-in-row gating (Patch 78, D-12): the reference renders
+    /// the row ONLY in today's view (`ciInfo = isToday ?
+    /// ciRowInfo() : null`) and only when today is the check-in
+    /// weekday. Selecting another day never shows it. The decided
+    /// override (hidden until check-in day, hidden again once
+    /// done) still governs the done behaviour; the completion
+    /// keying (week-start) is unchanged — the reference keys to
+    /// the check-in day itself, a pre-existing difference left
+    /// alone (flagged).
     private var checkInDue: Bool {
         guard let profile else { return false }
-        let weekday = Calendar.current.component(.weekday, from: selectedDay)
+        guard selectedDay.isSameDay(as: Date()) else { return false }
+        let weekday = Calendar.current.component(.weekday, from: Date())
         guard weekday == profile.checkInWeekday else { return false }
-        let weekStart = Calendar.current.startOfWeek(for: selectedDay, weekStart: profile.weekStart)
+        let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
         return !checkIns.contains { $0.weekStartDate.isSameDay(as: weekStart) }
     }
 
@@ -240,28 +259,130 @@ struct DashboardView: View {
 
     /// Trailing status word for a checklist row — the v.126
     /// `dashSetRow` rule (L6406): done → "Done", else the
-    /// row's `status` field, else blank. Only two rows ever
-    /// carry a status: Weight, today and not logged → "Log"
-    /// (renderDashDay), and Weekly check-in, not done →
-    /// "Start" (ciRowInfo). Workout and Nutrition carry
-    /// none. Completed rows render NO word — the checked
+    /// row's `status` field, else blank. Only the Weekly
+    /// check-in row ever carries a status now ("Start",
+    /// `ciRowInfo`). Completed rows render NO word — the checked
     /// box conveys done (user decision Nov 30) — so the
     /// reference "Done" is never emitted. The Patch 59
     /// first-incomplete "Next"/"Open" mapping is removed:
     /// the reference never emits "Next", and JS never
-    /// assigns a `.next` class.
+    /// assigns a `.next` class. Patch 78: the Weight row no
+    /// longer emits "Log" either — the Daily Weigh-in sheet
+    /// spec's row ("Log your weight" + chevron) supersedes
+    /// the Patch 72 words for the not-logged-today state,
+    /// and "Log" beside "Log your weight" would duplicate
+    /// the call-to-action. FLAGGED user call: if the "Log"
+    /// word should stay alongside the chevron, restore the
+    /// index-0 branch.
     private func checklistStatus(isDone: Bool, index: Int) -> ChecklistStatus {
         if isDone { return .done }
-        if index == 0, selectedDay.isSameDay(as: Date()) { return .log }
         if index == 3 { return .start }
         return .none
     }
 
-    private var enteredWeightLbs: Double? {
-        guard let entered = Double(weighInText) else { return nil }
-        let weightLbs = profile?.unitsWeight == .kilograms ? kgToLbs(entered) : entered
-        guard (50...600).contains(weightLbs) else { return nil }
-        return weightLbs
+    /// Checklist card header title (Patch 78, D-08): "Today"
+    /// when viewing today, else "Mon, Nov 24" (reference
+    /// `renderDashDay`).
+    private var checklistTitle: String {
+        if selectedDay.isSameDay(as: Date()) { return "Today" }
+        return selectedDay.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+    }
+
+    /// The weigh-in recorded on the selected day, if any
+    /// (weigh-ins arrive latest-first, so `first` is the
+    /// day's latest).
+    private var selectedDayWeighIn: WeighIn? {
+        weighIns.first { $0.date.isSameDay(as: selectedDay) }
+    }
+
+    /// Unit label for weigh-in surfaces: the reference `wUnit()`
+    /// ("lbs"/"kg") — not `UnitPreference.label` ("lb").
+    private var weightUnitLabel: String {
+        profile?.unitsWeight == .kilograms ? "kg" : "lbs"
+    }
+
+    /// One-decimal weight in the profile's unit (reference
+    /// `toFixed(1)`; kg converts from stored lbs).
+    private func formattedWeight(_ weightLbs: Double) -> String {
+        let value = profile?.unitsWeight == .kilograms ? lbsToKg(weightLbs) : weightLbs
+        return String(format: "%.1f", value) + " " + weightUnitLabel
+    }
+
+    /// Lowercase relative-day word for the checklist row's
+    /// "Last:" subline ("today"/"yesterday"/abbreviated date),
+    /// matching the spec picture's row copy.
+    private func relativeDayWord(_ date: Date) -> String {
+        if date.isSameDay(as: Date()) { return "today" }
+        if let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date()),
+           date.isSameDay(as: yesterday) { return "yesterday" }
+        return date.formatted(date: .abbreviated, time: .omitted)
+    }
+
+    /// Weight-row title (Patch 78): "Log your weight" in the
+    /// not-logged-today state (weigh-in sheet spec, superseding
+    /// Patch 72 for that state); "Weight" (Patch 72,
+    /// reference-verified) everywhere else.
+    private var weightRowTitle: String {
+        selectedDay.isSameDay(as: Date()) && selectedDayWeighIn == nil ? "Log your weight" : "Weight"
+    }
+
+    /// Weight-row subline (Patch 78, D-09 + sheet spec): a logged
+    /// day shows the weight itself; today unlogged shows the
+    /// last weight ("Last: …") when one exists, else the Patch 72
+    /// call-to-action (kept as the no-history fallback); other
+    /// unlogged days read past "Not logged" / future blank.
+    private var weightRowSubline: String {
+        if let weighIn = selectedDayWeighIn {
+            return formattedWeight(weighIn.weightLbs)
+        }
+        if selectedDay.isSameDay(as: Date()) {
+            if let last = weighIns.first {
+                return "Last: \(formattedWeight(last.weightLbs)) • \(relativeDayWord(last.date))"
+            }
+            return "Tap to log today's weight"
+        }
+        return selectedDay.dayStart < Date().dayStart ? "Not logged" : ""
+    }
+
+    /// Workout-row subline (Patch 78, D-10): done names the
+    /// finished session (or the Full activity's label), or
+    /// "Workout complete" on a rest day; unlogged reads "Rest
+    /// day", the scheduled program name, or "Workout" today,
+    /// and past "Not logged" / future blank otherwise.
+    private var workoutRowSubline: String {
+        let state = weekDayState(for: selectedDay)
+        if workoutDoneSelectedDay {
+            if state.isRest { return "Workout complete" }
+            let name = sessions.first { $0.date.isSameDay(as: selectedDay) }?.workoutName
+                ?? activities.first { $0.date.isSameDay(as: selectedDay) && $0.kind == .fullWorkout }?.customText?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let name, !name.isEmpty { return name }
+            return "Workout complete"
+        }
+        if state.isRest { return "Rest day" }
+        if selectedDay.isSameDay(as: Date()) {
+            return state.whatLabel.isEmpty ? "Workout" : state.whatLabel
+        }
+        return selectedDay.dayStart < Date().dayStart ? "Not logged" : ""
+    }
+
+    /// Nutrition-row subline (Patch 78, D-11): with a target,
+    /// "{cal} of {low}–{high} kcal" (range = centre ∓ 50,
+    /// reference `CAL_RANGE`; `cleanNumber` formatting per the
+    /// open N-06 question — no thousands separators); without
+    /// a target, "{cal} kcal logged" when > 0, else blank
+    /// today and past "Not logged" / future blank otherwise.
+    /// Non-today logged days reuse the current target (the
+    /// day's own target is not stored — flagged).
+    private var nutritionRowSubline: String {
+        if selectedDayCalories > 0 || selectedDay.isSameDay(as: Date()) {
+            if let target = calorieTarget {
+                let low = target - 50, high = target + 50
+                return "\(selectedDayCalories.cleanNumber) of \(low.cleanNumber)\u{2013}\(high.cleanNumber) kcal"
+            }
+            if selectedDayCalories > 0 { return "\(selectedDayCalories.cleanNumber) kcal logged" }
+            return ""
+        }
+        return selectedDay.dayStart < Date().dayStart ? "Not logged" : ""
     }
 
     /// First-run program wizard gate (Patch 24, wizard-wiring
@@ -301,34 +422,56 @@ struct DashboardView: View {
             // and a date exists.
             let days = daysUntil(from: Date(), to: dexaDate)
             if days < 0 {
-                dexaOverdueTile
+                dexaOverdueTile(days: days, date: dexaDate)
             } else {
                 dexaUpcomingTile(days: days, date: dexaDate)
             }
         }
     }
 
-    private var dexaOverdueTile: some View {
+    /// Overdue DEXA tile (Patch 78, D-01): the SAME `.stat`
+    /// shape as the upcoming tile — 28pt icon circle, number +
+    /// "day(s) ago" unit, label block "to next Dexa" /
+    /// "Passed {date}" (the bold line is static HTML the
+    /// reference JS never rewrites; only `whenEl` changes).
+    /// Tap-to-Settings is kept (D-22, Q9 decision pending).
+    private func dexaOverdueTile(days: Int, date: Date) -> some View {
         NavigationLink(destination: SettingsView()) {
             PlatonCard {
-                VStack(alignment: .leading, spacing: 2) {
-                    // Patch 59 (D07): the DEXA calendar icon,
-                    // 20×20 (reference stroke 1.9 — SF glyph
-                    // rendering is device-only). No other DEXA
-                    // geometry changes.
-                    Image(systemName: "calendar")
-                        .font(.system(size: 20))
-                        .foregroundStyle(PlatonColor.volt)
-                    Text("DEXA date passed")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                    Text("Set a new date in Settings")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 7) {
+                    ZStack {
+                        Circle()
+                            .fill(PlatonColor.volt.opacity(0.15))
+                            .frame(width: 28, height: 28)
+                        Image(systemName: "calendar")
+                            .font(.system(size: 20))
+                            .foregroundStyle(PlatonColor.volt)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text("\(abs(days))")
+                                .font(.system(size: PlatonType.title3, weight: .bold))
+                                .tracking(-0.36)
+                                .monospacedDigit()
+                            Text(days == -1 ? "day ago" : "days ago")
+                                .font(.system(size: PlatonType.caption, weight: .semibold))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("to next Dexa")
+                                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
+                            Text("Passed \(date.formatted(date: .abbreviated, time: .omitted))")
+                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                    }
                 }
+                .frame(maxHeight: .infinity, alignment: .top)
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("DEXA date passed — set a new date in Settings")
+        .accessibilityLabel("DEXA date passed \(abs(days)) days ago — set a new date in Settings")
     }
 
     /// Reference `.stat` tile (v.126 L409-431 + static HTML
@@ -342,6 +485,9 @@ struct DashboardView: View {
     private func dexaUpcomingTile(days: Int, date: Date) -> some View {
         NavigationLink(destination: SettingsView()) {
             PlatonCard {
+                // D-18: `.stat` gap 7 is icon↔wrapper; number→label
+                // is 4 (`.lbl` margin-top). D-19: maxHeight stretch
+                // keeps the row level.
                 VStack(alignment: .leading, spacing: 7) {
                     ZStack {
                         Circle()
@@ -351,26 +497,29 @@ struct DashboardView: View {
                             .font(.system(size: 20))
                             .foregroundStyle(PlatonColor.volt)
                     }
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(days == 0 ? "Today" : "\(days)")
-                            .font(.system(size: PlatonType.title3, weight: .bold))
-                            .tracking(-0.36)
-                            .monospacedDigit()
-                        if days != 0 {
-                            Text(days == 1 ? "day" : "days")
-                                .font(.system(size: PlatonType.caption, weight: .semibold))
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text(days == 0 ? "Today" : "\(days)")
+                                .font(.system(size: PlatonType.title3, weight: .bold))
+                                .tracking(-0.36)
+                                .monospacedDigit()
+                            if days != 0 {
+                                Text(days == 1 ? "day" : "days")
+                                    .font(.system(size: PlatonType.caption, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.muted)
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("to next Dexa")
+                                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
+                            Text(date.formatted(date: .abbreviated, time: .omitted))
+                                .font(.system(size: PlatonType.footnote, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                         }
                     }
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("to next Dexa")
-                            .font(.system(size: PlatonType.footnote, weight: .semibold))
-                            .foregroundStyle(PlatonColor.text)
-                        Text(date.formatted(date: .abbreviated, time: .omitted))
-                            .font(.system(size: PlatonType.footnote, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
-                    }
                 }
+                .frame(maxHeight: .infinity, alignment: .top)
             }
         }
         .buttonStyle(.plain)
@@ -394,7 +543,14 @@ struct DashboardView: View {
     // above stay intact and are referenced from streakAndDexaRow.
     @ViewBuilder
     private var headerRow: some View {
-        HStack(alignment: .top, spacing: 10) {
+        // D-16: `.dash-head` gap is 12 (title↔buttons) while
+        // `.head-btns` gap is 10 (between buttons) — two
+        // distinct values, so the buttons sit in their own
+        // 10pt HStack inside the 12pt outer stack. D-17: the
+        // philosopher button carries the shared `.gear-btn`
+        // chrome (1px glass-line ring, card shadow, 2pt top
+        // offset) — the image fill/scale/origin are unchanged.
+        HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(dateEyebrow)
                     .font(.system(size: PlatonType.footnote, weight: .semibold))
@@ -412,57 +568,67 @@ struct DashboardView: View {
                     .lineSpacing(-2)
             }
             Spacer()
-            // Pushed (one pattern): PhilosopherStubView is a
-            // pushed page (Worker E converted it in Patch 24).
-            NavigationLink(destination: PhilosopherStubView()) {
-                // The philosopher's FACE, cropped to the face
-                // like the test build (zoomed, focus near
-                // the top of the portrait) — not a scroll.
-                // Patch 59 (D04): the image fills the full
-                // 44pt button at scale 2.3, origin 50%/23%
-                // (`.phil-btn img`); no tinted ring remains.
-                Group {
-                    if let uiImage = UIImage(named: "philosopher") ?? UIImage(named: "PlatonAvatar") {
-                        Image(uiImage: uiImage)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 44, height: 44)
-                            .scaleEffect(2.3, anchor: UnitPoint(x: 0.5, y: 0.23))
-                            .clipShape(Circle())
-                    } else {
-                        Image(systemName: "scroll.fill")
-                            .font(.system(size: PlatonType.title2))
-                            .foregroundStyle(PlatonColor.accent)
+            HStack(spacing: 10) {
+                // Pushed (one pattern): PhilosopherStubView is a
+                // pushed page (Worker E converted it in Patch 24).
+                NavigationLink(destination: PhilosopherStubView()) {
+                    // The philosopher's FACE, cropped to the face
+                    // like the test build (zoomed, focus near
+                    // the top of the portrait) — not a scroll.
+                    // Patch 59 (D04): the image fills the full
+                    // 44pt button at scale 2.3, origin 50%/23%
+                    // (`.phil-btn img`); no tinted ring remains.
+                    // Patch 78 (D-17): the shared `.gear-btn`
+                    // chrome — 1px glass-line ring + card shadow
+                    // — on top of the filled circle.
+                    Group {
+                        if let uiImage = UIImage(named: "philosopher") ?? UIImage(named: "PlatonAvatar") {
+                            Image(uiImage: uiImage)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 44, height: 44)
+                                .scaleEffect(2.3, anchor: UnitPoint(x: 0.5, y: 0.23))
+                                .clipShape(Circle())
+                        } else {
+                            Image(systemName: "scroll.fill")
+                                .font(.system(size: PlatonType.title2))
+                                .foregroundStyle(PlatonColor.accent)
+                        }
                     }
-                }
-                .frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Ask the philosopher")
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
-            NavigationLink(destination: SettingsView()) {
-                Image(systemName: "gearshape")
-                    .foregroundStyle(PlatonColor.muted)
-                    .font(.system(size: PlatonType.title2))
                     .frame(width: 44, height: 44)
-                    .background {
-                        Circle()
-                            .fill(.ultraThinMaterial)
-                    }
-                    .background {
-                        PlatonCardBackground()
-                            .clipShape(Circle())
-                    }
                     .overlay {
                         Circle()
                             .stroke(PlatonColor.glassLine, lineWidth: 1)
                     }
                     .shadow(color: gearShadowColor, radius: 34, x: 0, y: 14)
+                }
+                .accessibilityLabel("Ask the philosopher")
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+                NavigationLink(destination: SettingsView()) {
+                    Image(systemName: "gearshape")
+                        .foregroundStyle(PlatonColor.muted)
+                        .font(.system(size: PlatonType.title2))
+                        .frame(width: 44, height: 44)
+                        .background {
+                            Circle()
+                                .fill(.ultraThinMaterial)
+                        }
+                        .background {
+                            PlatonCardBackground()
+                                .clipShape(Circle())
+                        }
+                        .overlay {
+                            Circle()
+                                .stroke(PlatonColor.glassLine, lineWidth: 1)
+                        }
+                        .shadow(color: gearShadowColor, radius: 34, x: 0, y: 14)
+                }
+                .accessibilityLabel("Settings")
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .accessibilityLabel("Settings")
-            .frame(minWidth: 44, minHeight: 44)
             .padding(.top, 2)
-            .contentShape(Rectangle())
         }
     }
 
@@ -487,8 +653,11 @@ struct DashboardView: View {
                 // flame, hard-coded fills #ffb340/#ffd60a —
                 // no SF Symbol can carry two fills), number
                 // (title3 18/700, -0.02em, tabular), label
-                // block (footnote 12). The subline appears
-                // ONLY at streak 0 — unchanged.
+                // block (footnote 12). Patch 78: the subline
+                // ALWAYS shows (D-03 — the reference never
+                // conditions it); gap 7 is icon↔wrapper and
+                // number→label is 4 (D-18); maxHeight stretch
+                // keeps the row level (D-19).
                 VStack(alignment: .leading, spacing: 7) {
                     ZStack {
                         Circle()
@@ -502,21 +671,22 @@ struct DashboardView: View {
                         }
                         .frame(width: 20, height: 20)
                     }
-                    Text("\(streak)")
-                        .font(.system(size: PlatonType.title3, weight: .bold))
-                        .tracking(-0.36)
-                        .monospacedDigit()
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Day streak")
-                            .font(.system(size: PlatonType.footnote, weight: .semibold))
-                            .foregroundStyle(PlatonColor.text)
-                        if streak == 0 {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(streak)")
+                            .font(.system(size: PlatonType.title3, weight: .bold))
+                            .tracking(-0.36)
+                            .monospacedDigit()
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("Day streak")
+                                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
                             Text("Log food daily to build it")
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                         }
                     }
                 }
+                .frame(maxHeight: .infinity, alignment: .top)
             }
             .frame(maxWidth: .infinity)
             if profile?.dexaEnabled == true, profile?.dexaDate != nil {
@@ -528,56 +698,20 @@ struct DashboardView: View {
 
     @ViewBuilder
     private var cycleSection: some View {
-        // Pill and first-log entry are mutually exclusive (UM-3):
-        // a CycleState with logged starts shows the pill branch
-        // only; an empty or absent state shows the entry branch
-        // only. The pill gates itself internally — CyclePhasePill
-        // (CycleViews.swift) renders only for Female + tracking
-        // enabled + discreet off + a logged start — so this call
-        // site adds no second gate (UM-2); the non-empty check
-        // here only enforces exclusivity with the entry branch.
+        // Pill only (Patch 78, D-06): the reference renders
+        // nothing on the Dashboard when no period is logged
+        // (`renderCyclePill` hides the pill) — the first-log
+        // entry card is deleted. First-period logging still
+        // has paths: Settings → Cycle tracking, and the
+        // weigh-in sheet's period row (D-14) when tracking
+        // is on. The pill gates itself internally —
+        // CyclePhasePill renders only for Female + tracking
+        // enabled + discreet off + a logged start.
         if let profile, let cycleState, !cycleState.periodStarts.isEmpty {
             NavigationLink(destination: CycleTrackingView()) {
                 CyclePhasePill(profile: profile, cycleState: cycleState)
             }
             .buttonStyle(.plain)
-        } else if let profile, profile.sex == .female, profile.cycleTrackingEnabled,
-                  cycleState?.periodStarts.isEmpty ?? true {
-            // First-log entry point: cycle tracking is on
-            // and sex is Female, but no CycleState exists
-            // yet (or it holds no starts). Without this,
-            // there is no way to reach the Cycle page
-            // from the Dashboard: the only CycleState
-            // insert in the app is inside CycleLogSheet,
-            // reached only from that page. The push
-            // already exists here
-            // (pushed CycleTrackingView), so no seam is
-            // needed. In discreet mode the entry shows no
-            // phase detail — only the neutral "Cycle"
-            // label — matching discreet semantics (phase
-            // details hidden, tracking itself not hidden).
-            NavigationLink(destination: CycleTrackingView()) {
-                PlatonCard {
-                    HStack {
-                        Image(systemName: "calendar.badge.clock")
-                            .foregroundStyle(PlatonColor.accent)
-                            .font(.system(size: PlatonType.title2))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Cycle")
-                                .font(.system(size: PlatonType.body, weight: .semibold))
-                            Text(profile.cycleDiscreetMode ? "Open cycle tracking" : "No period logged yet — log your first period")
-                                .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Cycle — log a period start")
         }
     }
 
@@ -588,8 +722,10 @@ struct DashboardView: View {
             // PlatonSectionHeader already carries the reference
             // `.card-head` 12pt bottom margin (L452), so any stack
             // spacing here stacks on top of it (8 + 12 = 20pt
-            // header→strip gap). The daybar below the strip keeps
-            // its own 9pt vertical padding for separation.
+            // header→strip gap). Patch 78 (D-07): the
+            // `.dash-daybar` lives in the CHECKLIST card now, not
+            // here — the reference puts it between the checklist
+            // head and the rows.
             VStack(spacing: 0) {
                 PlatonSectionHeader(title: "This week", trailing: weekRangeLabel)
                 HStack(spacing: 4) {
@@ -606,19 +742,38 @@ struct DashboardView: View {
                         .onTapGesture { selectedDay = day }
                     }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var checklistCard: some View {
+        // Checklist: exactly Weight, Workout, Nutrition
+        // (+ Weekly check-in on the check-in day only).
+        // No Cardio row. Patch 59 (D19, User Decision 2):
+        // the check-in row renders ONLY when `checkInDue`
+        // (viewing today, today is the check-in weekday, and
+        // no check-in is recorded that week — Patch 78, D-12);
+        // it hides again after the check-in day passes and
+        // once a check-in is recorded. The old due/missed
+        // gating is narrowed to check-in-day-only. The header denominator is
+        // still the rendered-row count (Patch 48), so it
+        // reads 3 when the check-in row is not rendered.
+        PlatonCard {
+            VStack(spacing: 0) {
+                PlatonSectionHeader(title: checklistTitle, trailing: "\(checklistDoneCount) of \(checklistRowCount) done")
+                // Patch 78 (D-07): the `.dash-daybar` sits INSIDE
+                // the checklist card, between the head and the
+                // rows — link-soft fill, 1px line border, radius
+                // 12, padding 9/12, 14pt bottom margin, `.ddl`
+                // "Showing {day}" label + Back to today button
+                // (reference `renderDashDay` L6426–6428). Hidden
+                // when viewing today.
                 if !selectedDay.isSameDay(as: Date()) {
-                    // Patch 59 (D14): the `.dash-daybar` —
-                    // link-soft fill, 1px line border, radius
-                    // 12, padding 9/12. No `.ddl` label is
-                    // rendered: the reference states no label
-                    // copy and the existing copy ("Back to
-                    // today" only) is kept — the Spacer holds
-                    // the button right. The reference 14px
-                    // bottom margin is NOT added: this bar is
-                    // last in the card and `PlatonCard` already
-                    // supplies 14pt bottom padding, which
-                    // serves the same gap.
-                    HStack {
+                    HStack(spacing: 12) {
+                        Text("Showing \(selectedDay.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
                         Spacer()
                         Button("Back to today") { selectedDay = Date() }
                             .font(.system(size: PlatonType.sub, weight: .bold))
@@ -636,64 +791,32 @@ struct DashboardView: View {
                         RoundedRectangle(cornerRadius: 12)
                             .stroke(PlatonColor.line, lineWidth: 1)
                     )
+                    .padding(.bottom, 14)
                 }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var checklistCard: some View {
-        // Checklist: exactly Weight, Workout, Nutrition
-        // (+ Weekly check-in on the check-in day only).
-        // No Cardio row. Patch 59 (D19, User Decision 2):
-        // the check-in row renders ONLY when `checkInDue`
-        // (the selected day is the check-in weekday and no
-        // check-in is recorded that week); it hides again
-        // after the check-in day passes and once a check-in
-        // is recorded. The old due/missed gating is narrowed
-        // to check-in-day-only. The header denominator is
-        // still the rendered-row count (Patch 48), so it
-        // reads 3 when the check-in row is not rendered.
-        PlatonCard {
-            VStack(spacing: 0) {
-                PlatonSectionHeader(title: "Today", trailing: "\(checklistDoneCount) of \(checklistRowCount) done")
                 ChecklistRow(
-                    title: "Weight",
-                    subline: weighedInSelectedDay
-                        ? "Logged for \(selectedDay.formatted(date: .abbreviated, time: .omitted))"
-                        : (selectedDay.isSameDay(as: Date()) ? "Tap to log today's weight" : "Not logged yet"),
+                    title: weightRowTitle,
+                    subline: weightRowSubline,
                     isDone: weighedInSelectedDay,
                     status: checklistStatus(isDone: weighedInSelectedDay, index: 0),
-                    isFirst: true
+                    isFirst: true,
+                    showsChevron: true
                 ) {
-                    // A future week-view day can never
-                    // receive a future-dated weigh-in:
-                    // snap the selection back to today
-                    // before opening the alert (the
-                    // insert below also clamps to today
-                    // as defence in depth). Assistant-
-                    // chosen: snap, not block — the
-                    // alert always logs for today.
-                    if selectedDay.dayStart > Date().dayStart {
-                        selectedDay = Date()
-                    }
+                    // The sheet always logs TODAY's weight (as
+                    // the reference pop does) — no selected-day
+                    // snap is needed; the selection is untouched.
                     showWeighIn = true
                 }
                 checklistDivider
                 ChecklistRow(
                     title: "Workout",
-                    subline: workoutDoneSelectedDay
-                        ? "Completed"
-                        : "See the Workout tab",
+                    subline: workoutRowSubline,
                     isDone: workoutDoneSelectedDay,
                     status: checklistStatus(isDone: workoutDoneSelectedDay, index: 1)
                 ) { tabSelection.wrappedValue = 3 }
                 checklistDivider
                 ChecklistRow(
                     title: "Nutrition",
-                    subline: calorieTarget.map {
-                        "\(selectedDayCalories.cleanNumber) / \($0.cleanNumber) cal"
-                    } ?? "\(selectedDayCalories.cleanNumber) cal logged",
+                    subline: nutritionRowSubline,
                     isDone: nutritionDoneSelectedDay,
                     status: checklistStatus(isDone: nutritionDoneSelectedDay, index: 2),
                     isLast: !checkInDue
@@ -702,7 +825,7 @@ struct DashboardView: View {
                     checklistDivider
                     ChecklistRow(
                         title: "Weekly check-in",
-                        subline: selectedDay.isSameDay(as: Date()) ? "Due today" : "Due \(selectedDay.formatted(date: .abbreviated, time: .omitted))",
+                        subline: "Review your week and adjust calories",
                         isDone: false,
                         status: checklistStatus(isDone: false, index: 3),
                         isLast: true
@@ -724,15 +847,19 @@ struct DashboardView: View {
 
     @ViewBuilder
     private var dashboardContent: some View {
+        // Order (Patch 78, D-04): stats → "This week" → empty
+        // state (Patch 74 slot, unchanged) → checklist → cycle
+        // pill. The reference puts the cycle pill BELOW the
+        // checklist card, never above the week strip.
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             headerRow
             streakAndDexaRow
-            cycleSection
             weekViewCard
             if weighIns.isEmpty && foodEntries.isEmpty && sessions.isEmpty && activities.isEmpty && hydrationEntries.isEmpty {
                 PlatonEmptyState(message: "No activity logged yet. Start with a weigh-in, a meal, or a workout.", systemImage: "sparkles", compact: true)
             }
             checklistCard
+            cycleSection
         }
     }
 
@@ -754,32 +881,31 @@ struct DashboardView: View {
             .sheet(isPresented: $showFirstRunWizard) {
                 ProgramSetupWizardView(isFirstRun: true) { _ in }
             }
-            .alert("Log weight", isPresented: $showWeighIn) {
-                // The label follows the units preference, and the
-                // value is converted to pounds (the stored unit)
-                // before saving. Save stays disabled outside the
-                // 50–600 lb range, as in the prototype popup.
-                TextField("Weight (\(profile?.unitsWeight == .kilograms ? "kg" : "lb"))", text: $weighInText)
-                    .keyboardType(.decimalPad)
-                Button("Save") {
-                    if let weightLbs = enteredWeightLbs {
-                        // Never insert a future-dated weigh-in: clamp
-                        // to today if the selected day is in the
-                        // future (see the Weight row action above).
-                        let weighInDate = selectedDay.dayStart > Date().dayStart ? Date() : selectedDay
-                        modelContext.insert(WeighIn(date: weighInDate, weightLbs: weightLbs))
-                        try? modelContext.save()
-                        weighInText = ""
-                    }
-                }
-                .disabled(enteredWeightLbs == nil)
-                Button("Cancel", role: .cancel) { weighInText = "" }
+            // Daily Weigh-in sheet (Patch 78): replaces the
+            // system `.alert` log-weight form (D-14). The sheet
+            // always logs today's weight; the prefill, reminders,
+            // and period row live in DailyWeighInSheet below.
+            .sheet(isPresented: $showWeighIn) {
+                DailyWeighInSheet(
+                    lastWeighIn: weighIns.first,
+                    profile: profile,
+                    cycleState: cycleState
+                )
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+            }
+            // Greeting refresh (D-13): 60s tick + foreground
+            // re-check, per the reference `setInterval`.
+            .onReceive(greetingTimer) { greetingTick = $0 }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                greetingTick = Date()
             }
             .onAppear {
                 // UM-1: reset the week-view selection to today on
                 // every return to the Dashboard tab, so a stale
                 // selected day never survives a tab switch.
                 selectedDay = Date()
+                greetingTick = Date()
                 // First run with no profile data: offer setup once.
                 // Patch 44: temporarily disabled (see
                 // `setupTemporarilyDisabled` above).
@@ -817,6 +943,303 @@ struct DashboardView: View {
                 // reference has none. The NavigationStack stays.
             }
         }
+    }
+}
+
+/// Daily Weigh-in bottom sheet (Patch 78 — reference-spec build,
+/// Dec 1, 2026). The picture governs layout/composition; Platón
+/// tokens govern colors/type, both themes. The stepper opens
+/// prefilled with the most recent logged weight (profile weight
+/// when no weigh-in exists yet; "—" when neither exists) and
+/// +/− step 0.1 in display units (the reference pop's
+/// `step="0.1"`). Saving always logs TODAY's weight, as the
+/// reference pop does. Reminders persist via @AppStorage only:
+/// no notification-scheduling infrastructure exists in the app,
+/// so the toggle + time are stored and nothing is scheduled
+/// (flagged follow-up — do not invent entitlements). Value
+/// entry is stepper-only (flagged choice). The period row
+/// (D-14) shows only when cycle tracking is visible (Female +
+/// tracking on, discreet included — reference `cycleVisible()`).
+private struct DailyWeighInSheet: View {
+    let lastWeighIn: WeighIn?
+    let profile: Profile?
+    let cycleState: CycleState?
+
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+
+    /// Reminder persistence without a model change (no schema
+    /// migration): enabled flag + minutes-since-midnight.
+    /// Defaults are assistant-chosen and FLAGGED: reminders OFF,
+    /// 7:00 AM — never the picture's 4:35 AM (reference-app
+    /// display, not the user's data).
+    @AppStorage("platon.weighInReminderEnabled") private var reminderEnabled = false
+    @AppStorage("platon.weighInReminderMinutes") private var reminderMinutes = 420
+
+    /// Display-unit weight (nil = nothing to prefill). Stepper-only.
+    @State private var weight: Double?
+    @State private var periodLoggedToday: Bool
+    @State private var showTimePicker = false
+
+    init(lastWeighIn: WeighIn?, profile: Profile?, cycleState: CycleState?) {
+        self.lastWeighIn = lastWeighIn
+        self.profile = profile
+        self.cycleState = cycleState
+        // Prefill (spec Part B): most recent logged weight, else
+        // the profile weight, else nil. Converted to display
+        // units, rounded to 1 decimal like the reference pop.
+        let isKg = profile?.unitsWeight == .kilograms
+        let prefillLbs = lastWeighIn?.weightLbs ?? profile?.weightLbs
+        let prefill = prefillLbs.map { Self.roundToTenth(isKg ? lbsToKg($0) : $0) }
+        _weight = State(initialValue: prefill)
+        _periodLoggedToday = State(initialValue: cycleState?.periodStarts.contains { $0.isSameDay(as: Date()) } ?? false)
+    }
+
+    private static func roundToTenth(_ value: Double) -> Double {
+        (value * 10).rounded() / 10
+    }
+
+    private var isKg: Bool { profile?.unitsWeight == .kilograms }
+
+    /// Reference `wUnit()`: "lbs"/"kg".
+    private var unitLabel: String { isKg ? "kg" : "lbs" }
+
+    private var weightText: String {
+        guard let weight else { return "—" }
+        return String(format: "%.1f", weight)
+    }
+
+    /// Stored-unit value, rounded to 1 decimal; nil when empty.
+    private var weightLbs: Double? {
+        guard let weight else { return nil }
+        return Self.roundToTenth(isKg ? kgToLbs(weight) : weight)
+    }
+
+    /// Reference save guard: 50–600 lbs stored (pop min/max).
+    private var canSave: Bool {
+        guard let lbs = weightLbs else { return false }
+        return (50...600).contains(lbs)
+    }
+
+    private var lastLine: String {
+        guard let last = lastWeighIn else { return "No weigh-ins yet" }
+        return "Last: \(formatWeight(last.weightLbs)) • \(relativeDayTime(last.date))"
+    }
+
+    private func formatWeight(_ lbs: Double) -> String {
+        let value = isKg ? lbsToKg(lbs) : lbs
+        return String(format: "%.1f", value) + " " + unitLabel
+    }
+
+    private func relativeDayTime(_ date: Date) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        if date.isSameDay(as: Date()) { return "Today at \(time)" }
+        if let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date()),
+           date.isSameDay(as: yesterday) { return "Yesterday at \(time)" }
+        return "\(date.formatted(date: .abbreviated, time: .omitted)) at \(time)"
+    }
+
+    private var cycleVisible: Bool {
+        profile?.sex == .female && profile?.cycleTrackingEnabled == true
+    }
+
+    private var reminderDate: Date {
+        Calendar.current.date(bySettingHour: reminderMinutes / 60, minute: reminderMinutes % 60, second: 0, of: Date()) ?? Date()
+    }
+
+    private var reminderTimeString: String {
+        reminderDate.formatted(date: .omitted, time: .shortened)
+    }
+
+    private var timeBinding: Binding<Date> {
+        Binding(
+            get: { reminderDate },
+            set: { newValue in
+                let comps = Calendar.current.dateComponents([.hour, .minute], from: newValue)
+                reminderMinutes = (comps.hour ?? 7) * 60 + (comps.minute ?? 0)
+            }
+        )
+    }
+
+    private func stepWeight(by delta: Double) {
+        // From empty, stepping starts at 0 and Save stays
+        // disabled until the value reaches the valid range —
+        // typing is not offered (stepper-only, flagged), so
+        // the prefill chain covers every real case. Lower end
+        // clamped at 0 as a display guard, not a value choice.
+        weight = Self.roundToTenth(max(0, (weight ?? 0) + delta))
+    }
+
+    private func saveWeight() {
+        guard let lbs = weightLbs, (50...600).contains(lbs) else { return }
+        let periodStarted = periodLoggedToday
+            || (cycleState?.periodStarts.contains { $0.isSameDay(as: Date()) } ?? false)
+        modelContext.insert(WeighIn(date: Date(), weightLbs: lbs, periodStarted: periodStarted))
+        try? modelContext.save()
+        dismiss()
+    }
+
+    /// Period logging mirrors `logCycleStartToday`
+    /// (SettingsView): append today's day-start to the
+    /// existing CycleState, or insert one; idempotent.
+    private func logPeriodToday() {
+        let today = Date().dayStart
+        let state: CycleState
+        if let existing = cycleState {
+            state = existing
+        } else {
+            state = CycleState()
+            modelContext.insert(state)
+        }
+        var starts = state.periodStarts
+        if !starts.contains(where: { $0.isSameDay(as: today) }) {
+            starts.append(today)
+        }
+        state.periodStarts = starts
+        try? modelContext.save()
+        periodLoggedToday = true
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            header
+            Rectangle()
+                .fill(PlatonColor.line)
+                .frame(height: 1)
+            Text("Enter Today's Weight")
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .foregroundStyle(PlatonColor.text)
+            stepperField
+            remindersRow
+            saveButton
+            if cycleVisible {
+                periodRow
+            }
+            Spacer()
+        }
+        .padding(PlatonLayout.margin)
+        .sheet(isPresented: $showTimePicker) {
+            timePickerSheet
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "scalemass")
+                .font(.system(size: 24))
+                .foregroundStyle(PlatonColor.accent)
+                .frame(width: 32, height: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Daily Weigh-in")
+                    .font(.system(size: PlatonType.title3, weight: .bold))
+                    .foregroundStyle(PlatonColor.text)
+                Text(lastLine)
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+            Spacer()
+            Button(action: { dismiss() }) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                    .frame(width: 36, height: 36)
+            }
+            .accessibilityLabel("Close")
+        }
+    }
+
+    private var stepperField: some View {
+        HStack(spacing: 0) {
+            Button(action: { stepWeight(by: -0.1) }) {
+                Image(systemName: "minus")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Decrease weight")
+            Spacer()
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(weightText)
+                    .font(.system(size: PlatonType.hero, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(PlatonColor.text)
+                Text(unitLabel)
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+            Spacer()
+            Button(action: { stepWeight(by: 0.1) }) {
+                Image(systemName: "plus")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Increase weight")
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 10)
+        .background(PlatonColor.surface2, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(PlatonColor.line, lineWidth: 1)
+        )
+    }
+
+    private var remindersRow: some View {
+        HStack(spacing: 4) {
+            Text("Daily Reminders • \(reminderTimeString)")
+                .font(.system(size: PlatonType.body))
+                .foregroundStyle(PlatonColor.text)
+            Button("Edit") { showTimePicker = true }
+                .font(.system(size: PlatonType.body, weight: .medium))
+                .foregroundStyle(PlatonColor.accent)
+            Spacer()
+            Toggle("", isOn: $reminderEnabled)
+                .labelsHidden()
+                .tint(PlatonColor.accent)
+                .accessibilityLabel("Daily reminders")
+        }
+    }
+
+    private var saveButton: some View {
+        Button("Save Weight") { saveWeight() }
+            .font(.system(size: PlatonType.body, weight: .semibold))
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(PlatonGradient.primaryButton)
+            .foregroundStyle(PlatonColor.buttonInk)
+            .clipShape(Capsule())
+            .disabled(!canSave)
+            .opacity(canSave ? 1 : 0.5)
+    }
+
+    private var periodRow: some View {
+        Button(periodLoggedToday ? "Period logged for today ✓" : "Period started? → Log it") {
+            logPeriodToday()
+        }
+        .font(.system(size: PlatonType.sub, weight: .semibold))
+        .foregroundStyle(periodLoggedToday ? PlatonColor.volt : PlatonColor.accent)
+        .frame(maxWidth: .infinity)
+        .disabled(periodLoggedToday)
+    }
+
+    private var timePickerSheet: some View {
+        VStack(spacing: 16) {
+            Text("Reminder time")
+                .font(.system(size: PlatonType.title3, weight: .bold))
+                .foregroundStyle(PlatonColor.text)
+            DatePicker("", selection: timeBinding, displayedComponents: .hourAndMinute)
+                .datePickerStyle(.wheel)
+                .labelsHidden()
+            Button("Done") { showTimePicker = false }
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(PlatonGradient.primaryButton)
+                .foregroundStyle(PlatonColor.buttonInk)
+                .clipShape(Capsule())
+        }
+        .padding(PlatonLayout.margin)
+        .presentationDetents([.fraction(0.4)])
+        .presentationDragIndicator(.visible)
     }
 }
 
@@ -860,15 +1283,16 @@ private struct DayCircle: View {
                 // D10: selected double-ring — 2pt bg gap +
                 // link ring out to 4.5pt from the ball edge
                 // (SwiftUI has no spread shadow; two stroked
-                // circles approximate the box-shadow). FLAG:
-                // see fix log.
+                // circles approximate the box-shadow). Patch 78
+                // (D-20): exact frames — 42pt bg-gap circle,
+                // 46.5pt link circle (reference L1502).
                 if isSelected {
                     Circle()
                         .stroke(PlatonColor.bg, lineWidth: 2)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 42, height: 42)
                     Circle()
                         .stroke(PlatonColor.accent, lineWidth: 2.5)
-                        .frame(width: 48, height: 48)
+                        .frame(width: 46.5, height: 46.5)
                 }
                 Text(day, format: .dateTime.day())
                     .font(.system(size: PlatonType.body, weight: isToday ? .bold : .semibold).monospacedDigit())
@@ -899,8 +1323,12 @@ private struct DayCircle: View {
     }
 
     private var ballTextColor: Color {
-        if isToday { return PlatonColor.accent }
+        // Patch 78 (D-21): the reference cascade orders `.rest`
+        // AFTER `.today`, so rest wins for the numeral on a
+        // today+rest day (faint, not accent). Done+rest
+        // precedence (rest wins) was already correct.
         if isRest { return PlatonColor.faint }
+        if isToday { return PlatonColor.accent }
         if isDone { return PlatonColor.volt }
         return PlatonColor.text
     }
@@ -937,6 +1365,10 @@ private struct ChecklistRow: View {
     var status: ChecklistStatus
     var isFirst: Bool = false
     var isLast: Bool = false
+    /// Trailing chevron (Patch 78): only the Weight row shows
+    /// one — the weigh-in sheet spec's row carries a chevron.
+    /// The reference rows have none (other rows unchanged).
+    var showsChevron: Bool = false
     var action: () -> Void
 
     var body: some View {
@@ -980,9 +1412,15 @@ private struct ChecklistRow: View {
                         .font(.system(size: PlatonType.footnote, weight: .semibold))
                         .foregroundStyle(status.color)
                 }
-                // No chevron: the reference rows have none, and
-                // the whole row is the Button — removing the
-                // chevron removes no tap target or affordance.
+                if showsChevron {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.accent)
+                }
+                // No chevron on other rows: the reference rows
+                // have none, and the whole row is the Button —
+                // removing the chevron removes no tap target or
+                // affordance.
             }
             // Patch 59 (D18): 16pt vertical padding per row;
             // the first row takes 2pt on top and the last row
