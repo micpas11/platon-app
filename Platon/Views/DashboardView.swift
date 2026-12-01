@@ -729,10 +729,10 @@ struct DashboardView: View {
             streakAndDexaRow
             cycleSection
             weekViewCard
-            checklistCard
             if weighIns.isEmpty && foodEntries.isEmpty && sessions.isEmpty && activities.isEmpty && hydrationEntries.isEmpty {
                 PlatonEmptyState(message: "No activity logged yet. Start with a weigh-in, a meal, or a workout.", systemImage: "sparkles")
             }
+            checklistCard
         }
     }
 
