@@ -776,8 +776,12 @@ private struct HydrationAmountUnitRow: View {
     var units: [String]
     /// Focus passthrough for the amount field (Patch 76, H-34):
     /// the create page focuses the field when its quantity is
-    /// invalid. Applied to the amount field below.
-    var amountFocused: Binding<Bool> = .constant(false)
+    /// invalid. Applied to the amount field below. Typed as a
+    /// FocusState binding (Patch 77): `.focused()` requires
+    /// `FocusState<Bool>.Binding`, and the single call site passes
+    /// `$amountFocused` from a `@FocusState` — a plain
+    /// `Binding<Bool>` compiles at neither end.
+    var amountFocused: FocusState<Bool>.Binding
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
