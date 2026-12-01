@@ -190,7 +190,7 @@ struct WorkoutPreviewView: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.margin)
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { footerView }
+            footerView
         }
         .background(PlatonField())
         .background(PlatonField())
@@ -445,9 +445,12 @@ struct WorkoutPreviewView: View {
     // MARK: - Footer (`.wo-actions`)
 
     /// `.wo-actions`: static footer, border-top 1px line,
-    /// sheet background, padding 14/0/4. Sticky via
-    /// `safeAreaInset` (the tab bar's safe area is already
-    /// accounted for — device-only check). "See Warmup"
+    /// sheet background, padding 14/0/4. Explicit footer: the
+    /// last child of the root VStack (Patch 71), NOT a bottom
+    /// safe-area inset — the nested inset never rendered on a
+    /// real iPhone (the tab bar already reserves the bottom safe
+    /// area; the same defect hid the Add Beverage create-drink
+    /// button). "See Warmup"
     /// (`.wo-warm`: 1.5px link border, link-light text,
     /// 600/16, r99, min-height 52) + Start (shared
     /// `.platonPrimary()`, 52pt — the reference `.wo-start`

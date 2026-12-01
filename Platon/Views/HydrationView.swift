@@ -1357,25 +1357,16 @@ private struct BeverageSearchView: View {
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        }
-        // Pushed-page chrome: the glass field background, matching
-        // the Hydration root and the other pushed pages (previously
-        // this page rendered on the plain system background).
-        .background(PlatonField())
-        .toolbar(.hidden, for: .navigationBar)
-        // "+ Create custom drink" pinned at the bottom (Patch 59,
-        // D-08; Patch 67, V-95): a full-width 52pt button in a
-        // `.logwrap` footer — 18pt top padding, 2pt bottom
-        // padding, sheet-bg background. The button uses the LOCAL
-        // `HydrationCreateDrinkButtonStyle` (do NOT migrate it to
-        // `.platonSecondary()` or back to the shared compact
-        // style): surface-2 fill + `var(--text)` text is the
-        // reference `.logbtn` override, and the shared compact
-        // style forces `.primary` text. Full width comes from
-        // the label's max-width frame (the style's capsule fills
-        // the label); the pinned inset is kept (pinning in a
-        // pushed page has no reference value).
-        .safeAreaInset(edge: .bottom) {
+            // "+ Create custom drink" explicit footer (Patch 71):
+            // last child of the root VStack, NOT a bottom
+            // safe-area inset — the nested inset never rendered on a
+            // real iPhone (the tab bar already reserves the bottom
+            // safe area). Full-width 52pt button in a `.logwrap`
+            // footer: 18pt top padding, 2pt bottom padding,
+            // sheet-bg background; LOCAL style, do NOT migrate to
+            // `.platonSecondary()` (the shared compact style
+            // forces `.primary` text; the reference override needs
+            // surface-2 fill + `var(--text)` text).
             Button { onCreateCustomDrink() } label: {
                 Text("+ Create custom drink")
                     .frame(maxWidth: .infinity)
@@ -1386,6 +1377,13 @@ private struct BeverageSearchView: View {
             .padding(.bottom, 2)
             .background(PlatonColor.sheetBg)
         }
+        // Pushed-page chrome: the glass field background, matching
+        // the Hydration root and the other pushed pages (previously
+        // this page rendered on the plain system background).
+        .background(PlatonField())
+        .toolbar(.hidden, for: .navigationBar)
+        // "+ Create custom drink" lives as the explicit footer at
+        // the bottom of the root VStack above (Patch 71).
         // Custom-drink delete confirmation (Patch 59, D-26/D-27):
         // the armed pill on the row asks first (two-tap); this
         // shared `.pop` dialog is the confirmation — no system

@@ -238,32 +238,23 @@ struct DashboardView: View {
         3 + (checkInDue ? 1 : 0)
     }
 
-    /// Index of the first incomplete checklist row, in render
-    /// order (Weight 0, Workout 1, Nutrition 2, Weekly
-    /// check-in 3). Patch 59 (D16): the first incomplete row
-    /// carries the "Next" status; every other incomplete row
-    /// carries "Open". The check-in row is always incomplete
-    /// when it renders, so index 3 is the fallback when the
-    /// three always-rendered rows are all done.
-    private var firstIncompleteChecklistIndex: Int {
-        if !weighedInSelectedDay { return 0 }
-        if !workoutDoneSelectedDay { return 1 }
-        if !nutritionDoneSelectedDay { return 2 }
-        return 3
-    }
-
-    /// Trailing status label for a checklist row (Patch 59,
-    /// D16). Completed rows render NO label — the checked box
-    /// conveys done (user decision Nov 30); the FIRST
-    /// incomplete row reads "Next"; every other incomplete
-    /// row reads "Open". FLAG: the reference gives only the
-    /// class names (`.done`/`.next`/`.open`) — no assignment
-    /// rule exists in v.126 — so this first-incomplete
-    /// mapping is the brief's rule, documented here for a
-    /// one-word veto.
+    /// Trailing status word for a checklist row — the v.126
+    /// `dashSetRow` rule (L6406): done → "Done", else the
+    /// row's `status` field, else blank. Only two rows ever
+    /// carry a status: Weight, today and not logged → "Log"
+    /// (renderDashDay), and Weekly check-in, not done →
+    /// "Start" (ciRowInfo). Workout and Nutrition carry
+    /// none. Completed rows render NO word — the checked
+    /// box conveys done (user decision Nov 30) — so the
+    /// reference "Done" is never emitted. The Patch 59
+    /// first-incomplete "Next"/"Open" mapping is removed:
+    /// the reference never emits "Next", and JS never
+    /// assigns a `.next` class.
     private func checklistStatus(isDone: Bool, index: Int) -> ChecklistStatus {
         if isDone { return .done }
-        return index == firstIncompleteChecklistIndex ? .next : .open
+        if index == 0, selectedDay.isSameDay(as: Date()) { return .log }
+        if index == 3 { return .start }
+        return .none
     }
 
     private var enteredWeightLbs: Double? {
@@ -312,7 +303,7 @@ struct DashboardView: View {
             if days < 0 {
                 dexaOverdueTile
             } else {
-                dexaUpcomingTile(days: days)
+                dexaUpcomingTile(days: days, date: dexaDate)
             }
         }
     }
@@ -340,38 +331,50 @@ struct DashboardView: View {
         .accessibilityLabel("DEXA date passed — set a new date in Settings")
     }
 
-    private func dexaUpcomingTile(days: Int) -> some View {
-        // The non-overdue tile is tappable too (into Settings,
-        // where the date is set), matching the overdue branch.
-        // "0 days" reads as "Today".
+    /// Reference `.stat` tile (v.126 L409-431 + static HTML
+    /// L3099-3110, filled by renderDexaTile): 28pt icon
+    /// circle (volt 15% bg, 20pt calendar, volt), number
+    /// line (title3 18/700, -0.02em, tabular + caption
+    /// 11/600 muted unit), label block (footnote 12: "to
+    /// next Dexa" semibold text + the DEXA date, muted).
+    /// "0 days" reads as "Today" with no unit. The tile is
+    /// tappable into Settings, where the date is set.
+    private func dexaUpcomingTile(days: Int, date: Date) -> some View {
         NavigationLink(destination: SettingsView()) {
             PlatonCard {
-                VStack(alignment: .leading, spacing: 2) {
-                    // Patch 59 (D07): the DEXA calendar icon,
-                    // 20×20 (reference stroke 1.9 — SF glyph
-                    // rendering is device-only). No other DEXA
-                    // geometry changes.
-                    Image(systemName: "calendar")
-                        .font(.system(size: 20))
-                        .foregroundStyle(PlatonColor.volt)
-                    if days == 0 {
-                        Text("Today")
-                            .font(.system(size: PlatonType.hero, weight: .bold))
-                        Text("DEXA is today")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text("\(days)")
-                            .font(.system(size: PlatonType.hero, weight: .bold))
-                        Text(days == 1 ? "day to next DEXA" : "days to next DEXA")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 7) {
+                    ZStack {
+                        Circle()
+                            .fill(PlatonColor.volt.opacity(0.15))
+                            .frame(width: 28, height: 28)
+                        Image(systemName: "calendar")
+                            .font(.system(size: 20))
+                            .foregroundStyle(PlatonColor.volt)
+                    }
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(days == 0 ? "Today" : "\(days)")
+                            .font(.system(size: PlatonType.title3, weight: .bold))
+                            .tracking(-0.36)
+                            .monospacedDigit()
+                        if days != 0 {
+                            Text(days == 1 ? "day" : "days")
+                                .font(.system(size: PlatonType.caption, weight: .semibold))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("to next Dexa")
+                            .font(.system(size: PlatonType.footnote, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                        Text(date.formatted(date: .abbreviated, time: .omitted))
+                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
                     }
                 }
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(days == 0 ? "DEXA is today — open Settings" : "\(days) days to next DEXA — open Settings")
+        .accessibilityLabel(days == 0 ? "DEXA is today — open Settings" : "\(days) days to next Dexa, \(date.formatted(date: .abbreviated, time: .omitted)) — open Settings")
     }
 
     /// Gear-button shadow (Patch 59, D03): the `PlatonCard`
@@ -465,33 +468,32 @@ struct DashboardView: View {
 
     @ViewBuilder
     private var streakAndDexaRow: some View {
-        // Patch 48: the streak is a FULL-WIDTH vertical card
-        // (reference, DEXA off). The DEXA countdown, when it
-        // renders, is a separate full-width card BELOW the
-        // streak card, in the same PlatonCard style (see
-        // dexaCountdownTile, unchanged). DEXA-below placement
-        // is a JUDGMENT CALL, flagged in the Patch 48 report:
-        // the v.126 reference has DEXA off, so no stacked or
-        // side-by-side reference exists. The outer gate below
+        // Reference `.stats` grid (v.126 L409-411 + static
+        // HTML L3089-3110): 1fr 1fr, 12px gap — the DEXA
+        // countdown tile sits BESIDE the streak tile, never
+        // below it. When the DEXA tile is hidden the grid
+        // collapses to 1fr and the streak tile goes
+        // full-width (renderDexaTile). Both tiles are the
+        // reference `.stat` shape; their matched content
+        // heights keep the row level. The outer gate below
         // duplicates dexaCountdownTile's own gate so the
-        // VStack holds no EmptyView (and no extra spacing)
+        // HStack holds no EmptyView (and no extra spacing)
         // when DEXA is off; the tile's internal gate remains
         // authoritative for what renders.
-        VStack(spacing: PlatonLayout.gap) {
+        HStack(alignment: .top, spacing: 12) {
             PlatonCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    // Flame icon in a circle tile (44pt): the
-                    // CONTAINER is unchanged (Patch 59, D06 —
-                    // no reference value for it). Only the
-                    // flame itself changes: the reference's
-                    // two-path filled flame (20×20, hard-coded
-                    // fills #ffb340/#ffd60a, not tokens), drawn
-                    // from the v.126 SVG paths — no SF Symbol
-                    // can carry two fills.
+                // Reference `.stat` (v.126 L412-431): 28pt
+                // icon circle (amber 16% bg, 20×20 two-path
+                // flame, hard-coded fills #ffb340/#ffd60a —
+                // no SF Symbol can carry two fills), number
+                // (title3 18/700, -0.02em, tabular), label
+                // block (footnote 12). The subline appears
+                // ONLY at streak 0 — unchanged.
+                VStack(alignment: .leading, spacing: 7) {
                     ZStack {
                         Circle()
-                            .fill(PlatonColor.accent.opacity(0.12))
-                            .frame(width: 44, height: 44)
+                            .fill(PlatonColor.amber.opacity(0.16))
+                            .frame(width: 28, height: 28)
                         ZStack {
                             ReferenceFlameOuterShape()
                                 .fill(Color(red: 1.0, green: 0.702, blue: 0.251))
@@ -500,24 +502,26 @@ struct DashboardView: View {
                         }
                         .frame(width: 20, height: 20)
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(streak)")
-                            .font(.system(size: PlatonType.hero, weight: .bold))
+                    Text("\(streak)")
+                        .font(.system(size: PlatonType.title3, weight: .bold))
+                        .tracking(-0.36)
+                        .monospacedDigit()
+                    VStack(alignment: .leading, spacing: 0) {
                         Text("Day streak")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                        // No native subline exists: the reference
-                        // subline appears ONLY at streak 0. Above
-                        // 0 there is no subline — none is invented.
+                            .font(.system(size: PlatonType.footnote, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
                         if streak == 0 {
                             Text("Log food daily to build it")
-                                .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(.secondary)
+                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
                         }
                     }
                 }
             }
+            .frame(maxWidth: .infinity)
             if profile?.dexaEnabled == true, profile?.dexaDate != nil {
                 dexaCountdownTile
+                    .frame(maxWidth: .infinity)
             }
         }
     }
@@ -657,7 +661,7 @@ struct DashboardView: View {
                     title: "Weight",
                     subline: weighedInSelectedDay
                         ? "Logged for \(selectedDay.formatted(date: .abbreviated, time: .omitted))"
-                        : "Not logged yet",
+                        : (selectedDay.isSameDay(as: Date()) ? "Tap to log today's weight" : "Not logged yet"),
                     isDone: weighedInSelectedDay,
                     status: checklistStatus(isDone: weighedInSelectedDay, index: 0),
                     isFirst: true
@@ -902,23 +906,26 @@ private struct DayCircle: View {
     }
 }
 
-/// Trailing status label of a checklist row (Patch 59, D16).
+/// Trailing status word of a checklist row (v.126
+/// `dashSetRow`: "Log"/"Start" render with the `.open`
+/// class — faint — and every other incomplete row renders
+/// no word at all).
 private enum ChecklistStatus {
-    case done, next, open
+    case done, log, start, none
 
     var label: String {
         switch self {
         case .done: return "Done"
-        case .next: return "Next"
-        case .open: return "Open"
+        case .log: return "Log"
+        case .start: return "Start"
+        case .none: return ""
         }
     }
 
     var color: Color {
         switch self {
         case .done: return PlatonColor.volt
-        case .next: return PlatonColor.amber
-        case .open: return PlatonColor.faint
+        case .log, .start, .none: return PlatonColor.faint
         }
     }
 }
@@ -961,11 +968,13 @@ private struct ChecklistRow: View {
                         .foregroundStyle(PlatonColor.faint)
                 }
                 Spacer()
-                // Patch 59 (D16): trailing status label — shown
-                // only for incomplete rows. Completed rows show
-                // NO word: the checked box already says done
-                // (user decision Nov 30 — "Done" is redundant).
-                if status != .done {
+                // Trailing status word — shown only when the
+                // row carries one ("Log"/"Start"). Completed
+                // rows show NO word: the checked box already
+                // says done (user decision Nov 30 — "Done" is
+                // redundant); rows with no status word render
+                // none either (v.126 `dashSetRow`).
+                if status != .done && status != .none {
                     Text(status.label)
                         .lineLimit(1)
                         .font(.system(size: PlatonType.footnote, weight: .semibold))
