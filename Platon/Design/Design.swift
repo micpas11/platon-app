@@ -1818,6 +1818,10 @@ struct SwipeableRow<Content: View, Actions: View>: View {
 struct PlatonEmptyState: View {
     let message: String
     var systemImage: String = "tray"
+    /// Compact variant (Dashboard fresh-profile note, Patch 75):
+    /// smaller text/icon/padding so the Dashboard fits one screen.
+    /// Default false preserves the geometry at every other call site.
+    var compact: Bool = false
 
     // Patch 59 (D-37): ONLY the message color changed — faint
     // instead of system `.secondary`. No single reference empty
@@ -1828,20 +1832,20 @@ struct PlatonEmptyState: View {
     // Per-surface empty-state geometry is a Phase 2 / per-tab
     // decision, not a shared-component change.
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: compact ? 6 : 8) {
             Image(systemName: systemImage)
                 // Patch 31 (UN-1e): the 22pt literal is now the
                 // `title2` token (20pt) — assistant-chosen nearest
                 // token; no 22pt token exists.
-                .font(.system(size: PlatonType.title2))
+                .font(.system(size: compact ? PlatonType.body : PlatonType.title2))
                 .foregroundStyle(.secondary)
             Text(message)
-                .font(.system(size: PlatonType.sub))
+                .font(.system(size: compact ? PlatonType.footnote : PlatonType.sub))
                 .foregroundStyle(PlatonColor.faint)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 20)
+        .padding(.vertical, compact ? 12 : 20)
     }
 }
 
