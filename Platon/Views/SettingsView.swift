@@ -1053,34 +1053,35 @@ private struct DexaDetailContent: View {
                 prowRow {
                     PlatonLabeledRow(label: "Next Dexa date") {
                         if profile.dexaDate != nil {
-                            // Patch 80 (DEXA date-flash fix, user
-                            // report Dec 1, 2026): the compact
-                            // picker's own label flashes the short
-                            // numeric format ("12/19/2026") for a
-                            // beat after the push before settling
-                            // on the abbreviated form. The picker
-                            // itself is unchanged (same binding,
-                            // same calendar popover); its label is
-                            // hidden behind our own stable text,
-                            // computed synchronously from the
-                            // stored date in the same abbreviated
-                            // format `dexaDateText` uses, so no
-                            // second format ever appears. The
-                            // overlay text is hidden from
-                            // VoiceOver so the picker itself stays
-                            // the one accessible element.
-                            ZStack(alignment: .leading) {
-                                Text((profile.dexaDate ?? Date()).formatted(date: .abbreviated, time: .omitted))
-                                    .font(.body)
-                                    .accessibilityHidden(true)
-                                DatePicker("", selection: Binding(
-                                    get: { profile.dexaDate ?? Date() },
-                                    set: { profile.dexaDate = $0; try? modelContext.save() }
-                                ), displayedComponents: .date)
-                                .labelsHidden()
-                                .datePickerStyle(.compact)
-                                .opacity(0.02)
-                            }
+                            // Patch 81 (DEXA date-shift fix, user
+                            // report Dec 1, 2026): the Patch 80
+                            // ZStack fixed the picker's flashing
+                            // label, but the invisible picker still
+                            // drove the layout width — and its
+                            // intrinsic width changes when its
+                            // system label settles from the short
+                            // to the abbreviated form. The row pins
+                            // the control to the trailing edge
+                            // (Spacer), so the whole date shifted
+                            // left a few pixels. The picker now
+                            // rides as an overlay on our stable
+                            // text instead: overlays do not
+                            // contribute to layout size, so the
+                            // width comes only from the text, which
+                            // never changes. Same binding, same
+                            // calendar popover, same tap area.
+                            Text((profile.dexaDate ?? Date()).formatted(date: .abbreviated, time: .omitted))
+                                .font(.body)
+                                .accessibilityHidden(true)
+                                .overlay(alignment: .leading) {
+                                    DatePicker("", selection: Binding(
+                                        get: { profile.dexaDate ?? Date() },
+                                        set: { profile.dexaDate = $0; try? modelContext.save() }
+                                    ), displayedComponents: .date)
+                                    .labelsHidden()
+                                    .datePickerStyle(.compact)
+                                    .opacity(0.02)
+                                }
                         } else {
                             Button {
                                 profile.dexaDate = Date().dayStart
