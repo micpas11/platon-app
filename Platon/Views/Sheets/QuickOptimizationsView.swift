@@ -65,7 +65,7 @@ struct QuickOptimizationsView: View {
     /// decision (JS `qoMarkDecided`, L38131–38133) — the note
     /// depends on the decision, so the outcome is stored
     /// alongside the decided key.
-    @State private var decisionOutcomes: [String: Bool] = []
+    @State private var decisionOutcomes: [String: Bool] = [:]
 
     /// Best completed working/drop set per exercise, over this
     /// workout's own recorded sessions only (other workout

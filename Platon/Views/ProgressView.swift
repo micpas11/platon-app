@@ -700,12 +700,12 @@ struct ProgressView: View {
                                 .font(.system(size: PlatonType.title2, weight: .bold))
                                 .tracking(-0.4)
                                 .lineSpacing(20 * 0.05)
-                                .monospacedDigit()
                                 + (unit.map {
                                     Text(" \($0)")
                                         .font(.system(size: PlatonType.sub, weight: .semibold))
                                         .foregroundStyle(PlatonColor.muted)
                                 } ?? Text("")))
+                                .monospacedDigit()
                                 .lineLimit(1)
                             Text(subline)
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
@@ -1780,7 +1780,10 @@ struct ProgressView: View {
             let count = counts[name] ?? 0
             return count > 0 ? (name, count) : nil
         }
-        let pct = Int((muscles.reduce(0.0) { $0 + min(1, Double(counts[$1] ?? 0) / 10) } / Double(muscles.count) * 100).rounded())
+        let covered: Double = muscles.reduce(0.0) { partial, name in
+            partial + min(1, Double(counts[name] ?? 0) / 10)
+        }
+        let pct = Int((covered / Double(muscles.count) * 100).rounded())
         return (rows, pct)
     }
 
