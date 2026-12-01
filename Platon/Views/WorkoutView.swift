@@ -806,6 +806,7 @@ struct WorkoutView: View {
                                         HStack(spacing: 5) {
                                             Text(isToday ? (isCompleted ? "Today · Complete" : "Today") : "Complete")
                                                 .font(.system(size: PlatonType.sub, weight: .semibold))
+                                                .lineLimit(1)
                                                 .foregroundStyle(PlatonColor.volt)
                                             if isCompleted {
                                                 Image(systemName: "checkmark.circle")
@@ -4801,6 +4802,8 @@ private struct WkCompletedBadge: View {
         Text("Completed".uppercased())
             .font(.system(size: PlatonType.caption, weight: .heavy))
             .tracking(0.66)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
             .foregroundStyle(PlatonColor.volt)
