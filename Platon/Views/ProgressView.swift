@@ -699,12 +699,12 @@ struct ProgressView: View {
                             (Text(value)
                                 .font(.system(size: PlatonType.title2, weight: .bold))
                                 .tracking(-0.4)
-                                .lineSpacing(20 * 0.05)
                                 + (unit.map {
                                     Text(" \($0)")
                                         .font(.system(size: PlatonType.sub, weight: .semibold))
                                         .foregroundStyle(PlatonColor.muted)
                                 } ?? Text("")))
+                                .lineSpacing(20 * 0.05)
                                 .monospacedDigit()
                                 .lineLimit(1)
                             Text(subline)
