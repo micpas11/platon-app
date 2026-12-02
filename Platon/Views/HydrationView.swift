@@ -6,6 +6,8 @@ import UIKit
 /// catalogue. The JSON shape is an array of objects with `name`,
 /// `defaultAmountOz`, `unit` (all "oz" in the bundled file), and
 /// `category` (the subline shown under the name, e.g. "Water").
+/// Patch 93 adds the optional `brand` (absent on the ten original
+/// entries, which decode as nil and display exactly as before).
 /// The bundled file holds the ten reference default drinks
 /// (Patch 76 restores the five removed by Patch 46): anything
 /// beyond those, people create themselves as custom drinks. No
@@ -16,20 +18,24 @@ struct BeverageCatalogEntry: Decodable {
     var defaultAmountOz: Double
     var unit: String
     var category: String?
+    var brand: String?
 }
 
 /// Decodes the bundled `beverages.json` catalogue into
-/// (name, amountOz, category) triples, keeping only entries whose
+/// (name, amountOz, category, brand) tuples, keeping only entries whose
 /// unit is ounces with a non-empty name and a positive default
-/// amount. Returns [] when the data does not decode, so the
-/// caller can fall back.
-func beverageCatalogEntries(from data: Data) -> [(name: String, amountOz: Double, category: String?)] {
+/// amount. A blank brand reads as nil. Returns [] when the data
+/// does not decode, so the caller can fall back.
+func beverageCatalogEntries(from data: Data) -> [(name: String, amountOz: Double, category: String?, brand: String?)] {
     guard let decoded = try? JSONDecoder().decode([BeverageCatalogEntry].self, from: data) else {
         return []
     }
     return decoded
         .filter { $0.unit.lowercased() == "oz" && !$0.name.isEmpty && $0.defaultAmountOz > 0 }
-        .map { (name: $0.name, amountOz: $0.defaultAmountOz, category: $0.category) }
+        .map { entry -> (name: String, amountOz: Double, category: String?, brand: String?) in
+            let brand = entry.brand?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (name: entry.name, amountOz: entry.defaultAmountOz, category: entry.category, brand: brand?.isEmpty == true ? nil : brand)
+        }
 }
 
 private enum BeverageCatalog {
@@ -37,7 +43,7 @@ private enum BeverageCatalog {
     /// hard-coded list (the same ten reference defaults) only when the
     /// resource is missing, undecodable, or yields no usable entries.
     /// The JSON values are truth when loadable.
-    static func load() -> [(name: String, amountOz: Double, category: String?)] {
+    static func load() -> [(name: String, amountOz: Double, category: String?, brand: String?)] {
         if let url = Bundle.main.url(forResource: "beverages", withExtension: "json"),
            let data = try? Data(contentsOf: url) {
             let loaded = beverageCatalogEntries(from: data)
@@ -50,17 +56,17 @@ private enum BeverageCatalog {
 /// Fallback drink list (the same ten reference defaults as
 /// `beverages.json`), used only when `beverages.json` cannot be
 /// loaded or decoded.
-private let fallbackBundledDrinks: [(name: String, amountOz: Double, category: String?)] = [
-    ("Water bottle", 10, "Water"),
-    ("Water", 12, "Water"),
-    ("Sparkling water", 12, "Water"),
-    ("Coffee", 8, "Coffee"),
-    ("Tea", 8, "Tea"),
-    ("Soda", 12, "Soda"),
-    ("Juice", 8, "Juice"),
-    ("Milk", 8, "Milk"),
-    ("Sports drink", 20, "Sports drink"),
-    ("Protein shake", 12, "Shake"),
+private let fallbackBundledDrinks: [(name: String, amountOz: Double, category: String?, brand: String?)] = [
+    ("Water bottle", 10, "Water", nil),
+    ("Water", 12, "Water", nil),
+    ("Sparkling water", 12, "Water", nil),
+    ("Coffee", 8, "Coffee", nil),
+    ("Tea", 8, "Tea", nil),
+    ("Soda", 12, "Soda", nil),
+    ("Juice", 8, "Juice", nil),
+    ("Milk", 8, "Milk", nil),
+    ("Sports drink", 20, "Sports drink", nil),
+    ("Protein shake", 12, "Shake", nil),
 ]
 
 /// Millilitres-per-fluid-ounce lives in the single shared token
@@ -69,7 +75,7 @@ private let fallbackBundledDrinks: [(name: String, amountOz: Double, category: S
 
 /// Bundled generic drinks (not the user's personal plan drinks),
 /// loaded from `beverages.json` with the fallback above.
-private let bundledDrinks: [(name: String, amountOz: Double, category: String?)] = BeverageCatalog.load()
+private let bundledDrinks: [(name: String, amountOz: Double, category: String?, brand: String?)] = BeverageCatalog.load()
 
 // MARK: - Favorite drinks
 //
@@ -1575,8 +1581,10 @@ private struct HydrationCreateDrinkButtonStyle: ButtonStyle {
 /// list shows no head when idle and "Results" while searching
 /// (H-26).
 private struct PickerDrink: Identifiable {
-    /// Stable row identity: bundled rows by name (unique in the
-    /// catalogue), custom rows by object identity.
+    /// Stable row identity: bundled rows by name + brand (Patch
+    /// 93 — names alone are no longer unique once the catalogue
+    /// holds several brands of the same drink), custom rows by
+    /// object identity.
     var id: String
     var name: String
     var defaultOz: Double
@@ -1588,6 +1596,19 @@ private struct PickerDrink: Identifiable {
     var drink: CustomDrink?
     /// Category passed to the detail page (nil for customs).
     var category: String?
+    /// Brand of a bundled catalogue drink (Patch 93): nil for the
+    /// ten original entries (no brand key in the JSON) and for
+    /// custom drinks (their brand, when set, is already `kind`).
+    var brand: String?
+    /// Row subtitle (Patch 93): the brand when a bundled drink
+    /// carries one, else `kind`. Searching still uses name +
+    /// kind + brand + category (see `visibleDrinks`), so a
+    /// category search still finds branded drinks of that
+    /// category.
+    var subtitle: String? {
+        if let brand, !brand.isEmpty { return brand }
+        return kind.isEmpty ? nil : kind
+    }
 }
 private struct BeverageSearchView: View {
     var date: Date
@@ -1619,7 +1640,9 @@ private struct BeverageSearchView: View {
 
     /// The single merged drink list (Patch 76, H-25/H-26/H-27):
     /// bundled catalogue rows + custom drinks in one list,
-    /// filtered on name + kind, favorites first with otherwise
+    /// filtered on name + kind + brand + category (Patch 93:
+    /// brand and category text, so a brand search finds branded
+    /// drinks and a category search still finds them), favorites first with otherwise
     /// stable order (the reference `renderDrinkList` sort, v.126
     /// L34435–34437 — re-sorted on every render, including after
     /// a star toggle). Custom drinks carry kind "Custom" or their
@@ -1631,21 +1654,24 @@ private struct BeverageSearchView: View {
     /// recomputes every render, so deleting the winning custom
     /// reveals the hidden row again. Favorites stay name-keyed;
     /// a rename migrates the star to the new name (Patch 91.16,
-    /// `migrateFavoriteDrinkName`): after dedupe, visible names are
-    /// unique, so starring cannot fill two stars in the picker.
+    /// `migrateFavoriteDrinkName`). Before Patch 93, visible
+    /// names were unique after dedupe; with branded catalogue
+    /// rows the same name may now appear under several brands,
+    /// and starring stays name-keyed (same-name rows share the
+    /// star) — the pre-existing name-keyed semantics, unchanged.
     private var visibleDrinks: [PickerDrink] {
         let q = trimmedQuery.lowercased()
         var rows: [PickerDrink] = bundledDrinks.map {
-            PickerDrink(id: "bundled-\($0.name)", name: $0.name, defaultOz: $0.amountOz, kind: $0.category ?? "", isCustom: false, drink: nil, category: $0.category)
+            PickerDrink(id: "bundled-\($0.name)|\($0.brand ?? "")", name: $0.name, defaultOz: $0.amountOz, kind: $0.category ?? "", isCustom: false, drink: nil, category: $0.category, brand: $0.brand)
         }
         rows += customDrinks.map {
-            PickerDrink(id: "custom-\(ObjectIdentifier($0))", name: $0.name, defaultOz: $0.defaultAmountOz, kind: customDrinkKind($0), isCustom: true, drink: $0, category: nil)
+            PickerDrink(id: "custom-\(ObjectIdentifier($0))", name: $0.name, defaultOz: $0.defaultAmountOz, kind: customDrinkKind($0), isCustom: true, drink: $0, category: nil, brand: nil)
         }
         let filtered: [PickerDrink]
         if q.isEmpty {
             filtered = rows
         } else {
-            filtered = rows.filter { ($0.name + " " + $0.kind).lowercased().contains(q) }
+            filtered = rows.filter { ($0.name + " " + $0.kind + " " + ($0.brand ?? "") + " " + ($0.category ?? "")).lowercased().contains(q) }
         }
         let customNames = Set(filtered.filter(\.isCustom).map { $0.name.lowercased() })
         var seenCustomNames: Set<String> = []
@@ -1755,7 +1781,7 @@ private struct BeverageSearchView: View {
                                 isCustom: row.isCustom,
                                 drink: row.drink,
                                 isStarred: isStarred(row.name),
-                                subtitle: row.kind.isEmpty ? nil : row.kind,
+                                subtitle: row.subtitle,
                                 onStar: { toggleStar(row.name) },
                                 onRequestDelete: { drink in
                                     // Immediate delete (Patch 76,
