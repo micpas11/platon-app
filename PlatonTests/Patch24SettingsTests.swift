@@ -110,4 +110,17 @@ final class Patch24SettingsTests: XCTestCase {
         // removes it instead of duplicating it).
         XCTAssertEqual(toggleFavoriteDrinkName(["Water"], name: "Coffee"), ["Water", "Coffee"])
     }
+
+    func testMigrateFavoriteDrinkNameAcrossRename() {
+        // Starred old name: the star moves to the new name.
+        XCTAssertEqual(migrateFavoriteDrinkName(["Water with Ice", "Coffee"], from: "Water with Ice", to: "Water"), ["Coffee", "Water"])
+        // Unstarred old name: nothing changes.
+        XCTAssertEqual(migrateFavoriteDrinkName(["Coffee"], from: "Water with Ice", to: "Water"), ["Coffee"])
+        // Rename onto an already-starred name: starred exactly once.
+        XCTAssertEqual(migrateFavoriteDrinkName(["Water", "Coffee"], from: "Coffee", to: "Water"), ["Water"])
+        // Same-name save: no-op.
+        XCTAssertEqual(migrateFavoriteDrinkName(["Water"], from: "Water", to: "Water"), ["Water"])
+        // Case-only rename migrates (the store is case-sensitive).
+        XCTAssertEqual(migrateFavoriteDrinkName(["Water"], from: "Water", to: "water"), ["water"])
+    }
 }

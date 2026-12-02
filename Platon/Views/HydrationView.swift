@@ -107,6 +107,23 @@ func toggleFavoriteDrinkName(_ names: [String], name: String) -> [String] {
     return names + [name]
 }
 
+/// Migrates a favorite star across a custom-drink rename (Patch
+/// 91.16): the favorites store is name-keyed, so renaming a
+/// starred drink without migrating would silently unstar it.
+/// When the OLD name was starred, the NEW name takes the star
+/// and the old name loses it; renaming onto an already-starred
+/// name stars the new name exactly once. When the old name was
+/// not starred, or the name did not change, the list is
+/// returned unchanged. Exact string comparison: the store is
+/// case-sensitive while the picker dedupe is case-insensitive,
+/// so a case-only rename ("Water" -> "water") migrates cleanly.
+func migrateFavoriteDrinkName(_ names: [String], from oldName: String, to newName: String) -> [String] {
+    guard names.contains(oldName), oldName != newName else { return names }
+    var updated = names.filter { $0 != oldName }
+    if !updated.contains(newName) { updated.append(newName) }
+    return updated
+}
+
 /// Destinations inside the Hydration tab's single NavigationStack.
 /// The beverage picker, drink detail page, and custom-drink form
 /// are all pushes — no stacked sheets. The goal editor is NOT a
@@ -503,10 +520,31 @@ struct HydrationView: View {
                             // prefilled from the new default).
                             if let top = path.last, case .logDrink(_, _, let isCustom, let date, let category) = top, isCustom {
                                 path[path.count - 1] = .logDrink(name: name, defaultOz: amountOz, isCustom: true, date: date, category: category)
+                            } else if let top = path.last, case .editEntry(let entryID) = top,
+                                      let entry = allEntries.first(where: { $0.persistentModelID == entryID }),
+                                      entry.drinkName != name {
+                                // Patch 91.16, CORRECTION to the
+                                // 91.2 claim that a definition edit
+                                // never rewrites logged history: a
+                                // rename launched from a logged
+                                // entry DOES rewrite that ONE
+                                // entry's stored name — same entry
+                                // id, amount, and time; only the
+                                // name changes. Other entries
+                                // sharing the old name keep their
+                                // historical names. The detail
+                                // beneath reads the entry's live
+                                // name (`effectiveDrinkName`), so
+                                // it refreshes without rebuilding;
+                                // the second Save Changes then only
+                                // writes the amount, as before.
+                                // No entry is updated when the
+                                // rename was launched from log
+                                // mode (no originating entry) or
+                                // when the entry no longer exists.
+                                entry.drinkName = name
+                                try? modelContext.save()
                             }
-                            // Edit-entry mode: the detail keeps
-                            // showing the entry — a definition edit
-                            // never rewrites logged history.
                         })
                     } else {
                         // The drink was deleted while this page was
@@ -1130,8 +1168,16 @@ private struct BeverageDetailPage: View {
     /// a finding); "fl oz" converts at 1×, "L" at 33.8140227×.
     private let units = ["oz", "fl oz", "ml", "cups", "L"]
     private var isEditMode: Bool { entry != nil }
+    /// Live display name (Patch 91.16): in edit-entry mode the
+    /// entry's stored name is the source of truth. A rename saved
+    /// through the pencil mutates the originating entry (see the
+    /// `.editDrink` onSaved handler in the parent), and @Model
+    /// observation refreshes this page — hero, star, pencil, and
+    /// brand subtitle — without rebuilding it. In log mode there
+    /// is no entry, so the pushed-in name stands.
+    private var effectiveDrinkName: String { entry?.drinkName ?? drinkName }
     private var favoriteNames: [String] { decodeFavoriteDrinkNames(favoriteNamesJSON) }
-    private var isStarred: Bool { favoriteNames.contains(drinkName) }
+    private var isStarred: Bool { favoriteNames.contains(effectiveDrinkName) }
 
     /// Subtitle (Patch 67, V-96; Patch 76, H-22; Patch 91):
     /// the reference sets the subtitle to `kind + " · usually " +
@@ -1162,7 +1208,7 @@ private struct BeverageDetailPage: View {
     /// the pencil hides.
     private var resolvedCustomDrink: CustomDrink? {
         guard isCustom else { return nil }
-        return customDrinks.first(where: { $0.name == drinkName })
+        return customDrinks.first(where: { $0.name == effectiveDrinkName })
     }
 
     /// Brand of the stored custom drink of this name, if any
@@ -1265,7 +1311,7 @@ private struct BeverageDetailPage: View {
                             }
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Edit \(drinkName)")
+                        .accessibilityLabel("Edit \(effectiveDrinkName)")
                     }
                     Button { toggleStar() } label: {
                         ZStack {
@@ -1279,7 +1325,7 @@ private struct BeverageDetailPage: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(isStarred ? "Unstar \(drinkName)" : "Star \(drinkName)")
+                    .accessibilityLabel(isStarred ? "Unstar \(effectiveDrinkName)" : "Star \(effectiveDrinkName)")
                 }
             }
             ScrollView {
@@ -1292,7 +1338,7 @@ private struct BeverageDetailPage: View {
                 // default rendering — SwiftUI has no line-height
                 // modifier, so none is forced.
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(drinkName)
+                    Text(effectiveDrinkName)
                         .font(.system(size: PlatonType.title2, weight: .bold))
                         .tracking(-0.4)
                         .foregroundStyle(PlatonColor.text)
@@ -1421,7 +1467,7 @@ private struct BeverageDetailPage: View {
     }
 
     private func toggleStar() {
-        favoriteNamesJSON = encodeFavoriteDrinkNames(toggleFavoriteDrinkName(favoriteNames, name: drinkName))
+        favoriteNamesJSON = encodeFavoriteDrinkNames(toggleFavoriteDrinkName(favoriteNames, name: effectiveDrinkName))
     }
 
     private func saveOrLog() {
@@ -1431,7 +1477,7 @@ private struct BeverageDetailPage: View {
             try? modelContext.save()
             dismiss()
         } else {
-            modelContext.insert(HydrationEntry(date: hydrationLogDate(for: date), drinkName: drinkName, amountOz: oz, isCustomDrink: isCustom))
+            modelContext.insert(HydrationEntry(date: hydrationLogDate(for: date), drinkName: effectiveDrinkName, amountOz: oz, isCustomDrink: isCustom))
             try? modelContext.save()
             if let onLogged {
                 onLogged()
@@ -1539,8 +1585,9 @@ private struct BeverageSearchView: View {
     /// case-insensitive), and duplicate customs collapse to one
     /// row (first in @Query order — flagged choice). The dedupe
     /// recomputes every render, so deleting the winning custom
-    /// reveals the hidden row again. Favorites stay name-keyed
-    /// with no migration: after dedupe, visible names are
+    /// reveals the hidden row again. Favorites stay name-keyed;
+    /// a rename migrates the star to the new name (Patch 91.16,
+    /// `migrateFavoriteDrinkName`): after dedupe, visible names are
     /// unique, so starring cannot fill two stars in the picker.
     private var visibleDrinks: [PickerDrink] {
         let q = trimmedQuery.lowercased()
@@ -2130,6 +2177,11 @@ private struct HydrationGoalDialog: View {
 private struct NewDrinkPage: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    /// Favorites store (Patch 91.16): the same AppStorage key
+    /// the detail page and picker use. A rename must migrate the
+    /// star from the old name to the new one at the same save —
+    /// see the edit branch below.
+    @AppStorage("platonFavoriteDrinkNames") private var favoriteNamesJSON = "[]"
 
     @State private var newDrinkName = ""
     @State private var newDrinkAmount = ""
@@ -2324,10 +2376,21 @@ private struct NewDrinkPage: View {
                         // this page and refreshes the detail
                         // beneath; no dismiss here, mirroring the
                         // create flow's path replacement.
+                        // Rename (Patch 91.16): capture the old
+                        // name BEFORE mutating — the favorites
+                        // store is name-keyed, so the star must
+                        // migrate from the old name to the new
+                        // one at this same save, or the renamed
+                        // drink silently unstars in the picker.
+                        // `migrateFavoriteDrinkName` no-ops when
+                        // the old name was not starred or the
+                        // name did not change.
+                        let oldName = drink.name
                         drink.name = trimmedName
                         drink.defaultAmountOz = amountOz
                         drink.brand = trimmedBrand.isEmpty ? nil : trimmedBrand
                         try? modelContext.save()
+                        favoriteNamesJSON = encodeFavoriteDrinkNames(migrateFavoriteDrinkName(decodeFavoriteDrinkNames(favoriteNamesJSON), from: oldName, to: trimmedName))
                         if let onSaved {
                             onSaved(trimmedName, amountOz)
                         } else {
