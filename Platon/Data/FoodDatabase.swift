@@ -276,13 +276,35 @@ public enum FoodDatabase {
         return rankSearchIndex(searchIndex, query: trimmed, favorites: favorites, oftenLogged: oftenLogged)
     }
 
-    /// The first bundled food whose barcode matches `code`
-    /// (whitespace-trimmed comparison), or `nil`.
+    /// The first bundled food whose barcode matches `code`, or
+    /// `nil`. Comparison is on the GTIN-normalised form (see
+    /// `normalizedBarcode`): the bundled file stores most US
+    /// products zero-padded to 13 digits (20,444 of 23,182
+    /// stored barcodes start with `0`), while a camera scan
+    /// or the digits printed on the package deliver the
+    /// 12-digit UPC-A form — an exact comparison missed every
+    /// such food on both the scan and manual paths (Patch
+    /// 92.1, F6). Leading zeros in a GTIN are padding, so
+    /// stripping them on both sides is exact, never a guess.
     public static func lookupBarcode(_ code: String) -> FoodItem? {
-        let wanted = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        let wanted = normalizedBarcode(code)
+        guard !wanted.isEmpty else { return nil }
         return cachedItems.first {
-            $0.barcode?.trimmingCharacters(in: .whitespacesAndNewlines) == wanted
+            guard let stored = $0.barcode else { return false }
+            return normalizedBarcode(stored) == wanted
         }
+    }
+
+    /// A barcode in comparable form: surrounding whitespace
+    /// removed and leading `0` padding stripped (GTINs are
+    /// zero-padded to a fixed width; the significant digits
+    /// are the suffix). An all-zero / empty input normalises
+    /// to `""` and never matches. Pure, unit-tested.
+    public static func normalizedBarcode(_ code: String) -> String {
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        var stripped = trimmed
+        while stripped.hasPrefix("0") { stripped.removeFirst() }
+        return stripped
     }
 
     /// Token search over the bundled database (Describe flow):

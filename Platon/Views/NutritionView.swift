@@ -219,6 +219,8 @@ struct NutritionView: View {
                         initialItems: snapshotItems(for: meal),
                         otherNames: savedMeals.map(\.name),
                         saveButtonTitle: "Create meal",
+                        meal: meal,
+                        date: selectedDate,
                         onSave: { name, items in
                             insertSavedMeal(name: name, items: items)
                             path.removeAll()
@@ -1425,14 +1427,29 @@ struct MealItemTile: View {
     }
 }
 
-/// The unit options for a portion editor (Patch 92, C/D):
-/// the food's serving unit first, then the mass/volume units
-/// Add Food offers — the same list, so a portion unit is
-/// always one the scaling helpers can reason about.
-func portionUnitOptions(servingUnit: String) -> [String] {
+/// The unit options for a portion editor (Patch 92, C/D;
+/// filtered in Patch 92.1, F3): ONLY units this food can
+/// actually convert to — a unit that yields "—" must never
+/// be offered. Convertibility is exactly `scaleForAmount`'s
+/// rule: the serving unit itself always converts; a mass
+/// unit converts only when the food carries a serving
+/// weight; a volume unit converts only when the serving
+/// unit is itself a volume unit. Any other unit converts
+/// only when it IS the serving unit. With no serving
+/// weight and a non-volume serving unit, the list is just
+/// the serving unit alone — that is honest, not a gap:
+/// offering grams there 0'd the entry (checks 14/17).
+func portionUnitOptions(servingUnit: String, servingWeightGrams: Double?) -> [String] {
     var list = [servingUnit]
-    for unit in ["g", "oz", "lb", "kg", "ml", "fl oz", "cup", "tbsp", "tsp"] where !list.contains(unit) {
-        list.append(unit)
+    if servingWeightGrams != nil {
+        for unit in ["g", "oz", "lb", "kg"] where !list.contains(unit) {
+            list.append(unit)
+        }
+    }
+    if mlPerVolumeUnit(servingUnit) != nil {
+        for unit in ["ml", "fl oz", "cup", "tbsp", "tsp"] where !list.contains(unit) {
+            list.append(unit)
+        }
     }
     return list
 }
@@ -1517,20 +1534,27 @@ func scaledSavedMealItem(_ item: SavedMealItem, amount: Double, unit: String) ->
 }
 
 /// The Create New Meal / Edit Meal editor (Patch 92, D + E
-/// pencil): name field, totals row, "Edit items" link, item
-/// rows with × removal, and the floating save pill. One
-/// component serves both callers: the Nutrition stack's
-/// Create flow (prefilled "{Mon D} {Meal}" + the selected
-/// meal's snapshot) and the sheet stack's pencil edit (the
-/// stored meal's name + snapshot). The caller owns
-/// persistence + post-save navigation via `onSave`; this
-/// view pops itself after saving (Back discards).
+/// pencil): name field, totals row, item rows with ×
+/// removal, and the floating save pill. One component serves
+/// both callers: the Nutrition stack's Create flow (prefilled
+/// "{Mon D} {Meal}" + the selected meal's snapshot) and the
+/// sheet stack's pencil edit (the stored meal's name +
+/// snapshot). The caller owns persistence + post-save
+/// navigation via `onSave`; this view pops itself after
+/// saving (Back discards).
 ///
-/// "Edit items" behaviour (flagged loudly — no such
-/// affordance existed): the link toggles inline Portion
-/// editors under each item row, reusing the (C) summary's
-/// `PortionEditorRow` construction; values rescale live and
-/// totals recompute. The × removes in either mode.
+/// Portion editors + "Add foods" (Patch 92.1, F4): the link
+/// above the list reads "Add foods" while the editors are
+/// collapsed and opens food search in pick mode (the queue
+/// flow: circles queue, the summary's final button appends
+/// the picked portions to THIS meal); it reads "Done" while
+/// the editors are expanded and collapses them. The pencil
+/// opens the editor with the editors already expanded
+/// (`initialEditingItems`); the Create flow opens collapsed.
+/// Tapping an item row expands the editors, so portion
+/// editing stays reachable in the Create flow after the
+/// "Edit items" link is gone (flagged). The × removes in
+/// either mode.
 ///
 /// The name field is the app's standard field with a "Meal
 /// name" label above it: no outlined/floating-label field
@@ -1542,29 +1566,76 @@ struct SavedMealEditorView: View {
     var initialItems: [SavedMealItem]
     var otherNames: [String]
     var saveButtonTitle: String
+    /// Whether the portion editors start expanded (Patch
+    /// 92.1, F4): true for the pencil edit, false for Create.
+    var initialEditingItems: Bool
+    /// The meal + day the food picker opens for (Patch 92.1,
+    /// F4): the meal being saved/edited, and the day it
+    /// belongs to. Only used to present the picker sheet.
+    var meal: Meal
+    var date: Date
     var onSave: (_ name: String, _ items: [SavedMealItem]) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
     @State private var items: [SavedMealItem]
-    @State private var editingItems = false
+    @State private var editingItems: Bool
     @State private var amountTexts: [UUID: String]
     @State private var units: [UUID: String]
+    /// The food picker sheet (Patch 92.1, F4): food search in
+    /// pick mode, appending to this meal under construction.
+    @State private var showingFoodPicker = false
 
-    init(initialName: String, initialItems: [SavedMealItem], otherNames: [String], saveButtonTitle: String, onSave: @escaping (_ name: String, _ items: [SavedMealItem]) -> Void) {
+    init(initialName: String, initialItems: [SavedMealItem], otherNames: [String], saveButtonTitle: String, initialEditingItems: Bool = false, meal: Meal, date: Date, onSave: @escaping (_ name: String, _ items: [SavedMealItem]) -> Void) {
         self.initialName = initialName
         self.initialItems = initialItems
         self.otherNames = otherNames
         self.saveButtonTitle = saveButtonTitle
+        self.initialEditingItems = initialEditingItems
+        self.meal = meal
+        self.date = date
         self.onSave = onSave
         _name = State(initialValue: initialName)
         _items = State(initialValue: initialItems)
+        _editingItems = State(initialValue: initialEditingItems)
         // Uniquing (first wins): a snapshot with two items sharing
         // an id must never trap this init — `uniqueKeysWithValues`
         // would. Duplicate ids are not expected; the dicts are
         // keyed by id only for the portion editors.
         _amountTexts = State(initialValue: Dictionary(initialItems.map { ($0.id, exactNumberText($0.servingAmount)) }, uniquingKeysWith: { first, _ in first }))
         _units = State(initialValue: Dictionary(initialItems.map { ($0.id, $0.servingUnit) }, uniquingKeysWith: { first, _ in first }))
+    }
+
+    /// Appends foods picked in the picker sheet (Patch 92.1,
+    /// F4): each queued portion becomes a snapshot item at
+    /// its edited portion, scaled exactly as the queue log
+    /// scales it, serving weight verbatim. Unconvertible
+    /// portions cannot arrive (the pick summary blocks them)
+    /// and are skipped defensively.
+    private func appendPicked(_ picked: [QueuedFood]) {
+        for queued in picked {
+            guard let amount = queued.parsedAmount,
+                  let scale = queued.scale else { continue }
+            let item = queued.item
+            let entry = SavedMealItem(
+                name: item.name,
+                calories: scale * item.calories,
+                protein: scale * item.protein,
+                carbs: scale * (item.carbs ?? 0),
+                fat: scale * (item.fat ?? 0),
+                servingAmount: amount,
+                servingUnit: queued.unit,
+                fiber: item.fiber.map { scale * $0 },
+                sugar: item.sugar.map { scale * $0 },
+                sodium: item.sodium.map { scale * $0 },
+                brand: item.brand,
+                foodKey: item.foodKey,
+                servingWeightGrams: item.servingWeightGrams
+            )
+            items.append(entry)
+            amountTexts[entry.id] = exactNumberText(amount)
+            units[entry.id] = queued.unit
+        }
     }
 
     /// Each item at its edited portion, or nil for an item
@@ -1619,20 +1690,30 @@ struct SavedMealEditorView: View {
                     fat: totals.fat
                 )
                 Rectangle().fill(PlatonColor.line).frame(height: 1)
+                // Patch 92.1 (F4): collapsed → "Add foods"
+                // opens the picker sheet; expanded → "Done"
+                // collapses the editors. The old "Edit items"
+                // label is gone: the pencil opens expanded, so
+                // it was redundant there, and tapping a row
+                // expands here (see `editorRow`).
                 Button {
-                    editingItems.toggle()
+                    if editingItems {
+                        editingItems = false
+                    } else {
+                        showingFoodPicker = true
+                    }
                 } label: {
                     HStack(spacing: 7) {
-                        Image(systemName: "pencil")
+                        Image(systemName: editingItems ? "pencil" : "plus")
                             .font(.system(size: PlatonType.body, weight: .semibold))
-                        Text(editingItems ? "Done" : "Edit items")
+                        Text(editingItems ? "Done" : "Add foods")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                     }
                     .foregroundStyle(PlatonColor.accent)
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(editingItems ? "Finish editing items" : "Edit items")
+                .accessibilityLabel(editingItems ? "Finish editing items" : "Add foods to this meal")
                 if items.isEmpty {
                     Text("This meal has no items.")
                         .font(.system(size: PlatonType.sub))
@@ -1667,6 +1748,9 @@ struct SavedMealEditorView: View {
             .padding(.horizontal, PlatonLayout.margin)
             .padding(.bottom, 12)
         }
+        .sheet(isPresented: $showingFoodPicker) {
+            FoodSearchView(meal: meal, date: date, onPickItems: appendPicked)
+        }
     }
 
     /// One item row: thumbnail, name, brand, right-aligned
@@ -1674,40 +1758,49 @@ struct SavedMealEditorView: View {
     /// the right edge (removes + recomputes totals live), and
     /// — in edit-items mode — the Portion editor beneath it.
     /// The meta shows the EDITED portion's values; an
-    /// unconvertible portion shows "—".
+    /// unconvertible portion shows "—". Tapping the row
+    /// (not the ×) expands the editors when collapsed
+    /// (Patch 92.1, F4): the gesture sits on the row's
+    /// content only, so the × button keeps its own tap.
     private func editorRow(item: SavedMealItem, displayed: SavedMealItem?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                MealItemTile()
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(item.name)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                        .foregroundStyle(PlatonColor.text)
-                        .lineLimit(2)
-                    if let brand = item.brand, !brand.isEmpty {
-                        Text(brand)
-                            .font(.system(size: PlatonType.footnote, weight: .medium))
-                            .foregroundStyle(PlatonColor.faint)
-                            .lineLimit(1)
+                HStack(spacing: 12) {
+                    MealItemTile()
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(item.name)
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .lineLimit(2)
+                        if let brand = item.brand, !brand.isEmpty {
+                            Text(brand)
+                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .foregroundStyle(PlatonColor.faint)
+                                .lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .trailing, spacing: 1) {
+                        if let displayed {
+                            Text("\(Int(displayed.calories.rounded())) cal")
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(PlatonColor.text)
+                                .lineLimit(1)
+                            Text("\(displayed.servingAmount.cleanNumber) \(displayed.servingUnit)")
+                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .foregroundStyle(PlatonColor.faint)
+                                .lineLimit(1)
+                        } else {
+                            Text("—")
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .trailing, spacing: 1) {
-                    if let displayed {
-                        Text("\(Int(displayed.calories.rounded())) cal")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(PlatonColor.text)
-                            .lineLimit(1)
-                        Text("\(displayed.servingAmount.cleanNumber) \(displayed.servingUnit)")
-                            .font(.system(size: PlatonType.footnote, weight: .medium))
-                            .foregroundStyle(PlatonColor.faint)
-                            .lineLimit(1)
-                    } else {
-                        Text("—")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                            .foregroundStyle(PlatonColor.muted)
-                    }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if !editingItems { editingItems = true }
                 }
                 Button {
                     items.removeAll { $0.id == item.id }
@@ -1730,7 +1823,7 @@ struct SavedMealEditorView: View {
                         get: { units[item.id] ?? item.servingUnit },
                         set: { units[item.id] = $0 }
                     ),
-                    units: portionUnitOptions(servingUnit: item.servingUnit)
+                    units: portionUnitOptions(servingUnit: item.servingUnit, servingWeightGrams: item.servingWeightGrams)
                 )
             }
         }

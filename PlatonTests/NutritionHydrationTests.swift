@@ -663,7 +663,10 @@ final class NutritionHydrationTests: XCTestCase {
         XCTAssertEqual(paired.map(\.name), ["Eggs", "Cheese"])
     }
 
-    func testPairedFoodItemsFallsBackToMostOftenLoggedForMeal() throws {
+    func testPairedFoodItemsReturnsEmptyWithNoCoOccurrence() throws {
+        // Patch 92.1 (F2): the meal-frequency fallback is REMOVED.
+        // The queued food never appears in history, so no section
+        // shows at all — the merely-frequent foods stay hidden.
         let day1 = try nhDate(year: 2026, month: 12, day: 1)
         let day2 = try nhDate(year: 2026, month: 12, day: 2)
         let bundled = [
@@ -677,12 +680,67 @@ final class NutritionHydrationTests: XCTestCase {
             nhEntry(name: "Eggs", key: "Bundled database:Eggs", meal: .breakfast, date: day2),
             nhEntry(name: "Cheese", key: "Bundled database:Cheese", meal: .breakfast, date: day1),
         ]
-        // The queued key never appears in history: fallback ranking.
         let paired = pairedFoodItems(
-            queuedKeys: ["Bundled database:Bacon"], history: history,
+            queuedKeys: ["Bundled database:Bacon"], queuedNames: ["Bacon"], history: history,
             meal: .breakfast, bundled: bundled, customs: []
         )
-        XCTAssertEqual(paired.map(\.name), ["Eggs", "Cheese"])
+        XCTAssertTrue(paired.isEmpty)
+    }
+
+    func testPairedFoodItemsRanksTogetherOverMerelyFrequent() throws {
+        // Patch 92.1 (F2), the user's bagel rule: cream cheese
+        // co-occurs with the bagel twice; oatmeal is logged for
+        // breakfast five times but never WITH the bagel. Only
+        // co-occurrence ranks — oatmeal must not appear.
+        let day1 = try nhDate(year: 2026, month: 12, day: 1)
+        let day2 = try nhDate(year: 2026, month: 12, day: 2)
+        let day3 = try nhDate(year: 2026, month: 12, day: 3)
+        let day4 = try nhDate(year: 2026, month: 12, day: 4)
+        let day5 = try nhDate(year: 2026, month: 12, day: 5)
+        let bundled = [
+            nhFoodItem(name: "Bagel", brand: nil),
+            nhFoodItem(name: "Cream Cheese", brand: nil),
+            nhFoodItem(name: "Jam", brand: nil),
+            nhFoodItem(name: "Oatmeal", brand: nil),
+        ]
+        let history = [
+            nhEntry(name: "Bagel", key: "Bundled database:Bagel", meal: .breakfast, date: day1),
+            nhEntry(name: "Cream Cheese", key: "Bundled database:Cream Cheese", meal: .breakfast, date: day1),
+            nhEntry(name: "Bagel", key: "Bundled database:Bagel", meal: .breakfast, date: day2),
+            nhEntry(name: "Cream Cheese", key: "Bundled database:Cream Cheese", meal: .breakfast, date: day2),
+            nhEntry(name: "Bagel", key: "Bundled database:Bagel", meal: .breakfast, date: day3),
+            nhEntry(name: "Jam", key: "Bundled database:Jam", meal: .breakfast, date: day3),
+            nhEntry(name: "Oatmeal", key: "Bundled database:Oatmeal", meal: .breakfast, date: day1),
+            nhEntry(name: "Oatmeal", key: "Bundled database:Oatmeal", meal: .breakfast, date: day2),
+            nhEntry(name: "Oatmeal", key: "Bundled database:Oatmeal", meal: .breakfast, date: day3),
+            nhEntry(name: "Oatmeal", key: "Bundled database:Oatmeal", meal: .breakfast, date: day4),
+            nhEntry(name: "Oatmeal", key: "Bundled database:Oatmeal", meal: .breakfast, date: day5),
+        ]
+        let paired = pairedFoodItems(
+            queuedKeys: ["Bundled database:Bagel"], queuedNames: ["Bagel"], history: history,
+            meal: .breakfast, bundled: bundled, customs: []
+        )
+        XCTAssertEqual(paired.map(\.name), ["Cream Cheese", "Jam"])
+    }
+
+    func testPairedFoodItemsMatchesKeylessEntriesByName() throws {
+        // Entries logged before keys were stored carry a nil
+        // key: they must still count as the queued food, by
+        // name, or co-occurrence silently never fires.
+        let day1 = try nhDate(year: 2026, month: 12, day: 1)
+        let bundled = [
+            nhFoodItem(name: "Bagel", brand: nil),
+            nhFoodItem(name: "Cream Cheese", brand: nil),
+        ]
+        let history = [
+            FoodEntry(date: day1, meal: .breakfast, foodName: "Bagel", calories: 100, protein: 1, carbs: 1, fat: 1, servingAmount: 1, servingUnit: "serving"),
+            FoodEntry(date: day1, meal: .breakfast, foodName: "Cream Cheese", calories: 100, protein: 1, carbs: 1, fat: 1, servingAmount: 1, servingUnit: "serving"),
+        ]
+        let paired = pairedFoodItems(
+            queuedKeys: ["Bundled database:Bagel"], queuedNames: ["Bagel"], history: history,
+            meal: .breakfast, bundled: bundled, customs: []
+        )
+        XCTAssertEqual(paired.map(\.name), ["Cream Cheese"])
     }
 
     func testPairedFoodItemsExcludesQueuedFoods() throws {
@@ -721,5 +779,44 @@ final class NutritionHydrationTests: XCTestCase {
             meal: .breakfast, bundled: bundled, customs: []
         )
         XCTAssertEqual(paired.map(\.name), ["Eggs", "Cheese"])
+    }
+
+    // MARK: - Patch 92.1 (F3): portion units filtered to convertible ones
+
+    func testPortionUnitOptionsOnlyConvertibleUnits() {
+        // No serving weight, non-volume serving: the serving
+        // unit alone. Grams used to be offered here and 0'd
+        // the entry.
+        XCTAssertEqual(portionUnitOptions(servingUnit: "slice", servingWeightGrams: nil), ["slice"])
+        XCTAssertEqual(portionUnitOptions(servingUnit: "g", servingWeightGrams: nil), ["g"])
+        // Serving weight present: mass units join.
+        XCTAssertEqual(
+            portionUnitOptions(servingUnit: "serving", servingWeightGrams: 100),
+            ["serving", "g", "oz", "lb", "kg"]
+        )
+        // Volume serving, no weight: volume units join, mass
+        // units do not (no density data exists).
+        XCTAssertEqual(
+            portionUnitOptions(servingUnit: "cup", servingWeightGrams: nil),
+            ["cup", "ml", "fl oz", "tbsp", "tsp"]
+        )
+        // Volume serving with weight: both families join.
+        XCTAssertEqual(
+            portionUnitOptions(servingUnit: "cup", servingWeightGrams: 240),
+            ["cup", "g", "oz", "lb", "kg", "ml", "fl oz", "tbsp", "tsp"]
+        )
+    }
+
+    // MARK: - Patch 92.1 (F6): GTIN zero-padding in barcode lookup
+
+    func testNormalizedBarcodeStripsGTINPadding() {
+        // Stored 13-digit zero-padded form vs the 12-digit
+        // form a scanner / package digits deliver.
+        XCTAssertEqual(FoodDatabase.normalizedBarcode("0233841036611"), "233841036611")
+        XCTAssertEqual(FoodDatabase.normalizedBarcode("233841036611"), "233841036611")
+        XCTAssertEqual(FoodDatabase.normalizedBarcode("  00123  "), "123")
+        XCTAssertEqual(FoodDatabase.normalizedBarcode("93980555"), "93980555")
+        XCTAssertEqual(FoodDatabase.normalizedBarcode("000"), "")
+        XCTAssertEqual(FoodDatabase.normalizedBarcode(""), "")
     }
 }
