@@ -295,18 +295,14 @@ struct ProgressView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    // Header (reference): eyebrow + big title.
-                    // The inline `.navigationTitle("Progress")`
-                    // below is kept, as on Dashboard (in-content
-                    // greeting + inline nav title coexist there).
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("THE LONG VIEW")
-                            .font(.system(size: PlatonType.footnote, weight: .bold))
-                            .tracking(0.72)
-                            .foregroundStyle(PlatonColor.faint)
-                        Text("Progress")
-                            .font(.system(size: PlatonType.hero, weight: .bold))
-                    }
+                    // Tab header (Patch 91.12): the shared
+                    // `PlatonTabHeader`. The eyebrow above this
+                    // title is removed (user direction — it is
+                    // the reference's `.date-line`, L3497;
+                    // deliberate deviation), and the inline
+                    // `.navigationTitle("Progress")` below
+                    // is gone (it rendered "Progress" twice).
+                    PlatonTabHeader(title: "Progress")
 
                     // Goal card (reference structure). The goal
                     // name is huge; the subline is the pace portion
@@ -623,8 +619,6 @@ struct ProgressView: View {
                 nutritionExpanded = false
                 workoutsExpanded = false
             }
-            .navigationTitle("Progress")
-            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: ProgressPage.self) { page in
                 switch page {
                 case .goal:

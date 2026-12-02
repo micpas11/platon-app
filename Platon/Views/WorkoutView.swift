@@ -165,25 +165,15 @@ struct WorkoutView: View {
                         )
                     }
 
-                    // Reference title (Patch 41): large bold heading
-                    // with the overflow menu at its right — the SAME
-                    // menu the toolbar button opened, same four
-                    // actions, only the glyph/position changed.
-                    // The inline "Workout" navigation title above
-                    // is kept, as on the other tab roots.
-                    // `h1.greeting` (L383–389): 26/700, tracking
-                    // −0.022em (−0.57pt at 26pt), line-height 1.12
-                    // (lineSpacing 3.12). Title-row gap 12
-                    // (`.wk-title-row`, L1165). No extra top
-                    // padding: the parent stack's 12pt gap already
-                    // exceeds the reference 5px top margin.
-                    HStack(alignment: .top, spacing: 12) {
-                        Text("This Week's Schedule")
-                            .font(.system(size: PlatonType.title, weight: .bold))
-                            .tracking(-0.57)
-                            .lineSpacing(3.12)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer()
+                    // Tab header (Patch 91.12): the shared
+                    // `PlatonTabHeader` — the kebab Menu keeps the
+                    // same four actions; the inline "Workout"
+                    // navigation title is gone (it duplicated the
+                    // header). Title-row gap 12 (`.wk-title-row`,
+                    // L1165). No extra top padding: the parent
+                    // stack's 12pt gap already exceeds the
+                    // reference 5px top margin.
+                    PlatonTabHeader(title: "This Week's Schedule") {
                         Menu {
                             Button("Programs") { showPrograms = true }
                             Button("Progress reviews") { showReviews = true }
@@ -251,8 +241,6 @@ struct WorkoutView: View {
                 .padding(.bottom, PlatonLayout.bottomClearance)
             }
             .background(PlatonField())
-            .navigationTitle("Workout")
-            .navigationBarTitleDisplayMode(.inline)
             // No toolbar menu: the overflow menu lives in the
             // "This Week's Schedule" title row (Patch 41).
             .onAppear {

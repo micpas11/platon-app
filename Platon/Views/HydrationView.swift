@@ -131,45 +131,6 @@ private enum HydrationPage: Hashable {
 /// 12pt elements use `PlatonType.footnote`. `--link` was never
 /// duplicated: link-colored elements keep using `PlatonColor.accent`.
 
-/// Large-title appearance (Patch 57): the reference title is 26pt
-/// bold slate-ink (`h1.greeting`: 26px, weight 700, `--text`), but
-/// the system large title renders 34pt black. There is no
-/// per-view SwiftUI API for the large-title font, so the size and
-/// color go through the appearance proxy, applied on appear and
-/// restored verbatim on disappear. Only `largeTitleTextAttributes`
-/// are touched, and Hydration is the app's only `.large` title
-/// (every other title in the app is `.inline`), so no other view
-/// can observe the change. Previous attributes are saved once and
-/// restored exactly.
-private enum HydrationLargeTitleAppearance {
-    private static var savedAttributes: [NSAttributedString.Key: Any]?
-    private static var didSave = false
-
-    static func apply() {
-        let appearance = UINavigationBar.appearance()
-        if !didSave {
-            savedAttributes = appearance.largeTitleTextAttributes
-            didSave = true
-        }
-        appearance.largeTitleTextAttributes = [
-            .font: UIFont.systemFont(ofSize: 26, weight: .bold),
-            .foregroundColor: UIColor { traits in
-                traits.userInterfaceStyle == .dark
-                    ? UIColor(red: 0.933, green: 0.965, blue: 1.0, alpha: 1)
-                    : UIColor(red: 0.055, green: 0.165, blue: 0.278, alpha: 1)
-            },
-            // h1.greeting letter-spacing -0.022em at 26px.
-            .kern: -0.57,
-        ]
-    }
-
-    static func restore() {
-        UINavigationBar.appearance().largeTitleTextAttributes = savedAttributes ?? [:]
-        savedAttributes = nil
-        didSave = false
-    }
-}
-
 struct HydrationView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [Profile]
@@ -210,6 +171,13 @@ struct HydrationView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    // Tab header (Patch 91.12): the shared
+                    // `PlatonTabHeader` — the `.large`
+                    // navigation title + appearance proxy are
+                    // gone; the title is in-content like every
+                    // other tab, above (never inside) the
+                    // day-swipe region below.
+                    PlatonTabHeader(title: "Hydration")
                     // Day-swipe region (Patch 76, H-09): the swipe
                     // gesture lives on this wrapper — pager + hero
                     // only — so a swipe starting on a logged-drink
@@ -456,8 +424,6 @@ struct HydrationView: View {
                 .padding(.bottom, PlatonLayout.bottomClearance)
             }
             .background(PlatonField())
-            .navigationTitle("Hydration")
-            .navigationBarTitleDisplayMode(.large)
             .onAppear {
                 // Collapsed by default whenever the tab is opened
                 // (same reset the Workout and Nutrition roots use):
@@ -552,10 +518,6 @@ struct HydrationView: View {
                 }
             }
         }
-        // Large-title size/color (Patch 57): see
-        // HydrationLargeTitleAppearance. Applied while this tab is
-        // visible, restored on leaving it.
-        .onAppear { HydrationLargeTitleAppearance.apply() }
         // Goal dialog (Patch 45): an overlay over the tab, not a
         // pushed destination — the reference shows it as a
         // centered dialog. Leaving the tab dismisses it.
@@ -566,7 +528,6 @@ struct HydrationView: View {
         }
         .onDisappear {
             showingGoalDialog = false
-            HydrationLargeTitleAppearance.restore()
         }
     }
 

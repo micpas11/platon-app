@@ -52,6 +52,65 @@ enum PlatonLayout {
     static let iconButtonSize: CGFloat = 36
 }
 
+/// ONE tab header (Patch 91.12): every tab root renders its page
+/// title through this component, so position, font, and size are
+/// identical by construction. The values start from the
+/// reference's single `h1.greeting` rule (v.126 L383–389: 26/700,
+/// tracking −0.022em, line-height 1.12, margin-top 5px) — the
+/// reference uses that ONE rule for all five tab titles
+/// (Dashboard L3077, Nutrition L3167, Hydration L3403, Workout
+/// L3477, Progress L3497) — and the `.date-line` eyebrow rule
+/// (L376–382: 12/600, tracking 0.06em, uppercase).
+///
+/// Per the Dec 2, 2026 redirect, cross-tab consistency is the
+/// requirement and the reference is the starting point, not
+/// gospel: where the reference's own per-tab treatments
+/// disagreed, ONE treatment was picked here and unified (see the
+/// Patch 91.12 fix log for the choices). The lineSpacing −2 is
+/// the Dashboard derivation (26 × 1.12 = 29.1pt target line box
+/// vs ~31.2pt natural leading); the Workout title's +3.12
+/// derivation was removed. The eyebrow is rendered verbatim —
+/// callers own the casing (Dashboard's date string is already
+/// uppercased). The trailing slot carries each tab's header
+/// controls (Dashboard buttons, Workout kebab); tabs without
+/// controls use the no-trailing init.
+struct PlatonTabHeader<Trailing: View>: View {
+    let title: String
+    let eyebrow: String?
+    private let trailing: () -> Trailing
+
+    init(title: String, eyebrow: String? = nil, @ViewBuilder trailing: @escaping () -> Trailing) {
+        self.title = title
+        self.eyebrow = eyebrow
+        self.trailing = trailing
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                if let eyebrow = eyebrow {
+                    Text(eyebrow)
+                        .font(.system(size: PlatonType.footnote, weight: .semibold))
+                        .tracking(0.72)
+                        .foregroundStyle(PlatonColor.faint)
+                }
+                Text(title)
+                    .font(.system(size: PlatonType.title, weight: .bold))
+                    .tracking(-0.57)
+                    .lineSpacing(-2)
+            }
+            Spacer()
+            trailing()
+        }
+    }
+}
+
+extension PlatonTabHeader where Trailing == EmptyView {
+    init(title: String, eyebrow: String? = nil) {
+        self.init(title: title, eyebrow: eyebrow) { EmptyView() }
+    }
+}
+
 // MARK: - Colors
 //
 // Liquid Glass tokens copied from the test build's own specification

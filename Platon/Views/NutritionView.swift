@@ -119,8 +119,7 @@ struct NutritionView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    Text("Nutrition")
-                        .font(.system(size: PlatonType.title, weight: .bold))
+                    PlatonTabHeader(title: "Nutrition")
                     dayPager
                     topControlsRow
                     calorieHeroCard
