@@ -41,6 +41,15 @@ enum PlatonLayout {
     /// locally. The unused shared `SwipeableRow` keeps its
     /// caller-supplied width parameter unchanged.
     static let swipeActionWidth: CGFloat = 76
+    /// Icon-button circle diameter (Patch 91.9): `--icon-btn:
+    /// 36px` (v.126 L2580), the one 36px circle per context pair
+    /// — `.meal-add`, `.hyd-add-btn`, `.nut-head-btn`,
+    /// `.sheet-back`, `.favtoggle`, `.live-iconbtn` (group C,
+    /// L2619–2628; `.nut-head-btn` L2691–2697; `.hyd-add-btn`
+    /// L1154). Single source of truth for every circular
+    /// icon/+ button; the reference glyph inside is 19px
+    /// (plus/gear/copy SVGs, L3230/L3233/L3246/L3433).
+    static let iconButtonSize: CGFloat = 36
 }
 
 // MARK: - Colors

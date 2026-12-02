@@ -337,18 +337,35 @@ struct HydrationView: View {
                                     ZStack {
                                         Circle()
                                             .fill(PlatonColor.surfaceSecondary)
-                                            .frame(width: 36, height: 36)
+                                            .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                                             .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
                                         Image(systemName: "plus")
-                                            .font(.system(size: PlatonType.body, weight: .semibold))
+                                            // 19pt glyph (Patch 91.9): the reference
+                                            // `.hyd-add-btn` SVG is 19×19 (L3433);
+                                            // the old 16pt body glyph read smaller
+                                            // than the meal `+` glyph in the same
+                                            // 36pt circle.
+                                            .font(.system(size: 19, weight: .semibold))
                                             .foregroundStyle(PlatonColor.accent)
                                     }
-                                    .frame(width: 36, height: 36)
+                                    .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Add a drink")
                             }
+                            // Patch 91.8: 8pt of extra top inset so
+                            // the 36pt "+" circle reads clearly
+                            // inside the card instead of creeping
+                            // onto the top-right corner arc
+                            // (measured ~19pt diagonal gap at the
+                            // reference 14/16pt insets). Deliberate
+                            // deviation from the reference geometry
+                            // (v.126 L129-130, L1154, L1520) — the
+                            // button keeps its size, glyph, action,
+                            // and title-row alignment, in both log
+                            // states (this header is shared).
+                            .padding(.top, 8)
 
                             if drinksExpanded {
                                 if dayEntries.isEmpty {

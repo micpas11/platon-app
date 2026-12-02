@@ -40,15 +40,19 @@ struct NutritionView: View {
     @AppStorage("nutrition.display.showCarbsChip") private var showCarbsChip = true
     @AppStorage("nutrition.display.showFatChip") private var showFatChip = true
     @State private var showCopyPopover = false
+    /// Live global frame of the Meals-header copy button, tracked
+    /// in the `NutritionRoot` coordinate space (Patch 91.9).
+    @State private var copyButtonFrame: CGRect = .zero
+    /// Frame snapshot taken when the popover opens (Patch 91.9):
+    /// the reference `.nut-pop` is `position: fixed` — it stays
+    /// put while the page scrolls, so the open-time frame, not
+    /// the live one, anchors the card.
+    @State private var popoverAnchor: CGRect?
     /// The meal food search was opened for, or nil. Food search is
     /// the flow's one sheet: Worker E's FoodSearchView owns its
     /// own NavigationStack, and pushing it here would nest stacks.
     @State private var searchMeal: Meal?
     @State private var entryToCopy: FoodEntry?
-    /// Entry awaiting swipe-Delete confirmation (one tap on
-    /// Delete must not destroy it outright; see the single
-    /// alert hoisted to the NavigationStack level in `body`).
-    @State private var entryPendingDelete: FoodEntry?
     @State private var saveMealMeal: Meal = .breakfast
     @State private var saveMealName = ""
 
@@ -126,6 +130,24 @@ struct NutritionView: View {
                 .padding(.bottom, PlatonLayout.bottomClearance)
             }
             .background(PlatonField())
+            .coordinateSpace(name: "NutritionRoot")
+            .overlay {
+                // Patch 91.9: the `.nut-pop` menu is a FIXED glass
+                // card anchored under the copy button (reference
+                // JS `openNutPop`, L3399–3408), not a system
+                // popover — `.popover` presented as a sheet on
+                // iPhone, nothing like the reference menu.
+                if showCopyPopover, let anchor = popoverAnchor, anchor != .zero {
+                    nutPopOverlay(anchor: anchor)
+                }
+            }
+            .onChange(of: selectedDate) {
+                // A day change hides the panel that owned the
+                // button in the reference (one pair per pager
+                // day); the menu never survives it here either.
+                showCopyPopover = false
+                popoverAnchor = nil
+            }
             .onAppear {
                 // Collapsed by default whenever the tab is opened.
                 expandedMeal = nil
@@ -210,31 +232,6 @@ struct NutritionView: View {
                     }
                 }
             }
-            .popover(isPresented: $showCopyPopover) {
-                // D16: `.nut-pop` geometry, built locally — the
-                // shared PlatonPopDialog is a centered scrim
-                // dialog with a title/X, not an anchored menu, so
-                // its API does not fit this popover. Two rows
-                // only (Copy Meals, Save Meal): Display settings
-                // is the separate gear button in the meals
-                // header, and Saved meals stays reachable from
-                // the Meals tab in food search.
-                VStack(spacing: 0) {
-                    nutPopRow(title: "Copy Meals", systemImage: "calendar") {
-                        path.append(.copyMeals); showCopyPopover = false
-                    }
-                    Rectangle().fill(PlatonColor.line).frame(height: 1).padding(.horizontal, 12)
-                    nutPopRow(title: "Save Meal", systemImage: "square.and.arrow.down") {
-                        path.append(.saveMeal); showCopyPopover = false
-                    }
-                }
-                .padding(6)
-                .frame(width: 248)
-                .background(PlatonColor.sheetBg)
-                .clipShape(RoundedRectangle(cornerRadius: 18))
-                .overlay(RoundedRectangle(cornerRadius: 18).stroke(PlatonColor.glassLine, lineWidth: 1))
-                .shadow(color: .black.opacity(0.35), radius: 44, x: 0, y: 18)
-            }
             .alert("Copy to meal", isPresented: Binding(
                 get: { entryToCopy != nil },
                 set: { if !$0 { entryToCopy = nil } }
@@ -243,28 +240,6 @@ struct NutritionView: View {
                     Button(meal.label) { copyEntryToMeal(meal) }
                 }
                 Button("Cancel", role: .cancel) { entryToCopy = nil }
-            }
-            // UM-6: ONE delete-confirmation alert at the
-            // NavigationStack level (as the Copy-to-meal alert
-            // above), not one per meal card: all four cards
-            // shared one binding, so which alert SwiftUI
-            // presented was undefined.
-            .alert(
-                "Delete this entry?",
-                isPresented: Binding(
-                    get: { entryPendingDelete != nil },
-                    set: { if !$0 { entryPendingDelete = nil } }
-                ),
-                presenting: entryPendingDelete
-            ) { entry in
-                Button("Delete", role: .destructive) {
-                    modelContext.delete(entry)
-                    try? modelContext.save()
-                    entryPendingDelete = nil
-                }
-                Button("Cancel", role: .cancel) { entryPendingDelete = nil }
-            } message: { entry in
-                Text("“\(entry.foodName)” will be removed from \(entry.meal.label). This can't be undone.")
             }
         }
     }
@@ -425,16 +400,42 @@ struct NutritionView: View {
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .tracking(-0.24)
                     Spacer()
-                    Button { path.append(.displaySettings) } label: {
+                    Button {
+                        // Reference gear tap closes the menu
+                        // (JS L3419–3422) before opening settings.
+                        showCopyPopover = false
+                        popoverAnchor = nil
+                        path.append(.displaySettings)
+                    } label: {
                         Image(systemName: "gearshape")
                     }
                     .buttonStyle(NutHeadButtonStyle())
                     .accessibilityLabel("Display settings")
-                    Button { showCopyPopover = true } label: {
+                    Button {
+                        // Reference toggle (JS L3411–3413). The
+                        // anchor snapshot is taken on open so the
+                        // fixed card never follows a scroll.
+                        if showCopyPopover {
+                            showCopyPopover = false
+                            popoverAnchor = nil
+                        } else {
+                            popoverAnchor = copyButtonFrame
+                            showCopyPopover = true
+                        }
+                    } label: {
                         Image(systemName: "square.on.square")
                     }
                     .buttonStyle(NutHeadButtonStyle())
                     .accessibilityLabel("Copy meals or save meal")
+                    .background(
+                        GeometryReader { proxy in
+                            Color.clear
+                                .onAppear { copyButtonFrame = proxy.frame(in: .named("NutritionRoot")) }
+                                .onChange(of: proxy.frame(in: .named("NutritionRoot"))) { _, newValue in
+                                    copyButtonFrame = newValue
+                                }
+                        }
+                    )
                 }
                 .padding(.bottom, 12)
                 if dayEntries.isEmpty {
@@ -500,9 +501,77 @@ struct NutritionView: View {
             : selectedDate.formatted(.dateTime.weekday(.wide))
     }
 
+    /// Floating `.nut-pop` menu (Patch 91.9 rebuild): a fixed
+    /// glass card anchored 8pt below the tapped copy button and
+    /// right-aligned to it — reference `.nut-pop` geometry
+    /// (L2706–2711: 248px wide, 18px radius, sheet-bg, glass
+    /// border, 0 18px 44px shadow, 6px padding) and `openNutPop`
+    /// anchoring (JS L3399–3408: top = button bottom + 8,
+    /// right = max(16, viewport − button right)). The backdrop
+    /// is the reference's transparent full-screen layer
+    /// (`.nut-pop-backdrop`, L2704): an outside tap closes, and
+    /// rows beneath cannot be tapped while it is open. The card
+    /// never follows a scroll — `anchor` is the open-time
+    /// snapshot. Dismissal: backdrop tap, row selection, copy
+    /// -button toggle, gear tap, day change (all reference or
+    /// recorded in the fix log); the reference has no
+    /// scroll-dismiss and none is added.
+    private func nutPopOverlay(anchor: CGRect) -> some View {
+        GeometryReader { geo in
+            let containerWidth = geo.size.width
+            let cardWidth = min(248, containerWidth - 32)
+            let trailing = min(anchor.maxX, containerWidth - 16)
+            let leading = max(16, trailing - cardWidth)
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        showCopyPopover = false
+                        popoverAnchor = nil
+                    }
+                VStack(spacing: 0) {
+                    nutPopRow(
+                        title: "Copy Meals",
+                        systemImage: "calendar",
+                        corners: UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 12)
+                    ) {
+                        showCopyPopover = false
+                        popoverAnchor = nil
+                        path.append(.copyMeals)
+                    }
+                    Rectangle().fill(PlatonColor.line).frame(height: 1)
+                    nutPopRow(
+                        title: "Save Meal",
+                        systemImage: "square.and.arrow.down",
+                        corners: UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 12, bottomTrailingRadius: 12, topTrailingRadius: 0)
+                    ) {
+                        showCopyPopover = false
+                        popoverAnchor = nil
+                        path.append(.saveMeal)
+                    }
+                }
+                .padding(6)
+                .frame(width: cardWidth)
+                .background(PlatonColor.sheetBg)
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(PlatonColor.glassLine, lineWidth: 1))
+                .shadow(color: .black.opacity(0.35), radius: 44, x: 0, y: 18)
+                .offset(x: leading, y: anchor.maxY + 8)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+
     /// One `.nut-pop` menu row (D16): 52pt, 20pt link icon,
-    /// 16/600 label, 12pt row radius.
-    private func nutPopRow(title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+    /// 16/600 label, 12pt outer corner radius. Reference
+    /// L2713–2721: the first row rounds the top corners, the
+    /// second row the bottom corners, and the divider is the
+    /// second row's full-width top border. Pressed fill is
+    /// `.surface-2`, the reference `:active` rule (L2718),
+    /// via `NutPopRowButtonStyle`. The icons are the kept SF
+    /// equivalents of the reference's custom SVGs (calendar
+    /// with dots, download arrow — L4189–4196), not redrawn.
+    private func nutPopRow(title: String, systemImage: String, corners: UnevenRoundedRectangle, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: systemImage)
@@ -516,9 +585,8 @@ struct NutritionView: View {
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 52)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(NutPopRowButtonStyle(corners: corners))
     }
 
     /// Day pager: chevron arrows only (Patch 41 reference form;
@@ -604,7 +672,11 @@ struct NutritionView: View {
                             } onCopy: {
                                 entryToCopy = entry
                             } onDelete: {
-                                entryPendingDelete = entry
+                                // Patch 91.8: Delete is immediate —
+                                // no confirmation (matches Hydration,
+                                // H-24, and the 91.3 unification).
+                                modelContext.delete(entry)
+                                try? modelContext.save()
                             }
                         }
                     }
@@ -1393,15 +1465,34 @@ private struct RenameSavedMealPage: View {
     }
 }
 
+/// `.nut-pop-row` pressed fill (Patch 91.9): the reference
+/// `:active` rule (v.126 L2718) is a `.surface-2` fill,
+/// clipped to the row's outer corners.
+private struct NutPopRowButtonStyle: ButtonStyle {
+    var corners: UnevenRoundedRectangle
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? PlatonColor.surfaceSecondary : Color.clear)
+            .clipShape(corners)
+    }
+}
+
 /// `.nut-head-btn` (D7/D8): 36pt circle, glass-line border,
 /// surface-2 fill, link glyph — the meals-header gear and copy
 /// buttons. File-local: the shared button styles are the 52pt
 /// primary/secondary capsules, not this control.
+/// Frame is the shared `PlatonLayout.iconButtonSize` (Patch
+/// 91.9; `--icon-btn: 36px`, v.126 L2580/L2691). Glyph is
+/// 19pt semibold (Patch 91.9): the reference gear/copy SVGs
+/// are 19×19 (L3230/L3233) — the old 16pt body glyph is what
+/// made these circles read smaller than the 19pt plus glyph
+/// in the same 36pt circle.
 private struct NutHeadButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: PlatonType.body, weight: .semibold))
-            .frame(width: 36, height: 36)
+            .font(.system(size: 19, weight: .semibold))
+            .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
             .background(PlatonColor.surfaceSecondary)
             .foregroundStyle(PlatonColor.accent)
             .clipShape(Circle())
@@ -1415,12 +1506,13 @@ private struct NutHeadButtonStyle: ButtonStyle {
 /// pressed (`:active`) link-soft-2 fill, link colour. The early
 /// L716 transparency rule is superseded. The plus glyph is 19pt
 /// semibold (the 19x19, stroke 2.4 reference glyph, rendered
-/// with the SF plus symbol — device-only check).
+/// with the SF plus symbol — device-only check). Frame is the
+/// shared `PlatonLayout.iconButtonSize` (Patch 91.9).
 private struct NutMealAddButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 19, weight: .semibold))
-            .frame(width: 36, height: 36)
+            .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
             .background(configuration.isPressed ? PlatonColor.linkSoft2 : PlatonColor.surfaceSecondary)
             .foregroundStyle(PlatonColor.accent)
             .clipShape(Circle())
