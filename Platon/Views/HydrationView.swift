@@ -694,6 +694,20 @@ private struct HydrationRow: View {
     /// next normally-ending drag clears it.
     @State private var verticalLocked = false
 
+    /// Swipe-commit flag (Patch 91.13): no sample may move the
+    /// slot until horizontal intent is COMMITTED (see the commit
+    /// gate in `onChanged`). The 91.11 per-sample gate still let
+    /// a fast flick's first large diagonal sample pass transiently
+    /// and peek the slot before the gesture's direction was
+    /// established — layout churn under the ScrollView's active
+    /// pan, worst on fast flicks to the extremes (the residual
+    /// stick after 91.11). Reset in `onEnded` on every path; a
+    /// system-cancelled gesture skips `onEnded` and leaves it
+    /// latched for one gesture (the same edge as
+    /// `verticalLocked`, Patch 91.7) — that gesture degrades to
+    /// exactly the 91.11 behavior, then self-heals.
+    @State private var swipeCommitted = false
+
     /// Swipe width (Patch 91.4): the shared
     /// `PlatonLayout.swipeActionWidth` — the one app-wide
     /// swipe-action button width. The log-row slot, the
@@ -834,6 +848,34 @@ private struct HydrationRow: View {
                         dragOffset = 0
                         return
                     }
+                    // Commit gate (Patch 91.13): the slot must not
+                    // move on any sample until horizontal intent is
+                    // COMMITTED — at least 24pt traveled and more
+                    // than twice as horizontal as vertical. The
+                    // 91.11 gate tested each sample in isolation, so
+                    // a fast flick's first large diagonal sample
+                    // (e.g. -30 wide, -18 high: 30 > 25.2) peeked
+                    // the slot 30pt, and the next vertical sample
+                    // snapped it shut via the lock — 0 → 30 → 0
+                    // churn at 120Hz under the active pan. The 24pt
+                    // / 2.0 values are assistant-chosen (2x the
+                    // gesture's 12pt minimumDistance and the
+                    // lock's 12pt floor; ~26.5° off horizontal vs
+                    // the 1.4 tracking ratio's ~35.5° — commit
+                    // strict, track lenient). Until commit, the
+                    // offset stays 0, which also clears a stale
+                    // offset left by a cancelled gesture on the
+                    // first sample. After commit, tracking is
+                    // byte-identical to 91.11; the `onEnded`
+                    // settle is unchanged, so a sloppy swipe can
+                    // at worst track late, never fail to open.
+                    if !swipeCommitted {
+                        guard abs(t.width) >= 24, abs(t.width) > abs(t.height) * 2.0 else {
+                            dragOffset = 0
+                            return
+                        }
+                        swipeCommitted = true
+                    }
                     // Decisive-horizontal gate (Patch 91.11): only a
                     // drag that is CLEARLY horizontal may move the
                     // slot. The old bare `|width| > |height|` test
@@ -848,13 +890,22 @@ private struct HydrationRow: View {
                     dragOffset = abs(t.width) > abs(t.height) * 1.4 && abs(t.width) >= 12 ? t.width : 0
                 }
                 .onEnded { value in
-                    // Direction lock resets on EVERY end path
-                    // (Patch 91.7): the guard below returns early
-                    // for vertical drags, and the lock must not
-                    // survive into the next gesture.
+                    // Direction lock + commit flag reset on EVERY end
+                    // path (Patch 91.7 / 91.13): the guard below
+                    // returns early for vertical drags, and neither
+                    // flag must survive into the next gesture.
                     verticalLocked = false
+                    swipeCommitted = false
                     let drag = value.translation.width
-                    guard abs(drag) > abs(value.translation.height) else { return }
+                    guard abs(drag) > abs(value.translation.height) else {
+                        // Park shut (Patch 91.13): a committed swipe
+                        // whose finger returned near the origin can
+                        // end here with a small nonzero offset; the
+                        // slot would otherwise sit visibly peeked.
+                        // No-op when the offset is already 0.
+                        withAnimation(.easeOut(duration: 0.2)) { dragOffset = 0 }
+                        return
+                    }
                     // Single-transaction settle (Patch 91.5): the
                     // drag offset is @State now, and its reset to
                     // 0 runs INSIDE the same `withAnimation`
@@ -1738,6 +1789,14 @@ private struct DrinkRowView: View {
     /// `onEnded` on every path.
     @State private var verticalLocked = false
 
+    /// Swipe-commit flag (Patch 91.13): mirrors HydrationRow —
+    /// no sample may move the slot until horizontal intent is
+    /// COMMITTED (see the commit gate in `onChanged`). Same
+    /// cancelled-gesture latch edge as `verticalLocked`: one
+    /// gesture degrades to exactly the 91.11 behavior, then
+    /// self-heals.
+    @State private var swipeCommitted = false
+
     /// Delete slot width (Patch 91.4): the shared
     /// `PlatonLayout.swipeActionWidth` — the same Delete block as
     /// the main tab (user-directed, Dec 1, 2026), and the same
@@ -1894,6 +1953,27 @@ private struct DrinkRowView: View {
                             dragOffset = 0
                             return
                         }
+                        // Commit gate (Patch 91.13): mirrors
+                        // HydrationRow — no sample moves the slot
+                        // until horizontal intent is COMMITTED
+                        // (≥24pt traveled, more than 2x as
+                        // horizontal as vertical). A fast flick's
+                        // first large diagonal sample passed the
+                        // 91.11 per-sample gate transiently and
+                        // peeked the slot before the lock snapped
+                        // it shut — the residual stick. Values
+                        // assistant-chosen (see HydrationRow).
+                        // Until commit the offset stays 0; after
+                        // commit, tracking is byte-identical to
+                        // 91.11 and the `onEnded` settle is
+                        // unchanged.
+                        if !swipeCommitted {
+                            guard abs(t.width) >= 24, abs(t.width) > abs(t.height) * 2.0 else {
+                                dragOffset = 0
+                                return
+                            }
+                            swipeCommitted = true
+                        }
                         // Decisive-horizontal gate (Patch 91.11):
                         // mirrors HydrationRow — only a CLEARLY
                         // horizontal drag may move the slot; the old
@@ -1906,12 +1986,20 @@ private struct DrinkRowView: View {
                         dragOffset = abs(t.width) > abs(t.height) * 1.4 && abs(t.width) >= 12 ? t.width : 0
                     }
                     .onEnded { value in
-                        // Direction lock resets on EVERY end path
-                        // (Patch 91.7): the guard below returns
-                        // early for vertical drags.
+                        // Direction lock + commit flag reset on EVERY
+                        // end path (Patch 91.7 / 91.13): the guard
+                        // below returns early for vertical drags.
                         verticalLocked = false
+                        swipeCommitted = false
                         let drag = value.translation.width
-                        guard abs(drag) > abs(value.translation.height) else { return }
+                        guard abs(drag) > abs(value.translation.height) else {
+                            // Park shut (Patch 91.13): mirrors
+                            // HydrationRow — a committed swipe
+                            // ending near the origin can leave a
+                            // small nonzero offset; no-op at 0.
+                            withAnimation(.easeOut(duration: 0.2)) { dragOffset = 0 }
+                            return
+                        }
                         // Single-transaction settle (Patch 91.5):
                         // mirrors HydrationRow — the @State drag
                         // offset resets to 0 INSIDE the same
