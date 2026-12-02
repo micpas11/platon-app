@@ -1886,6 +1886,27 @@ struct SwipeableRow<Content: View, Actions: View>: View {
     /// and outside the release `withAnimation` transaction).
     @State private var dragOffset: CGFloat = 0
 
+    /// Direction lock (Patch 91.14, ported from Hydration's
+    /// 91.7): once vertical dominance is established, the drag
+    /// is vertical for the rest of the gesture and the slot
+    /// stays pinned shut. No live call site exists, so this
+    /// changes nothing on screen; it is here so a future
+    /// adopter does not inherit the scroll stick. Reset in
+    /// `onEnded` on every path; a system-cancelled gesture
+    /// skips `onEnded` and the next normally-ending drag
+    /// clears it (same edge as the live rows).
+    @State private var verticalLocked = false
+
+    /// Swipe-commit flag (Patch 91.14, ported from Hydration's
+    /// 91.13): no sample may move the slot until horizontal
+    /// intent is COMMITTED — at least 24pt traveled and more
+    /// than twice as horizontal as vertical (the Hydration
+    /// values, quoted verbatim). Reset in `onEnded` on every
+    /// path; a system-cancelled gesture skips `onEnded` and
+    /// leaves it latched for one gesture (same edge as
+    /// `verticalLocked`).
+    @State private var swipeCommitted = false
+
     init(
         onTap: @escaping () -> Void,
         actionsWidth: CGFloat,
@@ -1928,9 +1949,57 @@ struct SwipeableRow<Content: View, Actions: View>: View {
         .gesture(
             DragGesture(minimumDistance: 12)
                 .onChanged { value in
-                    dragOffset = value.translation.width
+                    // Direction lock + commit gate + decisive-
+                    // horizontal gate (Patch 91.14, ported from
+                    // Hydration 91.7 / 91.13 / 91.11): the slot
+                    // must not move until horizontal intent is
+                    // COMMITTED (≥24pt traveled, more than 2x as
+                    // horizontal as vertical), and only a CLEARLY
+                    // horizontal drag may move it after commit
+                    // (1.4 ratio, 12pt floor — the Hydration
+                    // values, quoted verbatim). No live call site
+                    // exists, so this changes nothing on screen;
+                    // it is here so a future adopter does not
+                    // inherit the scroll stick. After commit,
+                    // tracking is byte-identical to before.
+                    let t = value.translation
+                    if verticalLocked {
+                        dragOffset = 0
+                        return
+                    }
+                    if abs(t.height) > abs(t.width), abs(t.height) >= 12 {
+                        verticalLocked = true
+                        dragOffset = 0
+                        return
+                    }
+                    if !swipeCommitted {
+                        guard abs(t.width) >= 24, abs(t.width) > abs(t.height) * 2.0 else {
+                            dragOffset = 0
+                            return
+                        }
+                        swipeCommitted = true
+                    }
+                    dragOffset = abs(t.width) > abs(t.height) * 1.4 && abs(t.width) >= 12 ? t.width : 0
                 }
                 .onEnded { value in
+                    // Direction lock + commit flag reset on EVERY
+                    // end path (Patch 91.14, ported from Hydration
+                    // 91.7 / 91.13): the guard below returns early
+                    // for vertical drags, and neither flag must
+                    // survive into the next gesture.
+                    verticalLocked = false
+                    swipeCommitted = false
+                    let drag = value.translation.width
+                    guard abs(drag) > abs(value.translation.height) else {
+                        // Park shut (Patch 91.14, ported from
+                        // Hydration 91.13): a committed swipe whose
+                        // finger returned near the origin can end
+                        // here with a small nonzero offset; the
+                        // slot would otherwise sit visibly peeked.
+                        // No-op when the offset is already 0.
+                        withAnimation(.timingCurve(0.25, 0.1, 0.25, 1.0, duration: 0.22)) { dragOffset = 0 }
+                        return
+                    }
                     let revealed = swipeableRevealedWidth(
                         isOpen: isOpen,
                         dragTranslation: value.translation.width,
@@ -1939,6 +2008,10 @@ struct SwipeableRow<Content: View, Actions: View>: View {
                     // Single-transaction settle (Patch 91.5):
                     // the @State drag offset resets inside the
                     // same transaction as the open-state change.
+                    // Threshold formula and 0.22s curve unchanged;
+                    // the translation is now gated pre-commit
+                    // (Patch 91.14), where it was previously
+                    // ungated.
                     withAnimation(.timingCurve(0.25, 0.1, 0.25, 1.0, duration: 0.22)) {
                         isOpen = revealed > actionsWidth / 2
                         dragOffset = 0

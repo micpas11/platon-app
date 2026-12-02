@@ -1663,6 +1663,27 @@ private struct FoodRow: View {
     /// and outside the `withAnimation` transaction.
     @State private var dragOffset: CGFloat = 0
 
+    /// Direction lock (Patch 91.14, ported from Hydration's
+    /// 91.7): once vertical dominance is established, the drag
+    /// is vertical for the rest of the gesture and the slot
+    /// stays pinned shut — the early wobble must not jitter
+    /// the slot width while the ScrollView scrolls. Reset in
+    /// `onEnded` on every path; a system-cancelled gesture
+    /// skips `onEnded` and the next normally-ending drag
+    /// clears it (same edge as the Hydration rows).
+    @State private var verticalLocked = false
+
+    /// Swipe-commit flag (Patch 91.14, ported from Hydration's
+    /// 91.13): no sample may move the slot until horizontal
+    /// intent is COMMITTED — at least 24pt traveled and more
+    /// than twice as horizontal as vertical (the Hydration
+    /// values, quoted verbatim). Reset in `onEnded` on every
+    /// path; a system-cancelled gesture skips `onEnded` and
+    /// leaves it latched for one gesture (same edge as
+    /// `verticalLocked`) — that gesture degrades to the 91.11
+    /// behavior, then self-heals.
+    @State private var swipeCommitted = false
+
     /// Total swipe width (Patch 91.4): 2× the shared
     /// `PlatonLayout.swipeActionWidth`, so Copy and Delete are
     /// 76pt each — the one app-wide swipe-action width.
@@ -1710,17 +1731,96 @@ private struct FoodRow: View {
                 .gesture(
                     DragGesture(minimumDistance: 12)
                         .onChanged { value in
-                            dragOffset = value.translation.width
+                            // Direction lock (Patch 91.14, ported
+                            // from Hydration 91.7): once vertical
+                            // dominance is established, the drag is
+                            // vertical for the rest of the gesture
+                            // and the slot stays pinned shut — the
+                            // early wobble must not jitter the slot
+                            // width while the ScrollView scrolls. A
+                            // horizontal-first drag tracks exactly
+                            // as before.
+                            let t = value.translation
+                            if verticalLocked {
+                                dragOffset = 0
+                                return
+                            }
+                            if abs(t.height) > abs(t.width), abs(t.height) >= 12 {
+                                verticalLocked = true
+                                dragOffset = 0
+                                return
+                            }
+                            // Commit gate (Patch 91.14, ported from
+                            // Hydration 91.13): the slot must not
+                            // move on any sample until horizontal
+                            // intent is COMMITTED — at least 24pt
+                            // traveled and more than twice as
+                            // horizontal as vertical (the Hydration
+                            // values, quoted verbatim). The 91.11
+                            // per-sample gate let a fast flick's
+                            // first large diagonal sample peek the
+                            // slot, and the next vertical sample
+                            // snap it shut — layout churn under the
+                            // active pan (the Hydration residual
+                            // stick). Until commit, the offset stays
+                            // 0. After commit, tracking is
+                            // byte-identical to before; the
+                            // `onEnded` settle is unchanged, so a
+                            // sloppy swipe can at worst track late,
+                            // never fail to open.
+                            if !swipeCommitted {
+                                guard abs(t.width) >= 24, abs(t.width) > abs(t.height) * 2.0 else {
+                                    dragOffset = 0
+                                    return
+                                }
+                                swipeCommitted = true
+                            }
+                            // Decisive-horizontal gate (Patch 91.14,
+                            // ported from Hydration 91.11): only a
+                            // drag that is CLEARLY horizontal may
+                            // move the slot. The old bare
+                            // `|width| > |height|` test let
+                            // near-diagonal wobble peek the slot on
+                            // the first sample, then snap it shut
+                            // when the lock engaged — the row layout
+                            // churned under the ScrollView's active
+                            // pan (the first-touch stick). The 1.4
+                            // ratio is the Hydration day-swipe's own
+                            // threshold; swipe thresholds/settle are
+                            // untouched.
+                            dragOffset = abs(t.width) > abs(t.height) * 1.4 && abs(t.width) >= 12 ? t.width : 0
                         }
                         .onEnded { value in
+                            // Direction lock + commit flag reset on
+                            // EVERY end path (Patch 91.14, ported
+                            // from Hydration 91.7 / 91.13): the
+                            // guard below returns early for
+                            // vertical drags, and neither flag must
+                            // survive into the next gesture.
+                            verticalLocked = false
+                            swipeCommitted = false
+                            let drag = value.translation.width
+                            guard abs(drag) > abs(value.translation.height) else {
+                                // Park shut (Patch 91.14, ported
+                                // from Hydration 91.13): a committed
+                                // swipe whose finger returned near
+                                // the origin can end here with a
+                                // small nonzero offset; the slot
+                                // would otherwise sit visibly
+                                // peeked. No-op when the offset is
+                                // already 0.
+                                withAnimation(.easeOut(duration: 0.22)) { dragOffset = 0 }
+                                return
+                            }
                             // Single-transaction settle (Patch
                             // 91.5): the @State drag offset resets
                             // to 0 INSIDE the same `withAnimation`
                             // transaction as the open-state change
                             // — the Hydration-row fix, applied
-                            // here. Threshold formula, 0.22s
-                            // curve, and ungated translation
-                            // unchanged.
+                            // here. Threshold formula and 0.22s
+                            // curve unchanged; the translation is
+                            // now gated pre-commit (Patch 91.14),
+                            // where it was previously ungated.
                             withAnimation(.easeOut(duration: 0.22)) {
                                 isOpen = (isOpen ? actionsWidth : 0) - value.translation.width > actionsWidth / 2
                                 dragOffset = 0
