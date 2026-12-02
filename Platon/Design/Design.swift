@@ -1746,6 +1746,39 @@ func swipeableRevealedWidth(isOpen: Bool, dragTranslation: CGFloat, actionsWidth
     return min(actionsWidth, max(0, base - dragTranslation))
 }
 
+/// The one swipe Delete block (Patch 91.7): trash icon over the
+/// "Delete" label, white ink in BOTH themes, `deleteFill` fill —
+/// the reference `.swipe-act.del` form (v.126 L983–989: column
+/// flex, 3px gap, footnote/600, white; L32627:
+/// `TRASH_SVG + "<span>Delete</span>"`). Used by the Hydration
+/// log row, the Hydration picker row, and the Nutrition Delete,
+/// so the three can never drift apart again. Width is
+/// caller-supplied (all three pass the shared 76pt
+/// `swipeActionWidth`); the disabled gate stays at the call
+/// site, because each surface gates it differently. NOTE:
+/// white ink deliberately, NOT `buttonInk` — `buttonInk` is
+/// dark ink in Dark mode (Design.swift:141), while the reference
+/// Delete is white in both themes.
+struct PlatonSwipeDeleteButton: View {
+    var width: CGFloat
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: "trash")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                Text("Delete")
+                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+            }
+        }
+        .frame(width: width)
+        .frame(maxHeight: .infinity)
+        .background(PlatonColor.deleteFill)
+        .foregroundStyle(Color.white)
+    }
+}
+
 /// Swipe-left-to-reveal row actions. SwiftUI's `.swipeActions` only
 /// works inside a `List`; these rows live in a ScrollView, so the
 /// stock modifier compiled fine and silently did nothing. This

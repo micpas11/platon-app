@@ -195,10 +195,10 @@ struct ProfileSetupView: View {
                     Button("Cancel") { dismiss() }
                 }
             }
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { dismissKeyboard() }
-            }
+            // No keyboard Done toolbar (Patch 91.7,
+            // user-directed): the keyboard dismisses by
+            // scroll-drag, tapping another field, Back/Cancel,
+            // or the step buttons.
         }
         .alert("Discard macro changes?", isPresented: $showStepThreeDiscardAlert) {
             Button("Discard changes", role: .destructive) {
@@ -208,10 +208,6 @@ struct ProfileSetupView: View {
         } message: {
             Text("Your profile and macro edits have not been saved yet. Going back discards the step 3 choice; your step 1 and 2 entries stay in the form.")
         }
-    }
-
-    private func dismissKeyboard() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private var stepOne: some View {

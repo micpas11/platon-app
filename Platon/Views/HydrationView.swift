@@ -686,6 +686,17 @@ private struct HydrationRow: View {
     /// drag's first `onChanged` overwrites it, so it self-heals.
     @State private var dragOffset: CGFloat = 0
 
+    /// Direction lock (Patch 91.7): once a drag proves vertical,
+    /// it stays vertical for the rest of the gesture. The slot
+    /// width must not jitter on the finger's early wobble while
+    /// the ScrollView is trying to scroll (the first-touch
+    /// stick: touches starting on rows stuck, touches on the
+    /// bare field scrolled at once). Reset in `onEnded` on every
+    /// path; a system-cancelled gesture skips `onEnded` (the
+    /// same edge as the stale dragOffset, Patch 91.5) and the
+    /// next normally-ending drag clears it.
+    @State private var verticalLocked = false
+
     /// Swipe width (Patch 91.4): the shared
     /// `PlatonLayout.swipeActionWidth` — the one app-wide
     /// swipe-action button width. The log-row slot, the
@@ -746,30 +757,19 @@ private struct HydrationRow: View {
             Color.clear
                 .frame(width: revealedDeleteWidth)
                 .overlay(alignment: .trailing) {
-                    // Reference Delete (Patch 45; Patch 76, H-12):
-                    // trash icon over the label, stacked in the
-                    // slot: 12pt/600 text, 3pt gap, white ink in
-                    // both themes (`.swipe-act`, v.126 L983–989).
-                    // Fixed-width slide-in (Patch 91.4): the button
-                    // keeps its full slot width and slides in from
+                    // The one Delete block (Patch 91.7): the
+                    // shared `PlatonSwipeDeleteButton` — trash
+                    // icon over the label, white ink, `deleteFill`
+                    // fill (reference `.swipe-act`, v.126
+                    // L983–989). Fixed-width slide-in (Patch 91.4):
+                    // the button keeps its full slot width and slides in from
                     // the trailing edge as the slot grows — the old
                     // frame-width-equals-slot-width form squeezed
                     // and clipped the icon and label mid-drag (the
                     // reported "weird animation"). The composite
                     // `.clipped()` below trims the button to the
                     // live slot width.
-                    Button { onRequestDelete() } label: {
-                        VStack(spacing: 3) {
-                            Image(systemName: "trash")
-                                .font(.system(size: PlatonType.body, weight: .semibold))
-                            Text("Delete")
-                                .font(.system(size: PlatonType.footnote, weight: .semibold))
-                        }
-                    }
-                        .frame(width: deleteWidth)
-                        .frame(maxHeight: .infinity)
-                        .background(PlatonColor.deleteFill)
-                        .foregroundStyle(Color.white)
+                    PlatonSwipeDeleteButton(width: deleteWidth, action: onRequestDelete)
                         .disabled(!isDeleteOpen)
                 }
                 .clipped()
@@ -819,10 +819,32 @@ private struct HydrationRow: View {
             // peeks the Delete slot or fights the ScrollView.
             DragGesture(minimumDistance: 12)
                 .onChanged { value in
+                    // Direction lock (Patch 91.7): once vertical
+                    // dominance is established, the drag is
+                    // vertical for the rest of the gesture and
+                    // the slot stays pinned shut — the early
+                    // wobble must not jitter the slot width
+                    // while the ScrollView scrolls. A
+                    // horizontal-first drag tracks exactly as
+                    // before.
                     let t = value.translation
+                    if verticalLocked {
+                        dragOffset = 0
+                        return
+                    }
+                    if abs(t.height) > abs(t.width), abs(t.height) >= 12 {
+                        verticalLocked = true
+                        dragOffset = 0
+                        return
+                    }
                     dragOffset = abs(t.width) > abs(t.height) ? t.width : 0
                 }
                 .onEnded { value in
+                    // Direction lock resets on EVERY end path
+                    // (Patch 91.7): the guard below returns early
+                    // for vertical drags, and the lock must not
+                    // survive into the next gesture.
+                    verticalLocked = false
                     let drag = value.translation.width
                     guard abs(drag) > abs(value.translation.height) else { return }
                     // Single-transaction settle (Patch 91.5): the
@@ -1320,17 +1342,12 @@ private struct BeverageDetailPage: View {
         }
         .background(PlatonField())
         // System navigation bar hidden (Patch 67, D-39): the
-        // `.sheet-top` row above is the page chrome. The keyboard
-        // Done toolbar is a separate placement and is kept.
+        // `.sheet-top` row above is the page chrome. No keyboard
+        // Done toolbar (Patch 91.7, user-directed): the decimal
+        // pad has no return key, so the keyboard dismisses by
+        // scroll-drag, tapping another field, the back circle,
+        // or the Log/Save button.
         .toolbar(.hidden, for: .navigationBar)
-        .toolbar {
-            // Keyboard Done toolbar (UM-15, ProfileSetup pattern):
-            // the decimal pad has no return key.
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { dismissKeyboard() }
-            }
-        }
         .onAppear {
             // cleanNumber, not full-Double precision: a stored
             // 16.899999… oz must not reopen as a long decimal.
@@ -1363,10 +1380,6 @@ private struct BeverageDetailPage: View {
                 dismiss()
             }
         }
-    }
-
-    private func dismissKeyboard() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 }
 
@@ -1710,6 +1723,13 @@ private struct DrinkRowView: View {
     @State private var isDeleteOpen = false
     @State private var dragOffset: CGFloat = 0
 
+    /// Direction lock (Patch 91.7): mirrors HydrationRow — once
+    /// a drag proves vertical, the slot stays pinned shut for
+    /// the rest of the gesture so the early wobble cannot jitter
+    /// the slot width while the ScrollView scrolls. Reset in
+    /// `onEnded` on every path.
+    @State private var verticalLocked = false
+
     /// Delete slot width (Patch 91.4): the shared
     /// `PlatonLayout.swipeActionWidth` — the same Delete block as
     /// the main tab (user-directed, Dec 1, 2026), and the same
@@ -1810,30 +1830,16 @@ private struct DrinkRowView: View {
                     Color.clear
                         .frame(width: revealedDeleteWidth)
                         .overlay(alignment: .trailing) {
-                            // Reference Delete (Patch 45; Patch 76,
-                            // H-12): trash icon over the label,
-                            // stacked in the slot: 12pt/600 text,
-                            // 3pt gap, white ink in both themes
-                            // (`.swipe-act`, v.126 L983–989).
-                            // Mirrors HydrationRow's block exactly,
+                            // The one Delete block (Patch 91.7):
+                            // the shared `PlatonSwipeDeleteButton`,
+                            // mirroring HydrationRow exactly,
                             // including the Patch 91.4 fixed-width
                             // slide-in: the button keeps its full
                             // slot width and the composite
                             // `.clipped()` below trims it to the
                             // live slot width, so the icon/label
                             // never squeeze mid-drag.
-                            Button { onRequestDelete(drink) } label: {
-                                VStack(spacing: 3) {
-                                    Image(systemName: "trash")
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
-                                    Text("Delete")
-                                        .font(.system(size: PlatonType.footnote, weight: .semibold))
-                                }
-                            }
-                            .frame(width: deleteWidth)
-                            .frame(maxHeight: .infinity)
-                            .background(PlatonColor.deleteFill)
-                            .foregroundStyle(Color.white)
+                            PlatonSwipeDeleteButton(width: deleteWidth, action: { onRequestDelete(drink) })
                             .disabled(!isDeleteOpen)
                             .accessibilityLabel("Delete \(name)")
                         }
@@ -1866,10 +1872,27 @@ private struct DrinkRowView: View {
             .simultaneousGesture(
                 DragGesture(minimumDistance: 12)
                     .onChanged { value in
+                        // Direction lock (Patch 91.7): mirrors
+                        // HydrationRow — a vertical-proven drag
+                        // pins the slot shut for the rest of the
+                        // gesture.
                         let t = value.translation
+                        if verticalLocked {
+                            dragOffset = 0
+                            return
+                        }
+                        if abs(t.height) > abs(t.width), abs(t.height) >= 12 {
+                            verticalLocked = true
+                            dragOffset = 0
+                            return
+                        }
                         dragOffset = abs(t.width) > abs(t.height) ? t.width : 0
                     }
                     .onEnded { value in
+                        // Direction lock resets on EVERY end path
+                        // (Patch 91.7): the guard below returns
+                        // early for vertical drags.
+                        verticalLocked = false
                         let drag = value.translation.width
                         guard abs(drag) > abs(value.translation.height) else { return }
                         // Single-transaction settle (Patch 91.5):
@@ -2232,19 +2255,11 @@ private struct NewDrinkPage: View {
         }
         .background(PlatonField())
         // System navigation bar hidden (Patch 67, D-39): the
-        // `.sheet-top` row above is the page chrome. The keyboard
-        // Done toolbar is a separate placement and is kept.
+        // `.sheet-top` row above is the page chrome. No keyboard
+        // Done toolbar (Patch 91.7, user-directed): the keyboard
+        // dismisses by scroll-drag, tapping another field, the
+        // back circle, or the Create/Save button.
         .toolbar(.hidden, for: .navigationBar)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { dismissKeyboard() }
-            }
-        }
-    }
-
-    private func dismissKeyboard() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 }
 

@@ -1467,12 +1467,9 @@ private struct QuickLogPage: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .platonSheetTopChrome(title: "Quick Log", paintsField: false)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { fieldFocused = false }
-            }
-        }
+        // No keyboard Done toolbar (Patch 91.7, user-directed):
+        // the keyboard dismisses by scroll-drag, tapping another
+        // field, the back circle, or the Log button.
     }
 }
 
@@ -1616,15 +1613,11 @@ private struct CustomFoodPage: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .platonSheetTopChrome(title: "Custom food", paintsField: false)
-        .toolbar {
-            // Keyboard Done toolbar copied from Add Food (UM-9);
-            // no Cancel item (UM-22): pushed page, the chrome
-            // bar's back circle is the exit.
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { fieldFocused = false }
-            }
-        }
+        // No Cancel item (UM-22): pushed page, the chrome bar's
+        // back circle is the exit. No keyboard Done toolbar
+        // (Patch 91.7, user-directed): the keyboard dismisses by
+        // scroll-drag, tapping another field, the back circle,
+        // or the Save buttons.
         .onAppear {
             if name.isEmpty, !initialName.isEmpty {
                 name = initialName

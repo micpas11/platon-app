@@ -1542,8 +1542,9 @@ private struct FoodRow: View {
     /// labels 12/600. Copy uses the SOLID
     /// link colour (V-20 / Patch 67: `.swipe-act.copy` L988,
     /// `background: var(--link)`, link-ink text — NOT the
-    /// `--link-bg` gradient); Delete keeps the danger fill
-    /// (verified matching — not changed). N-01: this local
+    /// `--link-bg` gradient); Delete is the shared
+    /// `PlatonSwipeDeleteButton` (Patch 91.7), mirroring
+    /// Hydration's icon-over-label block exactly. N-01: this local
     /// variant already translates the content exactly once and
     /// does not use the shared SwipeableRow, so the shared
     /// translate fix cannot double-translate it — left as-is.
@@ -1578,12 +1579,17 @@ private struct FoodRow: View {
                     .background(PlatonColor.accent)
                     .foregroundStyle(PlatonColor.buttonInk)
                     .font(.system(size: PlatonType.footnote, weight: .semibold))
-                Button("Delete", action: onDelete)
-                    .frame(width: actionsWidth / 2)
-                    .frame(maxHeight: .infinity)
-                    .background(PlatonColor.deleteFill)
-                    .foregroundStyle(PlatonColor.buttonInk)
-                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                // The one Delete block (Patch 91.7): the shared
+                // `PlatonSwipeDeleteButton`, mirroring Hydration
+                // exactly — trash icon over the label, white ink
+                // in both themes, `deleteFill` fill (reference
+                // `.swipe-act.del`, v.126 L983–989). The old
+                // text-only button with `buttonInk` (dark ink in
+                // Dark mode) is gone. FLAG: Copy stays text-only
+                // beside it — the reference Copy is ALSO
+                // icon-over-label (L32621: PLUS_SVG + "Copy"),
+                // so Copy matching is a user call away.
+                PlatonSwipeDeleteButton(width: actionsWidth / 2, action: onDelete)
             }
             .frame(width: actionsWidth)
             .disabled(!isOpen && dragOffset == 0)

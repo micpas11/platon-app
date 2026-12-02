@@ -353,21 +353,15 @@ struct AddFoodView: View {
         // search sheet's stack (opaque sheetBg governs), and
         // repainting either background would break the other.
         .platonSheetTopChrome(title: existingEntry == nil ? "Add food" : "Edit food", paintsField: false)
-        .toolbar {
-            // No Cancel toolbar item (UM-22): this page is
-            // always pushed (inside the search sheet's stack or
-            // the Nutrition stack), so the chrome bar's back
-            // circle is the exit; the Add/Save button below is
-            // the action.
-            // The amount field uses the decimal pad, which
-            // has no return key: without this the keyboard
-            // can only be dismissed by scrolling or tapping
-            // a button. Done resigns the amount field.
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { amountFocused = false }
-            }
-        }
+        // No Cancel toolbar item (UM-22): this page is always
+        // pushed (inside the search sheet's stack or the
+        // Nutrition stack), so the chrome bar's back circle is
+        // the exit; the Add/Save button below is the action.
+        // No keyboard Done toolbar (Patch 91.7, user-directed):
+        // the amount field uses the decimal pad, which has no
+        // return key, so the keyboard dismisses by scroll-drag,
+        // tapping another control, the back circle, or the
+        // Add/Save button.
         .onAppear {
             selectedUnit = food.servingUnit
             // Prefill at full precision: the amount is
