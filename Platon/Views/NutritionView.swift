@@ -644,6 +644,20 @@ struct NutritionView: View {
                         Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                             .font(.system(size: 15))
                             .foregroundStyle(PlatonColor.faint)
+                            // Patch 91.10: breathing room between the
+                            // chevron and the + circle. The reference
+                            // quotes exactly 2px (`.meal-head` gap,
+                            // L703) and the outer HStack mirrored it,
+                            // so the chevron sat 2pt from the circle.
+                            // Deliberate deviation, user-directed:
+                            // +8pt trailing padding on the chevron
+                            // glyph only (assistant-chosen value) —
+                            // 10pt chevron-to-circle. Inside the
+                            // toggle button, so both tap targets are
+                            // unchanged: the toggle still spans the
+                            // full width, the + stays 36pt at the
+                            // card inset, row height unchanged.
+                            .padding(.trailing, 8)
                     }
                 }
                 .buttonStyle(.plain)
