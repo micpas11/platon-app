@@ -544,12 +544,30 @@ struct FoodSearchView: View {
             if savedMeals.isEmpty {
                 // D34: text-only empty pattern (16/500 faint,
                 // padding 30/12/10), no icon block.
-                Text("No saved meals yet.")
-                    .font(.system(size: PlatonType.body, weight: .medium))
-                    .foregroundStyle(PlatonColor.faint)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .padding(EdgeInsets(top: 30, leading: 12, bottom: 10, trailing: 12))
+                // Patch 91.17 (Item 5): the trailing Spacer pins
+                // this branch to the top. Without an expanding
+                // child, the root VStack collapses to content
+                // height and floats down (vertically centered)
+                // in the NavigationStack's full-height area —
+                // the Food tab's ScrollView expands and pins
+                // its header to the top, but this short branch
+                // did not, so the whole Meals tab (header +
+                // picker + note) sat a third of the way down
+                // the screen. The reference keeps the note
+                // in-flow at the top of the pane (index.html
+                // L3797–3801, `.sheet-note` 26px top margin,
+                // L785). The D34 wording/padding are unchanged;
+                // the populated branch already expands via its
+                // ScrollView and is untouched.
+                VStack {
+                    Text("No saved meals yet.")
+                        .font(.system(size: PlatonType.body, weight: .medium))
+                        .foregroundStyle(PlatonColor.faint)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(EdgeInsets(top: 30, leading: 12, bottom: 10, trailing: 12))
+                    Spacer()
+                }
             } else {
                 ScrollView {
                     LazyVStack(spacing: 10) {
@@ -1065,7 +1083,29 @@ private struct BarcodePage: View {
             return
         }
         isLookingUp = true
-        Task {
+        // @MainActor Task (Patch 91.17, Item 12 — barcode crash):
+        // this lookup runs from TWO contexts with different
+        // actor isolation. The manual "Look up" button runs on
+        // the main actor, so a plain Task inherited it and its
+        // post-await @State writes were safe. The CAMERA callback
+        // arrives through the AVFoundation delegate closure
+        // (`BarcodeScannerView.Coordinator`, a nonisolated
+        // NSObject) on DispatchQueue.main — the main THREAD,
+        // but not the MainActor — so a plain Task inherited NO
+        // actor, resumed on the global executor after the
+        // network await, and mutated @State (`found`, `message`,
+        // `barcodeNotFound`, `isLookingUp`) off the main actor:
+        // the crash on scan, for any barcode missing from the
+        // bundled database (the bundled-hit path above returns
+        // synchronously and never enters this Task). The
+        // @MainActor Task hops back to the main actor after the
+        // await, so every write below runs where SwiftUI state
+        // must run. The lookup itself, the scanner UI, the
+        // camera permission flow, and the dismiss-once/stop
+        // semantics are unchanged; duplicate callbacks were
+        // already impossible (`didReport` in the coordinator +
+        // the `isLookingUp` guard above).
+        Task { @MainActor in
             let result = await OpenFoodFactsService.lookupBarcode(code)
             switch result {
             case .success(let item):

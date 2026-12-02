@@ -123,4 +123,15 @@ final class Patch24SettingsTests: XCTestCase {
         // Case-only rename migrates (the store is case-sensitive).
         XCTAssertEqual(migrateFavoriteDrinkName(["Water"], from: "Water", to: "water"), ["water"])
     }
+
+    func testMigrateFavoriteDrinkNameIsIdempotentAcrossTwoWriters() {
+        // Patch 91.17: the migration runs twice for one rename
+        // (the edit form's fallback write, then the parent
+        // handler's authoritative write). The second run must
+        // be a no-op — the star stays exactly once, and the old
+        // name stays gone.
+        let once = migrateFavoriteDrinkName(["Water with Ice", "Coffee"], from: "Water with Ice", to: "Water")
+        XCTAssertEqual(once, ["Coffee", "Water"])
+        XCTAssertEqual(migrateFavoriteDrinkName(once, from: "Water with Ice", to: "Water"), ["Coffee", "Water"])
+    }
 }

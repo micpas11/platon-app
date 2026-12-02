@@ -156,6 +156,18 @@ struct HydrationView: View {
     /// `.editDrink` destination, mirroring `.editEntry`'s
     /// resolution via `allEntries` above.
     @Query(sort: \CustomDrink.name) private var customDrinks: [CustomDrink]
+    /// Favorites store (Patch 91.17): the same AppStorage key
+    /// the detail page, picker, and edit form use. The parent
+    /// owns the AUTHORITATIVE rename migration in the
+    /// `.editDrink` onSaved handler below — this view survives
+    /// the edit page's pop, so its write cannot be lost with a
+    /// dismissed view (see the handler comment for why the
+    /// in-form write alone proved insufficient on the phone).
+    /// The edit form keeps its own write as the fallback for
+    /// callers that present it without `onSaved`; running the
+    /// migration twice is a no-op (`migrateFavoriteDrinkName`
+    /// returns the list unchanged once the old name is gone).
+    @AppStorage("platonFavoriteDrinkNames") private var favoriteNamesJSON = "[]"
 
     @State private var selectedDate = Date()
     @State private var drinksExpanded = false
@@ -508,8 +520,40 @@ struct HydrationView: View {
                     // the form reuses NewDrinkPage in edit mode.
                     // Resolved here, like `.editEntry` above.
                     if let drink = customDrinks.first(where: { $0.persistentModelID == id }) {
-                        NewDrinkPage(editingDrink: drink, onSaved: { name, amountOz in
+                        NewDrinkPage(editingDrink: drink, onSaved: { oldName, name, amountOz in
                             guard !path.isEmpty else { return }
+                            // Favorite migration, AUTHORITATIVE
+                            // site (Patch 91.17): the edit form
+                            // reports the pre-mutation old name
+                            // alongside the new one, and the
+                            // migration runs HERE, in this
+                            // surviving root view, BEFORE the pop
+                            // — in both modes identically. The
+                            // 91.16 claim that the in-form write
+                            // "covers renames launched from BOTH
+                            // modes" was DISPROVED by the phone
+                            // (Dec 2, 2026): renaming via the
+                            // logged-entry flow lost the star
+                            // while the add-drink flow kept it,
+                            // although both run the same edit
+                            // branch. The only code-level
+                            // difference between the modes is the
+                            // post-save refresh: log mode REBUILDS
+                            // the detail page (fresh store read),
+                            // edit-entry mode keeps the covered
+                            // page alive and relies on it
+                            // observing the store change made from
+                            // the about-to-be-popped edit page.
+                            // The exact framework-level propagation
+                            // failure cannot be proven from static
+                            // code; what CAN be proven is that a
+                            // write issued here, by the view that
+                            // owns the stack and survives the pop,
+                            // reaches every observer in both modes.
+                            // The form's own write stays as the
+                            // fallback (and for non-stack callers);
+                            // a second run is a no-op.
+                            favoriteNamesJSON = encodeFavoriteDrinkNames(migrateFavoriteDrinkName(decodeFavoriteDrinkNames(favoriteNamesJSON), from: oldName, to: name))
                             path.removeLast()
                             // Refresh the detail page beneath (log
                             // mode only): the detail holds the name
@@ -2178,9 +2222,11 @@ private struct NewDrinkPage: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     /// Favorites store (Patch 91.16): the same AppStorage key
-    /// the detail page and picker use. A rename must migrate the
+    /// the detail page and picker use. A rename migrates the
     /// star from the old name to the new one at the same save —
-    /// see the edit branch below.
+    /// see the edit branch below. This in-form write is the
+    /// fallback (Patch 91.17): the parent's onSaved handler
+    /// re-runs the migration from the surviving root view.
     @AppStorage("platonFavoriteDrinkNames") private var favoriteNamesJSON = "[]"
 
     @State private var newDrinkName = ""
@@ -2211,14 +2257,18 @@ private struct NewDrinkPage: View {
     var editingDrink: CustomDrink? = nil
     /// Edit-mode save (Patch 91.2): the parent pops this page
     /// and refreshes the detail page beneath. Nil in create
-    /// mode.
-    var onSaved: ((String, Double) -> Void)? = nil
+    /// mode. Reports (oldName, newName, amountOz) (Patch 91.17):
+    /// the parent migrates the favorite star from the
+    /// pre-mutation old name — the form captures it before
+    /// mutating, so the parent never has to guess it from a
+    /// re-evaluated destination closure.
+    var onSaved: ((String, String, Double) -> Void)? = nil
 
     /// Edit mode: reusing this form to edit an existing
     /// definition (Patch 91.2).
     private var isEditing: Bool { editingDrink != nil }
 
-    init(editingDrink: CustomDrink? = nil, onCreated: ((String, Double) -> Void)? = nil, onSaved: ((String, Double) -> Void)? = nil) {
+    init(editingDrink: CustomDrink? = nil, onCreated: ((String, Double) -> Void)? = nil, onSaved: ((String, String, Double) -> Void)? = nil) {
         self.editingDrink = editingDrink
         self.onCreated = onCreated
         self.onSaved = onSaved
@@ -2384,7 +2434,17 @@ private struct NewDrinkPage: View {
                         // drink silently unstars in the picker.
                         // `migrateFavoriteDrinkName` no-ops when
                         // the old name was not starred or the
-                        // name did not change.
+                        // name did not change. This in-form write
+                        // is the FALLBACK (Patch 91.17): the
+                        // parent's onSaved handler re-runs the
+                        // same migration from this surviving
+                        // root view, because the phone disproved
+                        // that this write alone reaches the
+                        // kept-alive detail page in the
+                        // logged-entry flow. A second run is a
+                        // no-op; the old name is also reported
+                        // through onSaved so the parent migrates
+                        // from the exact pre-mutation value.
                         let oldName = drink.name
                         drink.name = trimmedName
                         drink.defaultAmountOz = amountOz
@@ -2392,7 +2452,7 @@ private struct NewDrinkPage: View {
                         try? modelContext.save()
                         favoriteNamesJSON = encodeFavoriteDrinkNames(migrateFavoriteDrinkName(decodeFavoriteDrinkNames(favoriteNamesJSON), from: oldName, to: trimmedName))
                         if let onSaved {
-                            onSaved(trimmedName, amountOz)
+                            onSaved(oldName, trimmedName, amountOz)
                         } else {
                             dismiss()
                         }
