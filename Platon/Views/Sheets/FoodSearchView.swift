@@ -51,6 +51,18 @@ enum FoodSearchDestination: Hashable {
     case quickLog
     case customFood(initialName: String, openAddFoodAfterSave: Bool)
     case addFood(FoodItem)
+    /// Patch 92 (C): the multi-log summary for the session-only
+    /// selection queue. No payload: the queue lives in
+    /// `FoodSearchView` state, so the summary reads it live.
+    case itemLog
+    /// Patch 92 (E): a saved meal opened for review + logging,
+    /// by persistent id (the @Model object itself is looked up
+    /// from the parent's @Query, mirroring NutritionView's
+    /// `.renameMeal(PersistentIdentifier)`).
+    case addMeal(PersistentIdentifier)
+    /// Patch 92 (E pencil): the shared saved-meal editor,
+    /// prefilled with an existing meal, by persistent id.
+    case editSavedMeal(PersistentIdentifier)
 }
 
 /// The stack path after pushing `destination` on top of `path`:
@@ -108,10 +120,22 @@ struct FoodSearchView: View {
     @State private var navPath: [FoodSearchDestination] = []
     /// Saved meal awaiting relog confirmation (tap a row to
     /// confirm, instead of logging immediately with no check).
-    @State private var mealPendingRelog: SavedMeal?
+    /// REMOVED in Patch 92 (E): tapping a saved meal now opens
+    /// the Add Meal screen, which is itself the confirmation
+    /// (items + servings shown before anything logs). The
+    /// relog field-restoration semantics live on in
+    /// `logSavedMeal(_:servings:to:)`.
     /// One-line confirmation after a one-tap quick log, cleared
-    /// when the query changes.
-    @State private var justLoggedMessage: String?
+    /// when the query changes. REMOVED in Patch 92 (B): the
+    /// one-tap Log button is gone (the circle queues instead),
+    /// so nothing sets this message anymore.
+    /// Patch 92 (C): the session-only multi-log selection
+    /// queue. @State only — never persisted, never a model
+    /// change. Survives search clears and Food/Meals tab
+    /// switches (it lives on this view, above both tabs);
+    /// cleared only by the final log, by removing every item,
+    /// or by dismissing the sheet.
+    @State private var queuedItems: [QueuedFood] = []
 
     /// The query with surrounding whitespace removed. A
     /// whitespace-only query is empty: it shows recents/hint text
@@ -201,8 +225,23 @@ struct FoodSearchView: View {
     }
 
     /// Pushes a destination on top of the search page.
+    /// Patch 92 (F): duplicate-top guard — a destination equal
+    /// to the current top is never appended. Two identical
+    /// consecutive path values (e.g. a double-tap on the Barcode
+    /// tile during the push transition) are a known
+    /// `NavigationColumnState.boundPathChange` assertion source;
+    /// one user action writes the path at most once.
     private func pushDestination(_ destination: FoodSearchDestination) {
+        guard navPath.last != destination else { return }
         navPath = foodSearchPathPushing(navPath, destination)
+    }
+
+    /// Replaces the current top page with `destination`, with the
+    /// same duplicate-top guard as `pushDestination` (a replace
+    /// onto an identical top is a no-op).
+    private func replaceTop(with destination: FoodSearchDestination) {
+        guard navPath.last != destination else { return }
+        navPath = foodSearchPathReplacingTop(navPath, destination)
     }
 
     /// Opens the Add Food detail page from a search row. Popping
@@ -215,7 +254,107 @@ struct FoodSearchView: View {
     /// Describe) by REPLACING that page, so Back from Add Food
     /// returns to search instead of to the picker.
     private func openFoodDetailReplacingCurrent(_ item: FoodItem) {
-        navPath = foodSearchPathReplacingTop(navPath, .addFood(item))
+        replaceTop(with: .addFood(item))
+    }
+
+    // MARK: - Patch 92 (C): multi-log selection queue
+
+    /// Toggles one food in the selection queue (Patch 92, C):
+    /// tapping a row's circle adds the food at its listed
+    /// serving (the serving shown in the row meta — the
+    /// last-used serving is NOT applied here; the detail path
+    /// still prefills it), and tapping the circle of a queued
+    /// food removes it again. Identity is the food's `id`
+    /// (barcode, else "name|brand") — the pre-existing id
+    /// collision for same-name barcode-less variants applies
+    /// here too, flagged.
+    private func toggleQueued(_ item: FoodItem) {
+        if let index = queuedItems.firstIndex(where: { $0.item.id == item.id }) {
+            queuedItems.remove(at: index)
+        } else {
+            let amount = item.serving.isFinite && item.serving > 0 ? exactNumberText(item.serving) : ""
+            queuedItems.append(QueuedFood(item: item, amountText: amount, unit: item.servingUnit))
+        }
+    }
+
+    private func removeQueued(id: UUID) {
+        queuedItems.removeAll { $0.id == id }
+    }
+
+    /// Foods commonly paired with the queued foods, derived from
+    /// the user's own log history (see `pairedFoodItems` for the
+    /// exact derivation). Empty when the queue is empty.
+    private var pairedItems: [FoodItem] {
+        guard !queuedItems.isEmpty else { return [] }
+        return pairedFoodItems(
+            queuedKeys: Set(queuedItems.map(\.item.foodKey)),
+            history: recentEntries,
+            meal: meal,
+            bundled: FoodDatabase.loadAll(),
+            customs: customFoods.map { customFoodItem($0) }
+        )
+    }
+
+    /// Writes one entry per queued food at its edited portion
+    /// and closes the flow: the queue clears and the sheet
+    /// dismisses (the same landing as the old one-tap relog).
+    /// Values scale exactly as Add Food scales them; the stored
+    /// serving weight stays the food's per-listed-serving weight
+    /// verbatim (the Add Food convention), and the edited
+    /// amount/unit becomes the food's last-used serving, so a
+    /// later Add Food prefill matches what was queued.
+    private func logQueuedItems(_ items: [QueuedFood], to targetMeal: Meal) {
+        for queued in items {
+            guard let amount = queued.parsedAmount,
+                  let scale = queued.scale else { continue }
+            let item = queued.item
+            modelContext.insert(FoodEntry(
+                date: date, meal: targetMeal, foodName: item.name, brand: item.brand,
+                calories: scale * item.calories, protein: scale * item.protein,
+                carbs: item.carbs.map { scale * $0 } ?? 0,
+                fat: item.fat.map { scale * $0 } ?? 0,
+                fiber: item.fiber.map { scale * $0 },
+                sugar: item.sugar.map { scale * $0 },
+                sodium: item.sodium.map { scale * $0 },
+                servingAmount: amount, servingUnit: queued.unit,
+                servingWeightGrams: item.servingWeightGrams,
+                foodKey: item.foodKey
+            ))
+            storeLastUsedServing(
+                foodKey: item.foodKey,
+                serving: LastUsedServing(amount: amount, unit: queued.unit),
+                in: .standard
+            )
+        }
+        try? modelContext.save()
+        queuedItems = []
+        dismiss()
+    }
+
+    /// Logs a saved meal at a servings multiplier (Patch 92, E),
+    /// restoring every field the snapshot carries — the exact
+    /// semantics of the old `relogSavedMeal`, plus servings
+    /// scaling: values AND serving amounts scale by the
+    /// multiplier, the unit is unchanged, and the stored serving
+    /// weight stays verbatim (the Add Food convention: weight is
+    /// per listed serving, as in the unscaled relog). The sheet
+    /// dismisses, as the relog confirmation did.
+    private func logSavedMeal(_ savedMeal: SavedMeal, servings: Double, to targetMeal: Meal) {
+        for item in savedMeal.snapshotEntries {
+            modelContext.insert(FoodEntry(
+                date: date, meal: targetMeal, foodName: item.name, brand: item.brand,
+                calories: item.calories * servings, protein: item.protein * servings,
+                carbs: item.carbs * servings, fat: item.fat * servings,
+                fiber: item.fiber.map { $0 * servings },
+                sugar: item.sugar.map { $0 * servings },
+                sodium: item.sodium.map { $0 * servings },
+                servingAmount: item.servingAmount * servings, servingUnit: item.servingUnit,
+                servingWeightGrams: item.servingWeightGrams,
+                foodKey: item.foodKey
+            ))
+        }
+        try? modelContext.save()
+        dismiss()
     }
 
     /// The pushed page for one stack destination. Barcode and
@@ -230,7 +369,7 @@ struct FoodSearchView: View {
                 meal: meal,
                 date: date,
                 onSelect: { openFoodDetailReplacingCurrent($0) },
-                onAddCustom: { navPath = foodSearchPathReplacingTop(navPath, .customFood(initialName: "", openAddFoodAfterSave: false)) }
+                onAddCustom: { replaceTop(with: .customFood(initialName: "", openAddFoodAfterSave: false)) }
             )
         case .aiScan:
             AIScanPage()
@@ -250,78 +389,57 @@ struct FoodSearchView: View {
                     // (no-result search entry); the barcode
                     // entry passes the same closure but never
                     // calls it — see `saveCustomFood`.
-                    navPath = foodSearchPathReplacingTop(navPath, .addFood(customFoodItem(custom)))
+                    replaceTop(with: .addFood(customFoodItem(custom)))
                 }
             )
         case .addFood(let item):
             AddFoodView(food: item, meal: meal, date: date)
+        case .itemLog:
+            // Patch 92 (C): the queue summary. "Add foods" pops
+            // this page (the summary's own dismiss); the final
+            // log is owned here so it can clear the queue and
+            // dismiss the sheet.
+            ItemLogSummaryView(
+                queuedItems: $queuedItems, meal: meal, date: date,
+                onLog: { items, targetMeal in logQueuedItems(items, to: targetMeal) }
+            )
+        case .addMeal(let id):
+            // Patch 92 (E): the saved meal is looked up live, so
+            // a pencil edit that renames/recomposes it is
+            // reflected here on return.
+            if let savedMeal = savedMeals.first(where: { $0.persistentModelID == id }) {
+                AddSavedMealView(
+                    savedMeal: savedMeal, meal: meal, date: date,
+                    onEdit: { pushDestination(.editSavedMeal(id)) },
+                    onLog: { servings, targetMeal in logSavedMeal(savedMeal, servings: servings, to: targetMeal) }
+                )
+            } else {
+                PlatonEmptyState(message: "This saved meal no longer exists.", systemImage: "tray")
+                    .platonSheetTopChrome(title: "Add Meal", paintsField: false)
+            }
+        case .editSavedMeal(let id):
+            // Patch 92 (E pencil): the (D) editor prefilled with
+            // this meal. Saving mutates the stored meal in place
+            // (rename/recompose); the editor pops itself, landing
+            // back on the Add Meal screen with fresh values.
+            if let savedMeal = savedMeals.first(where: { $0.persistentModelID == id }) {
+                SavedMealEditorView(
+                    initialName: savedMeal.name,
+                    initialItems: savedMeal.snapshotEntries,
+                    otherNames: savedMeals.filter { $0.persistentModelID != id }.map(\.name),
+                    saveButtonTitle: "Save meal",
+                    onSave: { name, items in
+                        savedMeal.name = name
+                        savedMeal.snapshotEntries = items
+                        try? modelContext.save()
+                    }
+                )
+                .platonSheetTopChrome(title: "Edit Meal", paintsField: false)
+            } else {
+                PlatonEmptyState(message: "This saved meal no longer exists.", systemImage: "tray")
+                    .platonSheetTopChrome(title: "Edit Meal", paintsField: false)
+            }
         }
-    }
-
-    /// The last-used amount for a result, when one exists and the
-    /// amount converts exactly for this food. Nil means no
-    /// one-tap Log button: the row itself still opens Add Food.
-    private func quickLogServing(for item: FoodItem) -> LastUsedServing? {
-        guard let lastUsed = loadLastUsedServing(foodKey: item.foodKey, from: .standard) else { return nil }
-        let scale = scaleForAmount(
-            amount: lastUsed.amount,
-            selectedUnit: lastUsed.unit,
-            serving: item.serving,
-            servingUnit: item.servingUnit,
-            servingWeightGrams: item.servingWeightGrams,
-            gramsPerUnit: gramsPerMassUnit(lastUsed.unit)
-        )
-        return scale == nil ? nil : lastUsed
-    }
-
-    /// One-tap log at the last-used amount, using the same exact
-    /// scaling Add Food uses (never a guessed conversion). The
-    /// search page stays open with the query intact, and a
-    /// confirmation line names what was logged.
-    private func quickLog(_ item: FoodItem, serving: LastUsedServing) {
-        guard let scale = scaleForAmount(
-            amount: serving.amount,
-            selectedUnit: serving.unit,
-            serving: item.serving,
-            servingUnit: item.servingUnit,
-            servingWeightGrams: item.servingWeightGrams,
-            gramsPerUnit: gramsPerMassUnit(serving.unit)
-        ) else { return }
-        let entry = FoodEntry(
-            date: date, meal: meal, foodName: item.name, brand: item.brand,
-            calories: scale * item.calories, protein: scale * item.protein,
-            carbs: item.carbs.map { scale * $0 } ?? 0,
-            fat: item.fat.map { scale * $0 } ?? 0,
-            fiber: item.fiber.map { scale * $0 },
-            sugar: item.sugar.map { scale * $0 },
-            sodium: item.sodium.map { scale * $0 },
-            servingAmount: serving.amount, servingUnit: serving.unit,
-            servingWeightGrams: item.servingWeightGrams,
-            foodKey: item.foodKey
-        )
-        modelContext.insert(entry)
-        try? modelContext.save()
-        justLoggedMessage = "Logged \(item.name) — \(serving.amount.cleanNumber) \(serving.unit)."
-    }
-
-    /// Relogs a saved meal after confirmation, restoring every
-    /// field the snapshot carries: brand, foodKey, micros and
-    /// serving weight, not just name/macros/amount.
-    private func relogSavedMeal(_ savedMeal: SavedMeal) {
-        for item in savedMeal.snapshotEntries {
-            modelContext.insert(FoodEntry(
-                date: date, meal: meal, foodName: item.name, brand: item.brand,
-                calories: item.calories, protein: item.protein,
-                carbs: item.carbs, fat: item.fat,
-                fiber: item.fiber, sugar: item.sugar, sodium: item.sodium,
-                servingAmount: item.servingAmount, servingUnit: item.servingUnit,
-                servingWeightGrams: item.servingWeightGrams,
-                foodKey: item.foodKey
-            ))
-        }
-        try? modelContext.save()
-        mealPendingRelog = nil
-        dismiss()
     }
 
     var body: some View {
@@ -345,7 +463,6 @@ struct FoodSearchView: View {
                         PlatonSearchField(placeholder: "Search foods", text: $query)
                             .onSubmit(runSearch)
                             .onChange(of: query) { _, _ in
-                                justLoggedMessage = nil
                                 scheduleSearch()
                             }
                         if liveLookupStatus == .unavailable {
@@ -353,12 +470,18 @@ struct FoodSearchView: View {
                                 .font(.system(size: PlatonType.sub))
                                 .foregroundStyle(PlatonColor.faint)
                         }
-                        if let justLoggedMessage {
-                            Text(justLoggedMessage)
-                                .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(PlatonColor.faint)
-                        }
-                        if trimmedQuery.isEmpty {
+                        // Patch 92 (C): while anything is queued,
+                        // the strip shows the selection and the
+                        // list below refreshes to foods paired
+                        // with the queued foods — the typed query
+                        // and its results wait underneath until
+                        // the queue empties. Clearing the search
+                        // or switching tabs does not clear the
+                        // queue.
+                        if !queuedItems.isEmpty {
+                            selectedFoodsStrip
+                            pairedFoodsList
+                        } else if trimmedQuery.isEmpty {
                             if recentItems.isEmpty {
                                 Text("Search the built-in food database, or use a tile above.")
                                     .font(.system(size: PlatonType.sub))
@@ -414,23 +537,32 @@ struct FoodSearchView: View {
                             foodResultsList
                         }
                     } else {
+                        // Patch 92 (E): tapping a saved meal opens
+                        // the Add Meal screen — the confirmation
+                        // step the old relog alert used to be.
+                        // The alert + `relogSavedMeal` are gone;
+                        // the Add Meal screen logs with the same
+                        // field restoration (see `logSavedMeal`).
                         savedMealsList
-                            .alert(
-                                "Log this saved meal?",
-                                isPresented: Binding(
-                                    get: { mealPendingRelog != nil },
-                                    set: { if !$0 { mealPendingRelog = nil } }
-                                ),
-                                presenting: mealPendingRelog
-                            ) { savedMeal in
-                                Button("Log") { relogSavedMeal(savedMeal) }
-                                Button("Cancel", role: .cancel) { mealPendingRelog = nil }
-                            } message: { savedMeal in
-                                Text("\(savedMeal.snapshotEntries.count) items will be logged into \(meal.label) with the amounts saved.")
-                            }
                     }
                     // No Spacer: the results/recents ScrollViews take
                     // the remaining height (PATCH24-MENU card lists).
+                }
+                // Patch 92 (C): the floating "Log items (N)" pill.
+                // A bottom safe-area inset (not an overlay): the
+                // lists shrink above it, nothing is covered, and
+                // it exists only on this root page — pushed pages
+                // replace the root and never see it. Hidden on
+                // the Meals tab and whenever the queue is empty.
+                .safeAreaInset(edge: .bottom) {
+                    if tab == .food, !queuedItems.isEmpty {
+                        Button("Log items (\(queuedItems.count))") {
+                            pushDestination(.itemLog)
+                        }
+                        .platonPrimary()
+                        .padding(.horizontal, PlatonLayout.margin)
+                        .padding(.bottom, 12)
+                    }
                 }
                 .padding(PlatonLayout.margin)
                 .platonSheetTopChrome(title: "Add to \(meal.label)", paintsField: false)
@@ -492,19 +624,98 @@ struct FoodSearchView: View {
 
     /// One result row: tap the food to open Add Food (confirm
     /// screen whenever the amount/unit is not already known);
-    /// a "Log" button appears only when a last-used amount exists
-    /// for the food and converts exactly. The row itself is the
-    /// shared `SearchResultRow` helper (UM-32), also used by
-    /// Describe rows, so the two lists cannot drift.
+    /// the circle at the row's right edge toggles the food in
+    /// the multi-log queue (Patch 92, B/C) — it never logs
+    /// immediately. The row itself is the shared
+    /// `SearchResultRow` helper (UM-32), also used by Describe
+    /// rows, so the two lists cannot drift.
     private func foodRow(_ item: FoodItem) -> some View {
         SearchResultRow(
             item: item,
             isFavorite: favoriteKeys.contains(item.foodKey),
             onTap: { openFoodDetail(item) },
             onToggleFavorite: { toggleFavorite(for: item) },
-            quickLogServing: quickLogServing(for: item),
-            onQuickLog: { serving in quickLog(item, serving: serving) }
+            isQueued: queuedItems.contains { $0.item.id == item.id },
+            onToggleQueued: { toggleQueued(item) }
         )
+    }
+
+    /// Patch 92 (C): the horizontally scrollable strip of queued
+    /// foods — list icon at the left, one pill per food (name +
+    /// tiny × that quick-removes it). The strip is the queue's
+    /// visible state: row circles stay empty rings (as in the
+    /// reference image), so this strip is what shows a food is
+    /// queued. Judgment call, flagged: a filled-circle selected
+    /// state on the row itself is one line away if wanted.
+    private var selectedFoodsStrip: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "list.bullet")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(PlatonColor.accent)
+                .accessibilityHidden(true)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(queuedItems) { queued in
+                        HStack(spacing: 6) {
+                            Text(queued.item.name)
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.accent)
+                                .lineLimit(1)
+                            Button {
+                                removeQueued(id: queued.id)
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(PlatonColor.accent)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Remove \(queued.item.name) from selection")
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(PlatonColor.surfaceSecondary)
+                        .clipShape(Capsule())
+                    }
+                }
+            }
+        }
+    }
+
+    /// Patch 92 (C): the paired-foods list that replaces search
+    /// results while the queue is non-empty — "Often logged for
+    /// {meal}" with the "Smart" treatment. "Smart" is a label,
+    /// not a control: no filter sheet exists behind it (flagged).
+    /// The rows are the same `foodRow` (circle toggles the queue),
+    /// so a paired food joins the queue the same way.
+    private var pairedFoodsList: some View {
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Text("Often logged for \(meal.label.lowercased())")
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .foregroundStyle(PlatonColor.text)
+                    Spacer()
+                    Text("Smart")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                        .accessibilityHidden(true)
+                }
+                .padding(.top, 12)
+                if pairedItems.isEmpty {
+                    Text("No foods have been logged with these yet. Search to add more foods.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(PlatonColor.faint)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    ForEach(pairedItems, id: \.id) { item in
+                        foodRow(item)
+                    }
+                }
+            }
+        }
     }
 
     private var recentsList: some View {
@@ -579,9 +790,11 @@ struct FoodSearchView: View {
                             // differs on subtitle size/color.
                             // No `.lm1`/`.lm2` meta: excluded
                             // (§10), flagged. The whole row is
-                            // the tap zone, as before.
+                            // the tap zone, as before. Patch 92
+                            // (E): the tap opens the Add Meal
+                            // screen instead of the relog alert.
                             Button {
-                                mealPendingRelog = meal
+                                pushDestination(.addMeal(meal.persistentModelID))
                             } label: {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 1) {
@@ -744,13 +957,15 @@ struct FoodSearchView: View {
 /// the row-tap Button, never nested inside it. A star tap
 /// toggles the favorite and never opens Add Food; a tap
 /// anywhere else on the row opens Add Food and never toggles
-/// the star. The optional Log button is a third sibling
-/// control with the same precedence. The star is always shown
+/// the star. The circle is a third sibling control with the
+/// same precedence (Patch 92, B/C: it toggles the selection
+/// queue on search rows; decorative on Describe rows). The
+/// star is always shown
 /// (filled, surface-3 when not a favorite, link when it is).
 /// Device confirmation of the precedence remains outstanding.
 /// Full-width tap zone (UM-7): the row-tap label fills the
 /// card width, so tapping the middle/right of a row opens Add
-/// Food; only the star and Log controls keep their own taps.
+/// Food; only the star and circle controls keep their own taps.
 /// One search/Describe result row: the ONE shared row helper
 /// for this file (UM-32, Patch 31), used by both `foodRow` and
 /// the Describe rows, so the two lists cannot drift apart.
@@ -773,8 +988,9 @@ struct FoodSearchView: View {
 /// the icon tile and a SIBLING of the row-tap Button, never
 /// nested inside it. A star tap toggles the favorite and never
 /// opens Add Food; a tap anywhere else on the row opens Add
-/// Food and never toggles the star. The optional Log button is
-/// a third sibling control with the same precedence. The star
+/// Food and never toggles the star. The circle is a third
+/// sibling control with the same precedence (Patch 92, B/C).
+/// The star
 /// is always shown (filled, surface-3 when not a favorite,
 /// link when it is). Device confirmation of the precedence
 /// remains outstanding.
@@ -783,10 +999,14 @@ private struct SearchResultRow: View {
     var isFavorite: Bool
     var onTap: () -> Void
     var onToggleFavorite: () -> Void
-    /// Last-used serving for the one-tap Log button, or nil
-    /// when no Log button applies (Describe rows).
-    var quickLogServing: LastUsedServing? = nil
-    var onQuickLog: ((LastUsedServing) -> Void)? = nil
+    /// Patch 92 (C): whether this food is in the parent's
+    /// selection queue. Describe rows pass nothing, so their
+    /// circle stays decorative exactly as before.
+    var isQueued: Bool = false
+    /// Patch 92 (C): queue toggle for the circle. Nil means the
+    /// circle is decorative (Describe rows); non-nil means the
+    /// circle is the queue affordance.
+    var onToggleQueued: (() -> Void)? = nil
 
     /// Brand-only subline (V-09/V-12): `food.brand`, empty
     /// when unbranded, never the source.
@@ -805,15 +1025,27 @@ private struct SearchResultRow: View {
             // 17px SVG is constrained by it). The SF fork.knife
             // stands in for the reference cloche SVG (no cloche
             // SF Symbol exists) — glyph rendering is device-only.
-            // The badge Button sits in this tile, a sibling of
-            // the row-tap Button below, never nested in it.
-            ZStack(alignment: .topLeading) {
+            // Patch 92 (A): the glyph is CENTRED in the tile, as
+            // the reference's flex-centred `.foodicon` (L800)
+            // centres it. The previous `ZStack(alignment:
+            // .topLeading)` parked the glyph at the tile's
+            // top-leading corner — directly under the badge at
+            // offset (−9, −9) — so the star overlapped the glyph
+            // on every row. The badge now hangs off the corner
+            // via an `.overlay(alignment: .topLeading)` with the
+            // same −9pt offset, and the glyph sits in the middle
+            // where the badge never reaches. The badge Button
+            // sits in this tile, a sibling of the row-tap Button
+            // below, never nested in it.
+            ZStack {
                 RoundedRectangle(cornerRadius: 13)
                     .fill(PlatonColor.bg)
                     .frame(width: 44, height: 44)
                 Image(systemName: "fork.knife")
                     .font(.system(size: 22))
                     .foregroundStyle(PlatonColor.muted)
+            }
+            .overlay(alignment: .topLeading) {
                 Button(action: onToggleFavorite) {
                     Image(systemName: "star.fill")
                         .font(.system(size: 13))
@@ -859,15 +1091,28 @@ private struct SearchResultRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            // Decorative radio circle (reference: non-interactive).
-            Circle()
-                .strokeBorder(PlatonColor.faint, lineWidth: 2)
-                .frame(width: 24, height: 24)
-                .accessibilityHidden(true)
-            if let quickLogServing, let onQuickLog {
-                Button("Log") { onQuickLog(quickLogServing) }
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
-                    .accessibilityLabel("Log \(item.name), \(quickLogServing.amount.cleanNumber) \(quickLogServing.unit)")
+            // Patch 92 (B/C): the circle IS the log affordance.
+            // With a queue toggle it is a real Button that adds
+            // (or removes) the food; without one (Describe rows)
+            // it stays the decorative radio circle the reference
+            // shows (non-interactive). The green "Log" word is
+            // gone from every row: nothing auto-logs on tap
+            // anymore. The ring itself never changes appearance
+            // when queued (as in the reference image) — the
+            // selected strip above the list is the queued state.
+            if let onToggleQueued {
+                Button(action: onToggleQueued) {
+                    Circle()
+                        .strokeBorder(PlatonColor.faint, lineWidth: 2)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isQueued ? "Remove \(item.name) from selection" : "Add \(item.name) to selection")
+            } else {
+                Circle()
+                    .strokeBorder(PlatonColor.faint, lineWidth: 2)
+                    .frame(width: 24, height: 24)
+                    .accessibilityHidden(true)
             }
         }
         .padding(.top, 11)
@@ -910,6 +1155,363 @@ private struct SearchTile: View {
             .clipShape(RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Patch 92 (C): Item Log summary
+
+/// The "Item Log" summary window (Patch 92, C): totals row,
+/// one block per queued food with a Portion editor, an "Add
+/// foods" link back to search (queue kept), a meal-selector
+/// pill, and the final "Log items (N)" button. Pushed inside
+/// the search stack; Back / "Add foods" pops to search with
+/// the queue intact (this view's own dismiss). The final log
+/// is owned by the parent (`onLog`), which inserts the
+/// entries, clears the queue, and dismisses the sheet.
+///
+/// Totals-row colours are the app's macro tokens (calories
+/// blue, protein purple, carbs TEAL, fat PINK — NOT the
+/// reference image's green carbs / yellow fat; flagged). The
+/// totals show "—" while any item's portion cannot convert,
+/// mirroring Add Food's honest "—", and the final button is
+/// disabled until every portion converts.
+private struct ItemLogSummaryView: View {
+    @Binding var queuedItems: [QueuedFood]
+    var meal: Meal
+    var date: Date
+    var onLog: (_ items: [QueuedFood], _ meal: Meal) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedMeal: Meal
+
+    init(queuedItems: Binding<[QueuedFood]>, meal: Meal, date: Date, onLog: @escaping (_ items: [QueuedFood], _ meal: Meal) -> Void) {
+        _queuedItems = queuedItems
+        self.meal = meal
+        self.date = date
+        self.onLog = onLog
+        _selectedMeal = State(initialValue: meal)
+    }
+
+    private var allConvert: Bool {
+        !queuedItems.isEmpty && queuedItems.allSatisfy { $0.scale != nil }
+    }
+
+    private var totals: (calories: Double?, protein: Double?, carbs: Double?, fat: Double?) {
+        guard allConvert else { return (nil, nil, nil, nil) }
+        return (
+            queuedItems.reduce(0) { $0 + ($1.scaledCalories ?? 0) },
+            queuedItems.reduce(0) { $0 + ($1.scaledProtein ?? 0) },
+            queuedItems.reduce(0) { $0 + ($1.scaledCarbs ?? 0) },
+            queuedItems.reduce(0) { $0 + ($1.scaledFat ?? 0) }
+        )
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                Text("Logging to \(selectedMeal.label) · \(date, style: .date)")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(PlatonColor.faint)
+                NutritionTotalsRow(
+                    calories: totals.calories,
+                    protein: totals.protein,
+                    carbs: totals.carbs,
+                    fat: totals.fat
+                )
+                Rectangle().fill(PlatonColor.line).frame(height: 1)
+                ForEach($queuedItems) { queued in
+                    summaryBlock(queued: queued)
+                    if queued.id != queuedItems.last?.id {
+                        Rectangle().fill(PlatonColor.line).frame(height: 1)
+                    }
+                }
+                if !allConvert {
+                    Text("One portion can't be converted for its food. Choose a unit it converts with to log.")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+                Button {
+                    dismiss()
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                        Text("Add foods")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                    }
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add more foods, keeping this selection")
+            }
+            .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        .platonSheetTopChrome(title: "Item Log", paintsField: false)
+        .safeAreaInset(edge: .bottom) {
+            HStack(spacing: 12) {
+                Menu {
+                    ForEach(Meal.allCases, id: \.self) { meal in
+                        Button(meal.label) { selectedMeal = meal }
+                    }
+                } label: {
+                    HStack(spacing: 7) {
+                        Text(selectedMeal.label)
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .foregroundStyle(PlatonColor.accent)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(PlatonColor.accent)
+                            .opacity(0.75)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(PlatonColor.surfaceSecondary)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+                Button("Log items (\(queuedItems.count))") {
+                    onLog(queuedItems, selectedMeal)
+                }
+                .platonPrimary()
+                .disabled(!allConvert)
+            }
+            .padding(.horizontal, PlatonLayout.margin)
+            .padding(.bottom, 12)
+        }
+    }
+
+    /// One queued food's block: thumbnail, name, brand, live
+    /// right meta, and the Portion editor (amount field + unit
+    /// chip, rescaling the meta + totals live).
+    private func summaryBlock(queued: Binding<QueuedFood>) -> some View {
+        let item = queued.wrappedValue.item
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                MealItemTile()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.name)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .lineLimit(2)
+                    if let brand = item.brand, !brand.isEmpty {
+                        Text(brand)
+                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .foregroundStyle(PlatonColor.faint)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .trailing, spacing: 1) {
+                    if let calories = queued.wrappedValue.scaledCalories,
+                       let protein = queued.wrappedValue.scaledProtein {
+                        Text("\(Int(calories.rounded())) Cal • \(Int(protein.rounded())) P")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(PlatonColor.text)
+                            .lineLimit(1)
+                    } else {
+                        Text("—")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                    Text("\(queued.wrappedValue.amountText) \(queued.wrappedValue.unit)")
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .foregroundStyle(PlatonColor.faint)
+                        .lineLimit(1)
+                }
+            }
+            PortionEditorRow(
+                amountText: queued.amountText,
+                unit: queued.unit,
+                units: portionUnitOptions(servingUnit: item.servingUnit)
+            )
+        }
+    }
+}
+
+// MARK: - Patch 92 (E): Add Meal screen
+
+/// A saved meal opened from the Meals tab (Patch 92, E):
+/// meal name large, totals row, Servings row, Meal row,
+/// "Meal items" list, and the floating "Add to Meal Log"
+/// pill. The pencil in the chrome opens the (D) editor
+/// prefilled with this meal (`onEdit`). Logging writes every
+/// item × servings to the target meal (`onLog`, owned by the
+/// parent, which also dismisses the sheet).
+///
+/// Scaling rule (flagged): totals AND each item's logged
+/// values AND serving amounts scale by the servings factor
+/// (the v.126 recipe rule multiplies cal/p/c/f by servings;
+/// the serving-amount scaling is its natural counterpart);
+/// the unit never changes; the stored serving weight stays
+/// verbatim. An invalid/non-positive servings value shows
+/// unscaled totals and disables the pill.
+private struct AddSavedMealView: View {
+    var savedMeal: SavedMeal
+    var meal: Meal
+    var date: Date
+    var onEdit: () -> Void
+    var onLog: (_ servings: Double, _ targetMeal: Meal) -> Void
+
+    @State private var servingsText = "1"
+    @State private var targetMeal: Meal
+
+    init(savedMeal: SavedMeal, meal: Meal, date: Date, onEdit: @escaping () -> Void, onLog: @escaping (_ servings: Double, _ targetMeal: Meal) -> Void) {
+        self.savedMeal = savedMeal
+        self.meal = meal
+        self.date = date
+        self.onEdit = onEdit
+        self.onLog = onLog
+        _targetMeal = State(initialValue: meal)
+    }
+
+    private var servingsFactor: Double? {
+        let trimmed = servingsText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let value = Double(trimmed), value > 0, value.isFinite else { return nil }
+        return value
+    }
+
+    /// Display factor: the parsed servings, or 1 while the
+    /// field holds an invalid value (totals stay readable;
+    /// the pill is disabled until it parses).
+    private var displayFactor: Double { servingsFactor ?? 1 }
+
+    private var totals: (calories: Double, protein: Double, carbs: Double, fat: Double) {
+        let items = savedMeal.snapshotEntries
+        return (
+            items.reduce(0) { $0 + $1.calories } * displayFactor,
+            items.reduce(0) { $0 + $1.protein } * displayFactor,
+            items.reduce(0) { $0 + $1.carbs } * displayFactor,
+            items.reduce(0) { $0 + $1.fat } * displayFactor
+        )
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                Text(savedMeal.name)
+                    .font(.system(size: PlatonType.title, weight: .bold))
+                    .tracking(-0.57)
+                    .foregroundStyle(PlatonColor.text)
+                Rectangle().fill(PlatonColor.line).frame(height: 1)
+                NutritionTotalsRow(
+                    calories: totals.calories,
+                    protein: totals.protein,
+                    carbs: totals.carbs,
+                    fat: totals.fat
+                )
+                // Servings row: `.prow` construction, amount
+                // field at the right (PlatonPInput, 84pt).
+                HStack(spacing: 12) {
+                    Text("Servings")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                    Spacer()
+                    PlatonPInput(text: $servingsText)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .background(PlatonColor.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+                // Meal row: `.prow` + `.mealpick` menu (the
+                // Add Food edit-only Meal row construction).
+                HStack(spacing: 12) {
+                    Text("Meal")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                    Spacer()
+                    Menu {
+                        ForEach(Meal.allCases, id: \.self) { meal in
+                            Button(meal.label) { targetMeal = meal }
+                        }
+                    } label: {
+                        HStack(spacing: 7) {
+                            Text(targetMeal.label)
+                                .font(.system(size: PlatonType.body, weight: .bold))
+                                .foregroundStyle(PlatonColor.accent)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(PlatonColor.accent)
+                                .opacity(0.75)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(PlatonColor.surfaceSecondary)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .background(PlatonColor.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+                Rectangle().fill(PlatonColor.line).frame(height: 1)
+                Text("Meal items")
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .foregroundStyle(PlatonColor.text)
+                ForEach(savedMeal.snapshotEntries) { item in
+                    HStack(spacing: 12) {
+                        MealItemTile()
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(item.name)
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
+                                .lineLimit(2)
+                            if let brand = item.brand, !brand.isEmpty {
+                                Text(brand)
+                                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                                    .foregroundStyle(PlatonColor.faint)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .trailing, spacing: 1) {
+                            Text("\(Int((item.calories * displayFactor).rounded())) cal")
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(PlatonColor.text)
+                                .lineLimit(1)
+                            Text("\((item.servingAmount * displayFactor).cleanNumber) \(item.servingUnit)")
+                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .foregroundStyle(PlatonColor.faint)
+                                .lineLimit(1)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .background(PlatonColor.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                }
+                if servingsFactor == nil {
+                    Text("Enter servings greater than 0.")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+            }
+            .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        .platonSheetTopChrome(title: "Add Meal", paintsField: false) {
+            Button(action: onEdit) {
+                Image(systemName: "pencil")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Edit \(savedMeal.name)")
+        }
+        .safeAreaInset(edge: .bottom) {
+            Button("Add to Meal Log") {
+                if let factor = servingsFactor {
+                    onLog(factor, targetMeal)
+                }
+            }
+            .platonPrimary()
+            .disabled(servingsFactor == nil)
+            .padding(.horizontal, PlatonLayout.margin)
+            .padding(.bottom, 12)
+        }
     }
 }
 
@@ -1183,7 +1785,7 @@ private struct BarcodeScannerView: UIViewRepresentable {
     func updateUIView(_ uiView: ScannerPreviewView, context: Context) {}
 
     static func dismantleUIView(_ uiView: ScannerPreviewView, coordinator: Coordinator) {
-        coordinator.stop()
+        coordinator.teardown()
     }
 
     final class Coordinator: NSObject, AVCaptureMetadataOutputObjectsDelegate {
@@ -1191,6 +1793,10 @@ private struct BarcodeScannerView: UIViewRepresentable {
         private let onDenied: () -> Void
         private var session: AVCaptureSession?
         private var didReport = false
+        /// The view is gone: no callback may reach SwiftUI state
+        /// anymore. Set ONLY by teardown (view dismantled), never
+        /// by `stop()` — stopping after a successful scan must
+        /// still deliver the code.
         private var cancelled = false
 
         init(onCode: @escaping (String) -> Void, onDenied: @escaping () -> Void) {
@@ -1204,35 +1810,86 @@ private struct BarcodeScannerView: UIViewRepresentable {
                 configure(in: view)
             case .notDetermined:
                 AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
-                    guard let self else { return }
+                    guard let self, !cancelled else { return }
                     if granted {
-                        DispatchQueue.main.async { self.configure(in: view) }
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self, !cancelled else { return }
+                            self.configure(in: view)
+                        }
                     } else {
-                        DispatchQueue.main.async { self.onDenied() }
+                        reportDenied()
                     }
                 }
             default:
+                // Patch 92 (F): NEVER call onDenied() synchronously
+                // here. `start` runs from `makeUIView`, inside
+                // SwiftUI's view update; a synchronous @State
+                // write from it (camera denied/restricted, or no
+                // camera at all) lands mid-update — the
+                // NavigationStack's `boundPathChange` assertion
+                // context in the Dec 2 crash log. Every denial
+                // is deferred to the next runloop turn.
+                reportDenied()
+            }
+        }
+
+        /// Halts the capture session. `stopRunning()` blocks
+        /// until the session stops, so it runs off the main
+        /// thread (Patch 92, F): calling it synchronously from
+        /// the delegate callback or from view teardown stalls
+        /// the update dispatch it arrived in. The session is
+        /// nilled out synchronously, so a second stop is a
+        /// no-op and a late `startRunning` never fires.
+        func stop() {
+            guard let running = session else { return }
+            session = nil
+            DispatchQueue.global(qos: .userInitiated).async {
+                running.stopRunning()
+            }
+        }
+
+        /// View dismantled: halt the session and never deliver
+        /// another callback.
+        func teardown() {
+            cancelled = true
+            stop()
+        }
+
+        /// Delivers a camera denial on the next runloop turn,
+        /// never synchronously from a UIKit lifecycle call.
+        /// (Patch 92, F — see `start`.)
+        private func reportDenied() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !cancelled else { return }
                 onDenied()
             }
         }
 
-        func stop() {
-            cancelled = true
-            session?.stopRunning()
-            session = nil
+        /// Delivers a scanned code on the next runloop turn,
+        /// never synchronously from the capture callback.
+        /// (Patch 92, F: the delegate fires on the capture
+        /// queue's main dispatch context, not a SwiftUI action
+        /// context; the @State writes it triggers — barcode,
+        /// scanning, lookup — must start a fresh update, not
+        /// ride the callback's dispatch.)
+        private func reportCode(_ code: String) {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !cancelled else { return }
+                onCode(code)
+            }
         }
 
         private func configure(in view: ScannerPreviewView) {
             guard !cancelled,
                   let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
                   let input = try? AVCaptureDeviceInput(device: device) else {
-                onDenied()
+                reportDenied()
                 return
             }
             let session = AVCaptureSession()
             let output = AVCaptureMetadataOutput()
             guard session.canAddInput(input), session.canAddOutput(output) else {
-                onDenied()
+                reportDenied()
                 return
             }
             session.addInput(input)
@@ -1246,7 +1903,7 @@ private struct BarcodeScannerView: UIViewRepresentable {
             // type, but a failed cast must not trap — without a
             // preview layer there is nothing to show the camera in.
             guard let previewLayer = view.previewLayer else {
-                onDenied()
+                reportDenied()
                 return
             }
             previewLayer.session = session
@@ -1266,12 +1923,12 @@ private struct BarcodeScannerView: UIViewRepresentable {
             didOutput metadataObjects: [AVMetadataObject],
             from connection: AVCaptureConnection
         ) {
-            guard !didReport,
+            guard !didReport, !cancelled,
                   let code = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
                   let value = code.stringValue, !value.isEmpty else { return }
             didReport = true
             stop()
-            onCode(value)
+            reportCode(value)
         }
     }
 }
@@ -1805,6 +2462,136 @@ private struct CustomFoodPage: View {
             dismiss()
         }
     }
+}
+
+// MARK: - Patch 92 (C): multi-log selection queue
+
+/// One queued food: the food plus its editable portion.
+/// Session-only by construction (lives in `FoodSearchView`
+/// @State; nothing about it is persisted or modelled).
+private struct QueuedFood: Identifiable, Equatable {
+    var id = UUID()
+    var item: FoodItem
+    var amountText: String
+    var unit: String
+
+    var parsedAmount: Double? {
+        let trimmed = amountText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let amount = Double(trimmed), amount.isFinite else { return nil }
+        return amount
+    }
+
+    /// Scale from the edited portion to one listed serving, via
+    /// the same exact conversion Add Food uses (never guessed).
+    /// Nil when the portion cannot convert for this food.
+    var scale: Double? {
+        guard let amount = parsedAmount else { return nil }
+        return scaleForAmount(
+            amount: amount,
+            selectedUnit: unit,
+            serving: item.serving,
+            servingUnit: item.servingUnit,
+            servingWeightGrams: item.servingWeightGrams,
+            gramsPerUnit: gramsPerMassUnit(unit)
+        )
+    }
+
+    var scaledCalories: Double? { scale.map { $0 * item.calories } }
+    var scaledProtein: Double? { scale.map { $0 * item.protein } }
+    /// Unlisted carbs/fat contribute 0 to totals (the Add Food
+    /// save convention: the entry schema cannot store "not
+    /// listed" for macros).
+    var scaledCarbs: Double? { scale.map { $0 * (item.carbs ?? 0) } }
+    var scaledFat: Double? { scale.map { $0 * (item.fat ?? 0) } }
+}
+
+/// Foods commonly paired with the queued foods, derived ONLY
+/// from the user's own `FoodEntry` history — no invented
+/// pairings, no external data.
+///
+/// Derivation (exact, flagged): entries are grouped into
+/// "meal-days" (same calendar day + same meal). For every
+/// meal-day that contains a queued food (matched by its
+/// favorites key, falling back to "Logged food:<name>" for
+/// entries with no stored key), every OTHER food key in that
+/// meal-day earns one co-occurrence point. Candidates rank by
+/// (1) co-occurrence points, desc; (2) total times logged in
+/// the target meal, desc; (3) most recent log in the target
+/// meal, desc; (4) key string, ascending (deterministic).
+/// Queued foods themselves are excluded. Fallback, when no
+/// meal-day contains a queued food (cold start): the foods
+/// most often logged for the target meal, under the same
+/// tie-breaks (2)–(4). Keys resolve to foods by barcode first,
+/// then by name (bundled before custom) — the same
+/// name-resolution Recents uses, with the same wrong-variant
+/// limitation (N20), flagged. Unresolvable keys are skipped.
+/// Capped at 20 (assistant-chosen).
+func pairedFoodItems(
+    queuedKeys: Set<String>,
+    history: [FoodEntry],
+    meal: Meal,
+    bundled: [FoodItem],
+    customs: [FoodItem]
+) -> [FoodItem] {
+    func historyKey(_ entry: FoodEntry) -> String {
+        entry.foodKey ?? "Logged food:\(entry.foodName)"
+    }
+    func resolve(_ key: String) -> FoodItem? {
+        if let byBarcode = bundled.first(where: { $0.barcode == key }) { return byBarcode }
+        let name: String
+        if let colon = key.firstIndex(of: ":") {
+            name = String(key[key.index(after: colon)...])
+        } else {
+            name = key
+        }
+        if let item = bundled.first(where: { $0.name == name }) { return item }
+        return customs.first(where: { $0.name == name })
+    }
+    let calendar = Calendar.current
+    // Meal-days for the TARGET meal only: same day + same meal.
+    var groups: [Date: Set<String>] = [:]
+    var totalCounts: [String: Int] = [:]
+    var latestDates: [String: Date] = [:]
+    for entry in history where entry.meal == meal {
+        let key = historyKey(entry)
+        totalCounts[key, default: 0] += 1
+        if let latest = latestDates[key] {
+            if entry.date > latest { latestDates[key] = entry.date }
+        } else {
+            latestDates[key] = entry.date
+        }
+        let day = calendar.startOfDay(for: entry.date)
+        groups[day, default: []].insert(key)
+    }
+    var coOccurrence: [String: Int] = [:]
+    for keys in groups.values where !keys.isDisjoint(with: queuedKeys) {
+        for key in keys where !queuedKeys.contains(key) {
+            coOccurrence[key, default: 0] += 1
+        }
+    }
+    let rankedKeys: [String]
+    if !coOccurrence.isEmpty {
+        rankedKeys = coOccurrence.keys.sorted { a, b in
+            if coOccurrence[a] != coOccurrence[b] { return (coOccurrence[a] ?? 0) > (coOccurrence[b] ?? 0) }
+            if totalCounts[a] != totalCounts[b] { return (totalCounts[a] ?? 0) > (totalCounts[b] ?? 0) }
+            if latestDates[a] != latestDates[b] { return (latestDates[a] ?? .distantPast) > (latestDates[b] ?? .distantPast) }
+            return a < b
+        }
+    } else {
+        rankedKeys = totalCounts.keys.filter { !queuedKeys.contains($0) }.sorted { a, b in
+            if totalCounts[a] != totalCounts[b] { return (totalCounts[a] ?? 0) > (totalCounts[b] ?? 0) }
+            if latestDates[a] != latestDates[b] { return (latestDates[a] ?? .distantPast) > (latestDates[b] ?? .distantPast) }
+            return a < b
+        }
+    }
+    var seenIDs = Set<String>()
+    var items: [FoodItem] = []
+    for key in rankedKeys {
+        guard let item = resolve(key), seenIDs.insert(item.id).inserted else { continue }
+        items.append(item)
+        if items.count == 20 { break }
+    }
+    return items
 }
 
 // MARK: - Pure helpers (unit-tested in NutritionHydrationTests.swift)

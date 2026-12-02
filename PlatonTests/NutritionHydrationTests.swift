@@ -59,6 +59,14 @@ private func nhFoodItem(
     )
 }
 
+private func nhEntry(name: String, key: String, meal: Meal, date: Date) -> FoodEntry {
+    FoodEntry(
+        date: date, meal: meal, foodName: name,
+        calories: 100, protein: 1, carbs: 1, fat: 1,
+        servingAmount: 1, servingUnit: "serving", foodKey: key
+    )
+}
+
 final class NutritionHydrationTests: XCTestCase {
 
     // MARK: - Cardio calories by day (H-3)
@@ -625,5 +633,93 @@ final class NutritionHydrationTests: XCTestCase {
         let data = try XCTUnwrap(json.data(using: .utf8))
         let item = try JSONDecoder().decode(SavedMealItem.self, from: data)
         XCTAssertEqual(item.servingWeightGrams, 100)
+    }
+
+    // MARK: - Patch 92 (C): paired foods from log history
+
+    func testPairedFoodItemsRanksCoOccurrenceAndExcludesOtherMeals() throws {
+        let day1 = try nhDate(year: 2026, month: 12, day: 1)
+        let day2 = try nhDate(year: 2026, month: 12, day: 2)
+        let bundled = [
+            nhFoodItem(name: "Bacon", brand: nil),
+            nhFoodItem(name: "Eggs", brand: nil),
+            nhFoodItem(name: "Cheese", brand: nil),
+            nhFoodItem(name: "Toast", brand: nil),
+        ]
+        let history = [
+            nhEntry(name: "Bacon", key: "Bundled database:Bacon", meal: .breakfast, date: day1),
+            nhEntry(name: "Eggs", key: "Bundled database:Eggs", meal: .breakfast, date: day1),
+            nhEntry(name: "Cheese", key: "Bundled database:Cheese", meal: .breakfast, date: day1),
+            nhEntry(name: "Bacon", key: "Bundled database:Bacon", meal: .breakfast, date: day2),
+            nhEntry(name: "Eggs", key: "Bundled database:Eggs", meal: .breakfast, date: day2),
+            // Same day, different meal: must not count for breakfast.
+            nhEntry(name: "Bacon", key: "Bundled database:Bacon", meal: .lunch, date: day1),
+            nhEntry(name: "Toast", key: "Bundled database:Toast", meal: .lunch, date: day1),
+        ]
+        let paired = pairedFoodItems(
+            queuedKeys: ["Bundled database:Bacon"], history: history,
+            meal: .breakfast, bundled: bundled, customs: []
+        )
+        XCTAssertEqual(paired.map(\.name), ["Eggs", "Cheese"])
+    }
+
+    func testPairedFoodItemsFallsBackToMostOftenLoggedForMeal() throws {
+        let day1 = try nhDate(year: 2026, month: 12, day: 1)
+        let day2 = try nhDate(year: 2026, month: 12, day: 2)
+        let bundled = [
+            nhFoodItem(name: "Bacon", brand: nil),
+            nhFoodItem(name: "Eggs", brand: nil),
+            nhFoodItem(name: "Cheese", brand: nil),
+        ]
+        let history = [
+            nhEntry(name: "Eggs", key: "Bundled database:Eggs", meal: .breakfast, date: day1),
+            nhEntry(name: "Eggs", key: "Bundled database:Eggs", meal: .breakfast, date: day2),
+            nhEntry(name: "Eggs", key: "Bundled database:Eggs", meal: .breakfast, date: day2),
+            nhEntry(name: "Cheese", key: "Bundled database:Cheese", meal: .breakfast, date: day1),
+        ]
+        // The queued key never appears in history: fallback ranking.
+        let paired = pairedFoodItems(
+            queuedKeys: ["Bundled database:Bacon"], history: history,
+            meal: .breakfast, bundled: bundled, customs: []
+        )
+        XCTAssertEqual(paired.map(\.name), ["Eggs", "Cheese"])
+    }
+
+    func testPairedFoodItemsExcludesQueuedFoods() throws {
+        let day1 = try nhDate(year: 2026, month: 12, day: 1)
+        let bundled = [
+            nhFoodItem(name: "Bacon", brand: nil),
+            nhFoodItem(name: "Eggs", brand: nil),
+        ]
+        let history = [
+            nhEntry(name: "Bacon", key: "Bundled database:Bacon", meal: .breakfast, date: day1),
+            nhEntry(name: "Eggs", key: "Bundled database:Eggs", meal: .breakfast, date: day1),
+        ]
+        let paired = pairedFoodItems(
+            queuedKeys: ["Bundled database:Bacon", "Bundled database:Eggs"],
+            history: history, meal: .breakfast, bundled: bundled, customs: []
+        )
+        XCTAssertTrue(paired.isEmpty)
+    }
+
+    func testPairedFoodItemsBreaksTiesByMostRecent() throws {
+        let day1 = try nhDate(year: 2026, month: 12, day: 1)
+        let day2 = try nhDate(year: 2026, month: 12, day: 2)
+        let bundled = [
+            nhFoodItem(name: "Bacon", brand: nil),
+            nhFoodItem(name: "Eggs", brand: nil),
+            nhFoodItem(name: "Cheese", brand: nil),
+        ]
+        let history = [
+            nhEntry(name: "Bacon", key: "Bundled database:Bacon", meal: .breakfast, date: day1),
+            nhEntry(name: "Cheese", key: "Bundled database:Cheese", meal: .breakfast, date: day1),
+            nhEntry(name: "Bacon", key: "Bundled database:Bacon", meal: .breakfast, date: day2),
+            nhEntry(name: "Eggs", key: "Bundled database:Eggs", meal: .breakfast, date: day2),
+        ]
+        let paired = pairedFoodItems(
+            queuedKeys: ["Bundled database:Bacon"], history: history,
+            meal: .breakfast, bundled: bundled, customs: []
+        )
+        XCTAssertEqual(paired.map(\.name), ["Eggs", "Cheese"])
     }
 }

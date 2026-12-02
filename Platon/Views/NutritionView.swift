@@ -14,6 +14,7 @@ private enum NutritionPage: Hashable {
     case breakdown
     case copyMeals
     case saveMeal
+    case createSavedMeal(Meal)
     case savedMeals
     case renameMeal(PersistentIdentifier)
 }
@@ -54,7 +55,6 @@ struct NutritionView: View {
     @State private var searchMeal: Meal?
     @State private var entryToCopy: FoodEntry?
     @State private var saveMealMeal: Meal = .breakfast
-    @State private var saveMealName = ""
 
     private var profile: Profile? { profiles.first }
 
@@ -201,12 +201,30 @@ struct NutritionView: View {
                 case .saveMeal:
                     SaveMealPage(
                         meal: $saveMealMeal,
-                        name: $saveMealName,
                         mealCounts: Meal.allCases.map { ($0, entries(for: $0).count) },
-                        existingNames: savedMeals.map(\.name),
-                        onSave: { saveMealAsSavedMeal(meal: saveMealMeal, name: saveMealName) }
+                        onSelectMeal: { path.append(.createSavedMeal($0)) }
                     )
                     .platonSheetTopChrome(title: "Save Meal")
+                case .createSavedMeal(let meal):
+                    // Patch 92 (D): the Create New Meal screen.
+                    // The name prefills "{Mon D} {Meal}" from the
+                    // day being saved (the selected Nutrition
+                    // day, which is the device date in the normal
+                    // flow — never hard-coded). Saving inserts
+                    // the edited snapshot and returns to the
+                    // Nutrition tab (the pre-existing landing:
+                    // the old name step dismissed to the tab).
+                    SavedMealEditorView(
+                        initialName: savedMealNamePrefill(for: meal, on: selectedDate),
+                        initialItems: snapshotItems(for: meal),
+                        otherNames: savedMeals.map(\.name),
+                        saveButtonTitle: "Create meal",
+                        onSave: { name, items in
+                            insertSavedMeal(name: name, items: items)
+                            path.removeAll()
+                        }
+                    )
+                    .platonSheetTopChrome(title: "Create New Meal")
                 case .savedMeals:
                     SavedMealsManagePage(
                         savedMeals: savedMeals,
@@ -742,18 +760,11 @@ struct NutritionView: View {
         try? modelContext.save()
     }
 
-    /// Saves one meal's foods as a reusable saved meal, snapshotting
-    /// the values as they are now, including brand, foodKey,
-    /// micros and serving weight — `SavedMealItem` carries all of
-    /// them, and relogging (FoodSearchView) restores all of them.
-    private func saveMealAsSavedMeal(meal: Meal, name: String) {
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty else { return }
-        // Duplicate names are rejected (SN-3c): the page shows
-        // the alert; this guard keeps a duplicate from ever
-        // being inserted if the check is bypassed.
-        guard !isDuplicateSavedMealName(trimmedName, existingNames: savedMeals.map(\.name)) else { return }
-        let items = entries(for: meal).map {
+    /// Snapshots one meal's logged entries as saved-meal
+    /// items, including brand, foodKey, micros and serving
+    /// weight — the same snapshot the old save path took.
+    private func snapshotItems(for meal: Meal) -> [SavedMealItem] {
+        entries(for: meal).map {
             SavedMealItem(
                 name: $0.foodName, calories: $0.calories, protein: $0.protein,
                 carbs: $0.carbs, fat: $0.fat,
@@ -763,9 +774,18 @@ struct NutritionView: View {
                 servingWeightGrams: $0.servingWeightGrams
             )
         }
+    }
+
+    /// Inserts a saved meal from an (already edited) snapshot.
+    /// Duplicate names are rejected (SN-3c): the editor shows
+    /// the rejection inline; this guard keeps a duplicate from
+    /// ever being inserted if the check is bypassed.
+    private func insertSavedMeal(name: String, items: [SavedMealItem]) {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty, !items.isEmpty else { return }
+        guard !isDuplicateSavedMealName(trimmedName, existingNames: savedMeals.map(\.name)) else { return }
         modelContext.insert(SavedMeal(name: trimmedName, snapshotEntries: items))
         try? modelContext.save()
-        saveMealName = ""
     }
 
     /// Deletes a saved meal template. Entries already logged from it
@@ -1237,17 +1257,17 @@ private struct CopyMealsPage: View {
 /// native equivalent of the reference name step and is kept.
 /// Row meta values (`.lm1`/`.lm2`) are NOT shown: excluded by
 /// the §10 list (flagged — the v.126 JS does quote them).
+/// Meal picker for Save Meal (Patch 92, D, step 1): choose
+/// which meal to save. Tapping a non-empty meal opens the
+/// Create New Meal screen (`.createSavedMeal`); the old
+/// inline name step is gone — naming, totals, item removal,
+/// and saving all live on that screen. An empty meal still
+/// shows the "This meal is empty" note and goes nowhere.
 private struct SaveMealPage: View {
     @Binding var meal: Meal
-    @Binding var name: String
     var mealCounts: [(Meal, Int)]
-    /// Names of the saved meals already stored, for the
-    /// duplicate-name check.
-    var existingNames: [String]
-    var onSave: () -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var showDuplicateNameAlert = false
-    @State private var showNameStep = false
+    /// Opens the Create New Meal screen for the tapped meal.
+    var onSelectMeal: (Meal) -> Void
     @State private var showEmptyNote = false
 
     private func count(for meal: Meal) -> Int {
@@ -1289,41 +1309,18 @@ private struct SaveMealPage: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 14)
             }
-            if showNameStep {
-                VStack(spacing: PlatonLayout.gap) {
-                    PlatonTextInput(placeholder: "Saved meal name", text: $name)
-                    Button("Save meal") {
-                        if isDuplicateSavedMealName(name, existingNames: existingNames) {
-                            showDuplicateNameAlert = true
-                        } else {
-                            onSave()
-                            dismiss()
-                        }
-                    }
-                    .platonPrimary()
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || count(for: meal) == 0)
-                }
-                .padding(.top, 12)
-            }
         }
         .platonPushedPage()
-        .alert("A saved meal with that name already exists", isPresented: $showDuplicateNameAlert) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text("Choose a different name so saved meals stay distinguishable in the relog list.")
-        }
     }
 
     private func saveMealRow(_ rowMeal: Meal) -> some View {
-        let isSelected = showNameStep && meal == rowMeal
-        return Button {
+        Button {
             if count(for: rowMeal) == 0 {
                 showEmptyNote = true
-                showNameStep = false
             } else {
                 meal = rowMeal
-                showNameStep = true
                 showEmptyNote = false
+                onSelectMeal(rowMeal)
             }
         } label: {
             HStack(spacing: 12) {
@@ -1351,12 +1348,396 @@ private struct SaveMealPage: View {
             .padding(.vertical, 14)
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: 18))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18)
-                    .stroke(PlatonColor.accent, lineWidth: isSelected ? 2 : 0)
-            )
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// The "Meal name" prefill for the Create New Meal screen
+/// (Patch 92, D): "{Mon D} {Meal}" from the day being saved
+/// and the selected meal — computed, never hard-coded.
+func savedMealNamePrefill(for meal: Meal, on day: Date) -> String {
+    "\(day.formatted(.dateTime.month(.abbreviated).day())) \(meal.label)"
+}
+
+/// The 4-column totals row shared by the Item Log summary,
+/// the Create/Edit Meal screens, and the Add Meal screen
+/// (Patch 92, C/D/E): Calories / Protein / Carbs / Fat in the
+/// app's macro tokens — calories blue (`accent`, as in Add
+/// Food's stat grid), protein purple, carbs TEAL, fat PINK.
+/// The reference images show green carbs and yellow fat;
+/// those are the OTHER app's colours, not Platón's — flagged,
+/// do not "correct" the tokens to match the pictures. A nil
+/// value reads "—" (honest unscaled state).
+struct NutritionTotalsRow: View {
+    var calories: Double?
+    var protein: Double?
+    var carbs: Double?
+    var fat: Double?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            totalsColumn(label: "Calories", value: calories, color: PlatonColor.accent, showsGrams: false)
+            totalsColumn(label: "Protein", value: protein, color: PlatonColor.protein, showsGrams: true)
+            totalsColumn(label: "Carbs", value: carbs, color: PlatonColor.carbs, showsGrams: true)
+            totalsColumn(label: "Fat", value: fat, color: PlatonColor.fat, showsGrams: true)
+        }
+    }
+
+    private func totalsColumn(label: String, value: Double?, color: Color, showsGrams: Bool) -> some View {
+        VStack(spacing: 2) {
+            if let value {
+                (Text("\(Int(value.rounded()))")
+                    .font(.system(size: PlatonType.title3, weight: .bold))
+                    .monospacedDigit()
+                    + (showsGrams ? Text("g").font(.system(size: PlatonType.body, weight: .bold)) : Text("")))
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+            } else {
+                Text("—")
+                    .font(.system(size: PlatonType.title3, weight: .bold))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+            Text(label)
+                .font(.system(size: PlatonType.footnote, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// The 44×44 food tile used by saved-meal item rows (Patch
+/// 92, D/E): the same `.foodicon` construction as search
+/// rows, without the star badge (saved meals are not
+/// favourited per row). No emoji thumbnails exist in the
+/// native app — the reference images' emoji are the other
+/// app's artwork, not invented here; flagged.
+struct MealItemTile: View {
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 13)
+                .fill(PlatonColor.bg)
+                .frame(width: 44, height: 44)
+            Image(systemName: "fork.knife")
+                .font(.system(size: 22))
+                .foregroundStyle(PlatonColor.muted)
+        }
+    }
+}
+
+/// The unit options for a portion editor (Patch 92, C/D):
+/// the food's serving unit first, then the mass/volume units
+/// Add Food offers — the same list, so a portion unit is
+/// always one the scaling helpers can reason about.
+func portionUnitOptions(servingUnit: String) -> [String] {
+    var list = [servingUnit]
+    for unit in ["g", "oz", "lb", "kg", "ml", "fl oz", "cup", "tbsp", "tsp"] where !list.contains(unit) {
+        list.append(unit)
+    }
+    return list
+}
+
+/// One `.prow` Portion editor (Patch 92, C/D): "Portion"
+/// label, the 84pt centred amount field, and the unit chip
+/// menu — the Add Food `.prow` construction, shared so the
+/// Item Log summary and the meal editor cannot drift.
+struct PortionEditorRow: View {
+    @Binding var amountText: String
+    @Binding var unit: String
+    var units: [String]
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text("Portion")
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .foregroundStyle(PlatonColor.text)
+            Spacer()
+            HStack(spacing: 7) {
+                PlatonPInput(text: $amountText)
+                Menu {
+                    ForEach(units, id: \.self) { unitOption in
+                        Button(unitOption) { unit = unitOption }
+                    }
+                } label: {
+                    PlatonUnitPill(text: unit)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+    }
+}
+
+/// A saved-meal item rescaled to an edited portion (Patch 92,
+/// D): the stored totals are per `servingAmount` of
+/// `servingUnit`, so per-one-unit values are totals ÷
+/// servingAmount and the scale comes from `scaleForAmount`
+/// with serving 1 — the Add Food edit normalisation
+/// (`effectiveFood`), applied to a snapshot item. Nil when
+/// the portion cannot convert (weight unit with no serving
+/// weight, volume/mass mismatch): the caller shows "—" and
+/// blocks saving instead of guessing.
+///
+/// Serving-weight write-back rule (flagged): a mass unit
+/// stores the exact grams in the new portion; the unchanged
+/// unit keeps the stored weight; any other unit change drops
+/// it to nil (unknown, never guessed).
+func scaledSavedMealItem(_ item: SavedMealItem, amount: Double, unit: String) -> SavedMealItem? {
+    guard amount > 0, amount.isFinite, item.servingAmount > 0, item.servingAmount.isFinite else { return nil }
+    let perUnitWeight = item.servingWeightGrams.map { $0 / item.servingAmount }
+    guard let scale = scaleForAmount(
+        amount: amount,
+        selectedUnit: unit,
+        serving: 1,
+        servingUnit: item.servingUnit,
+        servingWeightGrams: perUnitWeight,
+        gramsPerUnit: gramsPerMassUnit(unit)
+    ) else { return nil }
+    let divide = item.servingAmount
+    var scaled = item
+    scaled.calories = (item.calories / divide) * scale
+    scaled.protein = (item.protein / divide) * scale
+    scaled.carbs = (item.carbs / divide) * scale
+    scaled.fat = (item.fat / divide) * scale
+    scaled.fiber = item.fiber.map { ($0 / divide) * scale }
+    scaled.sugar = item.sugar.map { ($0 / divide) * scale }
+    scaled.sodium = item.sodium.map { ($0 / divide) * scale }
+    scaled.servingAmount = amount
+    scaled.servingUnit = unit
+    if let grams = gramsPerMassUnit(unit) {
+        scaled.servingWeightGrams = amount * grams
+    } else if unit == item.servingUnit {
+        scaled.servingWeightGrams = item.servingWeightGrams
+    } else {
+        scaled.servingWeightGrams = nil
+    }
+    return scaled
+}
+
+/// The Create New Meal / Edit Meal editor (Patch 92, D + E
+/// pencil): name field, totals row, "Edit items" link, item
+/// rows with × removal, and the floating save pill. One
+/// component serves both callers: the Nutrition stack's
+/// Create flow (prefilled "{Mon D} {Meal}" + the selected
+/// meal's snapshot) and the sheet stack's pencil edit (the
+/// stored meal's name + snapshot). The caller owns
+/// persistence + post-save navigation via `onSave`; this
+/// view pops itself after saving (Back discards).
+///
+/// "Edit items" behaviour (flagged loudly — no such
+/// affordance existed): the link toggles inline Portion
+/// editors under each item row, reusing the (C) summary's
+/// `PortionEditorRow` construction; values rescale live and
+/// totals recompute. The × removes in either mode.
+///
+/// The name field is the app's standard field with a "Meal
+/// name" label above it: no outlined/floating-label field
+/// component exists in the app, and none is invented for
+/// this screen (flagged — the reference image's outlined
+/// box is the other app's chrome).
+struct SavedMealEditorView: View {
+    var initialName: String
+    var initialItems: [SavedMealItem]
+    var otherNames: [String]
+    var saveButtonTitle: String
+    var onSave: (_ name: String, _ items: [SavedMealItem]) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var items: [SavedMealItem]
+    @State private var editingItems = false
+    @State private var amountTexts: [UUID: String]
+    @State private var units: [UUID: String]
+
+    init(initialName: String, initialItems: [SavedMealItem], otherNames: [String], saveButtonTitle: String, onSave: @escaping (_ name: String, _ items: [SavedMealItem]) -> Void) {
+        self.initialName = initialName
+        self.initialItems = initialItems
+        self.otherNames = otherNames
+        self.saveButtonTitle = saveButtonTitle
+        self.onSave = onSave
+        _name = State(initialValue: initialName)
+        _items = State(initialValue: initialItems)
+        // Uniquing (first wins): a snapshot with two items sharing
+        // an id must never trap this init — `uniqueKeysWithValues`
+        // would. Duplicate ids are not expected; the dicts are
+        // keyed by id only for the portion editors.
+        _amountTexts = State(initialValue: Dictionary(initialItems.map { ($0.id, exactNumberText($0.servingAmount)) }, uniquingKeysWith: { first, _ in first }))
+        _units = State(initialValue: Dictionary(initialItems.map { ($0.id, $0.servingUnit) }, uniquingKeysWith: { first, _ in first }))
+    }
+
+    /// Each item at its edited portion, or nil for an item
+    /// whose portion cannot convert (invalid amount text or
+    /// an unconvertible unit).
+    private var displayedItems: [SavedMealItem?] {
+        items.map { item in
+            guard let text = amountTexts[item.id],
+                  let amount = Double(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+                  let unit = units[item.id] else { return nil }
+            return scaledSavedMealItem(item, amount: amount, unit: unit)
+        }
+    }
+
+    private var hasUnconvertible: Bool {
+        displayedItems.contains { $0 == nil }
+    }
+
+    private var totals: (calories: Double?, protein: Double?, carbs: Double?, fat: Double?) {
+        guard !items.isEmpty, !hasUnconvertible else { return (nil, nil, nil, nil) }
+        let shown = displayedItems.compactMap { $0 }
+        return (
+            shown.reduce(0) { $0 + $1.calories },
+            shown.reduce(0) { $0 + $1.protein },
+            shown.reduce(0) { $0 + $1.carbs },
+            shown.reduce(0) { $0 + $1.fat }
+        )
+    }
+
+    private var isDuplicateName: Bool {
+        isDuplicateSavedMealName(name, existingNames: otherNames)
+    }
+
+    private var canSave: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !isDuplicateName && !items.isEmpty && !hasUnconvertible
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Meal name")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                    PlatonTextInput(placeholder: "Meal name", text: $name)
+                }
+                NutritionTotalsRow(
+                    calories: totals.calories,
+                    protein: totals.protein,
+                    carbs: totals.carbs,
+                    fat: totals.fat
+                )
+                Rectangle().fill(PlatonColor.line).frame(height: 1)
+                Button {
+                    editingItems.toggle()
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                        Text(editingItems ? "Done" : "Edit items")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                    }
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(editingItems ? "Finish editing items" : "Edit items")
+                if items.isEmpty {
+                    Text("This meal has no items.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(PlatonColor.faint)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                ForEach(items.indices, id: \.self) { index in
+                    editorRow(item: items[index], displayed: displayedItems[index])
+                }
+                if hasUnconvertible {
+                    Text("One portion can't be converted for its food. Choose a unit it converts with to save.")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+                if isDuplicateName {
+                    Text("A saved meal with that name already exists. Choose a different name so saved meals stay distinguishable in the relog list.")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.danger)
+                }
+            }
+            .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        .safeAreaInset(edge: .bottom) {
+            Button(saveButtonTitle) {
+                let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                onSave(trimmed, displayedItems.compactMap { $0 })
+                dismiss()
+            }
+            .platonPrimary()
+            .disabled(!canSave)
+            .padding(.horizontal, PlatonLayout.margin)
+            .padding(.bottom, 12)
+        }
+    }
+
+    /// One item row: thumbnail, name, brand, right-aligned
+    /// two-line meta ("N cal" / "amount unit"), × remove at
+    /// the right edge (removes + recomputes totals live), and
+    /// — in edit-items mode — the Portion editor beneath it.
+    /// The meta shows the EDITED portion's values; an
+    /// unconvertible portion shows "—".
+    private func editorRow(item: SavedMealItem, displayed: SavedMealItem?) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                MealItemTile()
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.name)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .lineLimit(2)
+                    if let brand = item.brand, !brand.isEmpty {
+                        Text(brand)
+                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .foregroundStyle(PlatonColor.faint)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .trailing, spacing: 1) {
+                    if let displayed {
+                        Text("\(Int(displayed.calories.rounded())) cal")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(PlatonColor.text)
+                            .lineLimit(1)
+                        Text("\(displayed.servingAmount.cleanNumber) \(displayed.servingUnit)")
+                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .foregroundStyle(PlatonColor.faint)
+                            .lineLimit(1)
+                    } else {
+                        Text("—")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                }
+                Button {
+                    items.removeAll { $0.id == item.id }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .frame(width: 36, height: 36)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove \(item.name)")
+            }
+            if editingItems {
+                PortionEditorRow(
+                    amountText: Binding(
+                        get: { amountTexts[item.id] ?? exactNumberText(item.servingAmount) },
+                        set: { amountTexts[item.id] = $0 }
+                    ),
+                    unit: Binding(
+                        get: { units[item.id] ?? item.servingUnit },
+                        set: { units[item.id] = $0 }
+                    ),
+                    units: portionUnitOptions(servingUnit: item.servingUnit)
+                )
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
     }
 }
 
