@@ -117,6 +117,10 @@ private enum HydrationPage: Hashable {
     case logDrink(name: String, defaultOz: Double, isCustom: Bool, date: Date, category: String?)
     case editEntry(PersistentIdentifier)
     case newDrink
+    /// Edit a custom-drink DEFINITION (Patch 91.2): the
+    /// PersistentIdentifier of the CustomDrink row. Identity by
+    /// ID, never by name — the name itself is editable.
+    case editDrink(PersistentIdentifier)
 }
 
 /// Patch 59: the Hydration-local color/type enums (`HydrationColor` /
@@ -170,6 +174,10 @@ struct HydrationView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [Profile]
     @Query(sort: \HydrationEntry.date) private var allEntries: [HydrationEntry]
+    /// Custom-drink definitions (Patch 91.2): resolves the
+    /// `.editDrink` destination, mirroring `.editEntry`'s
+    /// resolution via `allEntries` above.
+    @Query(sort: \CustomDrink.name) private var customDrinks: [CustomDrink]
 
     @State private var selectedDate = Date()
     @State private var drinksExpanded = false
@@ -263,32 +271,27 @@ struct HydrationView: View {
                                     .foregroundStyle(PlatonColor.muted)
                             }
                             .padding(.top, 12)
-                            // Goal subline (Patch 76, H-07):
-                            // `refreshHydration` (v.126 L34283+):
-                            // at/over goal "Goal reached · …",
-                            // under goal "of … oz goal · … oz to go".
-                            Group {
-                                if totalOz >= goalOz, totalOz - goalOz > 0 {
-                                    Text("Goal reached · \((totalOz - goalOz).cleanNumber) oz over \(goalOz.cleanNumber) oz goal")
-                                } else if totalOz >= goalOz {
-                                    Text("Goal reached · \(goalOz.cleanNumber) oz goal")
-                                } else {
-                                    Text("of \(goalOz.cleanNumber) oz goal · \(ozToGo.cleanNumber) oz to go")
-                                }
-                            }
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
-                            .padding(.top, 6)
                             // Fill rule (v.126 code): aqua, volt once
                             // the goal is reached (`.bar i.hyd.goal`).
                             PlatonBar(value: totalOz, topOfRange: goalOz, fillColor: totalOz >= goalOz ? PlatonColor.volt : PlatonColor.aqua, height: 10)
                                 .padding(.top, 16)
+                            // Bar label (Patch 91, user-directed
+                            // simplification — deliberate deviation
+                            // from the reference, which renders the
+                            // "of N oz goal · N oz to go" / "Goal
+                            // reached" subline): the goal pill above
+                            // already states the goal, so the subline
+                            // (Patch 76, H-07) and the "0 oz" /
+                            // "N oz goal" labels are gone. The single
+                            // remaining label is the dynamic
+                            // remaining amount, right-aligned as
+                            // before; at/over goal it reads "Goal
+                            // reached" (assistant-chosen wording —
+                            // FLAG for the user's correction;
+                            // alternative: "0 oz to go").
                             HStack {
-                                Text("0 oz")
-                                    .font(.system(size: PlatonType.caption, weight: .semibold))
-                                    .foregroundStyle(PlatonColor.faint)
                                 Spacer()
-                                Text("\(goalOz.cleanNumber) oz goal")
+                                Text(totalOz >= goalOz ? "Goal reached" : "\(ozToGo.cleanNumber) oz to go")
                                     .font(.system(size: PlatonType.caption, weight: .semibold))
                                     .foregroundStyle(PlatonColor.faint)
                             }
@@ -410,8 +413,8 @@ struct HydrationView: View {
                     // section listing the same entries was removed:
                     // the prototype has one log, collapsible here.)
                     // Custom drinks are managed inside beverage search
-                    // (create + two-tap delete in the single list
-                    // there), not as a section on this tab.
+                    // (create + swipe-to-reveal two-tap delete in the
+                    // single list there), not as a section on this tab.
                 }
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
@@ -448,7 +451,8 @@ struct HydrationView: View {
                         date: date,
                         goalOz: goalOz,
                         category: category,
-                        onLogged: { path.removeAll() }
+                        onLogged: { path.removeAll() },
+                        onEditDrink: { id in path.append(.editDrink(id)) }
                     )
                 case .editEntry(let id):
                     if let entry = allEntries.first(where: { $0.persistentModelID == id }) {
@@ -459,7 +463,8 @@ struct HydrationView: View {
                             date: entry.date,
                             goalOz: goalOz,
                             category: bundledDrinks.first(where: { $0.name == entry.drinkName })?.category,
-                            entry: entry
+                            entry: entry,
+                            onEditDrink: { id in path.append(.editDrink(id)) }
                         )
                     } else {
                         // The entry was deleted while this page was
@@ -479,6 +484,35 @@ struct HydrationView: View {
                         guard !path.isEmpty else { return }
                         path[path.count - 1] = .logDrink(name: name, defaultOz: amountOz, isCustom: true, date: selectedDate, category: nil)
                     })
+                case .editDrink(let id):
+                    // Edit a custom-drink definition (Patch 91.2):
+                    // the form reuses NewDrinkPage in edit mode.
+                    // Resolved here, like `.editEntry` above.
+                    if let drink = customDrinks.first(where: { $0.persistentModelID == id }) {
+                        NewDrinkPage(editingDrink: drink, onSaved: { name, amountOz in
+                            guard !path.isEmpty else { return }
+                            path.removeLast()
+                            // Refresh the detail page beneath (log
+                            // mode only): the detail holds the name
+                            // and amount as primitives, so a rename
+                            // would otherwise leave it stale. The
+                            // replacement rebuilds it with fresh
+                            // values (fresh @State, amount
+                            // prefilled from the new default).
+                            if let top = path.last, case .logDrink(_, _, let isCustom, let date, let category) = top, isCustom {
+                                path[path.count - 1] = .logDrink(name: name, defaultOz: amountOz, isCustom: true, date: date, category: category)
+                            }
+                            // Edit-entry mode: the detail keeps
+                            // showing the entry — a definition edit
+                            // never rewrites logged history.
+                        })
+                    } else {
+                        // The drink was deleted while this page was
+                        // in the stack: say so instead of showing a
+                        // stale editor for a missing definition.
+                        PlatonEmptyState(message: "This drink no longer exists.", systemImage: "drop")
+                            .platonSheetTopChrome(title: "Edit drink")
+                    }
                 }
             }
         }
@@ -629,7 +663,8 @@ struct HydrationView: View {
 /// deletes immediately. Tap-when-open closes: tapping the row
 /// while Delete is open closes Delete instead of opening the
 /// editor — the only way to reach the editor is tapping a
-/// closed row.
+/// closed row. The whole pill is tappable (Patch 91): the tap
+/// lives on the outer row, not just the name/amount.
 private struct HydrationRow: View {
     var entry: HydrationEntry
     var onTap: () -> Void
@@ -640,7 +675,11 @@ private struct HydrationRow: View {
     @State private var isDeleteOpen = false
     @GestureState private var dragTranslation: CGFloat = 0
 
-    private let deleteWidth: CGFloat = 76
+    /// Swipe width (Patch 91.4): the shared
+    /// `PlatonLayout.swipeActionWidth` — the one app-wide
+    /// swipe-action button width. The log-row slot, the
+    /// picker-row slot, and the Nutrition buttons all use it.
+    private let deleteWidth: CGFloat = PlatonLayout.swipeActionWidth
 
     /// Width of the revealed Delete button: the open/closed state,
     /// blended with the live drag so the button tracks the finger.
@@ -670,29 +709,24 @@ private struct HydrationRow: View {
                         .foregroundStyle(PlatonColor.faint)
                 }
                 Spacer()
-                // Reference form (Patch 45): the amount twice —
-                // bold over grey — matching the picker rows.
-                // Entries store ounces only, so both lines read
-                // the same value, as on the picker rows.
-                VStack(alignment: .trailing, spacing: 1) {
-                    Text("\(entry.amountOz.cleanNumber) oz")
-                        .font(.system(size: PlatonType.sub, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(PlatonColor.text)
-                    Text("\(entry.amountOz.cleanNumber) oz")
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
-                        .foregroundStyle(PlatonColor.faint)
-                }
+                // Single amount (Patch 91.4, user-directed): the
+                // reference shows the amount twice (bold over
+                // grey), but both lines read the same ounces-only
+                // value — redundant. Top line only. FLAGGED
+                // EXTENSION: applied to log rows too, matching the
+                // picker fix; revert here if picker-only was meant.
+                // Trailing clearance stays the existing 14pt
+                // horizontal padding — already clear of the edge.
+                Text("\(entry.amountOz.cleanNumber) oz")
+                    .font(.system(size: PlatonType.sub, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(PlatonColor.text)
             }
             .padding(.vertical, 13)
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity)
-            .onTapGesture {
-                if isDeleteOpen {
-                    withAnimation(.easeOut(duration: 0.2)) { isDeleteOpen = false }
-                } else {
-                    onTap()
-                }
-            }
+            // No tap handler here (Patch 91): the whole-pill tap
+            // lives on the outer row below, so exactly one
+            // handler fires per tap.
 
             // Delete slot (Patch 76, H-06): zero width at rest,
             // so the content beside it is full-width; it grows to
@@ -705,6 +739,14 @@ private struct HydrationRow: View {
                     // trash icon over the label, stacked in the
                     // slot: 12pt/600 text, 3pt gap, white ink in
                     // both themes (`.swipe-act`, v.126 L983–989).
+                    // Fixed-width slide-in (Patch 91.4): the button
+                    // keeps its full slot width and slides in from
+                    // the trailing edge as the slot grows — the old
+                    // frame-width-equals-slot-width form squeezed
+                    // and clipped the icon and label mid-drag (the
+                    // reported "weird animation"). The composite
+                    // `.clipped()` below trims the button to the
+                    // live slot width.
                     Button { onRequestDelete() } label: {
                         VStack(spacing: 3) {
                             Image(systemName: "trash")
@@ -713,13 +755,13 @@ private struct HydrationRow: View {
                                 .font(.system(size: PlatonType.footnote, weight: .semibold))
                         }
                     }
-                        .frame(width: revealedDeleteWidth)
+                        .frame(width: deleteWidth)
                         .frame(maxHeight: .infinity)
-                        .background(PlatonColor.danger)
+                        .background(PlatonColor.deleteFill)
                         .foregroundStyle(Color.white)
-                        .clipped()
                         .disabled(!isDeleteOpen)
                 }
+                .clipped()
                 .onTapGesture {
                     // Tap-when-open closes (see header comment).
                     if isDeleteOpen {
@@ -729,7 +771,27 @@ private struct HydrationRow: View {
         }
         .background(PlatonColor.surfaceSolid, in: RoundedRectangle(cornerRadius: 14))
         .clipShape(RoundedRectangle(cornerRadius: 14))
-        .animation(.easeOut(duration: 0.2), value: isDeleteOpen)
+        // Whole-pill tap (Patch 91): the tap lives on the outer
+        // row (with a matching content shape) so every part of
+        // the pill opens the editor — not just the name/amount.
+        // Tap-when-open still closes Delete instead. The delete
+        // slot's own tap below keeps its close behavior; both
+        // read the same state, so a tap on the slot while open
+        // only ever closes.
+        // Single animation path (Patch 91): the old
+        // `.animation(value: isDeleteOpen)` modifier animated
+        // every change a SECOND time on top of the explicit
+        // `withAnimation` blocks — the "double take" stutter.
+        // It is gone; all `isDeleteOpen` changes already run
+        // inside `withAnimation`, which is now the only path.
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .onTapGesture {
+            if isDeleteOpen {
+                withAnimation(.easeOut(duration: 0.2)) { isDeleteOpen = false }
+            } else {
+                onTap()
+            }
+        }
         // Simultaneous (Patch 45): a plain `.gesture` lost to the
         // parent ScrollView's drag, so swiping a row scrolled the
         // tab and Delete never appeared — the reported "delete
@@ -738,19 +800,33 @@ private struct HydrationRow: View {
         // scrolls still scroll (the width-only `onEnded` test
         // ignores vertical drags, so a scroll never opens Delete).
         .simultaneousGesture(
+            // Horizontal-dominant only (Patch 91): vertical pans
+            // must scroll cleanly (reference `.swipe .food`
+            // touch-action: pan-y, v.126 L995). The drag only
+            // tracks/opens Delete once horizontal movement
+            // dominates, so scrolling near the entries never
+            // peeks the Delete slot or fights the ScrollView.
             DragGesture(minimumDistance: 12)
                 .updating($dragTranslation) { value, state, _ in
-                    state = value.translation.width
+                    let t = value.translation
+                    state = abs(t.width) > abs(t.height) ? t.width : 0
                 }
                 .onEnded { value in
                     let drag = value.translation.width
+                    guard abs(drag) > abs(value.translation.height) else { return }
+                    // Unconditional settle (Patch 91.4): assign the
+                    // computed target inside the animation
+                    // transaction even when it equals the current
+                    // state, so the @GestureState reset animates
+                    // instead of snapping shut — the FoodRow
+                    // settle pattern. Semantics unchanged: open
+                    // stays open unless dragged right past
+                    // halfway; closed opens only past halfway left.
                     withAnimation(.easeOut(duration: 0.2)) {
                         if isDeleteOpen {
-                            // Dragged right past halfway: close.
-                            if drag > deleteWidth / 2 { isDeleteOpen = false }
+                            isDeleteOpen = drag <= deleteWidth / 2
                         } else {
-                            // Dragged left past halfway: stay open.
-                            if drag < -deleteWidth / 2 { isDeleteOpen = true }
+                            isDeleteOpen = drag < -deleteWidth / 2
                         }
                     }
                 }
@@ -931,10 +1007,21 @@ private struct BeverageDetailPage: View {
     var entry: HydrationEntry? = nil
     /// Log mode only: pops the whole stack back to the tab.
     var onLogged: (() -> Void)? = nil
+    /// Edit-definition navigation (Patch 91.2): pushes the
+    /// drink-definition editor for the resolved custom drink.
+    /// Passed by both destinations; nil only if a future
+    /// caller presents this page outside the stack.
+    var onEditDrink: ((PersistentIdentifier) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @AppStorage("platonFavoriteDrinkNames") private var favoriteNamesJSON = "[]"
+    /// Custom drinks by name (Patch 91.1): resolves the brand for
+    /// the subtitle in both log and edit modes, without changing
+    /// the navigation payload. Same `sort: \CustomDrink.name` as
+    /// the picker, so the first match is the same row the picker
+    /// dedupe keeps when names duplicate.
+    @Query(sort: \CustomDrink.name) private var customDrinks: [CustomDrink]
 
     @State private var amountText = ""
     @State private var unit = "oz"
@@ -948,24 +1035,43 @@ private struct BeverageDetailPage: View {
     private var favoriteNames: [String] { decodeFavoriteDrinkNames(favoriteNamesJSON) }
     private var isStarred: Bool { favoriteNames.contains(drinkName) }
 
-    /// Subtitle (Patch 67, V-96; Patch 76, H-22): JS `openDrinkDetail`
-    /// (v.126 L34430) sets the subtitle UNCONDITIONALLY to `kind +
-    /// " · usually " + qty + " " + unit` in BOTH modes. Custom drinks
-    /// carry kind "Custom" (v.126 L34593), so theirs reads
-    /// "Custom · usually {default} oz". Nothing when there is
-    /// neither a category nor a usable default. Sizes stay: 16/medium,
-    /// muted, 4pt gap (`.dbrand`).
+    /// Subtitle (Patch 67, V-96; Patch 76, H-22; Patch 91):
+    /// the reference sets the subtitle to `kind + " · usually " +
+    /// qty + " " + unit` (v.126 L34430/L34593), but the user
+    /// directed the "usually" segment removed as redundant (Dec
+    /// 1, 2026 — deliberate deviation, both modes): the kind
+    /// alone, or nothing when there is no kind. Sizes stay:
+    /// 16/medium, muted, 4pt gap (`.dbrand`).
+    /// Custom drinks (Patch 91.1): the brand when set, else
+    /// "Custom" — the same rule as the picker kind. The brand
+    /// is editable via the pencil (Patch 91.2); a custom drink
+    /// deleted after logging falls back to "Custom" here.
     private var subtitleText: String? {
-        if isCustom, defaultOz.isFinite, defaultOz > 0 {
-            return "Custom · usually \(defaultOz.cleanNumber) oz"
+        if isCustom {
+            return customBrand ?? "Custom"
         }
-        if let category, defaultOz.isFinite, defaultOz > 0 {
-            return "\(category) · usually \(defaultOz.cleanNumber) oz"
-        }
-        if defaultOz.isFinite, defaultOz > 0 {
-            return "Usually \(defaultOz.cleanNumber) oz"
+        if let category {
+            return category
         }
         return nil
+    }
+
+    /// The stored custom-drink definition for this name, if
+    /// any (Patch 91.2): first in @Query order wins when
+    /// duplicate names exist — the same tie-break as the
+    /// picker dedupe. Nil for bundled drinks, and for custom
+    /// drinks deleted after logging: nothing to edit then, so
+    /// the pencil hides.
+    private var resolvedCustomDrink: CustomDrink? {
+        guard isCustom else { return nil }
+        return customDrinks.first(where: { $0.name == drinkName })
+    }
+
+    /// Brand of the stored custom drink of this name, if any
+    /// (Patch 91.1): blank/whitespace-only brands read as nil.
+    private var customBrand: String? {
+        let brand = resolvedCustomDrink?.brand?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return brand.isEmpty ? nil : brand
     }
 
     /// The typed amount converted to ounces, or nil when the
@@ -1003,19 +1109,11 @@ private struct BeverageDetailPage: View {
     /// picked unit.
     private var totalUnitText: String { "oz" }
 
-    /// Converted-amount note (Patch 76, H-14): the reference
-    /// `updateDrinkDetail` conv branch (v.126 L34409+) — oz/fl oz
-    /// get the "toward your goal" sentence, other units get
-    /// `qty unit = X oz`, and an invalid amount empties the note.
-    /// Shown only for a valid typed amount; the note is empty
-    /// (absent) otherwise, including an untouched field.
-    private func convertedNoteText(oz: Double) -> String {
-        if unit == "oz" || unit == "fl oz" {
-            return "= \(oz.cleanNumber) oz toward your \(goalOz.cleanNumber) oz goal"
-        }
-        let qty = trim2String(Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0)
-        return "\(qty) \(unit) = \(oz.cleanNumber) oz"
-    }
+    /// Converted-amount note REMOVED (Patch 91, user-directed):
+    /// the "= X oz toward your goal" / "qty unit = X oz" line was
+    /// redundant — the hero total already shows the converted
+    /// ounces. The helper and its call site are gone; `trim2String`
+    /// stays (the unit reconvert still uses it).
 
     /// Reference `trim2` (v.126 L31780): round to 2 decimals,
     /// plain string ("354.88", "12").
@@ -1038,25 +1136,50 @@ private struct BeverageDetailPage: View {
                 title: isEditMode ? "Edit Beverage" : "Add Beverage",
                 onBack: { dismiss() }
             ) {
-                // `.favtoggle` star (Patch 59, D-16), now the top
-                // bar's trailing element (v.126 L4611–4618): 36pt
-                // circle, 1pt glass-line border, surface-2 fill,
-                // 21pt star, on-state link color, off-state muted.
-                // Link-colored in both states of starring, like
-                // the picker rows — never amber.
-                Button { toggleStar() } label: {
-                    ZStack {
-                        Circle()
-                            .fill(PlatonColor.surfaceSecondary)
-                            .frame(width: 36, height: 36)
-                            .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
-                        Image(systemName: isStarred ? "star.fill" : "star")
-                            .font(.system(size: 21, weight: .semibold))
-                            .foregroundStyle(isStarred ? PlatonColor.accent : PlatonColor.muted)
+                // Trailing cluster (Patch 59, D-16; Patch 91.2):
+                // the `.favtoggle` star stays outermost trailing
+                // (v.126 L4611–4618): 36pt circle, 1pt glass-line
+                // border, surface-2 fill, 21pt star, on-state link
+                // color, off-state muted. The pencil (Patch 91.2,
+                // custom drinks only) leads it in the same 36pt
+                // circle chrome, 21pt pencil in muted — size and
+                // color assistant-chosen (flagged): no reference
+                // value exists for editing a drink definition.
+                // It hides when no stored definition resolves (a
+                // custom drink deleted after logging). The two
+                // circles widen the trailing cluster, so the
+                // title sits slightly left of center on this page
+                // (flagged, device check).
+                HStack(spacing: 8) {
+                    if let drink = resolvedCustomDrink {
+                        Button { onEditDrink?(drink.persistentModelID) } label: {
+                            ZStack {
+                                Circle()
+                                    .fill(PlatonColor.surfaceSecondary)
+                                    .frame(width: 36, height: 36)
+                                    .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 21, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.muted)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Edit \(drinkName)")
                     }
+                    Button { toggleStar() } label: {
+                        ZStack {
+                            Circle()
+                                .fill(PlatonColor.surfaceSecondary)
+                                .frame(width: 36, height: 36)
+                                .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                            Image(systemName: isStarred ? "star.fill" : "star")
+                                .font(.system(size: 21, weight: .semibold))
+                                .foregroundStyle(isStarred ? PlatonColor.accent : PlatonColor.muted)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isStarred ? "Unstar \(drinkName)" : "Star \(drinkName)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isStarred ? "Unstar \(drinkName)" : "Star \(drinkName)")
             }
             ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
@@ -1157,17 +1280,6 @@ private struct BeverageDetailPage: View {
                 .padding(.horizontal, 16)
                 .background(PlatonColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 18))
-                if let oz = typedOz {
-                    // Converted-amount note (Patch 76, H-14):
-                    // `.sheet-note`, left-aligned variant — 14/500
-                    // faint, 14pt top margin (12pt stack spacing
-                    // + 2pt here). Empty when the typed amount is
-                    // invalid (no note renders at all).
-                    Text(convertedNoteText(oz: oz))
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.faint)
-                        .padding(.top, 2)
-                }
                 Button(isEditMode ? "Save Changes" : "Log Beverage") {
                     saveOrLog()
                 }
@@ -1285,7 +1397,8 @@ private struct PickerDrink: Identifiable {
     var name: String
     var defaultOz: Double
     /// Kind subline + search text: the catalogue category for
-    /// bundled drinks, "Custom" for custom drinks.
+    /// bundled drinks; the brand when set, else "Custom", for
+    /// custom drinks (Patch 91.1).
     var kind: String
     var isCustom: Bool
     var drink: CustomDrink?
@@ -1313,19 +1426,35 @@ private struct BeverageSearchView: View {
     /// filtering (`renderDrinkList`, v.126 L34436).
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    /// Picker kind for a custom drink (Patch 91.1): the brand
+    /// when set (trimmed, non-empty), else "Custom".
+    private func customDrinkKind(_ drink: CustomDrink) -> String {
+        let brand = drink.brand?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return brand.isEmpty ? "Custom" : brand
+    }
+
     /// The single merged drink list (Patch 76, H-25/H-26/H-27):
     /// bundled catalogue rows + custom drinks in one list,
     /// filtered on name + kind, favorites first with otherwise
     /// stable order (the reference `renderDrinkList` sort, v.126
     /// L34435–34437 — re-sorted on every render, including after
-    /// a star toggle). Custom drinks carry kind "Custom".
+    /// a star toggle). Custom drinks carry kind "Custom" or their
+    /// brand (Patch 91.1).
+    /// DEDUPE (Patch 91.1): a custom drink hides the catalogue
+    /// row of the same name (custom wins; comparison is
+    /// case-insensitive), and duplicate customs collapse to one
+    /// row (first in @Query order — flagged choice). The dedupe
+    /// recomputes every render, so deleting the winning custom
+    /// reveals the hidden row again. Favorites stay name-keyed
+    /// with no migration: after dedupe, visible names are
+    /// unique, so starring cannot fill two stars in the picker.
     private var visibleDrinks: [PickerDrink] {
         let q = trimmedQuery.lowercased()
         var rows: [PickerDrink] = bundledDrinks.map {
             PickerDrink(id: "bundled-\($0.name)", name: $0.name, defaultOz: $0.amountOz, kind: $0.category ?? "", isCustom: false, drink: nil, category: $0.category)
         }
         rows += customDrinks.map {
-            PickerDrink(id: "custom-\(ObjectIdentifier($0))", name: $0.name, defaultOz: $0.defaultAmountOz, kind: "Custom", isCustom: true, drink: $0, category: nil)
+            PickerDrink(id: "custom-\(ObjectIdentifier($0))", name: $0.name, defaultOz: $0.defaultAmountOz, kind: customDrinkKind($0), isCustom: true, drink: $0, category: nil)
         }
         let filtered: [PickerDrink]
         if q.isEmpty {
@@ -1333,10 +1462,21 @@ private struct BeverageSearchView: View {
         } else {
             filtered = rows.filter { ($0.name + " " + $0.kind).lowercased().contains(q) }
         }
+        let customNames = Set(filtered.filter(\.isCustom).map { $0.name.lowercased() })
+        var seenCustomNames: Set<String> = []
+        let deduped = filtered.filter { row in
+            let key = row.name.lowercased()
+            if row.isCustom {
+                guard !seenCustomNames.contains(key) else { return false }
+                seenCustomNames.insert(key)
+                return true
+            }
+            return !customNames.contains(key)
+        }
         // Stable favorites-first sort: `sorted(by:)` is not
         // documented stable, so stability is explicit via the
         // pre-sort offsets.
-        return filtered.enumerated().sorted { lhs, rhs in
+        return deduped.enumerated().sorted { lhs, rhs in
             let lFav = isStarred(lhs.element.name)
             let rFav = isStarred(rhs.element.name)
             if lFav != rFav { return lFav }
@@ -1434,9 +1574,10 @@ private struct BeverageSearchView: View {
                                 onStar: { toggleStar(row.name) },
                                 onRequestDelete: { drink in
                                     // Immediate delete (Patch 76,
-                                    // H-24): the armed pill is the
-                                    // only confirmation; the
-                                    // reference has no dialog.
+                                    // H-24; arm removed Patch 91.3):
+                                    // tapping the Delete block deletes
+                                    // at once, with no confirmation —
+                                    // the reference has no dialog.
                                     modelContext.delete(drink)
                                     try? modelContext.save()
                                 },
@@ -1446,37 +1587,55 @@ private struct BeverageSearchView: View {
                     }
                 }
 
+                // "+ Create custom drink" (Patch 85): it lives
+                // INSIDE the scroll content, right after the list
+                // (and after the empty note when searching with no
+                // matches), NOT as a pinned footer below the
+                // ScrollView. The pinned-footer form (Patch 71's
+                // explicit last VStack child, and before that a
+                // bottom safe-area inset) never rendered on a real
+                // iPhone — user-verified absent on the Patch 83
+                // phone build, Dec 1, 2026 — while the scroll
+                // content demonstrably renders and carries 96pt
+                // of bottom clearance, so the button can neither
+                // sit under the tab bar nor scroll away unseen.
+                // FLAGGED DEVIATION: the reference pins this
+                // button in a `.logwrap` footer; here it scrolls
+                // with the list. A visible scrolling button beats
+                // an invisible pinned one. Same local style (do
+                // NOT migrate to `.platonSecondary()` — it forces
+                // `.primary` text; the reference needs surface-2
+                // fill + `var(--text)` text). The sheet-bg band
+                // is dropped: inside the scroll content there is
+                // no footer band, and the style already fills
+                // the capsule.
+                // GATED (Patch 91, user-directed): the button renders
+                // ONLY after a search with no results — that is the
+                // moment adding a custom drink makes sense. It stays
+                // in its Patch 90 place (inside the scroll content,
+                // after the empty note) and keeps its style.
+                if !trimmedQuery.isEmpty && visibleDrinks.isEmpty {
+                    Button { onCreateCustomDrink() } label: {
+                        Text("+ Create custom drink")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(HydrationCreateDrinkButtonStyle())
+                    .padding(.top, 18)
+                }
+
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-            // "+ Create custom drink" explicit footer (Patch 71):
-            // last child of the root VStack, NOT a bottom
-            // safe-area inset — the nested inset never rendered on a
-            // real iPhone (the tab bar already reserves the bottom
-            // safe area). Full-width 52pt button in a `.logwrap`
-            // footer: 18pt top padding, 2pt bottom padding,
-            // sheet-bg background; LOCAL style, do NOT migrate to
-            // `.platonSecondary()` (the shared compact style
-            // forces `.primary` text; the reference override needs
-            // surface-2 fill + `var(--text)` text).
-            Button { onCreateCustomDrink() } label: {
-                Text("+ Create custom drink")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(HydrationCreateDrinkButtonStyle())
-            .padding(.horizontal, PlatonLayout.margin)
-            .padding(.top, 18)
-            .padding(.bottom, 2)
-            .background(PlatonColor.sheetBg)
         }
         // Pushed-page chrome: the glass field background, matching
         // the Hydration root and the other pushed pages (previously
         // this page rendered on the plain system background).
         .background(PlatonField())
         .toolbar(.hidden, for: .navigationBar)
-        // "+ Create custom drink" lives as the explicit footer at
-        // the bottom of the root VStack above (Patch 71).
+        // "+ Create custom drink" lives inside the scroll content
+        // above (Patch 85) — the pinned footer never rendered on
+        // a real iPhone.
     }
 }
 
@@ -1484,10 +1643,13 @@ private struct BeverageSearchView: View {
 /// D-26): the reference `.foodrow` — star, name, kind subline,
 /// trailing amounts — no amount field, no Unit picker, no Log
 /// pill. The subline is the catalogue category for bundled
-/// drinks and "Custom" for custom drinks (Patch 76, H-22: the
-/// reference shows `bev.kind` on every row). The trailing shows
+/// drinks and the brand when set, else "Custom", for custom
+/// drinks (Patch 76, H-22: the reference shows `bev.kind` on
+/// every row; Patch 91.1 brand rule). The trailing shows
 /// the existing amount twice, per the reference: 14/600 tabular
-/// over 12/500 faint.
+/// over 12/500 faint. Custom rows carry a swipe-to-reveal Delete
+/// pill (Patch 91.1): the reference shows it unconditionally,
+/// but the user directed the reveal — see the row body.
 /// The row is built LOCALLY, not from the shared `PlatonCardRow`:
 /// the shared row is the `.set-row` variant (radius 18, padding
 /// 14/16, min-height 56, subtitle 14/500 muted, amber star),
@@ -1507,17 +1669,34 @@ private struct DrinkRowView: View {
     var drink: CustomDrink?
     var isStarred: Bool
     /// Kind subline: the catalogue category for bundled drinks,
-    /// "Custom" for custom drinks.
+    /// the brand when set, else "Custom", for custom drinks.
     var subtitle: String? = nil
     var onStar: () -> Void
     var onRequestDelete: (CustomDrink) -> Void
     var onOpenDetail: () -> Void
 
-    /// Two-step delete arm (Patch 59, D-26; Patch 76, H-24): the
-    /// first tap arms the pill (danger-solid fill, white text);
-    /// the second tap deletes immediately — the reference has no
-    /// confirmation dialog. Arming is per-row state.
-    @State private var deleteArmed = false
+    /// Swipe-reveal state (Patch 91.1): mirrors HydrationRow —
+    /// the Delete slot is collapsed at rest and opens on a
+    /// horizontal-dominant drag. Single animation path (Patch
+    /// 91): every `isDeleteOpen` change runs inside
+    /// `withAnimation`; there is no `.animation(value:)` modifier.
+    @State private var isDeleteOpen = false
+    @GestureState private var dragTranslation: CGFloat = 0
+
+    /// Delete slot width (Patch 91.4): the shared
+    /// `PlatonLayout.swipeActionWidth` — the same Delete block as
+    /// the main tab (user-directed, Dec 1, 2026), and the same
+    /// width as every swipe-action button in the app.
+    private let deleteWidth: CGFloat = PlatonLayout.swipeActionWidth
+
+    /// Width of the revealed Delete slot, blended with the live
+    /// drag so it tracks the finger (mirrors HydrationRow's
+    /// `revealedDeleteWidth`). Never negative, never wider than
+    /// the slot itself.
+    private var revealedDeleteWidth: CGFloat {
+        let base = isDeleteOpen ? deleteWidth : 0
+        return min(deleteWidth, max(0, base - dragTranslation))
+    }
 
     /// Whether the drink has a usable default amount: invalid
     /// defaults open the detail page with an empty amount.
@@ -1531,105 +1710,156 @@ private struct DrinkRowView: View {
             // `.foodmain` (Patch 76, H-35): 10pt gap between the
             // text block and the meta block, 7pt vertical padding
             // on each stack (v.126 L775–776).
-            HStack(spacing: 10) {
-                // `.favbtn`: 36×44 hit area; starred = link color,
-                // unstarred = surface-3. Glyph size unchanged
-                // (20pt — the `.foodrow` favbtn glyph size has no
-                // reference value; §10 gap, not changed).
-                Button(action: onStar) {
-                    Image(systemName: isStarred ? "star.fill" : "star")
-                        .font(.system(size: PlatonType.title2))
-                        .foregroundStyle(isStarred ? PlatonColor.accent : PlatonColor.surface3)
-                        .frame(width: 36, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isStarred ? "Unstar \(name)" : "Star \(name)")
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(name)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                        .foregroundStyle(PlatonColor.text)
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(.system(size: PlatonType.footnote, weight: .medium))
-                            .foregroundStyle(PlatonColor.faint)
+            // Swipe-to-reveal Delete (Patch 91.1): the content
+            // HStack and the Delete slot share this outer stack,
+            // mirroring HydrationRow (H-06 + Patch 91) — the slot
+            // is zero-width at rest and grows only while dragging
+            // or open, so the pill is never visible on load. The
+            // reveal is a deliberate deviation: the reference
+            // shows `.bev-del` on custom rows unconditionally
+            // (v.126 L1106/L34462).
+            HStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    // `.favbtn`: 36×44 hit area; starred = link color,
+                    // unstarred = surface-3. Glyph size unchanged
+                    // (20pt — the `.foodrow` favbtn glyph size has no
+                    // reference value; §10 gap, not changed).
+                    Button(action: onStar) {
+                        Image(systemName: isStarred ? "star.fill" : "star")
+                            .font(.system(size: PlatonType.title2))
+                            .foregroundStyle(isStarred ? PlatonColor.accent : PlatonColor.surface3)
+                            .frame(width: 36, height: 44)
+                            .contentShape(Rectangle())
                     }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 7)
-                // `.bev-del` margin-left 8px (Patch 67, V-100):
-                // the gap between the amount stack and the delete
-                // pill is 8pt, not 12pt.
-                HStack(spacing: 8) {
-                    VStack(alignment: .trailing, spacing: 1) {
-                        Text("\(defaultOz.cleanNumber) oz")
-                            .font(.system(size: PlatonType.sub, weight: .semibold).monospacedDigit())
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isStarred ? "Unstar \(name)" : "Star \(name)")
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(name)
+                            .font(.system(size: PlatonType.body, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
-                        Text("\(defaultOz.cleanNumber) oz")
-                            .font(.system(size: PlatonType.footnote, weight: .medium))
-                            .foregroundStyle(PlatonColor.faint)
+                        if let subtitle {
+                            Text(subtitle)
+                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .foregroundStyle(PlatonColor.faint)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 7)
-                    if isCustom, let drink {
-                        // `.bev-del` bordered pill (Patch 59,
-                        // D-26; Patch 67, V-100): 8/10 padding,
-                        // radius 10, 1pt line border, surface-2
-                        // fill, danger 14/700; armed: danger-solid
-                        // fill/border, white text, label "Tap again
-                        // to delete", auto-clearing after 3000ms.
-                        // The pill precedes the shared `.pop`
-                        // confirmation in the picker.
-                        Button {
-                            if deleteArmed {
-                                deleteArmed = false
-                                onRequestDelete(drink)
-                            } else {
-                                deleteArmed = true
+                    // Trailing amount (Patch 91.1/91.4): the Delete
+                    // pill no longer shares this stack — it lives in
+                    // the swipe-reveal slot beside the content
+                    // HStack. Single amount only (Patch 91.4,
+                    // user-directed — the reference doubles it, but
+                    // both lines read the same value). 8pt trailing
+                    // clearance (Patch 91.4, assistant-chosen):
+                    // the amount previously sat flush on the row's
+                    // trailing edge and read as cropped.
+                    Text("\(defaultOz.cleanNumber) oz")
+                        .font(.system(size: PlatonType.sub, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(PlatonColor.text)
+                        .padding(.vertical, 7)
+                }
+                .padding(.top, 11)
+                .padding(.bottom, 11)
+                .padding(.leading, 8)
+                .padding(.trailing, 8)
+                // Delete slot (Patch 91.1; block rebuilt Patch
+                // 91.3): zero width at rest, so the content beside
+                // it is full-width; it grows to the 76pt slot only
+                // while dragging or open, tracking
+                // `revealedDeleteWidth` (mirrors HydrationRow,
+                // H-06). The block is the SAME Delete block as the
+                // main tab's swipe Delete (user-directed, Dec 1,
+                // 2026, correcting the 91.2 reading): trash icon
+                // over the label, salmon `deleteFill` fill, white
+                // ink, full row height, clipped to the row shape.
+                // Tapping deletes IMMEDIATELY (H-24) — the
+                // two-step arm from Patches 59/91.1 is gone; the
+                // picker/log arm inconsistency is unified. The
+                // reveal stays a deliberate deviation: the
+                // reference shows `.bev-del` on custom rows
+                // unconditionally (v.126 L1106/L34462).
+                if isCustom, let drink {
+                    Color.clear
+                        .frame(width: revealedDeleteWidth)
+                        .overlay(alignment: .trailing) {
+                            // Reference Delete (Patch 45; Patch 76,
+                            // H-12): trash icon over the label,
+                            // stacked in the slot: 12pt/600 text,
+                            // 3pt gap, white ink in both themes
+                            // (`.swipe-act`, v.126 L983–989).
+                            // Mirrors HydrationRow's block exactly,
+                            // including the Patch 91.4 fixed-width
+                            // slide-in: the button keeps its full
+                            // slot width and the composite
+                            // `.clipped()` below trims it to the
+                            // live slot width, so the icon/label
+                            // never squeeze mid-drag.
+                            Button { onRequestDelete(drink) } label: {
+                                VStack(spacing: 3) {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                    Text("Delete")
+                                        .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                }
                             }
-                        } label: {
-                            Text(deleteArmed ? "Tap again to delete" : "Delete")
-                                .font(.system(size: PlatonType.sub, weight: .bold))
-                                .foregroundStyle(deleteArmed ? Color.white : PlatonColor.danger)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 8)
-                                .background(deleteArmed ? PlatonColor.dangerSolid : PlatonColor.surfaceSecondary)
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .stroke(deleteArmed ? PlatonColor.dangerSolid : PlatonColor.line, lineWidth: 1)
-                                )
+                            .frame(width: deleteWidth)
+                            .frame(maxHeight: .infinity)
+                            .background(PlatonColor.deleteFill)
+                            .foregroundStyle(Color.white)
+                            .disabled(!isDeleteOpen)
+                            .accessibilityLabel("Delete \(name)")
                         }
-                        .buttonStyle(.plain)
-                        .task(id: deleteArmed) {
-                            // Armed state auto-clears after 3000ms
-                            // (JS `renderDrinkList`, v.126 L34462+:
-                            // `setTimeout(..., 3000)`). The task
-                            // restarts/cancels with `deleteArmed`,
-                            // so a second tap or navigation away
-                            // never leaves a stale armed pill.
-                            guard deleteArmed else { return }
-                            try? await Task.sleep(nanoseconds: 3_000_000_000)
-                            guard !Task.isCancelled else { return }
-                            deleteArmed = false
-                        }
-                        .accessibilityLabel(deleteArmed ? "Confirm delete \(name)" : "Delete \(name)")
-                    }
+                        .clipped()
                 }
             }
-            .padding(.top, 11)
-            .padding(.trailing, 12)
-            .padding(.bottom, 11)
-            .padding(.leading, 8)
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: 18))
             .contentShape(Rectangle())
             .onTapGesture {
-                // Opening the detail page disarms the pill: an
-                // armed state must not survive navigation away
-                // and back.
-                deleteArmed = false
-                onOpenDetail()
+                // Tap-when-open closes the reveal instead of
+                // opening the detail page (mirrors HydrationRow):
+                // the only way to reach the detail page is tapping
+                // a closed row.
+                if isDeleteOpen {
+                    withAnimation(.easeOut(duration: 0.2)) { isDeleteOpen = false }
+                } else {
+                    onOpenDetail()
+                }
             }
+            // Simultaneous drag (Patch 91.1): mirrors HydrationRow
+            // (Patch 45 + Patch 91) — a plain `.gesture` loses to
+            // the parent ScrollView's drag. Recognizing alongside
+            // the scroll lets the row's drag track horizontal
+            // swipes while vertical scrolls still scroll: the
+            // horizontal-dominant gate (reference `.swipe .food`
+            // touch-action: pan-y, v.126 L995) means a scroll never
+            // opens Delete. Single animation path (Patch 91): all
+            // `isDeleteOpen` changes run inside `withAnimation`.
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 12)
+                    .updating($dragTranslation) { value, state, _ in
+                        let t = value.translation
+                        state = abs(t.width) > abs(t.height) ? t.width : 0
+                    }
+                    .onEnded { value in
+                        let drag = value.translation.width
+                        guard abs(drag) > abs(value.translation.height) else { return }
+                        // Unconditional settle (Patch 91.4): assign
+                        // the computed target inside the animation
+                        // transaction even when it equals the
+                        // current state, so the @GestureState reset
+                        // animates instead of snapping — the FoodRow
+                        // settle pattern. Semantics unchanged.
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            if isDeleteOpen {
+                                isDeleteOpen = drag <= deleteWidth / 2
+                            } else {
+                                isDeleteOpen = drag < -deleteWidth / 2
+                            }
+                        }
+                    }
+            )
             if logOz == nil {
                 Text("This drink has no usable default amount, so it cannot be logged. Delete it and create it again with an amount greater than 0.")
                     .font(.system(size: PlatonType.sub))
@@ -1745,6 +1975,10 @@ private struct NewDrinkPage: View {
     @State private var newDrinkName = ""
     @State private var newDrinkAmount = ""
     @State private var newDrinkUnit = "oz"
+    /// Optional brand (Patch 91.1): shown in place of "Custom"
+    /// wherever the drink's kind renders. Never required, never
+    /// validated — blank stays nil.
+    @State private var newDrinkBrand = ""
     /// Focus-first validation (Patch 76, H-34): the reference
     /// focuses the offending field instead of showing an error
     /// element. No error text, no disabled state.
@@ -1757,6 +1991,41 @@ private struct NewDrinkPage: View {
     /// page without a path (then Create dismisses).
     var onCreated: ((String, Double) -> Void)? = nil
 
+    /// Edit mode (Patch 91.2): the drink being edited, nil
+    /// when creating. The edit surface reuses this form — no
+    /// second form exists. The reference has no
+    /// drink-definition editing; every edit-mode string is
+    /// assistant-chosen (flagged): top-bar "Edit Drink", hero
+    /// "Edit drink", button "Save Changes".
+    var editingDrink: CustomDrink? = nil
+    /// Edit-mode save (Patch 91.2): the parent pops this page
+    /// and refreshes the detail page beneath. Nil in create
+    /// mode.
+    var onSaved: ((String, Double) -> Void)? = nil
+
+    /// Edit mode: reusing this form to edit an existing
+    /// definition (Patch 91.2).
+    private var isEditing: Bool { editingDrink != nil }
+
+    init(editingDrink: CustomDrink? = nil, onCreated: ((String, Double) -> Void)? = nil, onSaved: ((String, Double) -> Void)? = nil) {
+        self.editingDrink = editingDrink
+        self.onCreated = onCreated
+        self.onSaved = onSaved
+        // Prefill from the definition (edit mode only): the name
+        // and brand verbatim, the amount in ounces with unit
+        // "oz" — definitions store ounces only, so no other unit
+        // is faithful (flagged). A non-positive default opens
+        // empty, mirroring the detail page's onAppear.
+        _newDrinkName = State(initialValue: editingDrink?.name ?? "")
+        var prefilledAmount = ""
+        if let oz = editingDrink?.defaultAmountOz, oz.isFinite, oz > 0 {
+            prefilledAmount = oz.cleanNumber
+        }
+        _newDrinkAmount = State(initialValue: prefilledAmount)
+        _newDrinkUnit = State(initialValue: "oz")
+        _newDrinkBrand = State(initialValue: editingDrink?.brand?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+    }
+
     /// Reference unit order (Patch 76, H-16): `DRINK_UNIT_ORDER`
     /// (v.126 L34211). The value string stays "cups".
     private let units = ["oz", "fl oz", "ml", "cups", "L"]
@@ -1767,9 +2036,11 @@ private struct NewDrinkPage: View {
         // hidden (see `.toolbar(.hidden)` below); the top-bar
         // title is "Custom Drink" (v.126 L5345 `.sheet-title`,
         // Patch 76, H-33), while the hero below is "New drink"
-        // (V-98). Back closes unconditionally (H-24).
+        // (V-98). In edit mode (Patch 91.2) the title is "Edit
+        // Drink" and the hero "Edit drink" (assistant-chosen,
+        // flagged). Back closes unconditionally (H-24).
         VStack(spacing: 0) {
-            HydrationSheetTopBar(title: "Custom Drink", onBack: { dismiss() }) {
+            HydrationSheetTopBar(title: isEditing ? "Edit Drink" : "Custom Drink", onBack: { dismiss() }) {
                 Color.clear.frame(width: 40, height: 36)
             }
             ScrollView {
@@ -1781,11 +2052,11 @@ private struct NewDrinkPage: View {
                     // quick logging." (HTML L5348), 16/500 muted,
                     // 4pt below the hero.
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("New drink")
+                        Text(isEditing ? "Edit drink" : "New drink")
                             .font(.system(size: PlatonType.title2, weight: .bold))
                             .tracking(-0.4)
                             .foregroundStyle(PlatonColor.text)
-                        Text("It joins your beverage list for quick logging.")
+                        Text(isEditing ? "Update the name, amount, or brand for this drink." : "It joins your beverage list for quick logging.")
                             .font(.system(size: PlatonType.body, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     }
@@ -1830,6 +2101,32 @@ private struct NewDrinkPage: View {
                     .padding(.horizontal, 16)
                     .background(PlatonColor.surface)
                     .clipShape(RoundedRectangle(cornerRadius: 18))
+                    // `.prow` "Brand" label row (Patch 91.1):
+                    // mirrors the Name row construction exactly
+                    // (label + 180pt left-aligned surface-2
+                    // field). Optional: no focus handling, no
+                    // validation — blank saves as nil. Placeholder
+                    // "e.g. PepsiCo" is assistant-chosen (flagged):
+                    // no reference value exists for this field.
+                    HStack(spacing: 12) {
+                        Text("Brand")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .fixedSize(horizontal: true, vertical: false)
+                        Spacer()
+                        TextField("", text: $newDrinkBrand, prompt: Text("e.g. PepsiCo").foregroundStyle(PlatonColor.faint))
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .foregroundStyle(PlatonColor.accent)
+                            .padding(.vertical, 10)
+                            .padding(.horizontal, 12)
+                            .frame(width: 180, alignment: .leading)
+                            .background(PlatonColor.surfaceSecondary)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 16)
+                    .background(PlatonColor.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
                     // Amount row (Patch 67, V-99): the `.prow`
                     // container + "Amount" label live inside
                     // `HydrationAmountUnitRow`; placeholder "12"
@@ -1838,12 +2135,16 @@ private struct NewDrinkPage: View {
                     // chevron (H-20); its unit set is the
                     // reference order (H-16).
                     HydrationAmountUnitRow(amountText: $newDrinkAmount, unit: $newDrinkUnit, amountPlaceholder: "12", units: units, amountFocused: $amountFocused)
-                Button("Create Drink") {
+                Button(isEditing ? "Save Changes" : "Create Drink") {
                     // Focus-first validation (Patch 76, H-34):
                     // the reference create handler focuses the
                     // name field when empty and the portion field
                     // for a bad quantity — no error element, no
                     // disabled state, no duplicate rejection.
+                    // Edit mode (Patch 91.2) validates the same
+                    // way: renaming onto an existing name is
+                    // allowed (H-34 stands); the picker dedupe
+                    // decides what lists.
                     let trimmedName = newDrinkName.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !trimmedName.isEmpty else {
                         nameFocused = true
@@ -1853,16 +2154,38 @@ private struct NewDrinkPage: View {
                         amountFocused = true
                         return
                     }
-                    modelContext.insert(CustomDrink(name: trimmedName, defaultAmountOz: amountOz))
-                    try? modelContext.save()
-                    // Post-create navigation (H-32): the path
-                    // replacement IS the navigation — calling
-                    // dismiss() as well would pop the detail
-                    // page the replacement opens.
-                    if let onCreated {
-                        onCreated(trimmedName, amountOz)
+                    // Brand is optional (Patch 91.1): trimmed,
+                    // blank saves as nil, never an error.
+                    let trimmedBrand = newDrinkBrand.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if let drink = editingDrink {
+                        // Edit mode (Patch 91.2): mutate the
+                        // existing definition — never insert a
+                        // duplicate, never change custom to
+                        // bundled or vice versa. The parent pops
+                        // this page and refreshes the detail
+                        // beneath; no dismiss here, mirroring the
+                        // create flow's path replacement.
+                        drink.name = trimmedName
+                        drink.defaultAmountOz = amountOz
+                        drink.brand = trimmedBrand.isEmpty ? nil : trimmedBrand
+                        try? modelContext.save()
+                        if let onSaved {
+                            onSaved(trimmedName, amountOz)
+                        } else {
+                            dismiss()
+                        }
                     } else {
-                        dismiss()
+                        modelContext.insert(CustomDrink(name: trimmedName, defaultAmountOz: amountOz, brand: trimmedBrand.isEmpty ? nil : trimmedBrand))
+                        try? modelContext.save()
+                        // Post-create navigation (H-32): the path
+                        // replacement IS the navigation — calling
+                        // dismiss() as well would pop the detail
+                        // page the replacement opens.
+                        if let onCreated {
+                            onCreated(trimmedName, amountOz)
+                        } else {
+                            dismiss()
+                        }
                     }
                 }
                 .platonPrimary()

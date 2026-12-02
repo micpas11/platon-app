@@ -644,10 +644,17 @@ final class HydrationEntry {
 final class CustomDrink {
     var name: String
     var defaultAmountOz: Double
+    /// Optional brand (Patch 91.1): shown in place of "Custom"
+    /// wherever the drink's kind renders. Additive optional
+    /// property, so existing rows read nil with no migration
+    /// code (SwiftData lightweight migration; see the fix log
+    /// for the standing in-memory-fallback risk).
+    var brand: String?
 
-    init(name: String, defaultAmountOz: Double) {
+    init(name: String, defaultAmountOz: Double, brand: String? = nil) {
         self.name = name
         self.defaultAmountOz = defaultAmountOz
+        self.brand = brand
     }
 }
 

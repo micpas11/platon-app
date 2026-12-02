@@ -1537,7 +1537,9 @@ private struct FoodRow: View {
     /// other consumer relies on it), so this row owns its own
     /// gesture: the content translates left (0.22s) to reveal
     /// the actions beneath it, the reference `.swipe` motion.
-    /// Actions total 148pt; labels 12/600. Copy uses the SOLID
+    /// Actions total 152pt (2× the shared 76pt swipe-action
+    /// width, Patch 91.4 — was a 148pt literal, 74pt buttons);
+    /// labels 12/600. Copy uses the SOLID
     /// link colour (V-20 / Patch 67: `.swipe-act.copy` L988,
     /// `background: var(--link)`, link-ink text — NOT the
     /// `--link-bg` gradient); Delete keeps the danger fill
@@ -1548,7 +1550,10 @@ private struct FoodRow: View {
     @State private var isOpen = false
     @GestureState private var dragTranslation: CGFloat = 0
 
-    private let actionsWidth: CGFloat = 148
+    /// Total swipe width (Patch 91.4): 2× the shared
+    /// `PlatonLayout.swipeActionWidth`, so Copy and Delete are
+    /// 76pt each — the one app-wide swipe-action width.
+    private let actionsWidth: CGFloat = PlatonLayout.swipeActionWidth * 2
 
     private var revealedWidth: CGFloat {
         let raw = (isOpen ? actionsWidth : 0) - dragTranslation
@@ -1569,7 +1574,7 @@ private struct FoodRow: View {
                 Button("Delete", action: onDelete)
                     .frame(width: actionsWidth / 2)
                     .frame(maxHeight: .infinity)
-                    .background(PlatonColor.danger)
+                    .background(PlatonColor.deleteFill)
                     .foregroundStyle(PlatonColor.buttonInk)
                     .font(.system(size: PlatonType.footnote, weight: .semibold))
             }

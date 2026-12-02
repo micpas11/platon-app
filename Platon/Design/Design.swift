@@ -33,6 +33,14 @@ enum PlatonLayout {
     static let radiusRow: CGFloat = 24
     /// `--radius-s: 18px` (inner-tile / row radius).
     static let radiusS: CGFloat = 18
+    /// Swipe-action button width (Patch 91.4): ONE width for every
+    /// swipe-revealed action button in the app — the Hydration
+    /// log-row Delete, the Hydration picker-row Delete, and the
+    /// Nutrition Copy/Delete pair (whose `actionsWidth` is 2×
+    /// this). Single source of truth; the live rows alias it
+    /// locally. The unused shared `SwipeableRow` keeps its
+    /// caller-supplied width parameter unchanged.
+    static let swipeActionWidth: CGFloat = 76
 }
 
 // MARK: - Colors
@@ -230,6 +238,20 @@ enum PlatonColor {
     static let dangerSolid = dynamic(
         light: UIColor(red: 0.898, green: 0.282, blue: 0.302, alpha: 1),
         dark: UIColor(red: 0.898, green: 0.282, blue: 0.302, alpha: 1)
+    )
+    /// Delete-action fill (Patch 91, user-directed softening):
+    /// the reference Dark `--danger` salmon #ff8a73 in BOTH
+    /// themes, used ONLY for the swipe-delete fills (Hydration
+    /// log rows, Nutrition swipe Delete). The reference Light
+    /// `--danger` is #c62f35 (index.html L221) and Dark is
+    /// #ff8a73 (L288) — `danger` already matches both, so the
+    /// softening is a deliberate deviation from the reference,
+    /// not a parity fix: the user asked for the redness brought
+    /// down. The shared `danger` token itself is untouched
+    /// (text/errors app-wide keep #c62f35 / #ff8a73).
+    static let deleteFill = dynamic(
+        light: UIColor(red: 1.0, green: 0.541, blue: 0.451, alpha: 1),
+        dark: UIColor(red: 1.0, green: 0.541, blue: 0.451, alpha: 1)
     )
     /// Opaque surface (`--surface-solid`): Light #e8f2fc,
     /// Dark #26374d.
