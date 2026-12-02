@@ -393,6 +393,24 @@ struct HydrationView: View {
                                     .padding(.horizontal, 8)
                                     .padding(.bottom, 10)
                                 } else {
+                                    // Header-to-first-row gap (Patch
+                                    // 91.11, user-directed): the
+                                    // reference sets
+                                    // `.hyd-drinks-head` margin-bottom
+                                    // 0 (v.126 L1520) and the native
+                                    // code matched it, so the "+"
+                                    // circle's lower quadrant crowded
+                                    // the first pill's corner arc. 9pt
+                                    // is the reference inter-row value
+                                    // (`.swipe + .swipe`, L975) — the
+                                    // first row now sits one row-gap
+                                    // below the header, like every row
+                                    // below its predecessor. The "+"
+                                    // button, its 91.8 inset, and the
+                                    // header are untouched; the empty
+                                    // note keeps its own 20pt top
+                                    // padding. Deliberate deviation
+                                    // from the reference geometry.
                                     VStack(spacing: 9) {
                                         ForEach(dayEntries) { entry in
                                             HydrationRow(
@@ -413,6 +431,7 @@ struct HydrationView: View {
                                             )
                                         }
                                     }
+                                    .padding(.top, 9)
                                 }
                                 // Reference count line (Patch 45): at
                                 // the BOTTOM of the expanded card, not
@@ -854,7 +873,18 @@ private struct HydrationRow: View {
                         dragOffset = 0
                         return
                     }
-                    dragOffset = abs(t.width) > abs(t.height) ? t.width : 0
+                    // Decisive-horizontal gate (Patch 91.11): only a
+                    // drag that is CLEARLY horizontal may move the
+                    // slot. The old bare `|width| > |height|` test
+                    // let near-diagonal wobble peek the slot on the
+                    // first sample, then snap it shut when the lock
+                    // engaged — the row layout churned under the
+                    // ScrollView's active pan (the first-touch
+                    // stick). The 1.4 ratio is the day-swipe's own
+                    // threshold in this file (`daySwipeGesture`); a
+                    // scroll-intended drag never passes it, and
+                    // swipe thresholds/settle are untouched.
+                    dragOffset = abs(t.width) > abs(t.height) * 1.4 && abs(t.width) >= 12 ? t.width : 0
                 }
                 .onEnded { value in
                     // Direction lock resets on EVERY end path
@@ -1903,7 +1933,16 @@ private struct DrinkRowView: View {
                             dragOffset = 0
                             return
                         }
-                        dragOffset = abs(t.width) > abs(t.height) ? t.width : 0
+                        // Decisive-horizontal gate (Patch 91.11):
+                        // mirrors HydrationRow — only a CLEARLY
+                        // horizontal drag may move the slot; the old
+                        // bare dominance test let near-diagonal
+                        // wobble peek then snap the slot under the
+                        // ScrollView's active pan (the first-touch
+                        // stick). Ratio 1.4 is the day-swipe's own
+                        // threshold; swipe thresholds/settle
+                        // untouched.
+                        dragOffset = abs(t.width) > abs(t.height) * 1.4 && abs(t.width) >= 12 ? t.width : 0
                     }
                     .onEnded { value in
                         // Direction lock resets on EVERY end path
