@@ -49,7 +49,7 @@ enum FoodSearchDestination: Hashable {
     case aiScan
     case describe
     case quickLog
-    case customFood(initialName: String)
+    case customFood(initialName: String, openAddFoodAfterSave: Bool)
     case addFood(FoodItem)
 }
 
@@ -230,7 +230,7 @@ struct FoodSearchView: View {
                 meal: meal,
                 date: date,
                 onSelect: { openFoodDetailReplacingCurrent($0) },
-                onAddCustom: { navPath = foodSearchPathReplacingTop(navPath, .customFood(initialName: "")) }
+                onAddCustom: { navPath = foodSearchPathReplacingTop(navPath, .customFood(initialName: "", openAddFoodAfterSave: false)) }
             )
         case .aiScan:
             AIScanPage()
@@ -238,8 +238,21 @@ struct FoodSearchView: View {
             DescribePage(onSelect: { openFoodDetailReplacingCurrent($0) })
         case .quickLog:
             QuickLogPage(meal: meal, date: date)
-        case .customFood(let initialName):
-            CustomFoodPage(meal: meal, date: date, initialName: initialName)
+        case .customFood(let initialName, let openAddFoodAfterSave):
+            CustomFoodPage(
+                meal: meal, date: date, initialName: initialName,
+                openAddFoodAfterSave: openAddFoodAfterSave,
+                onCreated: { custom in
+                    // H-32 mirror (Patch 91.15): the create page
+                    // is replaced by the new food's Add Food
+                    // detail, so Back returns to search. The
+                    // page only calls this when the flag is set
+                    // (no-result search entry); the barcode
+                    // entry passes the same closure but never
+                    // calls it — see `saveCustomFood`.
+                    navPath = foodSearchPathReplacingTop(navPath, .addFood(customFoodItem(custom)))
+                }
+            )
         case .addFood(let item):
             AddFoodView(food: item, meal: meal, date: date)
         }
@@ -357,19 +370,45 @@ struct FoodSearchView: View {
                             PlatonEmptyState(message: emptyResultsMessage, systemImage: "magnifyingglass")
                             // A genuine not-found (live lookup ran
                             // and found nothing) offers the
-                            // existing custom-food entry point,
-                            // prefilled with the searched name.
-                            // The same button shows when live lookup
-                            // was unavailable (UM-11 / P-20
+                            // custom-food entry point, prefilled
+                            // with the searched name. The same
+                            // button shows when live lookup was
+                            // unavailable (UM-11 / P-20
                             // DEVIATION, assistant-decided): an
-                            // offline search for an absent food must
-                            // not dead-end — the toolbar Custom
-                            // Food path loses the query/prefill.
+                            // offline search for an absent food
+                            // must not dead-end.
+                            // Hydration mirror (Patch 91.15,
+                            // user-directed): the create entry
+                            // renders ONLY after a search with
+                            // no results, in the hydration
+                            // "+ Create custom ..." wording and
+                            // compact-secondary construction —
+                            // the reference shows its
+                            // "Create custom food" button
+                            // unconditionally at the top of the
+                            // food pane (index.html L3790), so
+                            // the gating is a deliberate
+                            // deviation. The searched-name
+                            // prefill is kept: the reference
+                            // opens the form empty
+                            // (`openCustomForm(null)`, L33186),
+                            // but the native prefill is the
+                            // established behaviour this button
+                            // existed to preserve. The button
+                            // stays hidden while live lookup is
+                            // still pending: hydration has no
+                            // live lookup, and offering creation
+                            // before the lookup resolves would
+                            // pre-empt a food the lookup was
+                            // about to return.
                             if liveLookupStatus == .notFound || liveLookupStatus == .unavailable {
-                                Button("Add \"\(trimmedQuery)\" as a custom food") {
-                                    pushDestination(.customFood(initialName: trimmedQuery))
+                                Button {
+                                    pushDestination(.customFood(initialName: trimmedQuery, openAddFoodAfterSave: true))
+                                } label: {
+                                    Text("+ Create custom food")
+                                        .frame(maxWidth: .infinity)
                                 }
-                                .platonSecondary()
+                                .platonCompactSecondary()
                             }
                         } else {
                             foodResultsList
@@ -394,20 +433,22 @@ struct FoodSearchView: View {
                     // the remaining height (PATCH24-MENU card lists).
                 }
                 .padding(PlatonLayout.margin)
-                .navigationTitle("Add to \(meal.label)")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("Custom food") {
-                            pushDestination(.customFood(initialName: ""))
-                        }
-                    }
-                }
+                .platonSheetTopChrome(title: "Add to \(meal.label)", paintsField: false)
+                // Header (Patch 91.15): the system navigation
+                // bar + Cancel/Custom-food toolbar pills are
+                // gone. The shared `.sheet-top` chrome carries
+                // the 36pt back circle (the old Cancel action,
+                // `dismiss()`, verbatim — the chrome's default
+                // back) + the centered title, exactly as every
+                // pushed page in this flow and as the reference
+                // `.sheet-top` (index.html L3750: 36px back
+                // circle, centered title, trailing spacer).
+                // `paintsField: false`: this page sits inside
+                // the sheet, whose opaque `sheetBg` already
+                // governs. The chrome is on the shared root
+                // VStack, so it serves the Food and Meals tabs
+                // alike; the title stays centered via the
+                // chrome's 36pt trailing slot.
                 // PATCH24-MENU: detail pages push inside this one
                 // NavigationStack; no second sheet is stacked over
                 // this sheet. See `destinationView(for:)`.
@@ -1477,8 +1518,20 @@ private struct CustomFoodPage: View {
     var meal: Meal
     var date: Date
     /// Name prefilled when opened from a not-found search; empty
-    /// for the toolbar/barcode paths.
+    /// for the barcode path (the toolbar path was removed in
+    /// Patch 91.15).
     var initialName: String = ""
+    /// No-result-search entry only (Patch 91.15, H-32 mirror):
+    /// "Save" continues to the new food's Add Food detail
+    /// instead of dismissing. The barcode entry leaves this
+    /// false and dismisses as before.
+    var openAddFoodAfterSave: Bool = false
+    /// H-32 replacement for the no-result entry: called with
+    /// the inserted record instead of dismissing, when
+    /// `openAddFoodAfterSave` is set and the save did not
+    /// already log an entry. Always supplied by the parent;
+    /// never called when the flag is false.
+    var onCreated: ((CustomFood) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -1600,7 +1653,11 @@ private struct CustomFoodPage: View {
                 // "Save" keeps the food for later without
                 // logging it; "Save & log" is the previous
                 // behaviour (record + entry). Both validate
-                // identically.
+                // identically. From the no-result search entry
+                // (Patch 91.15, H-32 mirror), "Save" continues
+                // to the new food's Add Food detail instead of
+                // dismissing — see `saveCustomFood`; "Save &
+                // log" still dismisses, since it already logged.
                 Button("Save") { saveCustomFood(logEntry: false) }
                     .platonSecondary()
                     .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood)
@@ -1632,7 +1689,10 @@ private struct CustomFoodPage: View {
     /// because FoodEntry's fields are non-optional. The entry
     /// carries the same favorite key as the searchable custom
     /// food ("Custom food:<name>"), so favouriting it lifts the
-    /// custom food in search ranking.
+    /// custom food in search ranking. When `openAddFoodAfterSave`
+    /// is set, a non-logging save reports the record through
+    /// `onCreated` instead of dismissing (H-32 mirror, Patch
+    /// 91.15); a logging save always dismisses.
     private func saveCustomFood(logEntry: Bool) {
         guard customFoodErrorMessage == nil, !isDuplicateCustomFood,
               let amount = Double(servingAmount.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -1689,7 +1749,21 @@ private struct CustomFoodPage: View {
             modelContext.insert(entry)
         }
         try? modelContext.save()
-        dismiss()
+        // H-32 mirror (Patch 91.15): from the no-result search
+        // entry, a non-logging save hands the record to
+        // `onCreated` instead of dismissing, so the parent
+        // replaces this page with the Add Food detail (Back
+        // returns to search) — the food equivalent of
+        // hydration's create → detail page. A logging save
+        // always dismisses: the entry already exists, and
+        // opening the detail next would risk a double log.
+        // The barcode entry never sets the flag, so it
+        // dismisses exactly as before.
+        if !logEntry, openAddFoodAfterSave, let onCreated {
+            onCreated(custom)
+        } else {
+            dismiss()
+        }
     }
 }
 

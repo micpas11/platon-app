@@ -99,7 +99,7 @@ final class FoodSearchPathTests: XCTestCase {
 
     func testReplacingTopTwiceKeepsOnlyTheLatestDestination() {
         let item = patch24FoodItem(id: "apple", name: "Apple")
-        let once = foodSearchPathReplacingTop([.barcode], .customFood(initialName: ""))
+        let once = foodSearchPathReplacingTop([.barcode], .customFood(initialName: "", openAddFoodAfterSave: false))
         let twice = foodSearchPathReplacingTop(once, .addFood(item))
         XCTAssertEqual(twice, [.addFood(item)])
     }
@@ -107,13 +107,13 @@ final class FoodSearchPathTests: XCTestCase {
     func testReplacingTopForBarcodeCustomFoodCarriesEmptyPrefill() {
         // The barcode "Add as a custom food" path carries no
         // prefilled name (unlike the not-found search path).
-        let path = foodSearchPathReplacingTop([.barcode], .customFood(initialName: ""))
-        XCTAssertEqual(path, [.customFood(initialName: "")])
+        let path = foodSearchPathReplacingTop([.barcode], .customFood(initialName: "", openAddFoodAfterSave: false))
+        XCTAssertEqual(path, [.customFood(initialName: "", openAddFoodAfterSave: false)])
     }
 
     func testReplacingTopForNotFoundSearchCarriesSearchedName() {
-        let path = foodSearchPathReplacingTop([], .customFood(initialName: "bagel"))
-        XCTAssertEqual(path, [.customFood(initialName: "bagel")])
+        let path = foodSearchPathReplacingTop([], .customFood(initialName: "bagel", openAddFoodAfterSave: true))
+        XCTAssertEqual(path, [.customFood(initialName: "bagel", openAddFoodAfterSave: true)])
     }
 
     // MARK: - Destination identity (Hashable / Equatable)
@@ -126,13 +126,16 @@ final class FoodSearchPathTests: XCTestCase {
     }
 
     func testCustomFoodDestinationsDifferByPrefillName() {
+        // The flag is held equal here so the test isolates the
+        // prefill-name difference (production: the not-found
+        // search entry passes true, the barcode entry false).
         XCTAssertNotEqual(
-            FoodSearchDestination.customFood(initialName: "bagel"),
-            .customFood(initialName: "")
+            FoodSearchDestination.customFood(initialName: "bagel", openAddFoodAfterSave: false),
+            .customFood(initialName: "", openAddFoodAfterSave: false)
         )
         XCTAssertEqual(
-            FoodSearchDestination.customFood(initialName: "bagel"),
-            .customFood(initialName: "bagel")
+            FoodSearchDestination.customFood(initialName: "bagel", openAddFoodAfterSave: false),
+            .customFood(initialName: "bagel", openAddFoodAfterSave: false)
         )
     }
 
