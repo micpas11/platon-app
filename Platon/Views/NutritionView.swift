@@ -1548,7 +1548,14 @@ private struct FoodRow: View {
     /// does not use the shared SwipeableRow, so the shared
     /// translate fix cannot double-translate it — left as-is.
     @State private var isOpen = false
-    @GestureState private var dragTranslation: CGFloat = 0
+    /// Live drag offset (Patch 91.5): @State, NOT @GestureState —
+    /// the same fix as the Hydration rows. The revealed width is
+    /// a function of this value and `isOpen`; both must change
+    /// inside ONE animation transaction at release, or the
+    /// content takes two paths to its target (the reported
+    /// jumpy swipe). A @GestureState reset is framework-driven
+    /// and outside the `withAnimation` transaction.
+    @State private var dragOffset: CGFloat = 0
 
     /// Total swipe width (Patch 91.4): 2× the shared
     /// `PlatonLayout.swipeActionWidth`, so Copy and Delete are
@@ -1556,7 +1563,7 @@ private struct FoodRow: View {
     private let actionsWidth: CGFloat = PlatonLayout.swipeActionWidth * 2
 
     private var revealedWidth: CGFloat {
-        let raw = (isOpen ? actionsWidth : 0) - dragTranslation
+        let raw = (isOpen ? actionsWidth : 0) - dragOffset
         return min(actionsWidth, max(0, raw))
     }
 
@@ -1579,7 +1586,7 @@ private struct FoodRow: View {
                     .font(.system(size: PlatonType.footnote, weight: .semibold))
             }
             .frame(width: actionsWidth)
-            .disabled(!isOpen && dragTranslation == 0)
+            .disabled(!isOpen && dragOffset == 0)
             content
                 .offset(x: -revealedWidth)
                 .onTapGesture {
@@ -1591,12 +1598,21 @@ private struct FoodRow: View {
                 }
                 .gesture(
                     DragGesture(minimumDistance: 12)
-                        .updating($dragTranslation) { value, state, _ in
-                            state = value.translation.width
+                        .onChanged { value in
+                            dragOffset = value.translation.width
                         }
                         .onEnded { value in
+                            // Single-transaction settle (Patch
+                            // 91.5): the @State drag offset resets
+                            // to 0 INSIDE the same `withAnimation`
+                            // transaction as the open-state change
+                            // — the Hydration-row fix, applied
+                            // here. Threshold formula, 0.22s
+                            // curve, and ungated translation
+                            // unchanged.
                             withAnimation(.easeOut(duration: 0.22)) {
                                 isOpen = (isOpen ? actionsWidth : 0) - value.translation.width > actionsWidth / 2
+                                dragOffset = 0
                             }
                         }
                 )

@@ -1777,7 +1777,13 @@ struct SwipeableRow<Content: View, Actions: View>: View {
     var actions: Actions
 
     @State private var isOpen = false
-    @GestureState private var dragTranslation: CGFloat = 0
+    /// Live drag offset (Patch 91.5): @State, NOT @GestureState —
+    /// the same fix as the live rows. This component currently
+    /// has no call site, so nothing on screen changes; the
+    /// pattern is fixed here so a future caller does not inherit
+    /// the double-take (a @GestureState reset is framework-driven
+    /// and outside the release `withAnimation` transaction).
+    @State private var dragOffset: CGFloat = 0
 
     init(
         onTap: @escaping () -> Void,
@@ -1792,7 +1798,7 @@ struct SwipeableRow<Content: View, Actions: View>: View {
     }
 
     private var revealedWidth: CGFloat {
-        swipeableRevealedWidth(isOpen: isOpen, dragTranslation: dragTranslation, actionsWidth: actionsWidth)
+        swipeableRevealedWidth(isOpen: isOpen, dragTranslation: dragOffset, actionsWidth: actionsWidth)
     }
 
     var body: some View {
@@ -1820,8 +1826,8 @@ struct SwipeableRow<Content: View, Actions: View>: View {
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .gesture(
             DragGesture(minimumDistance: 12)
-                .updating($dragTranslation) { value, state, _ in
-                    state = value.translation.width
+                .onChanged { value in
+                    dragOffset = value.translation.width
                 }
                 .onEnded { value in
                     let revealed = swipeableRevealedWidth(
@@ -1829,8 +1835,12 @@ struct SwipeableRow<Content: View, Actions: View>: View {
                         dragTranslation: value.translation.width,
                         actionsWidth: actionsWidth
                     )
+                    // Single-transaction settle (Patch 91.5):
+                    // the @State drag offset resets inside the
+                    // same transaction as the open-state change.
                     withAnimation(.timingCurve(0.25, 0.1, 0.25, 1.0, duration: 0.22)) {
                         isOpen = revealed > actionsWidth / 2
+                        dragOffset = 0
                     }
                 }
         )

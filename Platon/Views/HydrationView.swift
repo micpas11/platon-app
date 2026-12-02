@@ -673,7 +673,18 @@ private struct HydrationRow: View {
     var onRequestDelete: () -> Void
 
     @State private var isDeleteOpen = false
-    @GestureState private var dragTranslation: CGFloat = 0
+    /// Live drag offset (Patch 91.5): @State, NOT @GestureState.
+    /// The revealed width is a function of this value and
+    /// `isDeleteOpen`; both must change inside ONE animation
+    /// transaction at release, or the width takes two paths to
+    /// its target (the reported double take). A @GestureState
+    /// reset is framework-driven and outside the `withAnimation`
+    /// transaction — Patch 91.4 assumed otherwise, and the
+    /// phone disproved it. Resetting @State inside the
+    /// transaction is the fix. Edge: a system-cancelled gesture
+    /// skips `onEnded`, leaving a stale offset — the next
+    /// drag's first `onChanged` overwrites it, so it self-heals.
+    @State private var dragOffset: CGFloat = 0
 
     /// Swipe width (Patch 91.4): the shared
     /// `PlatonLayout.swipeActionWidth` — the one app-wide
@@ -686,7 +697,7 @@ private struct HydrationRow: View {
     /// Never negative, never wider than the button itself.
     private var revealedDeleteWidth: CGFloat {
         let base = isDeleteOpen ? deleteWidth : 0
-        return min(deleteWidth, max(0, base - dragTranslation))
+        return min(deleteWidth, max(0, base - dragOffset))
     }
 
     var body: some View {
@@ -807,19 +818,24 @@ private struct HydrationRow: View {
             // dominates, so scrolling near the entries never
             // peeks the Delete slot or fights the ScrollView.
             DragGesture(minimumDistance: 12)
-                .updating($dragTranslation) { value, state, _ in
+                .onChanged { value in
                     let t = value.translation
-                    state = abs(t.width) > abs(t.height) ? t.width : 0
+                    dragOffset = abs(t.width) > abs(t.height) ? t.width : 0
                 }
                 .onEnded { value in
                     let drag = value.translation.width
                     guard abs(drag) > abs(value.translation.height) else { return }
-                    // Unconditional settle (Patch 91.4): assign the
-                    // computed target inside the animation
-                    // transaction even when it equals the current
-                    // state, so the @GestureState reset animates
-                    // instead of snapping shut — the FoodRow
-                    // settle pattern. Semantics unchanged: open
+                    // Single-transaction settle (Patch 91.5): the
+                    // drag offset is @State now, and its reset to
+                    // 0 runs INSIDE the same `withAnimation`
+                    // transaction as the open-state change, so the
+                    // width interpolates from its live value to
+                    // its target in one motion. The Patch 91.4
+                    // comment claimed the @GestureState reset
+                    // animated; the phone disproved it (the
+                    // double take persisted), because the
+                    // framework-driven reset is not part of this
+                    // transaction. Semantics unchanged: open
                     // stays open unless dragged right past
                     // halfway; closed opens only past halfway left.
                     withAnimation(.easeOut(duration: 0.2)) {
@@ -828,6 +844,7 @@ private struct HydrationRow: View {
                         } else {
                             isDeleteOpen = drag < -deleteWidth / 2
                         }
+                        dragOffset = 0
                     }
                 }
         )
@@ -1085,13 +1102,16 @@ private struct BeverageDetailPage: View {
     private var isAmountValid: Bool { typedOz != nil }
     /// Total-line echo (Patch 76, H-13): the reference
     /// `updateDrinkDetail` (v.126 L34409+) shows the
-    /// ounce-converted value with the fixed "oz total" suffix —
-    /// `fmtOz(drinkDetailOz())`, which is `cleanNumber` here —
-    /// never the raw typed amount in its unit. A typed-but-invalid
-    /// draft shows "0" (the reference `d2-oz` when `oz === null`);
-    /// an untouched field shows the default in ounces, as before.
-    /// Nil only when neither exists (a legacy custom drink with
-    /// no usable default), when the body shows the prompt instead.
+    /// ounce-converted value. The reference suffix was "oz
+    /// total" (`<small>oz total</small>`, v.126 L4624) — the
+    /// user directed its removal (Patch 91.5): the hero reads
+    /// number + unit only ("20 oz"), a deliberate deviation
+    /// superseding the Patch 48 "{unit} total" judgment call.
+    /// A typed-but-invalid draft shows "0" (the reference
+    /// `d2-oz` when `oz === null`); an untouched field shows
+    /// the default in ounces, as before. Nil only when neither
+    /// exists (a legacy custom drink with no usable default),
+    /// when the body shows the prompt instead.
     private var totalNumberText: String? {
         if let oz = typedOz {
             return oz.cleanNumber
@@ -1104,9 +1124,9 @@ private struct BeverageDetailPage: View {
         }
         return nil
     }
-    /// Fixed suffix (Patch 76, H-13): the reference suffix is the
-    /// static `<small>oz total</small>` (v.126 L4624) — never the
-    /// picked unit.
+    /// Unit text (Patch 76, H-13): always "oz" — never the
+    /// picked unit. The reference "total" word after it was
+    /// removed by user direction (Patch 91.5).
     private var totalUnitText: String { "oz" }
 
     /// Converted-amount note REMOVED (Patch 91, user-directed):
@@ -1204,16 +1224,18 @@ private struct BeverageDetailPage: View {
                 }
                 // `.d2-oz-big` total (Patch 59, D-13): 34/700,
                 // −0.02em tracking, line-height 1, 18pt top margin
-                // (12pt stack spacing + 6pt here); suffix 16/600
-                // muted. The "Enter an amount" fallback below is
-                // untouched (§10 gap — no reference prompt state).
+                // (12pt stack spacing + 6pt here); unit 16/600
+                // muted, no "total" word (Patch 91.5,
+                // user-directed). The "Enter an amount" fallback
+                // below is untouched (§10 gap — no reference
+                // prompt state).
                 if let totalNumberText {
                     HStack(alignment: .lastTextBaseline, spacing: 4) {
                         Text(totalNumberText)
                             .font(.system(size: PlatonType.hero, weight: .bold))
                             .tracking(-0.68)
                             .foregroundStyle(PlatonColor.text)
-                        Text("\(totalUnitText) total")
+                        Text(totalUnitText)
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
                     }
@@ -1680,8 +1702,13 @@ private struct DrinkRowView: View {
     /// horizontal-dominant drag. Single animation path (Patch
     /// 91): every `isDeleteOpen` change runs inside
     /// `withAnimation`; there is no `.animation(value:)` modifier.
+    /// The live drag offset is @State (Patch 91.5), mirroring
+    /// HydrationRow — a @GestureState reset is framework-driven
+    /// and outside the release transaction (the double take
+    /// Patch 91.4 failed to cure); @State reset inside the
+    /// transaction is the fix.
     @State private var isDeleteOpen = false
-    @GestureState private var dragTranslation: CGFloat = 0
+    @State private var dragOffset: CGFloat = 0
 
     /// Delete slot width (Patch 91.4): the shared
     /// `PlatonLayout.swipeActionWidth` — the same Delete block as
@@ -1695,7 +1722,7 @@ private struct DrinkRowView: View {
     /// the slot itself.
     private var revealedDeleteWidth: CGFloat {
         let base = isDeleteOpen ? deleteWidth : 0
-        return min(deleteWidth, max(0, base - dragTranslation))
+        return min(deleteWidth, max(0, base - dragOffset))
     }
 
     /// Whether the drink has a usable default amount: invalid
@@ -1838,25 +1865,29 @@ private struct DrinkRowView: View {
             // `isDeleteOpen` changes run inside `withAnimation`.
             .simultaneousGesture(
                 DragGesture(minimumDistance: 12)
-                    .updating($dragTranslation) { value, state, _ in
+                    .onChanged { value in
                         let t = value.translation
-                        state = abs(t.width) > abs(t.height) ? t.width : 0
+                        dragOffset = abs(t.width) > abs(t.height) ? t.width : 0
                     }
                     .onEnded { value in
                         let drag = value.translation.width
                         guard abs(drag) > abs(value.translation.height) else { return }
-                        // Unconditional settle (Patch 91.4): assign
-                        // the computed target inside the animation
-                        // transaction even when it equals the
-                        // current state, so the @GestureState reset
-                        // animates instead of snapping — the FoodRow
-                        // settle pattern. Semantics unchanged.
+                        // Single-transaction settle (Patch 91.5):
+                        // mirrors HydrationRow — the @State drag
+                        // offset resets to 0 INSIDE the same
+                        // `withAnimation` transaction as the
+                        // open-state change, so the width
+                        // interpolates in one motion. The Patch
+                        // 91.4 @GestureState-reset claim is
+                        // disproved (see HydrationRow). Semantics
+                        // unchanged.
                         withAnimation(.easeOut(duration: 0.2)) {
                             if isDeleteOpen {
                                 isDeleteOpen = drag <= deleteWidth / 2
                             } else {
                                 isDeleteOpen = drag < -deleteWidth / 2
                             }
+                            dragOffset = 0
                         }
                     }
             )

@@ -73,6 +73,23 @@ struct MainTabView: View {
         .safeAreaInset(edge: .bottom) {
             PlatonFloatingTabBar(selection: $selection)
         }
+        // Patch 91.6: the floating bar stays at the screen bottom
+        // UNDER the keyboard while it is open, instead of rising
+        // with it. The rise covered the create-drink button: the
+        // keyboard adds to the safe area the inset is placed in.
+        // `.ignoresSafeArea(.keyboard)` must wrap the inset (this
+        // outermost position) — the inset reads its placement safe
+        // area from its parent in the chain, so stripping the
+        // keyboard region here is what pins it. On the bar content
+        // alone it would change nothing: the rect would still be
+        // placed in the keyboard-inclusive safe area. With no
+        // keyboard open the modifier is a no-op; no state, no
+        // notifications, no animation. SCOPE: the whole MainTabView
+        // subtree now sees a keyboard-less safe area, so ScrollViews
+        // no longer auto-inset for the keyboard — a low field is
+        // reached by manual scroll. The keyboard Done toolbar
+        // (input-accessory placement) is unaffected.
+        .ignoresSafeArea(.keyboard)
     }
 }
 
