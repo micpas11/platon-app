@@ -83,14 +83,19 @@ public func mesocycleHardTrainingEndDate(startDate: Date?, hardWeeks: Int) -> Da
 }
 
 /// Last day of the deload week for a cycle starting on
-/// `startDate`: the hard block (`hardWeeks` weeks) plus the fixed
-/// 1 deload week, so `startDate + (7 * (hardWeeks + 1) - 1)`
-/// days, computed from start-of-day exactly as in
-/// `mesocycleHardTrainingEndDate`. A nil start date returns nil.
-public func mesocycleDeloadEndDate(startDate: Date?, hardWeeks: Int) -> Date? {
+/// `startDate`: the hard block (`hardWeeks` weeks) plus the
+/// deload (1 week + `extraDeloadWeeks` fatigue extensions —
+/// Patch 93.4: the old form ignored extensions, so the
+/// Settings "Deload week ends" row showed a date one week
+/// early per extension week while the card and dots honored
+/// them), so `startDate + (7 * (hardWeeks + 1 +
+/// extraDeloadWeeks) - 1)` days, computed from start-of-day
+/// exactly as in `mesocycleHardTrainingEndDate`. A nil start
+/// date returns nil.
+public func mesocycleDeloadEndDate(startDate: Date?, hardWeeks: Int, extraDeloadWeeks: Int = 0) -> Date? {
     guard let startDate = startDate else { return nil }
     let start = mesocycleCalendar.startOfDay(for: startDate)
-    return mesocycleCalendar.date(byAdding: .day, value: 7 * (hardWeeks + 1) - 1, to: start)
+    return mesocycleCalendar.date(byAdding: .day, value: 7 * (hardWeeks + 1 + max(0, extraDeloadWeeks)) - 1, to: start)
 }
 
 /// Deload rep range: each bound of `repRange` scaled by `repsPct`

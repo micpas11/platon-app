@@ -140,7 +140,7 @@ struct DashboardView: View {
         let session = sessions.first { $0.date.isSameDay(as: day) }
         let programDay = activeProgram?.day(forWeekday: weekday)
         let isRest = programDay?.isRest ?? (activeProgram == nil ? true : (session == nil && weekday == 1))
-        let isDone = taskCompletedDays.contains(day.dayStart)
+        let isDone = day.dayStart <= Date().dayStart && taskCompletedDays.contains(day.dayStart)
         let isMissed = !isDone && day.dayStart < Date().dayStart
         let whatLabel: String
         if isRest {
@@ -391,7 +391,7 @@ struct DashboardView: View {
             return formattedWeight(weighIn.weightLbs)
         }
         if selectedDay.isSameDay(as: Date()) {
-            if let last = weighIns.first {
+            if let last = weighIns.first(where: { $0.date.dayStart <= Date().dayStart }) {
                 return "Last: \(formattedWeight(last.weightLbs)) • \(relativeDayWord(last.date))"
             }
             return "Tap to log today's weight"
@@ -722,7 +722,7 @@ struct DashboardView: View {
                             Text("Day streak")
                                 .font(.system(size: PlatonType.footnote, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
-                            Text("Log food daily to build it")
+                            Text("Complete any daily task to build it")
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                         }
@@ -926,7 +926,11 @@ struct DashboardView: View {
             // DailyWeighInSheet below.
             .sheet(isPresented: $showWeighIn) {
                 DailyWeighInSheet(
-                    lastWeighIn: weighIns.first,
+                    // Patch 93.4: the newest entry dated today or
+                    // earlier — a future-dated entry (only
+                    // creatable before the future-day guard) must
+                    // never feed the prefill or the "Last:" line.
+                    lastWeighIn: weighIns.first { $0.date.dayStart <= Date().dayStart },
                     day: selectedDay,
                     dayWeighIn: selectedDayWeighIn,
                     profile: profile,
@@ -1042,14 +1046,19 @@ private struct DailyWeighInSheet: View {
     let lastWeighIn: WeighIn?
     /// The day being weighed in (Patch 93.3): the Dashboard's
     /// selected day — today when the sheet opens from today, a
-    /// past day when it opens while viewing one. Captured at
-    /// presentation, so a selection change under an open sheet
-    /// cannot redirect the save.
-    let day: Date
+    /// past day when it opens while viewing one. Frozen in
+    /// `@State` at first presentation (Patch 93.4): the sheet
+    /// content closure re-evaluates from the parent's state,
+    /// so a plain `let` would follow a selection change under
+    /// an open sheet (the foreground reset to today) and
+    /// redirect the save. State survives re-evaluation, so the
+    /// day the sheet opened for is the day it saves to.
+    @State private var day: Date
     /// The viewed day's existing entry, if any — the upsert
     /// target (Patch 79): saving again for the same day
     /// overwrites this record instead of inserting another one.
-    let dayWeighIn: WeighIn?
+    /// Frozen with `day` for the same reason.
+    @State private var dayWeighIn: WeighIn?
     let profile: Profile?
     let cycleState: CycleState?
 
@@ -1071,15 +1080,20 @@ private struct DailyWeighInSheet: View {
 
     init(lastWeighIn: WeighIn?, day: Date, dayWeighIn: WeighIn?, profile: Profile?, cycleState: CycleState?) {
         self.lastWeighIn = lastWeighIn
-        self.day = day
-        self.dayWeighIn = dayWeighIn
+        _day = State(initialValue: day)
+        _dayWeighIn = State(initialValue: dayWeighIn)
         self.profile = profile
         self.cycleState = cycleState
-        // Prefill (spec Part B): most recent logged weight, else
-        // the profile weight, else nil. Converted to display
-        // units, rounded to 1 decimal like the reference pop.
+        // Prefill (spec Part B, Patch 93.4): the VIEWED day's
+        // own entry first, else the most recent logged weight,
+        // else the profile weight, else nil. The viewed day's
+        // entry must win: prefilling the newest weight while
+        // viewing an older day showed the wrong value, and
+        // saving silently overwrote the older day with it.
+        // Converted to display units, rounded to 1 decimal like
+        // the reference pop.
         let isKg = profile?.unitsWeight == .kilograms
-        let prefillLbs = lastWeighIn?.weightLbs ?? profile?.weightLbs
+        let prefillLbs = dayWeighIn?.weightLbs ?? lastWeighIn?.weightLbs ?? profile?.weightLbs
         let prefill = prefillLbs.map { Self.roundToTenth(isKg ? lbsToKg($0) : $0) }
         _weight = State(initialValue: prefill)
         _periodLoggedForDay = State(initialValue: cycleState?.periodStarts.contains { $0.isSameDay(as: day) } ?? false)
@@ -1123,8 +1137,14 @@ private struct DailyWeighInSheet: View {
     }
 
     /// Reference save guard: 50–600 lbs stored (pop min/max).
+    /// Future days can never save (Patch 93.4): the week strip
+    /// lets a future day be selected, but a weigh-in dated
+    /// ahead would fill its circle green and corrupt the
+    /// "Last:" line and the cycle phase.
+    private var isFutureDay: Bool { day.dayStart > Date().dayStart }
+
     private var canSave: Bool {
-        guard let lbs = weightLbs else { return false }
+        guard !isFutureDay, let lbs = weightLbs else { return false }
         return (50...600).contains(lbs)
     }
 
@@ -1204,7 +1224,7 @@ private struct DailyWeighInSheet: View {
     }
 
     private func saveWeight() {
-        guard let lbs = weightLbs, (50...600).contains(lbs) else { return }
+        guard !isFutureDay, let lbs = weightLbs, (50...600).contains(lbs) else { return }
         let periodStarted = periodLoggedForDay
             || (cycleState?.periodStarts.contains { $0.isSameDay(as: day) } ?? false)
         // Patch 79 (upsert rule, user decision) + Patch 93.3:
@@ -1235,6 +1255,7 @@ private struct DailyWeighInSheet: View {
     /// sheet can now save a past day's weigh-in, and its
     /// period row belongs to that day.
     private func logPeriodStart() {
+        guard !isFutureDay else { return }
         let start = day.dayStart
         let state: CycleState
         if let existing = cycleState {
@@ -1261,6 +1282,11 @@ private struct DailyWeighInSheet: View {
             Text(headingText)
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)
+            if isFutureDay {
+                Text("Weigh-ins can't be logged for future days.")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+            }
             stepperField
             remindersRow
             saveButton
@@ -1386,7 +1412,7 @@ private struct DailyWeighInSheet: View {
         .font(.system(size: PlatonType.sub, weight: .semibold))
         .foregroundStyle(periodLoggedForDay ? PlatonColor.volt : PlatonColor.accent)
         .frame(maxWidth: .infinity)
-        .disabled(periodLoggedForDay)
+        .disabled(periodLoggedForDay || isFutureDay)
     }
 
     private var timePickerSheet: some View {

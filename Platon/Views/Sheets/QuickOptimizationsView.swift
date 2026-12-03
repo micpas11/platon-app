@@ -403,9 +403,9 @@ func plateauReviewRows(
     currentExercises: [LoggedExercise],
     program: TrainingProgram?,
     weekday: Int? = nil
-) -> (summary: String?, rows: [OptimizationRow]) {
+) -> (summary: String?, rows: [OptimizationRow], buildingCount: Int) {
     let checkIn = qoCheckIn(workoutName: workoutName, priorSessions: priorSessions, currentExercises: currentExercises, program: program, weekday: weekday)
-    return (summary: nil, rows: checkIn.rows)
+    return (summary: nil, rows: checkIn.rows, buildingCount: checkIn.buildingCount)
 }
 
 /// Template exercise for a suggestion, matched by program-day

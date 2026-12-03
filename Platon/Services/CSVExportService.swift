@@ -340,10 +340,15 @@ enum CSVExportService {
     }
 
     static func customDrinksCSV(_ drinks: [CustomDrink]) -> String {
-        var rows = ["name,default_amount_oz"]
+        // Patch 93.4: the brand column was missing — brands
+        // (Patch 91.1) showed in the UI but were silently
+        // dropped from the export. Export-only format; no
+        // importer reads these files.
+        var rows = ["name,brand,default_amount_oz"]
         for drink in drinks.sorted(by: { $0.name < $1.name }) {
             rows.append([
                 drink.name,
+                drink.brand ?? "",
                 number(drink.defaultAmountOz),
             ].map(escape).joined(separator: ","))
         }
@@ -453,7 +458,10 @@ enum CSVExportService {
     // MARK: - RFC 4180 escaping
 
     static func escape(_ field: String) -> String {
-        if field.contains(",") || field.contains("\"") || field.contains("\n") {
+        // Patch 93.4: a lone carriage return also forces
+        // quoting (RFC 4180) — rows are joined with "\n", so
+        // an unquoted "\r" splits the row in strict parsers.
+        if field.contains(",") || field.contains("\"") || field.contains("\n") || field.contains("\r") {
             return "\"" + field.replacingOccurrences(of: "\"", with: "\"\"") + "\""
         }
         return field

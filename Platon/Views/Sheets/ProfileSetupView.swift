@@ -684,11 +684,11 @@ struct ProfileSetupView: View {
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(PlatonColor.faint)
                     PlatonLabeledRow(label: "Estimated daily burn (TDEE)") {
-                        Text("\(Int(rec.tdee.rounded())) cal")
+                        Text("\(cappedInt(rec.tdee)) cal")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                     }
                     PlatonLabeledRow(label: "Daily calories") {
-                        Text("\(Int(rec.center.rounded())) cal (\(Int(rec.center.rounded()) - 50)–\(Int(rec.center.rounded()) + 50))")
+                        Text("\(cappedInt(rec.center)) cal (\(cappedInt(rec.center) - 50)–\(cappedInt(rec.center) + 50))")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                     }
                     PlatonLabeledRow(label: "Protein") {
@@ -1327,7 +1327,7 @@ enum SetupRecommendation {
             paceLbsPerWeek: inputs.paceLbsPerWeek
         ))
         let ranges = Platon.macroTargets(
-            calorieCenter: Int(center.rounded()),
+            calorieCenter: cappedInt(center),
             weightLbs: inputs.weightLbs
         )
         return (tdee: tdee, center: center, ranges: ranges)

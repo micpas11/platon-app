@@ -134,6 +134,13 @@ struct SettingsView: View {
                                         healthStatus = await HealthKitService().requestAuthorization()
                                         showHealthNote = true
                                     }
+                                } else {
+                                    // Patch 93.4: toggling off must
+                                    // clear the status note — it
+                                    // otherwise stayed visible in
+                                    // the detail page after sync
+                                    // was turned off.
+                                    showHealthNote = false
                                 }
                             }
                         ),
@@ -287,12 +294,19 @@ struct SettingsView: View {
                         // The label is a Spacer so the shared
                         // switch lands at the trailing edge (the
                         // style's HStack has no Spacer of its own).
+                        // Patch 93.4: the label is the row title
+                        // itself — every meso-switch row was read
+                        // as "<title> sync", which is wrong for
+                        // Mesocycle, DEXA, and Cycle tracking.
                         Toggle(isOn: toggle) { Spacer() }
                             .platonMesoSwitch()
-                            .accessibilityLabel("\(title) sync")
+                            .accessibilityLabel(title)
                     } else {
+                        // Patch 93.4: the Peloton toggle had no
+                        // label at all.
                         Toggle("", isOn: toggle)
                             .labelsHidden()
+                            .accessibilityLabel(title)
                     }
                 }
             }
@@ -731,6 +745,13 @@ struct SettingsView: View {
                                         healthStatus = await HealthKitService().requestAuthorization()
                                         showHealthNote = true
                                     }
+                                } else {
+                                    // Patch 93.4: toggling off must
+                                    // clear the status note — it
+                                    // otherwise stayed visible in
+                                    // the detail page after sync
+                                    // was turned off.
+                                    showHealthNote = false
                                 }
                             }
                         )) {
@@ -888,7 +909,7 @@ struct SettingsView: View {
            profile.customProteinTop != nil,
            profile.customCarbsTop != nil,
            profile.customFatTop != nil {
-            return "Overridden · \(Int(custom.rounded())) cal"
+            return "Overridden · \(cappedInt(custom)) cal"
         }
         if PlatonTargets.calorieCenter(profile: profile) != nil {
             return "Recommended from your profile"
@@ -1077,9 +1098,18 @@ private struct DexaDetailContent: View {
                             }
                             .buttonStyle(.plain)
                         } else {
+                            // Patch 93.4: the empty box opens the
+                            // picker WITHOUT committing — the old
+                            // tap silently saved today as the DEXA
+                            // date, and backing out could not undo
+                            // it. The box now reads "Set date" so
+                            // the tap target is not a blank mystery;
+                            // the picker only writes when a date is
+                            // tapped on its calendar (its existing
+                            // write-through binding), and Done
+                            // merely dismisses.
                             Button {
-                                profile.dexaDate = Date().dayStart
-                                try? modelContext.save()
+                                showDexaDatePicker = true
                             } label: {
                                 // `.meso-date`-styled empty field:
                                 // surface-2 fill, line border,
@@ -1093,6 +1123,11 @@ private struct DexaDetailContent: View {
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 10)
                                             .stroke(PlatonColor.line, lineWidth: 1)
+                                    )
+                                    .overlay(
+                                        Text("Set date")
+                                            .font(.body)
+                                            .foregroundStyle(PlatonColor.muted)
                                     )
                             }
                             .buttonStyle(.plain)
@@ -1346,8 +1381,18 @@ private struct NutritionDetailPage: View {
         // Patch 73 (SH-02): the shared `.sheet-top` chrome — the
         // Done button moves from the system toolbar into the
         // chrome bar's trailing slot, same guard, same styling
-        // as the scaffold's Done.
-        .platonSheetTopChrome(title: detail.title) {
+        // as the scaffold's Done. Patch 93.4: the back circle
+        // carries the SAME discard guard (the chrome's default
+        // back plain-dismissed, silently discarding edits while
+        // Done asked first) — the Mesocycle page already passes
+        // its guarded back action this way.
+        .platonSheetTopChrome(title: detail.title, onBack: {
+            if dirty {
+                showDiscardAlert = true
+            } else {
+                dismiss()
+            }
+        }) {
             Button("Done") {
                 if dirty {
                     showDiscardAlert = true
@@ -1376,11 +1421,13 @@ private struct NutritionDetailPage: View {
 
 /// ONE shared Mesocycle detail page, used by both the Settings row
 /// and the Workout-tab mesocycle block. Sections follow the web
-/// Mesocycle page: Templates, "Mesocycle on" toggle, Cycle rows
-/// (hard weeks, deload length, start date), Deload week (weight
-/// stepper, reps % chips, sets stepper). Defaults are unchanged
-/// (5 hard weeks; deload 100% weight / 60% reps / 67% sets); the
-/// deload/peak math lives in Mesocycle.swift and is untouched.
+/// Mesocycle page minus Templates (removed in Patch 93.4 — every
+/// chip applied the same defaults): "Mesocycle on" toggle, Cycle
+/// rows (hard weeks, deload length, start date), Deload week
+/// (weight stepper, reps % chips, sets stepper). Defaults are
+/// unchanged (5 hard weeks; deload 100% weight / 60% reps /
+/// 67% sets); the deload/peak math lives in Mesocycle.swift and
+/// is untouched.
 ///
 /// SEMANTICS (unified, web pattern — one gating/save pattern for
 /// both entry points, superseding the two divergent pre-Patch-24
@@ -1405,10 +1452,12 @@ private struct NutritionDetailPage: View {
 ///   and the draft start date (initialised from the stored start,
 ///   or today when none), normalised to start-of-day by
 ///   `mesocycleCommittedStartDate` in Mesocycle.swift.
-/// - Templates: see `mesocyclePreset(for:)` — PARTIAL, flagged:
-///   every chip currently resets the draft to the standing
-///   defaults and the selection is draft-local (not persisted),
-///   because no per-template values or Profile field exist.
+/// - Templates were removed in Patch 93.4 (see the body):
+///   no per-template values or Profile field exist, so the
+///   chips could only reset the draft to the standing
+///   defaults. `mesocyclePreset(for:)` remains in
+///   Mesocycle.swift, unused, for a future template system
+///   with verified values.
 /// - Deload length is "1 week", informational: the phase math
 ///   (Mesocycle.swift) is hardWeeks + 1 deload week, and no
 ///   editable deload-length field exists on Profile.
@@ -1434,7 +1483,6 @@ struct MesocycleDetailView: View {
     @State private var deloadWeightPct: Double
     @State private var deloadRepsPct: Double
     @State private var deloadSetsPct: Double
-    @State private var selectedTemplate: MesocycleTemplate?
     @State private var showDiscardAlert = false
     @State private var didSyncLiveEnabled = false
 
@@ -1563,29 +1611,16 @@ struct MesocycleDetailView: View {
     var body: some View {
         ScrollView {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            // Patch 59 (M-01): `.set-sec` headings.
-            setSectionHeading("Templates", isFirst: true)
-            // Patch 40: ONE equal-width row, never a wrapping
-            // grid. The adaptive grid gave the long
-            // "Hypertrophy" label a 104pt cell, so it wrapped
-            // mid-word on device ("Hypertrop hy"). Equal cells
-            // + the one-line rule keep every label whole.
-            // Patch 59 (M-02): `.meso-pct` buttons.
-            mesoPctRow(
-                labels: MesocycleTemplate.allCases.map { $0.label },
-                selectedIndex: selectedTemplate.flatMap { MesocycleTemplate.allCases.firstIndex(of: $0) },
-                onSelect: { index in
-                    let template = MesocycleTemplate.allCases[index]
-                    let preset = mesocyclePreset(for: template)
-                    hardWeeks = preset.hardWeeks
-                    deloadWeightPct = preset.deloadWeightPct
-                    deloadRepsPct = preset.deloadRepsPct
-                    deloadSetsPct = preset.deloadSetsPct
-                    selectedTemplate = template
-                }
-            )
-            setNoteText("Templates set the cycle and deload values below.")
-
+            // Patch 93.4: the Templates chips are REMOVED. Every
+            // chip applied the same standing defaults (no
+            // per-template values exist anywhere — see
+            // `mesocyclePreset(for:)`), so the three labels
+            // promised a choice that did not exist, the
+            // selection was never saved, and tapping one
+            // silently reset customized cycle/deload values to
+            // the defaults. The steppers and chips below edit
+            // the values directly and honestly. The first
+            // section heading moves to the toggle row.
             // Patch 59 (M-03): `.meso-toggle-row` + shared switch.
             mesoToggleRow(label: "Mesocycle on", isOn: $enabled)
 
@@ -1665,7 +1700,7 @@ struct MesocycleDetailView: View {
                 // — the user explicitly requested them Nov 30
                 // (Patch 48). Intentional, not a divergence.
                 if let hardEnd = mesocycleHardTrainingEndDate(startDate: startDate, hardWeeks: hardWeeks),
-                   let deloadEnd = mesocycleDeloadEndDate(startDate: startDate, hardWeeks: hardWeeks) {
+                   let deloadEnd = mesocycleDeloadEndDate(startDate: startDate, hardWeeks: hardWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) {
                     prowRow {
                         HStack {
                             Text("Hard training ends")
@@ -1902,7 +1937,7 @@ struct NutritionTargetsDetailView: View {
     /// recommendation engine is not involved.
     private var splitComputedMacros: (protein: Int, carbs: Int, fat: Int)? {
         guard let calories = parsed(calorieText) else { return nil }
-        return GoalMacroSplit.split(for: profile.goal).macros(calories: Int(calories.rounded()))
+        return GoalMacroSplit.split(for: profile.goal).macros(calories: cappedInt(calories))
     }
 
     /// Recomputes every macro field the user has not typed in from
@@ -1965,7 +2000,7 @@ struct NutritionTargetsDetailView: View {
         }
         guard let center = recommendationCenter,
               let weight = profile.weightLbs else { return nil }
-        return Platon.macroTargets(calorieCenter: Int(center.rounded()), weightLbs: weight)
+        return Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
     }
 
     /// All four fields entered with valid numbers: saving uses
@@ -2030,28 +2065,28 @@ struct NutritionTargetsDetailView: View {
             if let center = recommendationCenter, let macros = recommendationMacros {
                 prowRow {
                     PlatonLabeledRow(label: "Calories") {
-                        Text("\(Int(center.rounded())) cal")
+                        Text("\(cappedInt(center)) cal")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
                 prowRow {
                     PlatonLabeledRow(label: "Protein") {
-                        Text("\(Int(macros.protein.rounded())) g")
+                        Text("\(cappedInt(macros.protein)) g")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
                 prowRow {
                     PlatonLabeledRow(label: "Carbs") {
-                        Text("\(Int(macros.carbs.rounded())) g")
+                        Text("\(cappedInt(macros.carbs)) g")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
                 prowRow {
                     PlatonLabeledRow(label: "Fat") {
-                        Text("\(Int(macros.fat.rounded())) g")
+                        Text("\(cappedInt(macros.fat)) g")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
                     }
@@ -2068,25 +2103,25 @@ struct NutritionTargetsDetailView: View {
             overrideField(
                 label: "Override Target Calorie Intake",
                 text: calorieFieldBinding,
-                placeholder: recommendationCenter.map { "\(Int($0.rounded()))" } ?? "e.g. 1720",
+                placeholder: recommendationCenter.map { "\(cappedInt($0))" } ?? "e.g. 1720",
                 unit: "calories"
             )
             overrideField(
                 label: "Protein",
                 text: proteinFieldBinding,
-                placeholder: splitComputedMacros.map { "\($0.protein)" } ?? recommendationMacros.map { "\(Int($0.protein.rounded()))" } ?? "—",
+                placeholder: splitComputedMacros.map { "\($0.protein)" } ?? recommendationMacros.map { "\(cappedInt($0.protein))" } ?? "—",
                 unit: "g"
             )
             overrideField(
                 label: "Carbs",
                 text: carbsFieldBinding,
-                placeholder: splitComputedMacros.map { "\($0.carbs)" } ?? recommendationMacros.map { "\(Int($0.carbs.rounded()))" } ?? "—",
+                placeholder: splitComputedMacros.map { "\($0.carbs)" } ?? recommendationMacros.map { "\(cappedInt($0.carbs))" } ?? "—",
                 unit: "g"
             )
             overrideField(
                 label: "Fat",
                 text: fatFieldBinding,
-                placeholder: splitComputedMacros.map { "\($0.fat)" } ?? recommendationMacros.map { "\(Int($0.fat.rounded()))" } ?? "—",
+                placeholder: splitComputedMacros.map { "\($0.fat)" } ?? recommendationMacros.map { "\(cappedInt($0.fat))" } ?? "—",
                 unit: "g"
             )
             // N-05/N-07 EXCLUDED (unavailable): hint-text styling

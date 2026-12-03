@@ -84,7 +84,7 @@ enum Effort: String, Codable, CaseIterable {
 // structs, so collections are stored as a single JSON Data field with
 // encode/decode helpers, and exposed through computed accessors.
 
-struct LoggedSet: Codable, Identifiable {
+struct LoggedSet: Codable, Identifiable, Equatable {
     var id: UUID = UUID()
     var weight: Double
     var reps: Int
@@ -104,7 +104,7 @@ struct LoggedSet: Codable, Identifiable {
     }
 }
 
-struct LoggedExercise: Codable, Identifiable {
+struct LoggedExercise: Codable, Identifiable, Equatable {
     var id: UUID = UUID()
     var exerciseId: String
     var exerciseName: String
@@ -145,6 +145,21 @@ struct SavedMealItem: Codable, Identifiable {
     /// it. Optional with a nil default so snapshots saved before
     /// this field existed still decode (missing key -> nil).
     var servingWeightGrams: Double? = nil
+    /// Grams in ONE unit of the snapshot's `servingUnit`
+    /// (Patch 93.4): the weight bridge the editor's rescale
+    /// uses. `servingWeightGrams` is grams in one LISTED
+    /// serving, but the snapshot's `servingAmount` is the
+    /// LOGGED amount, which can differ (listed 2 tbsp / 36 g,
+    /// logged 1 tbsp) — dividing the listed weight by the
+    /// logged amount corrupted unit changes. This field is
+    /// resolved at snapshot time from the source food, so the
+    /// rescale never has to guess the listed serving. Nil for
+    /// snapshots saved before this field existed: their
+    /// cross-family conversions then honestly report
+    /// unconvertible instead of computing from a wrong
+    /// divisor, while same-family rescaling still works.
+    /// Optional with a nil default, same decode rule.
+    var weightPerServingUnit: Double? = nil
     /// Verified grams per household unit, carried through from
     /// the source food (Patch 93.1). Weights are per-unit and
     /// unit-independent, so they survive rescaling unchanged.
@@ -156,6 +171,7 @@ struct SavedMealItem: Codable, Identifiable {
          fiber: Double? = nil, sugar: Double? = nil, sodium: Double? = nil,
          brand: String? = nil, foodKey: String? = nil,
          servingWeightGrams: Double? = nil,
+         weightPerServingUnit: Double? = nil,
          unitWeightsGrams: [String: Double]? = nil) {
         self.name = name
         self.calories = calories
@@ -170,6 +186,7 @@ struct SavedMealItem: Codable, Identifiable {
         self.brand = brand
         self.foodKey = foodKey
         self.servingWeightGrams = servingWeightGrams
+        self.weightPerServingUnit = weightPerServingUnit
         self.unitWeightsGrams = unitWeightsGrams
     }
 }

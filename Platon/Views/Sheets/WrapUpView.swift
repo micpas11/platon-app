@@ -351,7 +351,7 @@ struct WrapUpView: View {
         formatter.numberStyle = .decimal
         formatter.maximumFractionDigits = 0
         formatter.roundingMode = .halfUp
-        return (formatter.string(from: NSNumber(value: volume)) ?? "\(Int(volume.rounded()))") + " lbs"
+        return (formatter.string(from: NSNumber(value: volume)) ?? "\(cappedInt(volume))") + " lbs"
     }
 
     /// `.wrap-chg` / `.wv2` slot (V-54, JS L37986–L37994 — branch

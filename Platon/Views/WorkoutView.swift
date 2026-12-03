@@ -90,11 +90,16 @@ struct WorkoutView: View {
     @State private var showFatigueSheet = false
     /// Suggestion produced by the last saved check-in (evalCheckin
     /// rule: soreness >= 4 AND sleep Poor, never prestart). Nil =
-    /// no suggestion. `fatigueSuggestionSoreness` freezes the
-    /// soreness number the suggestion was evaluated with, so the
-    /// card copy does not drift if the sheet is closed unsaved.
+    /// no suggestion. `fatigueSuggestionSoreness` /
+    /// `fatigueSuggestionSleep` freeze the inputs the suggestion
+    /// was evaluated with, so the card copy and the
+    /// Apply/Dismiss condition keys do not drift if the sheet
+    /// inputs change after saving (Patch 93.4: only soreness
+    /// was frozen, so Dismiss/Apply keyed the LIVE inputs and
+    /// recorded the wrong condition).
     @State private var pendingFatigueSuggestion: FatigueSuggestion?
     @State private var fatigueSuggestionSoreness = 0
+    @State private var fatigueSuggestionSleep = "Good"
     @State private var fatigueConfirmMessage: String?
     /// Persisted fatigue inputs (shared with the check-in sheet,
     /// which reads the same AppStorage keys).
@@ -1137,34 +1142,24 @@ struct WorkoutView: View {
                     // Reference `buildWkSwap` deletes the day's
                     // `_session`/`_finished` on swap: the recorded
                     // session is deleted too (its exercises belong
-                    // to the replaced workout). Logged activities
-                    // stay. `savePlanEdits` below persists both.
-                    if let recorded = sessions.first(where: { $0.date.isSameDay(as: plan.date) }) {
-                        modelContext.delete(recorded)
-                    }
-                    let wasRest = weekPlans[index].isRest
-                    // Swap replaces the day's template exercises
-                    // with the TARGET workout's template, resolved
-                    // from the active program day with that name.
-                    // No matching program day: a non-rest day keeps
-                    // its new name with cleared exercises — an empty
-                    // workout day the user fills via the day editor
-                    // / Add exercise (assistant-chosen). A REST day
-                    // with no matching template stays a rest day:
-                    // swapping must never create a phantom
-                    // empty-exercise workout out of a rest day.
-                    // savePlanEdits persists name, rest state, and
-                    // exercises together (see savePlanEdits).
+                    // to the replaced workout) — but ONLY when a
+                    // replacement template exists (Patch 93.4).
+                    // Deleting first and then finding no match
+                    // destroyed the recorded workout for an empty
+                    // shell. No matching program day: the plan and
+                    // the recorded session are left untouched — a
+                    // swap with nothing to swap to is a no-op.
+                    // Logged activities stay. `savePlanEdits`
+                    // persists the replacement.
                     if let targetDay = activeProgram?.days.first(where: { $0.workoutName == newName }) {
+                        if let recorded = sessions.first(where: { $0.date.isSameDay(as: plan.date) }) {
+                            modelContext.delete(recorded)
+                        }
                         weekPlans[index].workoutName = newName
                         weekPlans[index].isRest = false
                         weekPlans[index].exercises = targetDay.exercises
-                    } else if !wasRest {
-                        weekPlans[index].workoutName = newName
-                        weekPlans[index].isRest = false
-                        weekPlans[index].exercises = []
+                        savePlanEdits()
                     }
-                    savePlanEdits()
                 }
                 swapDay = nil
             }
@@ -1286,7 +1281,7 @@ struct WorkoutView: View {
                                 Button("Apply") { applyFatigueSuggestion(suggestion, profile: profile) }
                                     .buttonStyle(WkMesoSuggestButtonStyle(isApply: true))
                                 Button("Dismiss") {
-                                    fatigueDismissedCondition = fatigueConditionKey(suggestion: suggestion, soreness: fatigueSoreness, sleep: fatigueSleep)
+                                    fatigueDismissedCondition = fatigueConditionKey(suggestion: suggestion, soreness: fatigueSuggestionSoreness, sleep: fatigueSuggestionSleep)
                                     pendingFatigueSuggestion = nil
                                 }
                                     .buttonStyle(WkMesoSuggestButtonStyle(isApply: false))
@@ -1371,6 +1366,7 @@ struct WorkoutView: View {
         }
         let key = fatigueConditionKey(suggestion: suggestion, soreness: fatigueSoreness, sleep: fatigueSleep)
         fatigueSuggestionSoreness = fatigueSoreness
+        fatigueSuggestionSleep = fatigueSleep
         if !fatigueDismissedCondition.isEmpty && fatigueDismissedCondition == key {
             pendingFatigueSuggestion = nil
         } else if !fatigueAppliedCondition.isEmpty && fatigueAppliedCondition == key {
@@ -1390,7 +1386,10 @@ struct WorkoutView: View {
     /// (and therefore the suggestion), so the pre-mutation key
     /// is the one that identifies this application (UM-21).
     private func applyFatigueSuggestion(_ suggestion: FatigueSuggestion, profile: Profile) {
-        fatigueAppliedCondition = fatigueConditionKey(suggestion: suggestion, soreness: fatigueSoreness, sleep: fatigueSleep)
+        // Frozen inputs (Patch 93.4): the key must identify the
+        // condition the suggestion was evaluated with, not the
+        // sheet's current live inputs.
+        fatigueAppliedCondition = fatigueConditionKey(suggestion: suggestion, soreness: fatigueSuggestionSoreness, sleep: fatigueSuggestionSleep)
         // Applying clears any stored dismissal for this condition.
         fatigueDismissedCondition = ""
         switch suggestion {
@@ -1506,7 +1505,12 @@ struct WorkoutView: View {
         )
         switch phaseNow {
         case .build(let week):
-            let weeksLeft = hardWeeks - week
+            // Patch 93.4: the deload starts at week hardWeeks+1,
+            // so from week `week` it is (hardWeeks + 1 - week)
+            // weeks away — the old `hardWeeks - week` was one
+            // short (week 1 of 5 said 4; the deload is 5 weeks
+            // out, with the Peak week still in between).
+            let weeksLeft = hardWeeks + 1 - week
             return MesoCardState(
                 title: "Mesocycle · Week \(week) of \(hardWeeks)", pillText: "BUILD", pillKind: .open,
                 subline: "Cycle 1 · Build phase · Deload in \(weeksLeft) \(weeksLeft == 1 ? "week" : "weeks") (week \(hardWeeks + 1))",
@@ -1822,6 +1826,17 @@ private struct SwapDaySheet: View {
                     .lineSpacing(3)
                     .padding(.top, 8)
                     .padding(.bottom, 6)
+                // Patch 93.4: when every other day is a rest day
+                // or shares this day's name, there is nothing to
+                // swap with — say so instead of showing only the
+                // explanatory text above an empty list.
+                if savedNames.isEmpty {
+                    Text("No other workouts this week to swap with.")
+                        .font(.system(size: PlatonType.body, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 8)
+                }
                 ForEach(savedNames, id: \.self) { name in
                     WkOptRow(
                         title: name,
@@ -2525,6 +2540,18 @@ struct LiveWorkoutView: View {
 
     @State private var exercises: [LoggedExercise] = []
     @State private var startTime = Date()
+    /// Seed-once guard (Patch 93.4): `onAppear` fires again on
+    /// return from pushed sub-pages (Add Exercise), so seeding
+    /// on emptiness alone resurrected template exercises the
+    /// user had removed and restarted the timer. Seeding runs
+    /// once, on first appearance.
+    @State private var didSeedExercises = false
+    /// The exercises as seeded, for Review mode only (Patch
+    /// 93.4): Cancel's discard alert must compare against what
+    /// the recorded session held, not merely whether any data
+    /// is present — the recorded data itself always counts as
+    /// "entered". Nil for new sessions.
+    @State private var seededExercises: [LoggedExercise]?
     @State private var didFinish = false
     @State private var showAddExercise = false
     @State private var showWrapUp = false
@@ -2537,11 +2564,11 @@ struct LiveWorkoutView: View {
     /// displayed remainder is re-derived from it on re-appear,
     /// so the countdown survives pushes and backgrounding.
     @State private var restDeadline: Date?
-    /// Raw typed text per set (keyed by set id), so blank set
-    /// fields show the "lbs"/"reps" placeholders instead of a
-    /// formatted 0 (UM-24) without losing in-progress typing
-    /// such as "2.".
-    @State private var setFieldTexts: [UUID: String] = [:]
+    /// Raw typed text per set field (keyed by set id + field:
+    /// "…-w" / "…-r"), so blank set fields show the
+    /// "lbs"/"reps" placeholders instead of a formatted 0
+    /// (UM-24) without losing in-progress typing such as "2.".
+    @State private var setFieldTexts: [String: String] = [:]
     @State private var notesHistoryExercise: LoggedExercise?
     @State private var swapExerciseIndex: Int?
     /// Index of the exercise being grouped by the superset
@@ -2645,9 +2672,17 @@ struct LiveWorkoutView: View {
     /// Any entered data: a set with a weight, reps, a tick, or an
     /// effort rating, or an exercise note. Used by the Cancel
     /// discard confirmation: an untouched workout dismisses
-    /// straight away.
+    /// straight away. In Review mode (Patch 93.4) "entered"
+    /// means EDITED: the recorded session's own data is not an
+    /// edit, so Cancel compares the live exercises against the
+    /// snapshot taken at seed time and asks only when they
+    /// differ. Without a snapshot (unseeded), the old
+    /// presence check applies.
     private var hasEnteredData: Bool {
-        exercises.contains { exercise in
+        if existingSession != nil, let seeded = seededExercises {
+            return exercises != seeded
+        }
+        return exercises.contains { exercise in
             !(exercise.note?.isEmpty ?? true)
                 || exercise.sets.contains { $0.weight != 0 || $0.reps != 0 || $0.isComplete || $0.effort != nil }
         }
@@ -2741,11 +2776,23 @@ struct LiveWorkoutView: View {
                 Text("No set is ticked complete. Finishing still saves the workout and counts it as a completion.")
             }
             .onAppear {
+                // Seed once (Patch 93.4): `onAppear` re-fires on
+                // return from pushed sub-pages, so the old
+                // emptiness-only guard re-seeded template
+                // exercises after the user removed them all and
+                // restarted the timer. The review snapshot is
+                // taken here, at seed time, for Cancel's
+                // edit comparison.
+                guard !didSeedExercises else { return }
+                didSeedExercises = true
                 if exercises.isEmpty {
                     // A review reloads its recorded sets; a new
                     // session starts from the program template when
                     // the day has one, otherwise empty.
                     exercises = existingSession?.exercises ?? templateExercises
+                    if existingSession != nil {
+                        seededExercises = exercises
+                    }
                     // The timer starts when the view opens. (It used
                     // to start at the reviewed session's own date, so
                     // re-finishing a review recorded a duration of
@@ -3888,7 +3935,11 @@ struct LiveWorkoutView: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.effortMax.opacity(0.45), lineWidth: 1))
             let lastSet = exercises[index].sets[exercises[index].sets.count - 1]
             if lastSet.isComplete, lastSet.weight > 0, lastSet.reps > 0 {
-                let estimate = Int((lastSet.weight * (1 + Double(lastSet.reps) / 30)).rounded())
+                // Shared Epley rule (Patch 93.4): the inline
+                // formula overstated 1-rep sets (100 lb × 1 read
+                // "Estimated 1RM: 103 lbs") while the PR/badge
+                // rule counts a 1-rep set as the max itself.
+                let estimate = cappedInt(estimated1RM(weight: lastSet.weight, reps: lastSet.reps))
                 (Text("Estimated 1RM: \(estimate) lbs")
                     .font(.system(size: PlatonType.sub, weight: .bold))
                     .foregroundStyle(PlatonColor.text)
@@ -4152,12 +4203,16 @@ struct LiveWorkoutView: View {
         let binding = Binding<String>(
             get: {
                 if isWeight {
-                    return self.setFieldText(for: setId, modelValue: self.exercises[exerciseIndex].sets[setIndex].weight)
+                    return self.setFieldText(for: key, modelValue: self.exercises[exerciseIndex].sets[setIndex].weight)
                 }
-                return self.setFieldText(for: setId, modelValue: self.exercises[exerciseIndex].sets[setIndex].reps)
+                return self.setFieldText(for: key, modelValue: self.exercises[exerciseIndex].sets[setIndex].reps)
             },
             set: { text in
-                self.setFieldTexts[setId] = text
+                // Patch 93.4: keyed by the focus key (set + field),
+                // not the set id alone — weight and reps shared one
+                // slot, so typing in one field rewrote the other's
+                // preserved raw text.
+                self.setFieldTexts[key] = text
                 if isWeight {
                     if let value = parseSetWeight(text) {
                         self.exercises[exerciseIndex].sets[setIndex].weight = value
@@ -4521,16 +4576,16 @@ struct LiveWorkoutView: View {
     /// still parses to the stored value (preserving in-progress
     /// typing such as "2."), otherwise the stored value, or ""
     /// for a blank (0) field so the placeholder shows (UM-24).
-    private func setFieldText(for setId: UUID, modelValue: Double) -> String {
-        if let raw = setFieldTexts[setId],
+    private func setFieldText(for key: String, modelValue: Double) -> String {
+        if let raw = setFieldTexts[key],
            let parsed = Double(raw.trimmingCharacters(in: .whitespaces)), parsed == modelValue {
             return raw
         }
         return modelValue == 0 ? "" : modelValue.cleanNumber
     }
 
-    private func setFieldText(for setId: UUID, modelValue: Int) -> String {
-        if let raw = setFieldTexts[setId],
+    private func setFieldText(for key: String, modelValue: Int) -> String {
+        if let raw = setFieldTexts[key],
            let parsed = Int(raw.trimmingCharacters(in: .whitespaces)), parsed == modelValue {
             return raw
         }
@@ -6206,9 +6261,18 @@ struct ExerciseThumbnailView: View {
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .onAppear { load() }
+        // Patch 93.4: reload when the exercise changes. Swapping
+        // an exercise mutates `exerciseId` in place at the same
+        // card identity, so `onAppear` never re-fired and the
+        // old photo stayed under the new name.
+        .onChange(of: exerciseId) { _, _ in load() }
     }
 
     private func load() {
+        // Clear first (Patch 93.4): swapping to an exercise
+        // with no thumbnail must drop the old photo, not keep
+        // showing it under the new name.
+        image = nil
         guard let fileName = ThumbnailMap.imageName(forExerciseId: exerciseId) else { return }
         let base = (fileName as NSString).deletingPathExtension
         let ext = (fileName as NSString).pathExtension

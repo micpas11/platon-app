@@ -188,6 +188,42 @@ public func gramsPerListedServing(
 
 // MARK: - Food amount scale
 
+/// Grams in ONE unit of `unit` for a food listed as
+/// (`serving` × `servingUnit`, `servingWeightGrams` grams per
+/// listed serving), derived from the shared scale engine
+/// itself (Patch 93.4): the scale of one unit is its fraction
+/// of a listed serving, times the grams in a listed serving —
+/// so the result always agrees with the numbers the Add Food
+/// page computes for the same portion. Nil when the engine
+/// cannot convert one unit (no verified bridge): never
+/// guessed. Used to resolve a snapshot's per-unit weight at
+/// construction time, when the listed serving is known.
+public func gramsInOneUnit(
+    unit: String,
+    serving: Double,
+    servingUnit: String,
+    servingWeightGrams: Double?,
+    unitWeightsGrams: [String: Double]? = nil
+) -> Double? {
+    guard let scale = scaleForAmount(
+        amount: 1,
+        selectedUnit: unit,
+        serving: serving,
+        servingUnit: servingUnit,
+        servingWeightGrams: servingWeightGrams,
+        gramsPerUnit: gramsPerMassUnit(unit),
+        unitWeightsGrams: unitWeightsGrams
+    ), let gramsPerListed = gramsPerListedServing(
+        serving: serving,
+        servingUnit: servingUnit,
+        servingWeightGrams: servingWeightGrams,
+        unitWeightsGrams: unitWeightsGrams
+    ) else { return nil }
+    let grams = scale * gramsPerListed
+    guard grams > 0, grams.isFinite else { return nil }
+    return grams
+}
+
 /// Scale factor from a chosen amount/unit to one listed serving, for
 /// Add Food. Nutrients in `FoodItem` are per ONE listed serving
 /// (`serving` in `servingUnit`), and `servingWeightGrams` is the

@@ -29,6 +29,12 @@ struct ProgressView: View {
     @State private var nutritionExpanded = false
     @State private var workoutsExpanded = false
     @State private var path: [ProgressPage] = []
+    /// The check-in record being edited via its history-row
+    /// pencil (Patch 93.4), if any. Nil for a fresh check-in
+    /// from the due/missed cards. The pencil must pass the
+    /// tapped record: opening a blank page and saving wrote a
+    /// NEW current-week record while the old one stayed.
+    @State private var editingCheckInRecord: CheckInRecord?
     /// Reports pushed-ness to MainTabView (Patch 93.3): the
     /// floating tab bar hides on any pushed page. Defaults to
     /// always-false so standalone/preview construction is
@@ -63,6 +69,11 @@ struct ProgressView: View {
     /// 0 = This Week, 1 = Last Week, clamped — the same two
     /// states the reference renders.
     @State private var muscleWeekOffset: Int = 0
+    /// Week offset for the weekly-macros chart (Patch 93.4):
+    /// 0 = this week, 1 = last week — the same 0/1 weeknav as
+    /// muscle coverage. The chart's chevrons previously did
+    /// nothing at all.
+    @State private var macroWeekOffset: Int = 0
     /// Recent-workouts "See all" toggle (D20, `.pg-seeall`):
     /// the reference shows 3 rows, the rest hidden until
     /// "See all" (toggling to "Show less").
@@ -141,11 +152,13 @@ struct ProgressView: View {
     /// existing average calories, the workouts value counts the
     /// already-queried sessions, and the workouts pill counts
     /// the existing personal records. The `.pg-sec-sub` SIDE
-    /// sublines ("Last 14 days" / "Remaining Today" /
-    /// "This week") are the reference's fixed labels for
-    /// these three headers (HTML L3531/L3581/L3646) — shown
-    /// as labels, not computed scopes; the main sublines and
-    /// values keep their existing (pre-Patch-67) meanings.
+    /// sublines label the PILL's scope (Patch 93.4): the
+    /// reference's fixed labels ("Last 14 days" / "Remaining
+    /// Today" / "This week") described scopes the values do
+    /// not have — the weight pill is the latest weekly change,
+    /// the nutrition pill is a per-logged-day average, the
+    /// workouts pill counts all-time records — so the labels
+    /// state the true scopes.
     /// The weight big value keeps its unit at big size: the
     /// reference sets `pg-wt-big` to `fmtWt` text ("143.6
     /// lbs") with no `<small>` — only Nutrition and Workouts
@@ -161,7 +174,16 @@ struct ProgressView: View {
     }
 
     private var weightChangePillText: String {
-        guard let change = datedWeeklyAverages.last?.changeVsPrior else { return "—" }
+        // Patch 93.4: the change spans a gap week when the two
+        // most recent weighed weeks are not adjacent — showing
+        // it as one week's change would misstate the rate. The
+        // check-in sheet already guards this way (hasGapWeek).
+        guard datedWeeklyAverages.count >= 2,
+              let change = datedWeeklyAverages.last?.changeVsPrior,
+              areAdjacentWeeks(
+                  datedWeeklyAverages[datedWeeklyAverages.count - 2].weekStart,
+                  datedWeeklyAverages[datedWeeklyAverages.count - 1].weekStart
+              ) else { return "—" }
         return change >= 0 ? "↑ \(change.cleanNumber)" : "↓ \(abs(change).cleanNumber)"
     }
 
@@ -381,7 +403,7 @@ struct ProgressView: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("Weekly check-in due")
                                     .font(.system(size: PlatonType.title3, weight: .semibold))
-                                Button("Open check-in") { path.append(.checkIn) }
+                                Button("Open check-in") { editingCheckInRecord = nil; path.append(.checkIn) }
                                     .platonPrimary()
                             }
                         }
@@ -393,7 +415,7 @@ struct ProgressView: View {
                                 Text("Your check-in day this week has passed. You can still enter this week's check-in late.")
                                     .font(.system(size: PlatonType.sub))
                                     .foregroundStyle(PlatonColor.muted)
-                                Button("Enter check-in late") { path.append(.checkIn) }
+                                Button("Enter check-in late") { editingCheckInRecord = nil; path.append(.checkIn) }
                                     .platonPrimary()
                             }
                         }
@@ -408,7 +430,7 @@ struct ProgressView: View {
                         systemImage: "scalemass",
                         value: weightSummaryValue,
                         subline: weightSummarySubline,
-                        sideSubline: "Last 14 days",
+                        sideSubline: "vs prior week",
                         pillText: weightChangePillText,
                         pillSystemImage: nil,
                         pillColor: PlatonColor.accent,
@@ -423,7 +445,7 @@ struct ProgressView: View {
                         value: nutritionSummaryValue,
                         unit: nutritionSummaryUnit,
                         subline: "With food logged",
-                        sideSubline: "Remaining Today",
+                        sideSubline: "Daily average",
                         pillText: nutritionPillText,
                         pillSystemImage: nil,
                         pillColor: PlatonColor.calories,
@@ -437,7 +459,7 @@ struct ProgressView: View {
                         value: workoutsSummaryValue,
                         unit: workoutsSummaryUnit,
                         subline: "Finished workouts",
-                        sideSubline: "This week",
+                        sideSubline: "All time",
                         pillText: workoutsPillText,
                         pillSystemImage: "trophy.fill",
                         pillColor: PlatonColor.accent,
@@ -521,7 +543,7 @@ struct ProgressView: View {
                                                     .font(.system(size: PlatonType.body, weight: .semibold))
                                                     .foregroundStyle(PlatonColor.muted)
                                                 Spacer()
-                                                Button { path.append(.checkIn) } label: {
+                                                Button { editingCheckInRecord = record; path.append(.checkIn) } label: {
                                                     Image(systemName: "pencil")
                                                         .font(.system(size: PlatonType.sub))
                                                         .foregroundStyle(PlatonColor.muted)
@@ -637,7 +659,7 @@ struct ProgressView: View {
                     MicroSettingsPage(selected: selectedMicrosBinding)
                         .platonSheetTopChrome(title: "Micro Consumption")
                 case .checkIn:
-                    CheckInPage(profile: profile, datedWeeklyAverages: datedWeeklyAverages, weighInDates: weighIns.map(\.date), estimatedTDEE: estimatedTDEE)
+                    CheckInPage(profile: profile, datedWeeklyAverages: datedWeeklyAverages, weighInDates: weighIns.map(\.date), estimatedTDEE: estimatedTDEE, editingRecord: editingCheckInRecord)
                         .platonSheetTopChrome(title: "Weekly check-in")
                 }
             }
@@ -839,18 +861,15 @@ struct ProgressView: View {
                         }
 
                         // `.pg-legend` (L2092, HTML L3550–3553):
-                        // centred, gap 18, "Trend" (link swatch)
-                        // + "Scale weight" (faint swatch) only.
-                        // The reference card legend has no
-                        // "Period" item; period dots keep the
-                        // explainer below.
+                        // the chart draws ONE series — the raw
+                        // scale weights — so the legend names
+                        // only that series (Patch 93.4). The
+                        // reference's "Trend" item named a second
+                        // series that is never drawn; the single
+                        // rolling-average figure sits below the
+                        // chart. Period dots keep the explainer
+                        // below.
                         HStack(spacing: 18) {
-                            HStack(spacing: 6) {
-                                RoundedRectangle(cornerRadius: 2)
-                                    .fill(PlatonColor.accent)
-                                    .frame(width: 20, height: 3)
-                                Text("Trend")
-                            }
                             HStack(spacing: 6) {
                                 RoundedRectangle(cornerRadius: 2)
                                     .fill(PlatonColor.faint)
@@ -898,13 +917,22 @@ struct ProgressView: View {
                     .foregroundStyle(PlatonColor.faint)
                     .padding(.vertical, 8)
                     .padding(.bottom, 4)
-                    ForEach(datedWeeklyAverages, id: \.weekStart) { row in
+                    ForEach(datedWeeklyAverages.indices, id: \.self) { index in
+                        let row = datedWeeklyAverages[index]
+                        // Patch 93.4: a listed week whose previous
+                        // listed week is not adjacent spans a gap
+                        // week with no weigh-ins — its difference
+                        // is not a one-week change, so no figure
+                        // is shown (the "--" of the earliest week).
+                        let adjacent = index == 0 || areAdjacentWeeks(
+                            datedWeeklyAverages[index - 1].weekStart, row.weekStart
+                        )
                         HStack {
                             Text("Week of \(row.weekLabel)")
                             Spacer()
                             Text("Avg \(row.averageLbs.cleanNumber) lb")
                                 .frame(width: 110, alignment: .trailing)
-                            if let change = row.changeVsPrior {
+                            if let change = row.changeVsPrior, adjacent {
                                 Text("\(change >= 0 ? "↑" : "↓") \(abs(change).cleanNumber)")
                                     .font(.system(size: PlatonType.body, weight: .bold))
                                     .monospacedDigit()
@@ -1128,7 +1156,7 @@ struct ProgressView: View {
                 return (low, top)
             }
             guard let weight = profile.weightLbs else { return nil }
-            let ranges = Platon.macroTargets(calorieCenter: Int(center.rounded()), weightLbs: weight)
+            let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
             switch metric {
             case .protein: return (Double(ranges.protein.lowerBound), Double(ranges.protein.upperBound))
             case .fat: return (Double(ranges.fat.lowerBound), Double(ranges.fat.upperBound))
@@ -1145,7 +1173,7 @@ struct ProgressView: View {
         formatter.locale = Locale(identifier: "en-US")
         formatter.numberStyle = .decimal
         formatter.maximumFractionDigits = 0
-        return formatter.string(from: NSNumber(value: value)) ?? "\(Int(value.rounded()))"
+        return formatter.string(from: NSNumber(value: value)) ?? "\(cappedInt(value))"
     }
 
     /// Weekly-macros bar chart (D17): 168pt plot, 30pt y-axis
@@ -1155,7 +1183,11 @@ struct ProgressView: View {
     /// macros" heading — the reference renders none. Bar
     /// geometry (widths, radii, gaps) is unchanged.
     private var weeklyMacroChart: some View {
-        let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile?.weekStart ?? .monday)
+        // Patch 93.4: the displayed week follows
+        // `macroWeekOffset` (0 = this week, 1 = last week), so
+        // the weeknav chevrons below actually navigate.
+        let baseWeekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile?.weekStart ?? .monday)
+        let weekStart = Calendar.current.date(byAdding: .day, value: -macroWeekOffset * 7, to: baseWeekStart) ?? baseWeekStart
         let days = (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: weekStart) }
         let values: [Double] = days.map { day in
             foodEntries
@@ -1186,22 +1218,23 @@ struct ProgressView: View {
                 if foodEntries.isEmpty {
                     ProgressEmptyText(message: "No logged foods yet.", variant: .slot)
                 } else {
-                    // `.pg-weeknav` (L2103–2106): the reference
-                    // forces the week to 0 on every tap ("the
-                    // app holds this week only", L40721), so the
-                    // chevrons re-render this week and the label
-                    // stays "This Week".
+                    // `.pg-weeknav` (L2103–2106): working 0/1
+                    // weeknav (Patch 93.4) mirroring muscle
+                    // coverage — left chevron to the older week,
+                    // right chevron back toward this week. The
+                    // chevrons previously had empty actions and
+                    // the label was hard-coded "This Week".
                     HStack(spacing: 16) {
-                        Button {} label: {
+                        Button { macroWeekOffset = min(1, macroWeekOffset + 1) } label: {
                             Image(systemName: "chevron.left")
                                 .font(.system(size: 16, weight: .semibold))
                                 .frame(minWidth: 30, minHeight: 30)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                         .buttonStyle(.plain)
-                        Text("This Week")
+                        Text(macroWeekOffset == 0 ? "This Week" : "Last Week")
                             .font(.system(size: PlatonType.body, weight: .semibold))
-                        Button {} label: {
+                        Button { macroWeekOffset = max(0, macroWeekOffset - 1) } label: {
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 16, weight: .semibold))
                                 .frame(minWidth: 30, minHeight: 30)
@@ -1615,13 +1648,14 @@ struct ProgressView: View {
         let coverage = muscleCoverage
         return VStack(alignment: .leading, spacing: 0) {
             // `.pg-weeknav` (L2103–2106, sheet form): centred,
-            // gap 16, 15px chevrons, 30pt buttons. The
-            // reference clamps the week to 0/1 and steps by
-            // the button's signed value (L41140–41144) — the
-            // left chevron steps back toward This Week, the
-            // right toward Last Week, as coded.
+            // gap 16, 15px chevrons, 30pt buttons. Direction
+            // follows the app's own day pagers (Patch 93.4):
+            // the LEFT chevron steps to the OLDER week (Last
+            // Week) and the RIGHT chevron steps back toward
+            // This Week — the reference's signed stepping ran
+            // the other way, against every pager in the app.
             HStack(spacing: 16) {
-                Button { muscleWeekOffset = max(0, muscleWeekOffset - 1) } label: {
+                Button { muscleWeekOffset = min(1, muscleWeekOffset + 1) } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
@@ -1630,7 +1664,7 @@ struct ProgressView: View {
                 .buttonStyle(.plain)
                 Text(muscleWeekOffset == 0 ? "This Week" : "Last Week")
                     .font(.system(size: PlatonType.body, weight: .semibold))
-                Button { muscleWeekOffset = min(1, muscleWeekOffset + 1) } label: {
+                Button { muscleWeekOffset = max(0, muscleWeekOffset - 1) } label: {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
@@ -2020,18 +2054,14 @@ struct ProgressView: View {
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     }
+                    // Patch 93.4: no toggle here. The section only
+                    // renders while sync is ON, so the switch could
+                    // only ever turn sync OFF — and flipping it off
+                    // unmounted the section (and the switch) with
+                    // no way back from this tab. Sync is managed
+                    // in Settings, where the control already
+                    // exists; this header stays a label.
                     Spacer()
-                    if let profile {
-                        Toggle("", isOn: Binding(
-                            get: { profile.healthSyncEnabled },
-                            set: {
-                                profile.healthSyncEnabled = $0
-                                try? modelContext.save()
-                            }
-                        ))
-                        .labelsHidden()
-                        .platonPgSwitch()
-                    }
                 }
                 .padding(.top, 12)
             }
@@ -2053,7 +2083,7 @@ struct ProgressView: View {
                     .font(.system(size: PlatonType.title2, weight: .bold))
                     .monospacedDigit()
                     .padding(.top, 5)
-                Text("Connect Apple Health on your iPhone to see this here")
+                Text("Health sync is on, but no data has been imported in this build.")
                     .font(.system(size: PlatonType.footnote, weight: .medium))
                     .foregroundStyle(PlatonColor.faint)
                     .padding(.top, 3)
@@ -2654,9 +2684,20 @@ private struct CheckInPage: View {
     /// nil when the profile is incomplete — the total block is
     /// then omitted rather than invented.
     var estimatedTDEE: Double? = nil
+    /// The record being edited via its history-row pencil
+    /// (Patch 93.4). Nil for a fresh check-in: the page
+    /// computes the verdict from current data and upserts the
+    /// current week. When set, the page shows the STORED
+    /// verdict (recomputing from current data would mislabel
+    /// an old week) and saving updates this record's week.
+    var editingRecord: CheckInRecord? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    /// Stored check-ins, for the upsert (Patch 93.4): saving
+    /// must update the week's existing record, never insert a
+    /// second one for the same week.
+    @Query private var storedCheckIns: [CheckInRecord]
     /// The typed suggestion, as text. The stored field keeps its
     /// historical name (`appliedCalorieChange`); the UI never
     /// calls the suggestion "applied" — recording one changes
@@ -2785,6 +2826,13 @@ private struct CheckInPage: View {
         }
     }
 
+    /// The verdict the page shows and saves (Patch 93.4): the
+    /// stored verdict when editing a recorded check-in, the
+    /// freshly computed one otherwise.
+    private var displayVerdictText: String? {
+        editingRecord?.verdict ?? verdictText
+    }
+
     var body: some View {
         // Pushed-page chrome (UH-1/UM-31): ScrollView + glass
         // field background + margin + 96pt bottom clearance, so
@@ -2793,22 +2841,26 @@ private struct CheckInPage: View {
         // back chevron is the exit; Save check-in below is the
         // action (draft-commit, kept).
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    if hasGapWeek {
+                    // Patch 93.4: the no-verdict guards are for
+                    // fresh check-ins only — an edit shows the
+                    // stored verdict, not a verdict about the
+                    // current week's data.
+                    if editingRecord == nil, hasGapWeek {
                         Text("No weigh-ins last week — rate cannot be computed.")
                             .font(.system(size: PlatonType.title3, weight: .semibold))
                         Text("The two most recent weighed weeks are not next to each other, so comparing them would not be a one-week rate. Log weigh-ins for the missing week, then check in again.")
                             .font(.system(size: PlatonType.body))
-                    } else if isStale {
+                    } else if editingRecord == nil, isStale {
                         Text("Weigh-ins are too old for a check-in verdict.")
                             .font(.system(size: PlatonType.title3, weight: .semibold))
                         Text("The most recent weighed week is older than last week. Log weigh-ins for a recent week, then check in again.")
                             .font(.system(size: PlatonType.body))
-                    } else if isPartial {
+                    } else if editingRecord == nil, isPartial {
                         Text("Not enough weigh-ins in the most recent week for a verdict.")
                             .font(.system(size: PlatonType.title3, weight: .semibold))
                         Text("Only \(latestWeekLoggedDays) day\(latestWeekLoggedDays == 1 ? "" : "s") with weigh-ins in the most recent week. Log weigh-ins on at least 3 days that week, then check in again.")
                             .font(.system(size: PlatonType.body))
-                    } else if let verdictText {
+                    } else if let displayVerdict = displayVerdictText {
                         // Recommendation card (D28, `.wkc-rec`):
                         // surface fill + glass-line border, radius
                         // 18, padding 14/16; kicker link 11/800
@@ -2821,12 +2873,12 @@ private struct CheckInPage: View {
                                 .font(.system(size: PlatonType.caption, weight: .black))
                                 .tracking(0.66)
                                 .foregroundStyle(PlatonColor.accent)
-                            Text(verdictText)
+                            Text(displayVerdict)
                                 .font(.system(size: PlatonType.value, weight: .bold))
                                 .tracking(-0.44)
                                 .lineSpacing(22 * 0.2)
                                 .padding(.top, 4)
-                            if let evidenceText {
+                            if editingRecord == nil, let evidenceText {
                                 Text(evidenceText)
                                     .font(.system(size: PlatonType.sub, weight: .medium))
                                     .lineSpacing(14 * 0.55)
@@ -2844,16 +2896,21 @@ private struct CheckInPage: View {
                                 .stroke(PlatonColor.glassLine, lineWidth: 1)
                         )
                         .padding(.top, 18)
-                        // Evidence rows (D28, `.wkc-rows`).
-                        VStack(spacing: 0) {
-                            if let prior = priorWeek, let last = latestWeek, let target = targetRate {
-                                wkcRow(label: "Previous week", value: "avg \(prior.averageLbs.cleanNumber) lb", isFirst: true)
-                                wkcRow(label: "Latest week", value: "avg \(last.averageLbs.cleanNumber) lb")
-                                wkcRow(label: "Rate", value: "\(last.averageLbs - prior.averageLbs >= 0 ? "+" : "")\((last.averageLbs - prior.averageLbs).cleanNumber) lb/week")
-                                wkcRow(label: "Target rate", value: "\(target >= 0 ? "+" : "")\(target.cleanNumber) lb/week")
+                        // Evidence rows (D28, `.wkc-rows`) — fresh
+                        // check-ins only: they describe the current
+                        // weeks, not the week an edited record
+                        // belongs to.
+                        if editingRecord == nil {
+                            VStack(spacing: 0) {
+                                if let prior = priorWeek, let last = latestWeek, let target = targetRate {
+                                    wkcRow(label: "Previous week", value: "avg \(prior.averageLbs.cleanNumber) lb", isFirst: true)
+                                    wkcRow(label: "Latest week", value: "avg \(last.averageLbs.cleanNumber) lb")
+                                    wkcRow(label: "Rate", value: "\(last.averageLbs - prior.averageLbs >= 0 ? "+" : "")\((last.averageLbs - prior.averageLbs).cleanNumber) lb/week")
+                                    wkcRow(label: "Target rate", value: "\(target >= 0 ? "+" : "")\(target.cleanNumber) lb/week")
+                                }
                             }
+                            .padding(.top, 18)
                         }
-                        .padding(.top, 18)
                         if let estimatedTDEE {
                             VStack(alignment: .leading, spacing: 0) {
                                 Text("Estimated TDEE")
@@ -2891,8 +2948,10 @@ private struct CheckInPage: View {
                     // when no verdict is computable the guard text
                     // above is the evidence, and saving stores
                     // the existing "No verdict yet" fallback
-                    // instead of dead-ending "enter late".
-                    if verdictText == nil {
+                    // instead of dead-ending "enter late". Fresh
+                    // check-ins only — an edit always has the
+                    // stored verdict.
+                    if editingRecord == nil, verdictText == nil {
                         Text("No verdict can be computed from the evidence above. Saving records this check-in as “No verdict yet” — advisory only, nothing changes automatically.")
                             .font(.system(size: PlatonType.sub))
                             .foregroundStyle(PlatonColor.muted)
@@ -2908,14 +2967,32 @@ private struct CheckInPage: View {
                         .foregroundStyle(PlatonColor.muted)
                     Button("Save check-in") {
                         guard let profile else { return }
-                        let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
                         let trimmed = suggestedChangeText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let record = CheckInRecord(
-                            weekStartDate: weekStart,
-                            verdict: verdictText ?? "No verdict yet",
-                            appliedCalorieChange: trimmed.isEmpty ? nil : Int(trimmed)
-                        )
-                        modelContext.insert(record)
+                        let change = trimmed.isEmpty ? nil : Int(trimmed)
+                        if let record = editingRecord {
+                            // Edit (Patch 93.4): update the tapped
+                            // record itself — its week and its
+                            // stored verdict stand; only the
+                            // suggestion is amended. Never a new
+                            // current-week record.
+                            record.appliedCalorieChange = change
+                        } else {
+                            // Upsert (Patch 93.4): one record per
+                            // week — re-saving the current week
+                            // updates its record instead of
+                            // inserting a duplicate.
+                            let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
+                            if let existing = storedCheckIns.first(where: { $0.weekStartDate.isSameDay(as: weekStart) }) {
+                                existing.verdict = verdictText ?? "No verdict yet"
+                                existing.appliedCalorieChange = change
+                            } else {
+                                modelContext.insert(CheckInRecord(
+                                    weekStartDate: weekStart,
+                                    verdict: verdictText ?? "No verdict yet",
+                                    appliedCalorieChange: change
+                                ))
+                            }
+                        }
                         try? modelContext.save()
                         dismiss()
                     }
@@ -2927,5 +3004,12 @@ private struct CheckInPage: View {
                     .disabled(!isSuggestionValid || profile == nil)
                 }
             .platonPushedPage()
+            .onAppear {
+                // Prefill the stored suggestion when editing
+                // (Patch 93.4); fresh check-ins start blank.
+                if suggestedChangeText.isEmpty, let change = editingRecord?.appliedCalorieChange {
+                    suggestedChangeText = "\(change)"
+                }
+            }
     }
 }

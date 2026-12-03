@@ -1636,7 +1636,7 @@ struct ProgramDayEditorView: View {
         // Patch 24: the exercise picker PUSHES (no nested sheet);
         // the picker has no NavigationStack of its own.
         .navigationDestination(isPresented: $showPicker) {
-            ProgramExercisePickerView { entry in
+            ProgramExercisePickerView(onAdd: { entry in
                 // Reference dedupe (L43296–43301): an exercise
                 // already on the day is not added twice.
                 guard !exercises.contains(where: { $0.exerciseId == entry.id }) else { return }
@@ -1644,7 +1644,7 @@ struct ProgramDayEditorView: View {
                 let updated = exercises + [ProgramExercise(exerciseId: entry.id, sets: 3, repRangeLower: range.lowerBound, repRangeUpper: range.upperBound)]
                 exercises = updated
                 persist(exercisesOverride: updated)
-            }
+            }, addedIds: Set(exercises.map(\.exerciseId)))
         }
     }
 
@@ -1823,6 +1823,9 @@ struct ProgramDayEditorView: View {
 /// `ProgramExercisePickerList`.
 struct ProgramExercisePickerView: View {
     var onAdd: (ExerciseEntry) -> Void
+    /// Ids already on the day, forwarded to the list so
+    /// already-added rows show "Added" (Patch 93.4).
+    var addedIds: Set<String> = []
 
     @Environment(\.dismiss) private var dismiss
 
@@ -1831,7 +1834,7 @@ struct ProgramExercisePickerView: View {
             ProgramExercisePickerList(onPick: { entry in
                 onAdd(entry)
                 dismiss()
-            }, emptyHorizontalPadding: PlatonLayout.margin)
+            }, addedIds: addedIds, emptyHorizontalPadding: PlatonLayout.margin)
             .padding(.top, PlatonLayout.margin)
             // Patch 73 (SH-02): shared `.sheet-top` chrome.
             // `paintsField: true` preserves the field background
@@ -1877,6 +1880,11 @@ struct ProgramExercisePickerView: View {
 /// file — see also W-46 (owned elsewhere).
 struct ProgramExercisePickerList: View {
     var onPick: (ExerciseEntry) -> Void
+    /// Ids already on the day/routine (Patch 93.4): those rows
+    /// show "Added" and do not pick — tapping an already-added
+    /// exercise previously closed the picker with no add and
+    /// no feedback (the callers' dedupe guards swallowed it).
+    var addedIds: Set<String> = []
     /// Horizontal padding for the search field. The pushed page
     /// needs the page margin; the inline (accessory) list already
     /// sits inside the page margin, so it needs none.
@@ -1932,6 +1940,7 @@ struct ProgramExercisePickerList: View {
                             .padding(.top, 12)
                     }
                     ForEach(entries, id: \.id) { entry in
+                        let isAdded = addedIds.contains(entry.id)
                         Button {
                             onPick(entry)
                         } label: {
@@ -1941,6 +1950,11 @@ struct ProgramExercisePickerList: View {
                                         .font(.system(size: PlatonType.sub, weight: .semibold))
                                         .foregroundStyle(PlatonColor.text)
                                         .frame(maxWidth: .infinity, alignment: .leading)
+                                    if isAdded {
+                                        Text("Added")
+                                            .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                            .foregroundStyle(PlatonColor.muted)
+                                    }
                                     Text("\(entry.group.capitalized) · \(entry.equipment)")
                                         .font(.system(size: PlatonType.footnote, weight: .medium))
                                         .foregroundStyle(PlatonColor.muted)
@@ -1954,6 +1968,7 @@ struct ProgramExercisePickerList: View {
                             }
                         }
                         .buttonStyle(.plain)
+                        .disabled(isAdded)
                     }
                 }
             }
@@ -2103,7 +2118,12 @@ struct ProgressReviewsView: View {
         }
         let review = plateauReviewRows(workoutName: name, priorSessions: prior, currentExercises: [], program: activeProgram, weekday: reviewWeekday)
         let plateaued = review.rows.filter { $0.showsDecisionButtons }
-        let buildingCount = review.rows.count - plateaued.count
+        // Patch 93.4: the building count comes from the analysis
+        // (`qoCheckIn`), not from the row filter — every row
+        // carries decision buttons, so the old
+        // `rows.count - plateaued.count` was always 0 and the
+        // "still building data" note could never appear.
+        let buildingCount = review.buildingCount
         // Read-only when the block was consumed BEFORE this
         // visit. Once any row is decided in-session, the section
         // stays interactive so its decided notes remain visible
@@ -2672,6 +2692,7 @@ struct AccessoryRoutineEditorView: View {
                                 ))
                                 showPicker = false
                             },
+                            addedIds: Set(items.map(\.exerciseId)),
                             searchHorizontalPadding: 0,
                             emptyHorizontalPadding: 0
                         )
