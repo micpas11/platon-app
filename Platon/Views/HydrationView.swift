@@ -1434,15 +1434,9 @@ private struct BeverageDetailPage: View {
     /// the "= X oz toward your goal" / "qty unit = X oz" line was
     /// redundant — the hero total already shows the converted
     /// ounces. The helper and its call site are gone; `trim2String`
-    /// stays (the unit reconvert still uses it).
-
-    /// Reference `trim2` (v.126 L31780): round to 2 decimals,
-    /// plain string ("354.88", "12").
-    private func trim2String(_ value: Double) -> String {
-        let rounded = (value * 100).rounded() / 100
-        if rounded.truncatingRemainder(dividingBy: 1) == 0 { return String(Int(rounded)) }
-        return String(rounded)
-    }
+    /// lives at file scope below (Patch 93.4.1: it is used by two
+    /// views in this file, so it cannot stay a private method of
+    /// this one).
 
     var body: some View {
         // `.sheet-top` chrome (Patch 67, D-39) over the pushed-page
@@ -2742,6 +2736,16 @@ func hydrationAmountFromOz(_ ounces: Double, unit: String) -> Double {
     case "L": return ounces / 33.8140227
     default: return ounces
     }
+}
+
+/// Reference `trim2` (v.126 L31780): round to 2 decimals,
+/// plain string ("354.88", "12"). File scope (Patch 93.4.1):
+/// used by both `BeverageDetailPage` and `HydrationAmountUnitRow`,
+/// so it cannot be a private method of one view.
+func trim2String(_ value: Double) -> String {
+    let rounded = (value * 100).rounded() / 100
+    if rounded.truncatingRemainder(dividingBy: 1) == 0 { return String(Int(rounded)) }
+    return String(rounded)
 }
 
 /// Whether the logged-entry editor holds unsaved changes
