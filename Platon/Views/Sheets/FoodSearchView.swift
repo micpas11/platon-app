@@ -2421,9 +2421,11 @@ private struct CustomFoodPage: View {
     /// (the serving unit first, then the mass/volume units), so
     /// a custom food's unit is always one Add Food can convert
     /// from — no free-text synonyms like "grams" vs "g".
+    /// Patch 93.3: litres ("l") joins the set, matching the
+    /// conversion engine's volume family.
     private var unitOptions: [String] {
         var list = ["serving"]
-        for unit in ["g", "oz", "lb", "kg", "ml", "fl oz", "cup", "tbsp", "tsp"] where !list.contains(unit) {
+        for unit in ["g", "oz", "lb", "kg", "ml", "fl oz", "cup", "tbsp", "tsp", "l"] where !list.contains(unit) {
             list.append(unit)
         }
         return list
