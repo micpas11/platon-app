@@ -145,12 +145,18 @@ struct SavedMealItem: Codable, Identifiable {
     /// it. Optional with a nil default so snapshots saved before
     /// this field existed still decode (missing key -> nil).
     var servingWeightGrams: Double? = nil
+    /// Verified grams per household unit, carried through from
+    /// the source food (Patch 93.1). Weights are per-unit and
+    /// unit-independent, so they survive rescaling unchanged.
+    /// Nil default so older snapshots still decode.
+    var unitWeightsGrams: [String: Double]? = nil
 
     init(name: String, calories: Double, protein: Double, carbs: Double,
          fat: Double, servingAmount: Double, servingUnit: String,
          fiber: Double? = nil, sugar: Double? = nil, sodium: Double? = nil,
          brand: String? = nil, foodKey: String? = nil,
-         servingWeightGrams: Double? = nil) {
+         servingWeightGrams: Double? = nil,
+         unitWeightsGrams: [String: Double]? = nil) {
         self.name = name
         self.calories = calories
         self.protein = protein
@@ -164,6 +170,7 @@ struct SavedMealItem: Codable, Identifiable {
         self.brand = brand
         self.foodKey = foodKey
         self.servingWeightGrams = servingWeightGrams
+        self.unitWeightsGrams = unitWeightsGrams
     }
 }
 

@@ -140,6 +140,52 @@ public func servingsForGrams(_ grams: Double, servingWeightGrams: Double?) -> Do
     return grams / servingWeightGrams
 }
 
+/// Verified grams in one unit of a named household unit, from the
+/// food's own `unitWeightsGrams` (Patch 93.1). Keys are matched
+/// case-insensitively and trimmed; a non-positive stored weight is
+/// ignored, never used. Nil when the food carries no verified
+/// weight for that unit.
+public func gramsPerHouseholdUnit(_ unit: String, unitWeightsGrams: [String: Double]?) -> Double? {
+    guard let unitWeightsGrams else { return nil }
+    let wanted = unit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    for (key, value) in unitWeightsGrams {
+        if key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == wanted,
+           value > 0, value.isFinite {
+            return value
+        }
+    }
+    return nil
+}
+
+/// Grams in ONE listed serving, from every verified datum the food
+/// carries, in priority order: the explicit serving weight; the
+/// listed serving expressed in a mass unit (pure unit math, no
+/// data needed — 100 g is 100 g); the listed serving expressed in
+/// a weighted household unit. Nil means no verified
+/// grams-per-serving exists and mass/household conversion is
+/// honestly unavailable.
+public func gramsPerListedServing(
+    serving: Double,
+    servingUnit: String,
+    servingWeightGrams: Double?,
+    unitWeightsGrams: [String: Double]? = nil
+) -> Double? {
+    if let servingWeightGrams, servingWeightGrams > 0, servingWeightGrams.isFinite {
+        return servingWeightGrams
+    }
+    if let perUnit = gramsPerMassUnit(servingUnit), perUnit > 0, perUnit.isFinite {
+        let grams = serving * perUnit
+        guard grams > 0, grams.isFinite else { return nil }
+        return grams
+    }
+    if let perUnit = gramsPerHouseholdUnit(servingUnit, unitWeightsGrams: unitWeightsGrams) {
+        let grams = serving * perUnit
+        guard grams > 0, grams.isFinite else { return nil }
+        return grams
+    }
+    return nil
+}
+
 // MARK: - Food amount scale
 
 /// Scale factor from a chosen amount/unit to one listed serving, for
@@ -154,7 +200,14 @@ public func servingsForGrams(_ grams: Double, servingWeightGrams: Double?) -> Do
 ///   when the chosen unit is not a weight unit (the caller resolves
 ///   it from its weight-unit table). Nil serving weight means the
 ///   mass branch is honestly unavailable: it is never guessed from
-///   the serving unit.
+///   the serving unit — except when the listed serving itself is
+///   expressed in a mass unit, where grams-per-serving is pure
+///   unit math (see `gramsPerListedServing`).
+/// - `unitWeightsGrams`: the food's verified grams per household
+///   unit (Patch 93.1). When present, a household-unit amount is
+///   pivoted through grams: amount × grams-per-unit ÷
+///   grams-per-listed-serving. Without it, household-unit amounts
+///   convert only to the listed serving unit itself.
 /// - The volume branch divides by `serving` because `mlPerVolumeUnit`
 ///   gives millilitres per ONE unit, not per listed serving.
 /// Returns nil for any non-positive or non-finite amount, serving,
@@ -165,15 +218,30 @@ public func scaleForAmount(
     serving: Double,
     servingUnit: String,
     servingWeightGrams: Double?,
-    gramsPerUnit: Double?
+    gramsPerUnit: Double?,
+    unitWeightsGrams: [String: Double]? = nil
 ) -> Double? {
     guard amount > 0, amount.isFinite else { return nil }
     guard serving > 0, serving.isFinite else { return nil }
+    let perListedServing = gramsPerListedServing(
+        serving: serving, servingUnit: servingUnit,
+        servingWeightGrams: servingWeightGrams, unitWeightsGrams: unitWeightsGrams
+    )
     let result: Double?
     if selectedUnit == servingUnit {
         result = amount / serving
     } else if let gramsPerUnit, gramsPerUnit > 0, gramsPerUnit.isFinite,
-              let servings = servingsForGrams(amount * gramsPerUnit, servingWeightGrams: servingWeightGrams) {
+              let servings = servingsForGrams(amount * gramsPerUnit, servingWeightGrams: perListedServing) {
+        result = servings
+    } else if let chosenGramsPerUnit = gramsPerHouseholdUnit(selectedUnit, unitWeightsGrams: unitWeightsGrams)
+                ?? gramsPerMassUnit(selectedUnit),
+              chosenGramsPerUnit > 0, chosenGramsPerUnit.isFinite,
+              let servings = servingsForGrams(amount * chosenGramsPerUnit, servingWeightGrams: perListedServing) {
+        // Household-unit pivot (Patch 93.1): a verified per-unit
+        // weight turns the chosen amount into grams, and
+        // grams-per-listed-serving turns grams into servings.
+        // This is the branch that lets peanut butter log as both
+        // grams and tablespoons with identical macros.
         result = servings
     } else if let selectedMl = mlPerVolumeUnit(selectedUnit),
               selectedMl > 0, selectedMl.isFinite,
@@ -191,9 +259,10 @@ public func scaleForAmount(
 
 /// Millilitres in one unit of a volume unit, or nil when the unit is
 /// not a volume unit. Volume-to-volume conversion is exact (both
-/// sides are volumes); volume-to-mass conversion is NOT offered
-/// anywhere in the app, because it needs the food's density, which
-/// no bundled or fetched food record carries. Never approximate it.
+/// sides are volumes). Volume-to-mass conversion is offered ONLY
+/// through a food's verified `unitWeightsGrams` (Patch 93.1: the
+/// per-unit weight IS the density datum for that unit); without
+/// one it is never approximated.
 public func mlPerVolumeUnit(_ unit: String) -> Double? {
     switch unit {
     case "ml": return 1

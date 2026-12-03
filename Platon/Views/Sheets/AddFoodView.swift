@@ -36,12 +36,18 @@ struct AddFoodView: View {
     @State private var isFavorite: Bool = false
     @FocusState private var amountFocused: Bool
 
+    /// The units the picker may offer (Patch 93.1, G1): the
+    /// same convertible-only rule the editors use, resolved
+    /// against `effectiveFood` so edits (whose serving unit is
+    /// the logged unit) offer exactly the units the edit can
+    /// convert. The old all-nine-units list is gone: it offered
+    /// units the scale could not honour, which zeroed entries.
     private var units: [String] {
-        var list = [food.servingUnit]
-        for unit in ["g", "oz", "lb", "kg", "ml", "fl oz", "cup", "tbsp", "tsp"] where !list.contains(unit) {
-            list.append(unit)
-        }
-        return list
+        portionUnitOptions(
+            servingUnit: effectiveFood.servingUnit,
+            servingWeightGrams: effectiveFood.servingWeightGrams,
+            unitWeightsGrams: effectiveFood.unitWeightsGrams
+        )
     }
 
     /// The food whose per-serving values scaling uses. For a fresh
@@ -60,7 +66,11 @@ struct AddFoodView: View {
     /// logged unit cannot be recovered from the entry (the
     /// original listed serving is not stored), so the serving
     /// weight is nil here and mass conversion is honestly
-    /// unavailable instead of silently wrong. Saving without
+    /// unavailable instead of silently wrong — except when
+    /// the food carries verified per-unit weights (Patch
+    /// 93.1, G1): those are per-unit and unit-independent,
+    /// so they carry through unchanged and restore mass
+    /// conversion for weighted foods. Saving without
     /// changing amount/unit reproduces the entry totals exactly.
     /// NOTE: the serving weight here is per logged unit and must
     /// never be stored on the entry — `save()` stores the
@@ -77,7 +87,8 @@ struct AddFoodView: View {
             fiber: food.fiber.map { $0 / amount }, sugar: food.sugar.map { $0 / amount },
             sodium: food.sodium.map { $0 / amount },
             barcode: food.barcode, source: food.source,
-            servingWeightGrams: gramsPerMassUnit(existingEntry.servingUnit)
+            servingWeightGrams: gramsPerMassUnit(existingEntry.servingUnit),
+            unitWeightsGrams: food.unitWeightsGrams
         )
     }
 
@@ -100,7 +111,8 @@ struct AddFoodView: View {
             serving: effectiveFood.serving,
             servingUnit: effectiveFood.servingUnit,
             servingWeightGrams: effectiveFood.servingWeightGrams,
-            gramsPerUnit: gramsPerMassUnit(selectedUnit)
+            gramsPerUnit: gramsPerMassUnit(selectedUnit),
+            unitWeightsGrams: effectiveFood.unitWeightsGrams
         )
     }
 
@@ -127,7 +139,7 @@ struct AddFoodView: View {
             return "Enter an amount greater than 0."
         }
         if isVolumeUnit(selectedUnit) {
-            return "Volume units can't convert to weight without this food's density, which isn't listed. Choose \(effectiveFood.servingUnit) to log it."
+            return "Volume units can't convert to weight without this food's density for this unit, which isn't listed. Choose \(effectiveFood.servingUnit) to log it."
         }
         if gramsPerMassUnit(selectedUnit) != nil {
             if let existingEntry,

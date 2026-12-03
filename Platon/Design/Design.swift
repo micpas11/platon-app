@@ -210,6 +210,24 @@ enum PlatonColor {
         light: UIColor(white: 1.0, alpha: 1),
         dark: UIColor(red: 0.031, green: 0.102, blue: 0.180, alpha: 1)
     )
+    /// Primary-button gradient stops (Patch 93.1, G4). Light
+    /// stops are the long-standing gradient values, unchanged.
+    /// Dark stops are the token blue itself: the old gradient
+    /// was FIXED `Color(red:)` literals, so in Dark Mode it
+    /// stayed dark blue while the ink flipped to dark ink —
+    /// dark text on a dark fill, which read "too dark". These
+    /// stops are dynamic, so the gradient brightens in Dark
+    /// exactly as `accent` does. Dark bottom reuses the old
+    /// light top: the same blue family, one step deeper
+    /// (flagged judgment call — no darker token exists).
+    static let primaryButtonTop = dynamic(
+        light: UIColor(red: 0.290, green: 0.639, blue: 0.910, alpha: 1),
+        dark: UIColor(red: 0.427, green: 0.702, blue: 0.949, alpha: 1)
+    )
+    static let primaryButtonBottom = dynamic(
+        light: UIColor(red: 0.169, green: 0.486, blue: 0.827, alpha: 1),
+        dark: UIColor(red: 0.290, green: 0.639, blue: 0.910, alpha: 1)
+    )
 
     // MARK: Patch 59 — missing `--*` tokens (D-46), exact §1.3
     // Light/Dark values, converted from the v.126 hex/rgba values
@@ -447,10 +465,14 @@ enum PlatonColor {
 /// the same raw `Color(red:)` literal was duplicated in
 /// `PlatonButtonStyle` and `PlatonCompactButtonStyle`. Both styles
 /// now use this token, so a gradient change lands in both.
+/// Patch 93.1 (G4): the stops are the dynamic
+/// `PlatonColor.primaryButtonTop/Bottom` tokens — the old fixed
+/// literals never adapted, so Dark Mode showed dark ink on a
+/// dark fill. Light rendering is unchanged.
 enum PlatonGradient {
     static let primaryButton = LinearGradient(
-        colors: [Color(red: 0.290, green: 0.639, blue: 0.910),
-                 Color(red: 0.169, green: 0.486, blue: 0.827)],
+        colors: [PlatonColor.primaryButtonTop,
+                 PlatonColor.primaryButtonBottom],
         startPoint: UnitPoint(x: 0, y: 0.2),
         endPoint: UnitPoint(x: 1, y: 0.8)
     )
@@ -893,12 +915,16 @@ struct PlatonButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: PlatonType.body, weight: .bold))
-            // Patch 59 (D-31): total height is 52pt (`--btn-h`) with
-            // the padding INSIDE the frame — 14pt vertical / 20pt
-            // horizontal, then `minHeight: 52` (the 52pt floor
-            // governs: label ~21pt + 28pt padding = ~49pt). The
-            // pre-Patch-59 construction put 12pt vertical padding
-            // AFTER a 52pt frame, rendering 76pt tall. This
+            // Patch 93.1 (G4): total height is 44pt — the user
+            // asked for the pill smaller ("a bit too big"), and
+            // the change lands here, at the shared source, so
+            // every full-width primary/secondary pill in the
+            // app shrinks together. 10pt vertical / 20pt
+            // horizontal padding inside the frame, then
+            // `minHeight: 44` (the 44pt floor governs: label
+            // ~21pt + 20pt padding = ~41pt). The pre-Patch-59
+            // construction put 12pt vertical padding AFTER a
+            // 52pt frame, rendering 76pt tall. This
             // horizontal padding MUST stay before `.frame` /
             // `.background` / `.clipShape`: it insets the label
             // within the full-width capsule (20pt each side, the
@@ -907,8 +933,8 @@ struct PlatonButtonStyle: ButtonStyle {
             // button past the margins. Callers must not add a
             // second horizontal inset on top of this style.
             .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity, minHeight: 52)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .background(
                 Group {
                     if isPrimary {
@@ -968,11 +994,11 @@ struct PlatonCompactButtonStyle: ButtonStyle {
         // app-wide safety net; call sites own the widths.
         // Patch 59 (D-32): label weight 700 and horizontal padding
         // 20, matching the unified button. Total-height arithmetic
-        // re-checked after D-31: minHeight 36 + 8pt vertical
-        // padding on each side = 52pt total, the same total as
-        // `PlatonButtonStyle` by a different route (36pt frame +
-        // outside padding here, padding inside the 52pt frame
-        // there). Fills are DELIBERATELY unchanged: the secondary
+        // re-checked after D-31 and again in Patch 93.1 (G4):
+        // minHeight 36 + 4pt vertical padding on each side =
+        // 44pt total, the same total as `PlatonButtonStyle` by
+        // a different route (36pt frame + outside padding here,
+        // padding inside the 44pt frame there). Fills are DELIBERATELY unchanged: the secondary
         // fill stays surface-2 (`surfaceSecondary`) with `.primary`
         // text — that is the preserved Hydration "+ Create custom
         // drink" override (see `PlatonButtonStyle`); do not
@@ -983,7 +1009,7 @@ struct PlatonCompactButtonStyle: ButtonStyle {
             .font(.system(size: PlatonType.body, weight: .bold))
             .frame(minHeight: 36)
             .padding(.horizontal, 20)
-            .padding(.vertical, 8)
+            .padding(.vertical, 4)
             .background(
                 Group {
                     if isPrimary {

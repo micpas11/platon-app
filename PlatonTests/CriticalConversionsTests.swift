@@ -325,6 +325,139 @@ final class FoodItemOptionalMacrosTests: XCTestCase {
         XCTAssertNil(decoded.carbs)
         XCTAssertNil(decoded.fat)
     }
+
+    // MARK: Household-unit pivot (Patch 93.1, G1)
+
+    // Jif Crunchy (OFF record, barcode 0051500255605): serving
+    // 2 tbsp, 36 g per serving, 18 g per tablespoon. 36 g and
+    // 2 tbsp are the same physical amount: identical scales.
+    func testScaleHouseholdPivotGramsEqualsTablespoons() throws {
+        let weights = ["tbsp": 18.0]
+        let grams = try XCTUnwrap(scaleForAmount(
+            amount: 36, selectedUnit: "g", serving: 2, servingUnit: "tbsp",
+            servingWeightGrams: 36, gramsPerUnit: gramsPerUnit["g"],
+            unitWeightsGrams: weights))
+        let tbsp = try XCTUnwrap(scaleForAmount(
+            amount: 2, selectedUnit: "tbsp", serving: 2, servingUnit: "tbsp",
+            servingWeightGrams: 36, gramsPerUnit: nil,
+            unitWeightsGrams: weights))
+        XCTAssertEqual(grams, 1.0, accuracy: 0.000001)
+        XCTAssertEqual(tbsp, 1.0, accuracy: 0.000001)
+        let halfGrams = try XCTUnwrap(scaleForAmount(
+            amount: 18, selectedUnit: "g", serving: 2, servingUnit: "tbsp",
+            servingWeightGrams: 36, gramsPerUnit: gramsPerUnit["g"],
+            unitWeightsGrams: weights))
+        let halfTbsp = try XCTUnwrap(scaleForAmount(
+            amount: 1, selectedUnit: "tbsp", serving: 2, servingUnit: "tbsp",
+            servingWeightGrams: 36, gramsPerUnit: nil,
+            unitWeightsGrams: weights))
+        XCTAssertEqual(halfGrams, 0.5, accuracy: 0.000001)
+        XCTAssertEqual(halfTbsp, 0.5, accuracy: 0.000001)
+    }
+
+    // Weights alone (no explicit serving weight): grams per
+    // serving derives from the weighted serving unit — 2 tbsp
+    // at 16 g per tablespoon is 32 g per serving, so 32 g is
+    // one listed serving.
+    func testScaleHouseholdPivotWithoutServingWeight() throws {
+        let scale = try XCTUnwrap(scaleForAmount(
+            amount: 32, selectedUnit: "g", serving: 2, servingUnit: "tbsp",
+            servingWeightGrams: nil, gramsPerUnit: gramsPerUnit["g"],
+            unitWeightsGrams: ["tbsp": 16.0]))
+        XCTAssertEqual(scale, 1.0, accuracy: 0.000001)
+    }
+
+    // No verified weights and no serving weight: a household
+    // unit still cannot convert to grams — honestly nil, never
+    // guessed from a generic density.
+    func testScaleHouseholdPivotWeightlessFoodIsNil() {
+        XCTAssertNil(scaleForAmount(
+            amount: 60, selectedUnit: "g", serving: 2, servingUnit: "slice",
+            servingWeightGrams: nil, gramsPerUnit: gramsPerUnit["g"],
+            unitWeightsGrams: nil))
+        XCTAssertNil(scaleForAmount(
+            amount: 1, selectedUnit: "tbsp", serving: 2, servingUnit: "slice",
+            servingWeightGrams: nil, gramsPerUnit: nil,
+            unitWeightsGrams: nil))
+    }
+
+    // A serving expressed in a mass unit needs no stored
+    // weight: 100 g is 100 g, so 50 g is half a serving and
+    // 3.5 oz converts exactly. (Behaviour change, Patch 93.1:
+    // this used to be nil without servingWeightGrams.)
+    func testScaleMassServingDerivesGramsPerServing() throws {
+        let half = try XCTUnwrap(scaleForAmount(
+            amount: 50, selectedUnit: "g", serving: 100, servingUnit: "g",
+            servingWeightGrams: nil, gramsPerUnit: gramsPerUnit["g"]))
+        XCTAssertEqual(half, 0.5, accuracy: 0.000001)
+        let ounces = try XCTUnwrap(scaleForAmount(
+            amount: 3.5, selectedUnit: "oz", serving: 100, servingUnit: "g",
+            servingWeightGrams: nil, gramsPerUnit: gramsPerUnit["oz"]))
+        XCTAssertEqual(ounces, 0.9922325, accuracy: 0.0000001)
+    }
+
+    // An explicit serving weight wins over the derivation.
+    func testGramsPerListedServingExplicitWeightWins() {
+        XCTAssertEqual(
+            gramsPerListedServing(serving: 100, servingUnit: "g", servingWeightGrams: 90),
+            90)
+        XCTAssertEqual(
+            gramsPerListedServing(serving: 2, servingUnit: "tbsp", servingWeightGrams: 36, unitWeightsGrams: ["tbsp": 16.0]),
+            36)
+        XCTAssertEqual(
+            gramsPerListedServing(serving: 2, servingUnit: "tbsp", servingWeightGrams: nil, unitWeightsGrams: ["tbsp": 16.0]),
+            32)
+        XCTAssertNil(
+            gramsPerListedServing(serving: 2, servingUnit: "slice", servingWeightGrams: nil, unitWeightsGrams: nil))
+    }
+
+    // Per-unit weight lookup: case-insensitive, trimmed, and a
+    // non-positive stored weight is ignored, never used.
+    func testGramsPerHouseholdUnitMatching() {
+        XCTAssertEqual(gramsPerHouseholdUnit("tbsp", unitWeightsGrams: ["Tbsp": 16.0]), 16.0)
+        XCTAssertEqual(gramsPerHouseholdUnit(" tbsp ", unitWeightsGrams: ["tbsp": 16.0]), 16.0)
+        XCTAssertNil(gramsPerHouseholdUnit("tbsp", unitWeightsGrams: ["tbsp": 0.0]))
+        XCTAssertNil(gramsPerHouseholdUnit("tbsp", unitWeightsGrams: ["tbsp": -3.0]))
+        XCTAssertNil(gramsPerHouseholdUnit("tbsp", unitWeightsGrams: nil))
+        XCTAssertNil(gramsPerHouseholdUnit("cup", unitWeightsGrams: ["tbsp": 16.0]))
+    }
+
+    // The picker offers exactly the convertible units: the
+    // serving unit first, mass units (weights known), then the
+    // volume units (the serving is itself a volume).
+    func testPortionUnitOptionsWeightedTablespoonFood() {
+        XCTAssertEqual(
+            portionUnitOptions(servingUnit: "tbsp", servingWeightGrams: 36, unitWeightsGrams: ["tbsp": 18.0]),
+            ["tbsp", "g", "oz", "lb", "kg", "ml", "fl oz", "cup", "tsp"])
+    }
+
+    func testPortionUnitOptionsMassServingWithoutWeight() {
+        XCTAssertEqual(
+            portionUnitOptions(servingUnit: "g", servingWeightGrams: nil),
+            ["g", "oz", "lb", "kg"])
+    }
+
+    func testPortionUnitOptionsWeightlessSlice() {
+        XCTAssertEqual(
+            portionUnitOptions(servingUnit: "slice", servingWeightGrams: nil),
+            ["slice"])
+    }
+
+    // `unitWeightsGrams` decodes when present and stays nil
+    // when absent (additive: older JSON still decodes).
+    func testFoodItemDecodesUnitWeightsGrams() throws {
+        let json = """
+        {"name":"PB","brand":"Jif","serving":2,"servingUnit":"tbsp","calories":190,"protein":7.0,"carbs":8.0,"fat":16.0,"fiber":null,"sugar":null,"sodium":null,"barcode":"0051500255605","source":"Open Food Facts","servingWeightGrams":36,"unitWeightsGrams":{"tbsp":18}}
+        """
+        let item = try XCTUnwrap(JSONDecoder().decode(FoodItem.self, from: Data(json.utf8)))
+        XCTAssertEqual(item.servingWeightGrams, 36)
+        XCTAssertEqual(item.unitWeightsGrams, ["tbsp": 18.0])
+        let legacy = """
+        {"name":"PB","brand":"Jif","serving":2,"servingUnit":"tbsp","calories":190,"protein":7.0,"carbs":8.0,"fat":16.0,"fiber":null,"sugar":null,"sodium":null,"barcode":"0051500255605","source":"Open Food Facts","servingWeightGrams":null}
+        """
+        let legacyItem = try XCTUnwrap(JSONDecoder().decode(FoodItem.self, from: Data(legacy.utf8)))
+        XCTAssertNil(legacyItem.unitWeightsGrams)
+    }
 }
 
 // MARK: - Picker-only recommendation helpers (C-4)

@@ -635,6 +635,24 @@ final class NutritionHydrationTests: XCTestCase {
         XCTAssertEqual(item.servingWeightGrams, 100)
     }
 
+    // Patch 93.1 (G1): snapshots saved before `unitWeightsGrams`
+    // existed still decode (missing key -> nil), and the field
+    // decodes when present.
+    func testSavedMealItemDecodesUnitWeightsGrams() throws {
+        let legacy = """
+        {"id": "00000000-0000-0000-0000-000000000003", "name": "Soup", "calories": 100, "protein": 5, "carbs": 10, "fat": 2, "servingAmount": 1, "servingUnit": "serving"}
+        """
+        let legacyData = try XCTUnwrap(legacy.data(using: .utf8))
+        let legacyItem = try JSONDecoder().decode(SavedMealItem.self, from: legacyData)
+        XCTAssertNil(legacyItem.unitWeightsGrams)
+        let weighted = """
+        {"id": "00000000-0000-0000-0000-000000000004", "name": "PB", "calories": 190, "protein": 7, "carbs": 8, "fat": 16, "servingAmount": 2, "servingUnit": "tbsp", "unitWeightsGrams": {"tbsp": 18}}
+        """
+        let weightedData = try XCTUnwrap(weighted.data(using: .utf8))
+        let weightedItem = try JSONDecoder().decode(SavedMealItem.self, from: weightedData)
+        XCTAssertEqual(weightedItem.unitWeightsGrams, ["tbsp": 18.0])
+    }
+
     // MARK: - Patch 92 (C): paired foods from log history
 
     func testPairedFoodItemsRanksCoOccurrenceAndExcludesOtherMeals() throws {
