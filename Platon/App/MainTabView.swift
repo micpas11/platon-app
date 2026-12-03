@@ -6,6 +6,13 @@ struct MainTabView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [Profile]
     @State private var selection = 2 // Dashboard is the middle tab.
+    /// Whether the floating tab bar is hidden because the
+    /// selected tab has a pushed page (Patch 93.3). Each tab
+    /// reports its own pushed-ness into this shared flag via
+    /// its `tabBarHidden` binding; the flag is shared, not
+    /// per-tab, because only the selected tab is visible and
+    /// each tab re-reports on appear.
+    @State private var tabBarHidden = false
 
     var body: some View {
         // Patch 49: the TabView carries CONTENT only. The system
@@ -17,23 +24,23 @@ struct MainTabView: View {
         // reference crop; the screenshot walk now switches tabs
         // via `app.buttons[...]` on the custom buttons.
         TabView(selection: $selection) {
-            HydrationView()
+            HydrationView(tabBarHidden: $tabBarHidden)
                 .toolbar(.hidden, for: .tabBar)
                 .tag(0)
 
-            NutritionView()
+            NutritionView(tabBarHidden: $tabBarHidden)
                 .toolbar(.hidden, for: .tabBar)
                 .tag(1)
 
-            DashboardView(tabSelection: $selection)
+            DashboardView(tabSelection: $selection, tabBarHidden: $tabBarHidden)
                 .toolbar(.hidden, for: .tabBar)
                 .tag(2)
 
-            WorkoutView()
+            WorkoutView(tabBarHidden: $tabBarHidden)
                 .toolbar(.hidden, for: .tabBar)
                 .tag(3)
 
-            ProgressView()
+            ProgressView(tabBarHidden: $tabBarHidden)
                 .toolbar(.hidden, for: .tabBar)
                 .tag(4)
         }
@@ -71,7 +78,19 @@ struct MainTabView: View {
             Task { await WeighInReminderService.reassertFromStoredValues() }
         }
         .safeAreaInset(edge: .bottom) {
-            PlatonFloatingTabBar(selection: $selection)
+            // Patch 93.3: the floating bar shows only at a tab
+            // root. On any pushed page the selected tab reports
+            // `tabBarHidden`, the bar is removed, and the inset
+            // collapses — so the pushed page's bottom content
+            // (e.g. a Save button) is never covered by the bar.
+            // At the root the bar returns with its inset, as
+            // before. No animation is added: the bar appears /
+            // disappears with the push / pop. Sheets and
+            // full-screen covers present above this inset, so
+            // they are unaffected.
+            if !tabBarHidden {
+                PlatonFloatingTabBar(selection: $selection)
+            }
         }
         // Patch 91.6: the floating bar stays at the screen bottom
         // UNDER the keyboard while it is open, instead of rising

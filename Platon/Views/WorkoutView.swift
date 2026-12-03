@@ -57,6 +57,22 @@ struct WorkoutView: View {
     @State private var menuDayPlan: WeekDayPlan?
     @State private var showPrograms = false
     @State private var showProgramWizard = false
+    /// Reports pushed-ness to MainTabView (Patch 93.3): the
+    /// floating tab bar hides while any pushed destination on
+    /// this tab's stack is open. Defaults to always-false so
+    /// standalone/preview construction is unaffected.
+    var tabBarHidden: Binding<Bool> = .constant(false)
+
+    /// Whether the tab's NavigationStack currently has a pushed
+    /// page (Patch 93.3): any of the seven `isPresented`
+    /// destinations on this stack — program wizard, day
+    /// editor, Add activity, library, preview, reorder, swap.
+    /// Sheets and full-screen covers are NOT pushes: they
+    /// cover the bar already.
+    private var isPushed: Bool {
+        showProgramWizard || editingProgram != nil || showAddActivity
+            || showLibrary || previewDate != nil || showReorder || swapDay != nil
+    }
     @State private var showReviews = false
     @State private var showEvolves = false
     @State private var showAccessory = false
@@ -477,6 +493,15 @@ struct WorkoutView: View {
                 // user lands back on the schedule (Patch 68).
                 if !isShowing { expandedDay = nil; previewDate = nil }
             }
+            // Patch 93.3: hide the floating tab bar on any
+            // pushed page — the seven destinations above all
+            // report through the single `isPushed` signal, so
+            // no existing onChange handler is touched. Also
+            // onAppear, so returning to this tab with a pushed
+            // page (or at root) reports the current depth, not
+            // a stale one.
+            .onChange(of: isPushed) { _, pushed in tabBarHidden.wrappedValue = pushed }
+            .onAppear { tabBarHidden.wrappedValue = isPushed }
         }
     }
 

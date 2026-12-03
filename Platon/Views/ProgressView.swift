@@ -29,6 +29,11 @@ struct ProgressView: View {
     @State private var nutritionExpanded = false
     @State private var workoutsExpanded = false
     @State private var path: [ProgressPage] = []
+    /// Reports pushed-ness to MainTabView (Patch 93.3): the
+    /// floating tab bar hides on any pushed page. Defaults to
+    /// always-false so standalone/preview construction is
+    /// unaffected.
+    var tabBarHidden: Binding<Bool> = .constant(false)
     /// Selected micros, persisted with @AppStorage as a
     /// comma-joined string (micro names contain no commas), so the
     /// choice survives relaunch. Defaults: Fiber, Sodium, Sugar.
@@ -636,6 +641,13 @@ struct ProgressView: View {
                         .platonSheetTopChrome(title: "Weekly check-in")
                 }
             }
+            // Patch 93.3: hide the floating tab bar on any
+            // pushed page — the path signal, reported to
+            // MainTabView. Also onAppear, so returning to this
+            // tab with a pushed page (or at root) reports the
+            // current depth, not a stale one.
+            .onChange(of: path) { _, _ in tabBarHidden.wrappedValue = !path.isEmpty }
+            .onAppear { tabBarHidden.wrappedValue = !path.isEmpty }
         }
     }
 

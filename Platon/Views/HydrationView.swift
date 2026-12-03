@@ -178,6 +178,11 @@ struct HydrationView: View {
     @State private var selectedDate = Date()
     @State private var drinksExpanded = false
     @State private var path: [HydrationPage] = []
+    /// Reports pushed-ness to MainTabView (Patch 93.3): the
+    /// floating tab bar hides on any pushed page. Defaults to
+    /// always-false so standalone/preview construction is
+    /// unaffected.
+    var tabBarHidden: Binding<Bool> = .constant(false)
     /// Goal-editor dialog (Patch 45): a centered dialog over the
     /// tab, matching the reference — not a pushed page.
     @State private var showingGoalDialog = false
@@ -195,12 +200,29 @@ struct HydrationView: View {
     /// "Today" wording is used only when the displayed day is today.
     private var isToday: Bool { selectedDate.isSameDay(as: Date()) }
 
-    /// Whether the displayed day is yesterday: the first (and
-    /// only) past day the pager can reach (Patch 76, H-08).
-    private var isYesterday: Bool {
-        guard let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date()) else { return false }
-        return selectedDate.isSameDay(as: yesterday)
+    /// How far back the pager may go, in whole days from today
+    /// (Patch 93.3): yesterday at minimum (the Patch 76 floor,
+    /// kept — an empty yesterday stays reachable), extended to
+    /// the earliest day with a logged drink, so every logged
+    /// day stays reachable. Days before the earliest entry are
+    /// not reachable; days after today never are.
+    private var pagerBackLimitDays: Int {
+        let todayStart = Calendar.current.startOfDay(for: Date())
+        guard let earliest = allEntries.map({ $0.date.dayStart }).min() else { return -1 }
+        let days = Calendar.current.dateComponents([.day], from: todayStart, to: earliest).day ?? 0
+        return min(-1, days)
     }
+
+    /// Whole-day offset of the displayed day from today
+    /// (0 = today, -1 = yesterday, more negative further back).
+    private var pagerDayOffset: Int {
+        Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: selectedDate.dayStart).day ?? 0
+    }
+
+    /// Whether the displayed day is the earliest the pager can
+    /// reach: the prev chevron disables here (Patch 93.3 —
+    /// replaces the Patch 76 yesterday-only floor).
+    private var isAtPagerFloor: Bool { pagerDayOffset <= pagerBackLimitDays }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -304,6 +326,21 @@ struct HydrationView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .simultaneousGesture(daySwipeGesture)
+
+                    // "Back to today" (Patch 93.3, Item 6): the
+                    // shared Dashboard button, shown only while
+                    // viewing a non-today day — paging back
+                    // through logged days no longer strands the
+                    // user paging forward one day at a time.
+                    // Outside the day-swipe wrapper above, so the
+                    // swipe region stays pager + hero exactly.
+                    // Chevrons and swipes are unchanged.
+                    if !isToday {
+                        HStack {
+                            Spacer()
+                            PlatonBackToTodayButton { selectedDate = Date() }
+                        }
+                    }
 
                     // Drinks log, collapsed by default. Header row
                     // (reference form): "Drinks" + count + chevron
@@ -624,6 +661,13 @@ struct HydrationView: View {
                     }
                 }
             }
+            // Patch 93.3: hide the floating tab bar on any
+            // pushed page — the path signal, reported to
+            // MainTabView. Also onAppear, so returning to this
+            // tab with a pushed page (or at root) reports the
+            // current depth, not a stale one.
+            .onChange(of: path) { _, _ in tabBarHidden.wrappedValue = !path.isEmpty }
+            .onAppear { tabBarHidden.wrappedValue = !path.isEmpty }
         }
         // Goal dialog (Patch 45): an overlay over the tab, not a
         // pushed destination — the reference shows it as a
@@ -639,12 +683,12 @@ struct HydrationView: View {
     }
 
     /// Relative day label for the pager centre and the hero
-    /// header: "Today" / "Yesterday" for the two pager days,
-    /// otherwise the weekday name. Pure formatting of the
-    /// existing selected date; no state change. (Patch 76, H-08:
-    /// the pager holds exactly yesterday + today, so no
-    /// "Tomorrow" state exists; the reference `relLabel` keeps
-    /// "2 days ago"/weekday fallbacks for other surfaces.)
+    /// header: "Today" / "Yesterday" for the two nearest pager
+    /// days, otherwise the weekday name. Pure formatting of the
+    /// existing selected date; no state change. (Patch 76, H-08;
+    /// range extended Patch 93.3: the reference `relLabel` keeps
+    /// "2 days ago"/weekday fallbacks for other surfaces, and
+    /// the weekday name is the fallback here for older days.)
     private var relativeDayLabel: String {
         let calendar = Calendar.current
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()), to: calendar.startOfDay(for: selectedDate)).day ?? 0
@@ -672,10 +716,11 @@ struct HydrationView: View {
             }
             .buttonStyle(.plain)
             // Reference (v.126 L6727–6728): prev is disabled at
-            // the first panel (yesterday). Dimmed to match the
-            // next chevron's today treatment.
-            .disabled(isYesterday)
-            .opacity(isYesterday ? 0.4 : 1)
+            // the first panel. Patch 93.3: the first panel is
+            // the earliest logged day (yesterday at minimum).
+            // Dimmed to match the next chevron's today treatment.
+            .disabled(isAtPagerFloor)
+            .opacity(isAtPagerFloor ? 0.4 : 1)
             Spacer()
             // Centre label (Patch 76, H-08): the reference
             // `.dlabel` is not tappable — plain text, no jump
@@ -707,14 +752,17 @@ struct HydrationView: View {
         }
     }
 
-    /// Day pager (Patch 76, H-08): exactly two days — yesterday
-    /// and today (v.126 L6691: `hydDates = [yesterday, today]`,
-    /// opening on today). `moveDay` clamps to that range; there
+    /// Day pager (Patch 76, H-08; floor extended Patch 93.3):
+    /// yesterday through today at minimum, back to the
+    /// earliest logged day when entries go further back
+    /// (v.126 L6691: `hydDates = [yesterday, today]`, opening
+    /// on today — the two-day range was the reference's, not
+    /// a data limit). `moveDay` clamps to that range; there
     /// is no "Tomorrow" state.
     private func moveDay(by offset: Int) {
         guard let moved = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) else { return }
         let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: Calendar.current.startOfDay(for: moved)).day ?? 0
-        guard (-1...0).contains(days) else { return }
+        guard (pagerBackLimitDays...0).contains(days) else { return }
         selectedDate = moved
     }
 
@@ -1034,7 +1082,12 @@ private struct HydrationRow: View {
                     // transaction. Semantics unchanged: open
                     // stays open unless dragged right past
                     // halfway; closed opens only past halfway left.
-                    withAnimation(.easeOut(duration: 0.2)) {
+                    // Patch 93.3: a 0.05s delay on the settle
+                    // only — the slot glides a beat later instead
+                    // of popping the instant the finger lifts.
+                    // Thresholds, commit gate, and settle targets
+                    // are untouched; tap-closes keep no delay.
+                    withAnimation(.easeOut(duration: 0.2).delay(0.05)) {
                         if isDeleteOpen {
                             isDeleteOpen = drag <= deleteWidth / 2
                         } else {
@@ -2178,7 +2231,12 @@ private struct DrinkRowView: View {
                         // 91.4 @GestureState-reset claim is
                         // disproved (see HydrationRow). Semantics
                         // unchanged.
-                        withAnimation(.easeOut(duration: 0.2)) {
+                        // Patch 93.3: the same 0.05s settle delay
+                        // as HydrationRow, so both row types feel
+                        // identical. Thresholds, commit gate, and
+                        // settle targets untouched; tap-closes
+                        // keep no delay.
+                        withAnimation(.easeOut(duration: 0.2).delay(0.05)) {
                             if isDeleteOpen {
                                 isDeleteOpen = drag <= deleteWidth / 2
                             } else {

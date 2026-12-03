@@ -1108,6 +1108,30 @@ struct PlatonSectionHeader: View {
     }
 }
 
+/// "Back to today" pill button (Patch 93.3): the Dashboard
+/// checklist day bar's button, extracted verbatim as the one
+/// shared component. The Nutrition and Hydration day pagers
+/// use this same button when the viewed day is not today —
+/// never a restyled lookalike (gold rule: one component per
+/// hierarchy). Label, type, padding, gradient fill, ink, and
+/// capsule shape are the Dashboard button's exactly; the
+/// action (return the pager to today) is supplied by the
+/// caller.
+struct PlatonBackToTodayButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button("Back to today", action: action)
+            .font(.system(size: PlatonType.sub, weight: .bold))
+            .padding(.vertical, 8)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 36)
+            .background(PlatonGradient.primaryButton)
+            .foregroundStyle(PlatonColor.buttonInk)
+            .clipShape(Capsule())
+    }
+}
+
 /// Opaque sheet background: full-screen sheets are a solid pale
 /// blue (Light) / deep blue (Dark), never translucent.
 struct PlatonSheet<Content: View>: View {

@@ -262,12 +262,17 @@ public func scaleForAmount(
 /// sides are volumes). Volume-to-mass conversion is offered ONLY
 /// through a food's verified `unitWeightsGrams` (Patch 93.1: the
 /// per-unit weight IS the density datum for that unit); without
-/// one it is never approximated.
+/// one it is never approximated. Patch 93.3: litres ("l") and the
+/// plural serving-unit form "cups" (23 bundled entries serve in
+/// cups — e.g. spinach, rice — genuinely volume servings) join
+/// the canonical volume units; both are exact unit semantics,
+/// not density data.
 public func mlPerVolumeUnit(_ unit: String) -> Double? {
     switch unit {
     case "ml": return 1
+    case "l": return 1000
     case "fl oz": return 29.5735
-    case "cup": return 236.588
+    case "cup", "cups": return 236.588
     case "tbsp": return 14.7868
     case "tsp": return 4.92892
     default: return nil

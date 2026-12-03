@@ -33,6 +33,11 @@ struct NutritionView: View {
     @AppStorage("nutrition.display.showConsumed") private var showConsumed = true
     @State private var expandedMeal: Meal?
     @State private var path: [NutritionPage] = []
+    /// Reports pushed-ness to MainTabView (Patch 93.3): the
+    /// floating tab bar hides on any pushed page. Defaults to
+    /// always-false so standalone/preview construction is
+    /// unaffected.
+    var tabBarHidden: Binding<Bool> = .constant(false)
     /// Per-macro meal-header chip visibility (Display Settings sheet).
     /// Persisted with @AppStorage so a change survives relaunch;
     /// defaults all ON; the hero macros always show.
@@ -121,6 +126,18 @@ struct NutritionView: View {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     PlatonTabHeader(title: "Nutrition")
                     dayPager
+                    // "Back to today" (Patch 93.3, Item 6): the
+                    // shared Dashboard button, shown only while
+                    // viewing a non-today day — paging back a
+                    // week no longer strands the user paging
+                    // forward one day at a time. Chevrons and
+                    // day swipes are unchanged.
+                    if !selectedDate.isSameDay(as: Date()) {
+                        HStack {
+                            Spacer()
+                            PlatonBackToTodayButton { selectedDate = Date() }
+                        }
+                    }
                     topControlsRow
                     calorieHeroCard
                     mealsCard
@@ -266,6 +283,13 @@ struct NutritionView: View {
                 }
                 Button("Cancel", role: .cancel) { entryToCopy = nil }
             }
+            // Patch 93.3: hide the floating tab bar on any
+            // pushed page — the path signal, reported to
+            // MainTabView. Also onAppear, so returning to this
+            // tab with a pushed page (or at root) reports the
+            // current depth, not a stale one.
+            .onChange(of: path) { _, _ in tabBarHidden.wrappedValue = !path.isEmpty }
+            .onAppear { tabBarHidden.wrappedValue = !path.isEmpty }
         }
     }
 
@@ -1456,8 +1480,21 @@ struct MealItemTile: View {
 /// expressed in a weighted household unit — and weighted
 /// household units are offered when the food carries a
 /// verified per-unit weight for them (`unitWeightsGrams`).
-/// The picker still never offers a unit the scale cannot
-/// honour.
+/// Patch 93.3 (full conversion engine): the volume family
+/// gains litres ("l"), and a weighted household unit is
+/// offered ONLY when grams-per-listed-serving is known —
+/// the weight alone is not enough, because the scale pivots
+/// through grams-per-serving, so a weighted unit on a food
+/// whose serving itself has no known weight would offer a
+/// unit the scale cannot honour. The picker still never
+/// offers a unit the scale cannot honour: the offered set
+/// is exactly the derivable set — the serving unit's family
+/// (mass or volume, pure arithmetic) plus the other family
+/// only when the serving pairs with a verified gram weight
+/// (the density bridge), plus weighted household units only
+/// when both their own weight and grams-per-serving are
+/// known. Cross-family conversion without a verified weight
+/// is never offered and never guessed.
 func portionUnitOptions(
     servingUnit: String,
     servingWeightGrams: Double?,
@@ -1473,17 +1510,20 @@ func portionUnitOptions(
         }
     }
     // Weighted household units in canonical order, then any
-    // remaining weighted keys sorted.
+    // remaining weighted keys sorted. Gated on
+    // grams-per-serving (Patch 93.3): without it the scale's
+    // grams pivot has no divisor and the unit cannot convert.
     let weightedOrder = ["tbsp", "tsp", "cup", "fl oz", "slice", "slices",
                          "piece", "pieces", "cookie", "cookies", "bar", "bars",
                          "packet", "scoop", "patty", "stick", "can", "bottle",
                          "container", "pouch", "tortilla", "serving"]
     for unit in weightedOrder where !list.contains(unit) {
-        if gramsPerHouseholdUnit(unit, unitWeightsGrams: unitWeightsGrams) != nil {
+        if gramsPerServingKnown,
+           gramsPerHouseholdUnit(unit, unitWeightsGrams: unitWeightsGrams) != nil {
             list.append(unit)
         }
     }
-    if let unitWeightsGrams {
+    if gramsPerServingKnown, let unitWeightsGrams {
         let canonical = Set(weightedOrder)
         let extras = Set(
             unitWeightsGrams.keys
@@ -1497,7 +1537,7 @@ func portionUnitOptions(
         }
     }
     if mlPerVolumeUnit(servingUnit) != nil {
-        for unit in ["ml", "fl oz", "cup", "tbsp", "tsp"] where !list.contains(unit) {
+        for unit in ["ml", "fl oz", "cup", "tbsp", "tsp", "l"] where !list.contains(unit) {
             list.append(unit)
         }
     }
