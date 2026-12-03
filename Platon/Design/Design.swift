@@ -1594,6 +1594,14 @@ struct PlatonLabeledRow<Trailing: View>: View {
 /// Patch 59 (D-42): `.punit` — 16pt/700, radius 10, link-colored
 /// text, surface-2 fill, padding 10/12. The ft/in variant pads
 /// 10/9: pass `horizontalPadding: 9` for ft/in pills.
+///
+/// Patch 93.2: 1pt `line`-color border. The surface-2 fill alone
+/// is near-invisible on a white Light-theme sheet (white 0.58
+/// over white), so the pill read as bare blue text — the Add
+/// Food Portion row's "tbsp" floated with no box. The border
+/// uses the existing hairline token (visible in both themes),
+/// adds no size (overlay), and lands everywhere this pill is
+/// used — including every Menu label built on it.
 struct PlatonUnitPill: View {
     var text: String
     var horizontalPadding: CGFloat = 12
@@ -1606,6 +1614,10 @@ struct PlatonUnitPill: View {
             .background(PlatonColor.surfaceSecondary)
             .foregroundStyle(PlatonColor.accent)
             .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(PlatonColor.line, lineWidth: 1)
+            )
     }
 }
 
@@ -2119,6 +2131,12 @@ struct PlatonTextInput: View {
 /// `PlatonUnitPill` (`.punit`) for the unit label beside it.
 /// The 84pt width is the TOTAL width including padding; pass
 /// `width` for the full-width (`.grow`) form.
+///
+/// Patch 93.2: 1pt `line`-color border, for the same reason as
+/// `PlatonUnitPill` — the fill alone vanishes on a white
+/// Light-theme sheet, so the amount read as bare blue text
+/// with no box. Overlay stroke: no size change, no behaviour
+/// change (focus, keyboard, and editing are untouched).
 struct PlatonPInput: View {
     var placeholder: String = ""
     @Binding var text: String
@@ -2137,6 +2155,10 @@ struct PlatonPInput: View {
             .frame(width: width)
             .background(PlatonColor.surfaceSecondary)
             .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(PlatonColor.line, lineWidth: 1)
+            )
     }
 }
 

@@ -88,27 +88,37 @@ struct DashboardView: View {
     /// Week-strip state for one day (Patch 59, D08/D09). Done,
     /// rest, and the `.what` label all come from existing native
     /// state — no new data, no invented strings:
-    /// - Done: a recorded WorkoutSession exists for the day
-    ///   (WorkoutView's `isCompleted` rule), OR the day has
-    ///   passed (strictly before today). FLAG: "passed" fills
-    ///   the ball even with nothing logged — see fix log.
+    /// - Done (Patch 93.2): the day is in the shared
+    ///   `taskCompletedDays` set — at least one daily task
+    ///   (weigh-in, finished session, `.fullWorkout` activity,
+    ///   or food totalling > 0 calories) was completed that day
+    ///   (Patch 79, D-02, the streak rule). The old "passed"
+    ///   clause is REMOVED: a passed day with nothing logged
+    ///   stays plain. The strip and the streak read the same
+    ///   set, so they can never disagree.
     /// - Rest: the active program's `ProgramDay.isRest` for the
     ///   weekday, falling back to all-rest when there is no active
     ///   program at all (Patch 78, D-15: the reference split ships
     ///   blank — every day rest). An active program with no day
     ///   for the weekday keeps the old Sunday-only fallback
     ///   (flagged partial-program edge).
+    /// - Missed (Patch 93.2, Item 5): a PAST day (strictly before
+    ///   today) with nothing in `taskCompletedDays` — zero of the
+    ///   three daily tasks. Today is never missed (the day is not
+    ///   over); future days are never missed. A missed day renders
+    ///   the salmon `deleteFill` circle; see `DayCircle.ballFill`.
     /// - Label: "Rest" for rest days (WorkoutView's wording),
     ///   else the recorded session's name, else the scheduled
     ///   program day's name, else empty. Computed but NOT
     ///   rendered: the v.126 JS week strip renders no label
     ///   (clean week rule) — removed per user decision Nov 30.
-    private func weekDayState(for day: Date) -> (isDone: Bool, isRest: Bool, whatLabel: String) {
+    private func weekDayState(for day: Date) -> (isDone: Bool, isRest: Bool, isMissed: Bool, whatLabel: String) {
         let weekday = Calendar.current.component(.weekday, from: day)
         let session = sessions.first { $0.date.isSameDay(as: day) }
         let programDay = activeProgram?.day(forWeekday: weekday)
         let isRest = programDay?.isRest ?? (activeProgram == nil ? true : (session == nil && weekday == 1))
-        let isDone = session != nil || day.dayStart < Date().dayStart
+        let isDone = taskCompletedDays.contains(day.dayStart)
+        let isMissed = !isDone && day.dayStart < Date().dayStart
         let whatLabel: String
         if isRest {
             whatLabel = "Rest"
@@ -119,7 +129,7 @@ struct DashboardView: View {
         } else {
             whatLabel = ""
         }
-        return (isDone, isRest, whatLabel)
+        return (isDone, isRest, isMissed, whatLabel)
     }
 
     private var greeting: String {
@@ -141,6 +151,22 @@ struct DashboardView: View {
         Date().formatted(.dateTime.weekday(.wide).month(.wide).day()).uppercased()
     }
 
+    /// The day-starts on which at least one daily checklist task was
+    /// completed (Patch 93.2): the ONE set shared by the streak and
+    /// the week strip, so the two can never disagree. Same helper,
+    /// same arguments, same rule (Patch 79, D-02): a weigh-in, a
+    /// finished session, a `.fullWorkout` activity, or food
+    /// totalling > 0 calories. The Weekly check-in row does not
+    /// count (weekly, not a daily task).
+    private var taskCompletedDays: Set<Date> {
+        taskCompletedDayStarts(
+            weighInDates: weighIns.map(\.date),
+            sessionDates: sessions.map(\.date),
+            fullWorkoutActivityDates: activities.filter { $0.kind == .fullWorkout }.map(\.date),
+            foodEntries: foodEntries.map { (date: $0.date, calories: $0.calories) }
+        )
+    }
+
     /// Streak day rule (Patch 79, D-02 — user decision Dec 1,
     /// 2026): a day counts when the user completes at least one
     /// daily checklist task — a weigh-in, a finished session, a
@@ -155,12 +181,7 @@ struct DashboardView: View {
     /// per the delegated model.
     private var streak: Int {
         currentStreak(
-            loggedDays: taskCompletedDayStarts(
-                weighInDates: weighIns.map(\.date),
-                sessionDates: sessions.map(\.date),
-                fullWorkoutActivityDates: activities.filter { $0.kind == .fullWorkout }.map(\.date),
-                foodEntries: foodEntries.map { (date: $0.date, calories: $0.calories) }
-            ),
+            loggedDays: taskCompletedDays,
             today: Date()
         )
     }
@@ -735,6 +756,7 @@ struct DashboardView: View {
                             isToday: day.isSameDay(as: Date()),
                             isDone: state.isDone,
                             isRest: state.isRest,
+                            isMissed: state.isMissed,
                             whatLabel: state.whatLabel
                         )
                         .onTapGesture { selectedDay = day }
@@ -1318,6 +1340,7 @@ private struct DayCircle: View {
     var isToday: Bool
     var isDone: Bool
     var isRest: Bool
+    var isMissed: Bool
     var whatLabel: String
 
     var body: some View {
@@ -1381,13 +1404,19 @@ private struct DayCircle: View {
     }
 
     private var ballFill: Color {
-        // Today and rest days stay transparent; done days
-        // take volt at 16%; anything else takes surface-2.
-        // Rest wins over done (the reference cascade orders
-        // `.rest` after `.done`).
+        // Patch 93.2: DONE beats REST — a completed rest day
+        // fills green (volt at 16%), exactly like a completed
+        // training day. Today stays ring-only first (D08
+        // decision, unchanged). Item 5: a MISSED day (past,
+        // nothing completed) fills salmon (`deleteFill`, the
+        // same #ff8a73 as the Delete fills — second meaning
+        // approved by the user Dec 2, 2026; see fix log).
+        // Rest days stay transparent ONLY when neither done
+        // nor missed. Plain days take surface-2, as before.
         if isToday { return Color.clear }
-        if isRest { return Color.clear }
         if isDone { return PlatonColor.volt.opacity(0.16) }
+        if isMissed { return PlatonColor.deleteFill }
+        if isRest { return Color.clear }
         return PlatonColor.surface2
     }
 
@@ -1396,6 +1425,14 @@ private struct DayCircle: View {
         // AFTER `.today`, so rest wins for the numeral on a
         // today+rest day (faint, not accent). Done+rest
         // precedence (rest wins) was already correct.
+        // Item 5: a missed day's numeral is WHITE — the same
+        // white-on-`deleteFill` pairing as the swipe Delete
+        // button (deliberately NOT `buttonInk`: dark ink in
+        // Dark mode). Checked before rest: a missed rest day
+        // needs white, not faint. Missed can never coincide
+        // with today or done, so the order against those two
+        // is unreachable either way.
+        if isMissed { return Color.white }
         if isRest { return PlatonColor.faint }
         if isToday { return PlatonColor.accent }
         if isDone { return PlatonColor.volt }
