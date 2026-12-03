@@ -1609,6 +1609,12 @@ private struct PickerDrink: Identifiable {
         if let brand, !brand.isEmpty { return brand }
         return kind.isEmpty ? nil : kind
     }
+    /// Whether this row is starred (Patch 93.1, H1): stamped
+    /// by `visibleDrinks` from the ONE favorites decode per
+    /// evaluation, so the list body never re-decodes the
+    /// favorites JSON per row. Name-keyed, like the star
+    /// itself: same-name rows share the star.
+    var isStarred: Bool = false
 }
 private struct BeverageSearchView: View {
     var date: Date
@@ -1660,12 +1666,20 @@ private struct BeverageSearchView: View {
     /// and starring stays name-keyed (same-name rows share the
     /// star) — the pre-existing name-keyed semantics, unchanged.
     private var visibleDrinks: [PickerDrink] {
+        // Patch 93.1 (H1): the favorites decode happens ONCE
+        // here, into a Set, and the sort + row flags read the
+        // Set. Before, the sort comparator called `isStarred`
+        // -> the computed `favoriteNames` property -> a JSON
+        // parse on EVERY comparison (~200k parses over the
+        // 7,539-row catalogue per evaluation), which froze
+        // the picker the moment Patch 93 grew the catalogue.
+        let favoriteSet = Set(decodeFavoriteDrinkNames(favoriteNamesJSON))
         let q = trimmedQuery.lowercased()
         var rows: [PickerDrink] = bundledDrinks.map {
-            PickerDrink(id: "bundled-\($0.name)|\($0.brand ?? "")", name: $0.name, defaultOz: $0.amountOz, kind: $0.category ?? "", isCustom: false, drink: nil, category: $0.category, brand: $0.brand)
+            PickerDrink(id: "bundled-\($0.name)|\($0.brand ?? "")", name: $0.name, defaultOz: $0.amountOz, kind: $0.category ?? "", isCustom: false, drink: nil, category: $0.category, brand: $0.brand, isStarred: favoriteSet.contains($0.name))
         }
         rows += customDrinks.map {
-            PickerDrink(id: "custom-\(ObjectIdentifier($0))", name: $0.name, defaultOz: $0.defaultAmountOz, kind: customDrinkKind($0), isCustom: true, drink: $0, category: nil, brand: nil)
+            PickerDrink(id: "custom-\(ObjectIdentifier($0))", name: $0.name, defaultOz: $0.defaultAmountOz, kind: customDrinkKind($0), isCustom: true, drink: $0, category: nil, brand: nil, isStarred: favoriteSet.contains($0.name))
         }
         let filtered: [PickerDrink]
         if q.isEmpty {
@@ -1686,16 +1700,16 @@ private struct BeverageSearchView: View {
         }
         // Stable favorites-first sort: `sorted(by:)` is not
         // documented stable, so stability is explicit via the
-        // pre-sort offsets.
+        // pre-sort offsets. The comparator reads the stamped
+        // `isStarred` flag (Patch 93.1, H1) — never a fresh
+        // favorites decode per comparison.
         return deduped.enumerated().sorted { lhs, rhs in
-            let lFav = isStarred(lhs.element.name)
-            let rFav = isStarred(rhs.element.name)
+            let lFav = lhs.element.isStarred
+            let rFav = rhs.element.isStarred
             if lFav != rFav { return lFav }
             return lhs.offset < rhs.offset
         }.map(\.element)
     }
-
-    private func isStarred(_ name: String) -> Bool { favoriteNames.contains(name) }
 
     private func toggleStar(_ name: String) {
         favoriteNamesJSON = encodeFavoriteDrinkNames(toggleFavoriteDrinkName(favoriteNames, name: name))
@@ -1773,14 +1787,18 @@ private struct BeverageSearchView: View {
                     sheetNote("No beverages match that search.")
                 } else {
                     // `.foodrow` rows stack at 10pt (D-04).
-                    VStack(spacing: 10) {
+                    // Lazy (Patch 93.1, H1): with the 7,539-row
+                    // catalogue, the eager VStack built every
+                    // row before first paint and froze the
+                    // picker. Rows now build as scrolled.
+                    LazyVStack(spacing: 10) {
                         ForEach(visibleDrinks) { row in
                             DrinkRowView(
                                 name: row.name,
                                 defaultOz: row.defaultOz,
                                 isCustom: row.isCustom,
                                 drink: row.drink,
-                                isStarred: isStarred(row.name),
+                                isStarred: row.isStarred,
                                 subtitle: row.subtitle,
                                 onStar: { toggleStar(row.name) },
                                 onRequestDelete: { drink in

@@ -1108,30 +1108,6 @@ struct PlatonSectionHeader: View {
     }
 }
 
-/// "Back to today" pill button (Patch 93.3): the Dashboard
-/// checklist day bar's button, extracted verbatim as the one
-/// shared component. The Nutrition and Hydration day pagers
-/// use this same button when the viewed day is not today —
-/// never a restyled lookalike (gold rule: one component per
-/// hierarchy). Label, type, padding, gradient fill, ink, and
-/// capsule shape are the Dashboard button's exactly; the
-/// action (return the pager to today) is supplied by the
-/// caller.
-struct PlatonBackToTodayButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button("Back to today", action: action)
-            .font(.system(size: PlatonType.sub, weight: .bold))
-            .padding(.vertical, 8)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 36)
-            .background(PlatonGradient.primaryButton)
-            .foregroundStyle(PlatonColor.buttonInk)
-            .clipShape(Capsule())
-    }
-}
-
 /// Opaque sheet background: full-screen sheets are a solid pale
 /// blue (Light) / deep blue (Dark), never translucent.
 struct PlatonSheet<Content: View>: View {
@@ -1618,14 +1594,6 @@ struct PlatonLabeledRow<Trailing: View>: View {
 /// Patch 59 (D-42): `.punit` — 16pt/700, radius 10, link-colored
 /// text, surface-2 fill, padding 10/12. The ft/in variant pads
 /// 10/9: pass `horizontalPadding: 9` for ft/in pills.
-///
-/// Patch 93.2: 1pt `line`-color border. The surface-2 fill alone
-/// is near-invisible on a white Light-theme sheet (white 0.58
-/// over white), so the pill read as bare blue text — the Add
-/// Food Portion row's "tbsp" floated with no box. The border
-/// uses the existing hairline token (visible in both themes),
-/// adds no size (overlay), and lands everywhere this pill is
-/// used — including every Menu label built on it.
 struct PlatonUnitPill: View {
     var text: String
     var horizontalPadding: CGFloat = 12
@@ -1638,10 +1606,6 @@ struct PlatonUnitPill: View {
             .background(PlatonColor.surfaceSecondary)
             .foregroundStyle(PlatonColor.accent)
             .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(PlatonColor.line, lineWidth: 1)
-            )
     }
 }
 
@@ -2155,12 +2119,6 @@ struct PlatonTextInput: View {
 /// `PlatonUnitPill` (`.punit`) for the unit label beside it.
 /// The 84pt width is the TOTAL width including padding; pass
 /// `width` for the full-width (`.grow`) form.
-///
-/// Patch 93.2: 1pt `line`-color border, for the same reason as
-/// `PlatonUnitPill` — the fill alone vanishes on a white
-/// Light-theme sheet, so the amount read as bare blue text
-/// with no box. Overlay stroke: no size change, no behaviour
-/// change (focus, keyboard, and editing are untouched).
 struct PlatonPInput: View {
     var placeholder: String = ""
     @Binding var text: String
@@ -2179,10 +2137,6 @@ struct PlatonPInput: View {
             .frame(width: width)
             .background(PlatonColor.surfaceSecondary)
             .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(PlatonColor.line, lineWidth: 1)
-            )
     }
 }
 
@@ -2537,21 +2491,6 @@ extension Double {
     }
 }
 
-/// Crash-safe `Int` conversion for display (Patch 93.4): `Int()`
-/// TRAPS when a Double is out of range, and amount fields are
-/// uncapped plain text, so a very large typed amount (for example
-/// 1e20 grams) scaled into a displayed total crashed the render.
-/// In-range values are bit-identical to `Int(value.rounded())`;
-/// out-of-range values clamp to `Int.max`/`Int.min` instead of
-/// trapping, and non-finite values read 0. Use this everywhere a
-/// user-scaled value is rendered as an integer.
-func cappedInt(_ value: Double) -> Int {
-    guard value.isFinite else { return 0 }
-    let rounded = value.rounded()
-    if let exact = Int(exactly: rounded) { return exact }
-    return rounded > 0 ? Int.max : Int.min
-}
-
 // MARK: - Shared profile helper
 
 /// Calorie / macro targets from Logic (free functions in the Logic
@@ -2619,7 +2558,7 @@ enum PlatonTargets {
         }
         guard let center = calorieCenter(profile: profile, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay),
               let weight = profile.weightLbs else { return nil }
-        let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
+        let ranges = Platon.macroTargets(calorieCenter: Int(center.rounded()), weightLbs: weight)
         return (
             protein: Double(ranges.protein.upperBound),
             carbs: Double(ranges.carbs.upperBound),
@@ -2645,7 +2584,7 @@ enum PlatonTargets {
     static func recommendationMacroTargets(profile: Profile) -> (protein: Double, carbs: Double, fat: Double)? {
         guard let center = recommendationCalorieCenter(profile: profile),
               let weight = profile.weightLbs else { return nil }
-        let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
+        let ranges = Platon.macroTargets(calorieCenter: Int(center.rounded()), weightLbs: weight)
         return (
             protein: Double(ranges.protein.upperBound),
             carbs: Double(ranges.carbs.upperBound),

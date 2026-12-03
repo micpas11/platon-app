@@ -14,8 +14,8 @@ public struct FoodItem: Codable, Identifiable, Hashable {
     public var servingUnit: String
     public var calories: Double
     public var protein: Double
-    /// Optional like fiber/sugar/sodium: 34 bundled entries have
-    /// null carbs/fat (their screenshots did not show them). Nil
+    /// Optional like fiber/sugar/sodium: some bundled entries have
+    /// null carbs/fat (their source did not list them). Nil
     /// means "not listed", never zero.
     public var carbs: Double?
     public var fat: Double?
@@ -25,6 +25,19 @@ public struct FoodItem: Codable, Identifiable, Hashable {
     public var barcode: String?
     public var source: String
     public var servingWeightGrams: Double?
+    /// Verified grams in one unit of a named household unit, keyed
+    /// by the unit as written in the serving (e.g. `"tbsp": 16` —
+    /// one tablespoon of THIS food weighs 16 g). Patch 93.1: the
+    /// only verified source is the product's own Open Food Facts
+    /// record matched by barcode (its `serving_size`, e.g.
+    /// "2 Tbsp (32g)"), or a manufacturer label. Never guessed,
+    /// never borrowed from another product, never a generic
+    /// density table: peanut-butter serving weights vary by
+    /// product (32 g vs 33 g vs 36 g for 2 tbsp). Nil/absent
+    /// means no verified weight, and the unit is not offered
+    /// for conversion. Optional with a nil default so entries
+    /// saved before this field existed still decode.
+    public var unitWeightsGrams: [String: Double]?
 
     public init(
         id: String,
@@ -41,7 +54,8 @@ public struct FoodItem: Codable, Identifiable, Hashable {
         sodium: Double?,
         barcode: String?,
         source: String,
-        servingWeightGrams: Double?
+        servingWeightGrams: Double?,
+        unitWeightsGrams: [String: Double]? = nil
     ) {
         self.id = id
         self.name = name
@@ -58,6 +72,7 @@ public struct FoodItem: Codable, Identifiable, Hashable {
         self.barcode = barcode
         self.source = source
         self.servingWeightGrams = servingWeightGrams
+        self.unitWeightsGrams = unitWeightsGrams
     }
 
     /// Convenience initialiser that derives `id` the same way decoding does.
@@ -75,7 +90,8 @@ public struct FoodItem: Codable, Identifiable, Hashable {
         sodium: Double?,
         barcode: String?,
         source: String,
-        servingWeightGrams: Double?
+        servingWeightGrams: Double?,
+        unitWeightsGrams: [String: Double]? = nil
     ) {
         let derivedID: String
         if let barcode, !barcode.isEmpty {
@@ -98,7 +114,8 @@ public struct FoodItem: Codable, Identifiable, Hashable {
             sodium: sodium,
             barcode: barcode,
             source: source,
-            servingWeightGrams: servingWeightGrams
+            servingWeightGrams: servingWeightGrams,
+            unitWeightsGrams: unitWeightsGrams
         )
     }
 
@@ -118,6 +135,7 @@ public struct FoodItem: Codable, Identifiable, Hashable {
         case barcode
         case source
         case servingWeightGrams
+        case unitWeightsGrams
     }
 
     public init(from decoder: Decoder) throws {
@@ -136,6 +154,7 @@ public struct FoodItem: Codable, Identifiable, Hashable {
         let barcode = try container.decodeIfPresent(String.self, forKey: .barcode)
         let source = try container.decode(String.self, forKey: .source)
         let servingWeightGrams = try container.decodeIfPresent(Double.self, forKey: .servingWeightGrams)
+        let unitWeightsGrams = try container.decodeIfPresent([String: Double].self, forKey: .unitWeightsGrams)
         // `id` is derived, never trusted from the file: barcode wins, else "name|brand".
         let derivedID: String
         if let barcode, !barcode.isEmpty {
@@ -158,7 +177,8 @@ public struct FoodItem: Codable, Identifiable, Hashable {
             sodium: sodium,
             barcode: barcode,
             source: source,
-            servingWeightGrams: servingWeightGrams
+            servingWeightGrams: servingWeightGrams,
+            unitWeightsGrams: unitWeightsGrams
         )
     }
 
@@ -191,6 +211,7 @@ public struct FoodItem: Codable, Identifiable, Hashable {
         try container.encodeIfPresent(barcode, forKey: .barcode)
         try container.encode(source, forKey: .source)
         try container.encodeIfPresent(servingWeightGrams, forKey: .servingWeightGrams)
+        try container.encodeIfPresent(unitWeightsGrams, forKey: .unitWeightsGrams)
     }
 }
 
@@ -305,6 +326,27 @@ public enum FoodDatabase {
         var stripped = trimmed
         while stripped.hasPrefix("0") { stripped.removeFirst() }
         return stripped
+    }
+
+    /// The bundled entry a stored `foodKey` points at, or nil.
+    /// A foodKey is a barcode when the food had one, else
+    /// `"source:name"` (see `FoodItem.foodKey`). Used on the
+    /// edit path (Patch 93.1, G1) to recover the catalog
+    /// record's verified `unitWeightsGrams`: a logged entry
+    /// stores its own values but no weights (no schema
+    /// change), so without this lookup a re-edit would lose
+    /// the weights and with them the grams<->tablespoons
+    /// conversion. A barcode key matches the same product
+    /// exactly; a source:name key matches source and name
+    /// exactly. Custom and live-lookup foods that match no
+    /// bundled record return nil — honestly weightless.
+    public static func lookupByFoodKey(_ key: String) -> FoodItem? {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let byBarcode = lookupBarcode(trimmed) { return byBarcode }
+        let parts = trimmed.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return nil }
+        return cachedItems.first { $0.source == parts[0] && $0.name == parts[1] }
     }
 
     /// Token search over the bundled database (Describe flow):

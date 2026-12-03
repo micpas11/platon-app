@@ -188,42 +188,6 @@ public func gramsPerListedServing(
 
 // MARK: - Food amount scale
 
-/// Grams in ONE unit of `unit` for a food listed as
-/// (`serving` × `servingUnit`, `servingWeightGrams` grams per
-/// listed serving), derived from the shared scale engine
-/// itself (Patch 93.4): the scale of one unit is its fraction
-/// of a listed serving, times the grams in a listed serving —
-/// so the result always agrees with the numbers the Add Food
-/// page computes for the same portion. Nil when the engine
-/// cannot convert one unit (no verified bridge): never
-/// guessed. Used to resolve a snapshot's per-unit weight at
-/// construction time, when the listed serving is known.
-public func gramsInOneUnit(
-    unit: String,
-    serving: Double,
-    servingUnit: String,
-    servingWeightGrams: Double?,
-    unitWeightsGrams: [String: Double]? = nil
-) -> Double? {
-    guard let scale = scaleForAmount(
-        amount: 1,
-        selectedUnit: unit,
-        serving: serving,
-        servingUnit: servingUnit,
-        servingWeightGrams: servingWeightGrams,
-        gramsPerUnit: gramsPerMassUnit(unit),
-        unitWeightsGrams: unitWeightsGrams
-    ), let gramsPerListed = gramsPerListedServing(
-        serving: serving,
-        servingUnit: servingUnit,
-        servingWeightGrams: servingWeightGrams,
-        unitWeightsGrams: unitWeightsGrams
-    ) else { return nil }
-    let grams = scale * gramsPerListed
-    guard grams > 0, grams.isFinite else { return nil }
-    return grams
-}
-
 /// Scale factor from a chosen amount/unit to one listed serving, for
 /// Add Food. Nutrients in `FoodItem` are per ONE listed serving
 /// (`serving` in `servingUnit`), and `servingWeightGrams` is the
@@ -298,17 +262,12 @@ public func scaleForAmount(
 /// sides are volumes). Volume-to-mass conversion is offered ONLY
 /// through a food's verified `unitWeightsGrams` (Patch 93.1: the
 /// per-unit weight IS the density datum for that unit); without
-/// one it is never approximated. Patch 93.3: litres ("l") and the
-/// plural serving-unit form "cups" (23 bundled entries serve in
-/// cups — e.g. spinach, rice — genuinely volume servings) join
-/// the canonical volume units; both are exact unit semantics,
-/// not density data.
+/// one it is never approximated.
 public func mlPerVolumeUnit(_ unit: String) -> Double? {
     switch unit {
     case "ml": return 1
-    case "l": return 1000
     case "fl oz": return 29.5735
-    case "cup", "cups": return 236.588
+    case "cup": return 236.588
     case "tbsp": return 14.7868
     case "tsp": return 4.92892
     default: return nil

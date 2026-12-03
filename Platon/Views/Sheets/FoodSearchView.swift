@@ -448,6 +448,8 @@ struct FoodSearchView: View {
                     initialItems: savedMeal.snapshotEntries,
                     otherNames: savedMeals.filter { $0.persistentModelID != id }.map(\.name),
                     saveButtonTitle: "Save meal",
+                    title: "Edit Meal",
+                    paintsField: false,
                     initialEditingItems: true,
                     meal: meal,
                     date: date,
@@ -457,7 +459,6 @@ struct FoodSearchView: View {
                         try? modelContext.save()
                     }
                 )
-                .platonSheetTopChrome(title: "Edit Meal", paintsField: false)
             } else {
                 PlatonEmptyState(message: "This saved meal no longer exists.", systemImage: "tray")
                     .platonSheetTopChrome(title: "Edit Meal", paintsField: false)
@@ -1379,7 +1380,7 @@ private struct ItemLogSummaryView: View {
             PortionEditorRow(
                 amountText: queued.amountText,
                 unit: queued.unit,
-                units: portionUnitOptions(servingUnit: item.servingUnit, servingWeightGrams: item.servingWeightGrams)
+                units: portionUnitOptions(servingUnit: item.servingUnit, servingWeightGrams: item.servingWeightGrams, unitWeightsGrams: item.unitWeightsGrams)
             )
         }
     }
@@ -1575,6 +1576,15 @@ private struct BarcodePage: View {
     /// it resolves drops its result instead of resurrecting
     /// state the user already moved past (Patch 92.1, F6).
     @State private var lookupGeneration = 0
+    /// A code the camera just delivered, awaiting lookup
+    /// (Patch 93.1, G5): the camera callback writes ONLY
+    /// this + `barcode` + `scanning`, and the `.onChange`
+    /// below consumes it a full update turn later, after
+    /// the scanner view is gone — so the navigation a
+    /// bundled hit triggers never lands inside the update
+    /// that removes the scanner (the Dec 2
+    /// `boundPathChange` trap; see `deliverFound`).
+    @State private var pendingScannedCode: String?
 
     var body: some View {
         // Scroll container (UN-2m): the 260pt scanner plus the
@@ -1595,9 +1605,22 @@ private struct BarcodePage: View {
                 if scanning && !cameraDenied {
                     BarcodeScannerView(
                         onCode: { code in
+                            // Patch 93.1 (G5): stage ONLY. The
+                            // camera callback must not look up
+                            // or navigate: the path write it
+                            // used to trigger (via the dispatch
+                            // hop in `deliverFound`) landed
+                            // inside the update that removes
+                            // this scanner view and tripped the
+                            // NavigationStack `boundPathChange`
+                            // assertion (both Dec 2 crash logs).
+                            // The staged code is consumed by the
+                            // `.onChange` below, a full update
+                            // turn later, after the scanner is
+                            // gone.
                             barcode = code
                             scanning = false
-                            lookUp(code: code)
+                            pendingScannedCode = code
                         },
                         onDenied: { denialMessage in
                             cameraDenied = true
@@ -1615,7 +1638,19 @@ private struct BarcodePage: View {
                     Text("Point the camera at the barcode.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.faint)
-                } else if !cameraDenied {
+                } else {
+                    // Patch 93.1 (G5): "Scan again" is offered
+                    // whenever the scanner is not showing —
+                    // INCLUDING the denied state. Before, the
+                    // `!cameraDenied` gate hid the only retry
+                    // exactly when the camera could not start,
+                    // wedging the page on the denial message
+                    // (check 23): after allowing the camera in
+                    // Settings, there was no way back to the
+                    // camera. The reset below already clears
+                    // `cameraDenied`; the fresh scanner re-runs
+                    // permission/configure and reports honestly
+                    // again if it still cannot start.
                     Button("Scan again") {
                         // Full reset (Patch 92.1, F6): a stale
                         // in-flight live lookup is superseded
@@ -1627,6 +1662,7 @@ private struct BarcodePage: View {
                         // still cannot start.
                         lookupGeneration += 1
                         isLookingUp = false
+                        pendingScannedCode = nil
                         found = nil
                         message = nil
                         barcode = ""
@@ -1712,6 +1748,16 @@ private struct BarcodePage: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: "Barcode", paintsField: false)
+        // Patch 93.1 (G5): consume a staged scan a full update
+        // turn after the camera callback wrote it — the
+        // scanner view is gone by now, so the lookup (and any
+        // navigation it triggers) starts a fresh update
+        // instead of riding the scanner-removal update.
+        .onChange(of: pendingScannedCode) { _, code in
+            guard let code else { return }
+            pendingScannedCode = nil
+            lookUp(code: code)
+        }
     }
 
     /// Navigates to the Add Food page for a food the bundled
@@ -1720,7 +1766,13 @@ private struct BarcodePage: View {
     /// "Add {name}" tap for the user to miss. One deferred hop
     /// so the path write always lands in a fresh update turn
     /// (Patch 92, F: never mid-update), then the parent's
-    /// single replace-top choke point.
+    /// single replace-top choke point. RETAINED in Patch 93.1
+    /// (G5) as the second deferral: the primary separation is
+    /// now the pending-code staging above (camera callback
+    /// turn -> onChange turn -> this hop turn -> path write).
+    /// The hop alone was proven insufficient by the second
+    /// Dec 2 crash log, which postdates it — but nothing
+    /// proves it harmful, so it stays.
     private func deliverFound(_ item: FoodItem) {
         let select = onSelect
         DispatchQueue.main.async { select(item) }
@@ -1735,19 +1787,35 @@ private struct BarcodePage: View {
         // distinguishes "not found" from "unavailable", so
         // each gets its own message.
         // The code arrives as a PARAMETER, never read back
-        // from @State after writing it: the scan callback and
+        // from @State after writing it: the staged scan and
         // the manual button share one exact path, and no
         // state-read timing can silently swallow a scan.
-        // Double-tap safe (UN-2g): a lookup already running
-        // cannot be started again.
-        guard !isLookingUp else { return }
+        // Order (Patch 93.1, G5): bundled FIRST, then the
+        // live-lookup guard. The guard used to run first, so
+        // a scan arriving while a live lookup was in flight
+        // was silently swallowed — the scanner vanished, no
+        // lookup ran, no message appeared (the "wedged"
+        // reports, checks 20/21).
         let code = rawCode.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !code.isEmpty else { return }
         if let bundled = FoodDatabase.lookupBarcode(code) {
             found = nil
             message = nil
             barcodeNotFound = false
+            // Supersede any in-flight live lookup: this page
+            // is about to be replaced, and a late result must
+            // not resurrect state afterwards.
+            lookupGeneration += 1
+            isLookingUp = false
             deliverFound(bundled)
+            return
+        }
+        // Double-tap safe (UN-2g): a live lookup already
+        // running cannot be started again — but the attempt
+        // is NOT silent: the code stays in the field and the
+        // message says to retry when the lookup finishes.
+        guard !isLookingUp else {
+            message = "A lookup is already running — tap Look up again when it finishes."
             return
         }
         isLookingUp = true
@@ -2595,7 +2663,8 @@ struct QueuedFood: Identifiable, Equatable {
             serving: item.serving,
             servingUnit: item.servingUnit,
             servingWeightGrams: item.servingWeightGrams,
-            gramsPerUnit: gramsPerMassUnit(unit)
+            gramsPerUnit: gramsPerMassUnit(unit),
+            unitWeightsGrams: item.unitWeightsGrams
         )
     }
 
