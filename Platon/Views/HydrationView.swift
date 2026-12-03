@@ -200,29 +200,15 @@ struct HydrationView: View {
     /// "Today" wording is used only when the displayed day is today.
     private var isToday: Bool { selectedDate.isSameDay(as: Date()) }
 
-    /// How far back the pager may go, in whole days from today
-    /// (Patch 93.3): yesterday at minimum (the Patch 76 floor,
-    /// kept — an empty yesterday stays reachable), extended to
-    /// the earliest day with a logged drink, so every logged
-    /// day stays reachable. Days before the earliest entry are
-    /// not reachable; days after today never are.
-    private var pagerBackLimitDays: Int {
-        let todayStart = Calendar.current.startOfDay(for: Date())
-        guard let earliest = allEntries.map({ $0.date.dayStart }).min() else { return -1 }
-        let days = Calendar.current.dateComponents([.day], from: todayStart, to: earliest).day ?? 0
-        return min(-1, days)
-    }
-
-    /// Whole-day offset of the displayed day from today
-    /// (0 = today, -1 = yesterday, more negative further back).
-    private var pagerDayOffset: Int {
-        Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: selectedDate.dayStart).day ?? 0
-    }
-
-    /// Whether the displayed day is the earliest the pager can
-    /// reach: the prev chevron disables here (Patch 93.3 —
-    /// replaces the Patch 76 yesterday-only floor).
-    private var isAtPagerFloor: Bool { pagerDayOffset <= pagerBackLimitDays }
+    /// No back floor (Patch 93.3.1): the pager goes back as far
+    /// as the Nutrition pager does — unbounded. Patch 93.3's
+    /// floor (yesterday at minimum, extended to the earliest
+    /// logged drink) stopped at the earliest logged day, so a
+    /// fresh install with two days of drinks could only go back
+    /// two days, while Nutrition pages back freely. Empty past
+    /// days stay honestly empty, as before. Days after today
+    /// are never reachable (the next chevron disables at today
+    /// and `moveDay` refuses future days).
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -738,12 +724,9 @@ struct HydrationView: View {
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)
-            // Reference (v.126 L6727–6728): prev is disabled at
-            // the first panel. Patch 93.3: the first panel is
-            // the earliest logged day (yesterday at minimum).
-            // Dimmed to match the next chevron's today treatment.
-            .disabled(isAtPagerFloor)
-            .opacity(isAtPagerFloor ? 0.4 : 1)
+            // No back floor (Patch 93.3.1): the prev chevron is
+            // always enabled, matching the Nutrition pager —
+            // there is no first panel going back.
             Spacer()
             // Centre label (Patch 76, H-08): the reference
             // `.dlabel` is not tappable — plain text, no jump
@@ -775,17 +758,14 @@ struct HydrationView: View {
         }
     }
 
-    /// Day pager (Patch 76, H-08; floor extended Patch 93.3):
-    /// yesterday through today at minimum, back to the
-    /// earliest logged day when entries go further back
-    /// (v.126 L6691: `hydDates = [yesterday, today]`, opening
-    /// on today — the two-day range was the reference's, not
-    /// a data limit). `moveDay` clamps to that range; there
+    /// Day pager (Patch 76, H-08; back floor removed Patch
+    /// 93.3.1): back as far as the Nutrition pager goes —
+    /// unbounded. `moveDay` refuses only future days; there
     /// is no "Tomorrow" state.
     private func moveDay(by offset: Int) {
         guard let moved = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) else { return }
         let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: Calendar.current.startOfDay(for: moved)).day ?? 0
-        guard (pagerBackLimitDays...0).contains(days) else { return }
+        guard days <= 0 else { return }
         selectedDate = moved
     }
 
