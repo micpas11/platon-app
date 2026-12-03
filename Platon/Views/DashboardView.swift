@@ -21,29 +21,6 @@ struct DashboardView: View {
     /// standalone (previews).
     var tabSelection: Binding<Int> = .constant(2)
 
-    /// Pushed destinations inside the Dashboard tab's single
-    /// NavigationStack (Patch 93.3): value-based, so the tab
-    /// bar can hide whenever the stack is pushed. The four
-    /// previously typeless `NavigationLink(destination:)`s now
-    /// link by value; SettingsView's own inner pushes still
-    /// use typeless links on this same stack (they do not
-    /// record in the path, but the flag is already set by the
-    /// first push and only clears when the path empties).
-    private enum DashboardPage: Hashable {
-        case dexaDetail
-        case settings
-        case philosopher
-        case cycle
-    }
-
-    @State private var dashboardPath: [DashboardPage] = []
-
-    /// Reports pushed-ness to MainTabView (Patch 93.3): the
-    /// floating tab bar hides on any pushed page. Defaults to
-    /// always-false so standalone/preview construction is
-    /// unaffected.
-    var tabBarHidden: Binding<Bool> = .constant(false)
-
     @State private var selectedDay: Date = Date()
     @State private var showProfileSetup = false
     @State private var setupOffered = false
@@ -140,7 +117,7 @@ struct DashboardView: View {
         let session = sessions.first { $0.date.isSameDay(as: day) }
         let programDay = activeProgram?.day(forWeekday: weekday)
         let isRest = programDay?.isRest ?? (activeProgram == nil ? true : (session == nil && weekday == 1))
-        let isDone = day.dayStart <= Date().dayStart && taskCompletedDays.contains(day.dayStart)
+        let isDone = taskCompletedDays.contains(day.dayStart)
         let isMissed = !isDone && day.dayStart < Date().dayStart
         let whatLabel: String
         if isRest {
@@ -391,7 +368,7 @@ struct DashboardView: View {
             return formattedWeight(weighIn.weightLbs)
         }
         if selectedDay.isSameDay(as: Date()) {
-            if let last = weighIns.first(where: { $0.date.dayStart <= Date().dayStart }) {
+            if let last = weighIns.first {
                 return "Last: \(formattedWeight(last.weightLbs)) • \(relativeDayWord(last.date))"
             }
             return "Tap to log today's weight"
@@ -493,7 +470,7 @@ struct DashboardView: View {
     /// the DEXA detail page directly (`DexaDetailView`, the exact
     /// destination the Settings DEXA row opens).
     private func dexaOverdueTile(days: Int, date: Date, profile: Profile) -> some View {
-        NavigationLink(value: DashboardPage.dexaDetail) {
+        NavigationLink(destination: DexaDetailView(profile: profile)) {
             PlatonCard {
                 VStack(alignment: .leading, spacing: 7) {
                     ZStack {
@@ -541,7 +518,7 @@ struct DashboardView: View {
     /// tappable into the DEXA detail (D-22, decided), where the
     /// date is set.
     private func dexaUpcomingTile(days: Int, date: Date, profile: Profile) -> some View {
-        NavigationLink(value: DashboardPage.dexaDetail) {
+        NavigationLink(destination: DexaDetailView(profile: profile)) {
             PlatonCard {
                 // D-18: `.stat` gap 7 is icon↔wrapper; number→label
                 // is 4 (`.lbl` margin-top). D-19: maxHeight stretch
@@ -613,7 +590,7 @@ struct DashboardView: View {
             HStack(spacing: 10) {
                 // Pushed (one pattern): PhilosopherStubView is a
                 // pushed page (Worker E converted it in Patch 24).
-                NavigationLink(value: DashboardPage.philosopher) {
+                NavigationLink(destination: PhilosopherStubView()) {
                     // The philosopher's FACE, cropped to the face
                     // like the test build (zoomed, focus near
                     // the top of the portrait) — not a scroll.
@@ -647,7 +624,7 @@ struct DashboardView: View {
                 .accessibilityLabel("Ask the philosopher")
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
-                NavigationLink(value: DashboardPage.settings) {
+                NavigationLink(destination: SettingsView()) {
                     Image(systemName: "gearshape")
                         .foregroundStyle(PlatonColor.muted)
                         .font(.system(size: PlatonType.title2))
@@ -722,7 +699,7 @@ struct DashboardView: View {
                             Text("Day streak")
                                 .font(.system(size: PlatonType.footnote, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
-                            Text("Complete any daily task to build it")
+                            Text("Log food daily to build it")
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                         }
@@ -750,7 +727,7 @@ struct DashboardView: View {
         // CyclePhasePill renders only for Female + tracking
         // enabled + discreet off + a logged start.
         if let profile, let cycleState, !cycleState.periodStarts.isEmpty {
-            NavigationLink(value: DashboardPage.cycle) {
+            NavigationLink(destination: CycleTrackingView()) {
                 CyclePhasePill(profile: profile, cycleState: cycleState)
             }
             .buttonStyle(.plain)
@@ -818,7 +795,14 @@ struct DashboardView: View {
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
                         Spacer()
-                        PlatonBackToTodayButton { selectedDay = Date() }
+                        Button("Back to today") { selectedDay = Date() }
+                            .font(.system(size: PlatonType.sub, weight: .bold))
+                            .padding(.vertical, 8)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 36)
+                            .background(PlatonGradient.primaryButton)
+                            .foregroundStyle(PlatonColor.buttonInk)
+                            .clipShape(Capsule())
                     }
                     .padding(.vertical, 9)
                     .padding(.horizontal, 12)
@@ -837,9 +821,9 @@ struct DashboardView: View {
                     isFirst: true,
                     showsChevron: true
                 ) {
-                    // The sheet logs the VIEWED day's weight
-                    // (Patch 93.3) — the selection is passed in
-                    // at presentation and untouched by the save.
+                    // The sheet always logs TODAY's weight (as
+                    // the reference pop does) — no selected-day
+                    // snap is needed; the selection is untouched.
                     showWeighIn = true
                 }
                 checklistDivider
@@ -917,22 +901,14 @@ struct DashboardView: View {
             .sheet(isPresented: $showFirstRunWizard) {
                 ProgramSetupWizardView(isFirstRun: true) { _ in }
             }
-            // Daily Weigh-in sheet (Patch 78; day-aware Patch
-            // 93.3): replaces the system `.alert` log-weight
-            // form (D-14). The sheet logs the VIEWED day's
-            // weight — `selectedDay` captured at presentation —
-            // so a past day's weigh-in saves to that day; the
-            // prefill, reminders, and period row live in
-            // DailyWeighInSheet below.
+            // Daily Weigh-in sheet (Patch 78): replaces the
+            // system `.alert` log-weight form (D-14). The sheet
+            // always logs today's weight; the prefill, reminders,
+            // and period row live in DailyWeighInSheet below.
             .sheet(isPresented: $showWeighIn) {
                 DailyWeighInSheet(
-                    // Patch 93.4: the newest entry dated today or
-                    // earlier — a future-dated entry (only
-                    // creatable before the future-day guard) must
-                    // never feed the prefill or the "Last:" line.
-                    lastWeighIn: weighIns.first { $0.date.dayStart <= Date().dayStart },
-                    day: selectedDay,
-                    dayWeighIn: selectedDayWeighIn,
+                    lastWeighIn: weighIns.first,
+                    todayWeighIn: weighIns.first { $0.date.isSameDay(as: Date()) },
                     profile: profile,
                     cycleState: cycleState
                 )
@@ -952,9 +928,9 @@ struct DashboardView: View {
                 // launches start at today by construction.
                 // Trigger flagged: every foreground entry,
                 // including brief backgroundings — not only
-                // process termination. An open weigh-in sheet
-                // is unaffected: it captured its day at
-                // presentation (Patch 93.3).
+                // process termination. The weigh-in sheet is
+                // unaffected: it always logs today regardless of
+                // the selection.
                 selectedDay = Date()
             }
             .onAppear {
@@ -982,7 +958,7 @@ struct DashboardView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $dashboardPath) {
+        NavigationStack {
             dashboardOverlays {
                 ScrollView {
                     dashboardContent
@@ -999,29 +975,6 @@ struct DashboardView: View {
                 // Patch 48: no navigation title — the v.126
                 // reference has none. The NavigationStack stays.
             }
-            .navigationDestination(for: DashboardPage.self) { page in
-                dashboardDestination(for: page)
-            }
-            .onChange(of: dashboardPath) { _, _ in tabBarHidden.wrappedValue = !dashboardPath.isEmpty }
-            .onAppear { tabBarHidden.wrappedValue = !dashboardPath.isEmpty }
-        }
-    }
-
-    /// The pushed page for a Dashboard path value (Patch 93.3).
-    /// The DEXA detail needs a profile; the tile that links
-    /// here only renders when one exists, so the nil branch is
-    /// unreachable in practice (empty view, never a crash).
-    @ViewBuilder
-    private func dashboardDestination(for page: DashboardPage) -> some View {
-        switch page {
-        case .dexaDetail:
-            if let profile { DexaDetailView(profile: profile) }
-        case .settings:
-            SettingsView()
-        case .philosopher:
-            PhilosopherStubView()
-        case .cycle:
-            CycleTrackingView()
         }
     }
 }
@@ -1032,9 +985,8 @@ struct DashboardView: View {
 /// prefilled with the most recent logged weight (profile weight
 /// when no weigh-in exists yet; "—" when neither exists) and
 /// +/− step 0.1 in display units (the reference pop's
-/// `step="0.1"`). Saving logs the viewed day's weight
-/// (Patch 93.3; before, always today's weight, as the
-/// reference pop does). Reminders persist via @AppStorage and are
+/// `step="0.1"`). Saving always logs TODAY's weight, as the
+/// reference pop does. Reminders persist via @AppStorage and are
 /// scheduled as daily on-device local notifications by
 /// WeighInReminderService (Patch 80, user-confirmed): the toggle
 /// asks permission on first switch-on, changing the time
@@ -1044,21 +996,10 @@ struct DashboardView: View {
 /// tracking on, discreet included — reference `cycleVisible()`).
 private struct DailyWeighInSheet: View {
     let lastWeighIn: WeighIn?
-    /// The day being weighed in (Patch 93.3): the Dashboard's
-    /// selected day — today when the sheet opens from today, a
-    /// past day when it opens while viewing one. Frozen in
-    /// `@State` at first presentation (Patch 93.4): the sheet
-    /// content closure re-evaluates from the parent's state,
-    /// so a plain `let` would follow a selection change under
-    /// an open sheet (the foreground reset to today) and
-    /// redirect the save. State survives re-evaluation, so the
-    /// day the sheet opened for is the day it saves to.
-    @State private var day: Date
-    /// The viewed day's existing entry, if any — the upsert
-    /// target (Patch 79): saving again for the same day
-    /// overwrites this record instead of inserting another one.
-    /// Frozen with `day` for the same reason.
-    @State private var dayWeighIn: WeighIn?
+    /// Today's existing entry, if any — the upsert target
+    /// (Patch 79): saving again today overwrites this record
+    /// instead of inserting another one.
+    let todayWeighIn: WeighIn?
     let profile: Profile?
     let cycleState: CycleState?
 
@@ -1075,28 +1016,22 @@ private struct DailyWeighInSheet: View {
 
     /// Display-unit weight (nil = nothing to prefill). Stepper-only.
     @State private var weight: Double?
-    @State private var periodLoggedForDay: Bool
+    @State private var periodLoggedToday: Bool
     @State private var showTimePicker = false
 
-    init(lastWeighIn: WeighIn?, day: Date, dayWeighIn: WeighIn?, profile: Profile?, cycleState: CycleState?) {
+    init(lastWeighIn: WeighIn?, todayWeighIn: WeighIn?, profile: Profile?, cycleState: CycleState?) {
         self.lastWeighIn = lastWeighIn
-        _day = State(initialValue: day)
-        _dayWeighIn = State(initialValue: dayWeighIn)
+        self.todayWeighIn = todayWeighIn
         self.profile = profile
         self.cycleState = cycleState
-        // Prefill (spec Part B, Patch 93.4): the VIEWED day's
-        // own entry first, else the most recent logged weight,
-        // else the profile weight, else nil. The viewed day's
-        // entry must win: prefilling the newest weight while
-        // viewing an older day showed the wrong value, and
-        // saving silently overwrote the older day with it.
-        // Converted to display units, rounded to 1 decimal like
-        // the reference pop.
+        // Prefill (spec Part B): most recent logged weight, else
+        // the profile weight, else nil. Converted to display
+        // units, rounded to 1 decimal like the reference pop.
         let isKg = profile?.unitsWeight == .kilograms
-        let prefillLbs = dayWeighIn?.weightLbs ?? lastWeighIn?.weightLbs ?? profile?.weightLbs
+        let prefillLbs = lastWeighIn?.weightLbs ?? profile?.weightLbs
         let prefill = prefillLbs.map { Self.roundToTenth(isKg ? lbsToKg($0) : $0) }
         _weight = State(initialValue: prefill)
-        _periodLoggedForDay = State(initialValue: cycleState?.periodStarts.contains { $0.isSameDay(as: day) } ?? false)
+        _periodLoggedToday = State(initialValue: cycleState?.periodStarts.contains { $0.isSameDay(as: Date()) } ?? false)
     }
 
     private static func roundToTenth(_ value: Double) -> Double {
@@ -1107,23 +1042,6 @@ private struct DailyWeighInSheet: View {
 
     /// Reference `wUnit()`: "lbs"/"kg".
     private var unitLabel: String { isKg ? "kg" : "lbs" }
-
-    /// Sheet heading (Patch 93.3): "Enter Today's Weight"
-    /// on today, the viewed day named otherwise.
-    private var headingText: String {
-        day.isSameDay(as: Date())
-            ? "Enter Today's Weight"
-            : "Enter Weight for \(day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))"
-    }
-
-    /// "today" / "yesterday" / "Mon, Dec 1" for the period
-    /// label (Patch 93.3): the row belongs to the viewed day.
-    private var dayLabel: String {
-        if day.isSameDay(as: Date()) { return "today" }
-        if let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date()),
-           day.isSameDay(as: yesterday) { return "yesterday" }
-        return day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
-    }
 
     private var weightText: String {
         guard let weight else { return "—" }
@@ -1137,14 +1055,8 @@ private struct DailyWeighInSheet: View {
     }
 
     /// Reference save guard: 50–600 lbs stored (pop min/max).
-    /// Future days can never save (Patch 93.4): the week strip
-    /// lets a future day be selected, but a weigh-in dated
-    /// ahead would fill its circle green and corrupt the
-    /// "Last:" line and the cycle phase.
-    private var isFutureDay: Bool { day.dayStart > Date().dayStart }
-
     private var canSave: Bool {
-        guard !isFutureDay, let lbs = weightLbs else { return false }
+        guard let lbs = weightLbs else { return false }
         return (50...600).contains(lbs)
     }
 
@@ -1224,39 +1136,30 @@ private struct DailyWeighInSheet: View {
     }
 
     private func saveWeight() {
-        guard !isFutureDay, let lbs = weightLbs, (50...600).contains(lbs) else { return }
-        let periodStarted = periodLoggedForDay
-            || (cycleState?.periodStarts.contains { $0.isSameDay(as: day) } ?? false)
-        // Patch 79 (upsert rule, user decision) + Patch 93.3:
-        // one entry per day — saving again for the VIEWED day
-        // overwrites that day's entry with the most recent value
-        // instead of inserting another record. Before 93.3 the
-        // save always wrote today's date, so opening the sheet
-        // while viewing a past day overwrote TODAY and left the
-        // viewed day empty (circle stayed salmon, checklist
-        // stayed open). An already-true periodStarted is
-        // preserved (OR — proposed + flagged). `day` was
-        // captured at presentation, so the sheet staying open
-        // across midnight still saves to the day it opened for.
-        if let existing = dayWeighIn, existing.date.isSameDay(as: day) {
+        guard let lbs = weightLbs, (50...600).contains(lbs) else { return }
+        let periodStarted = periodLoggedToday
+            || (cycleState?.periodStarts.contains { $0.isSameDay(as: Date()) } ?? false)
+        // Patch 79 (upsert rule, user decision): one entry per
+        // day — saving again today overwrites today's entry with
+        // the most recent value instead of inserting another
+        // record. An already-true periodStarted is preserved
+        // (OR — proposed + flagged). The same-day guard covers
+        // the sheet staying open across midnight.
+        if let existing = todayWeighIn, existing.date.isSameDay(as: Date()) {
             existing.weightLbs = lbs
             existing.periodStarted = existing.periodStarted || periodStarted
         } else {
-            modelContext.insert(WeighIn(date: day, weightLbs: lbs, periodStarted: periodStarted))
+            modelContext.insert(WeighIn(date: Date(), weightLbs: lbs, periodStarted: periodStarted))
         }
         try? modelContext.save()
         dismiss()
     }
 
     /// Period logging mirrors `logCycleStartToday`
-    /// (SettingsView): append the viewed day's day-start to
-    /// the existing CycleState, or insert one; idempotent.
-    /// Patch 93.3: the viewed day, not always today — the
-    /// sheet can now save a past day's weigh-in, and its
-    /// period row belongs to that day.
-    private func logPeriodStart() {
-        guard !isFutureDay else { return }
-        let start = day.dayStart
+    /// (SettingsView): append today's day-start to the
+    /// existing CycleState, or insert one; idempotent.
+    private func logPeriodToday() {
+        let today = Date().dayStart
         let state: CycleState
         if let existing = cycleState {
             state = existing
@@ -1265,12 +1168,12 @@ private struct DailyWeighInSheet: View {
             modelContext.insert(state)
         }
         var starts = state.periodStarts
-        if !starts.contains(where: { $0.isSameDay(as: start) }) {
-            starts.append(start)
+        if !starts.contains(where: { $0.isSameDay(as: today) }) {
+            starts.append(today)
         }
         state.periodStarts = starts
         try? modelContext.save()
-        periodLoggedForDay = true
+        periodLoggedToday = true
     }
 
     var body: some View {
@@ -1279,14 +1182,9 @@ private struct DailyWeighInSheet: View {
             Rectangle()
                 .fill(PlatonColor.line)
                 .frame(height: 1)
-            Text(headingText)
+            Text("Enter Today's Weight")
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)
-            if isFutureDay {
-                Text("Weigh-ins can't be logged for future days.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
-            }
             stepperField
             remindersRow
             saveButton
@@ -1406,13 +1304,13 @@ private struct DailyWeighInSheet: View {
     }
 
     private var periodRow: some View {
-        Button(periodLoggedForDay ? "Period logged for \(dayLabel) ✓" : "Period started? → Log it") {
-            logPeriodStart()
+        Button(periodLoggedToday ? "Period logged for today ✓" : "Period started? → Log it") {
+            logPeriodToday()
         }
         .font(.system(size: PlatonType.sub, weight: .semibold))
-        .foregroundStyle(periodLoggedForDay ? PlatonColor.volt : PlatonColor.accent)
+        .foregroundStyle(periodLoggedToday ? PlatonColor.volt : PlatonColor.accent)
         .frame(maxWidth: .infinity)
-        .disabled(periodLoggedForDay || isFutureDay)
+        .disabled(periodLoggedToday)
     }
 
     private var timePickerSheet: some View {
@@ -1507,7 +1405,7 @@ private struct DayCircle: View {
 
     private var ballFill: Color {
         // Patch 93.2: DONE beats REST — a completed rest day
-        // fills green, exactly like a completed
+        // fills green (volt at 16%), exactly like a completed
         // training day. Today stays ring-only first (D08
         // decision, unchanged). Item 5: a MISSED day (past,
         // nothing completed) fills salmon (`deleteFill`, the
@@ -1515,14 +1413,8 @@ private struct DayCircle: View {
         // approved by the user Dec 2, 2026; see fix log).
         // Rest days stay transparent ONLY when neither done
         // nor missed. Plain days take surface-2, as before.
-        // Patch 93.3: the done fill rises from 16% to 32% —
-        // the user found 16% too pale next to the solid
-        // salmon, and asked for the green to be brought up
-        // (not the salmon lightened: `deleteFill` is the
-        // shared Delete fill and must not change). Strip-local
-        // only: the Workout day cards keep their 16% fill.
         if isToday { return Color.clear }
-        if isDone { return PlatonColor.volt.opacity(0.32) }
+        if isDone { return PlatonColor.volt.opacity(0.16) }
         if isMissed { return PlatonColor.deleteFill }
         if isRest { return Color.clear }
         return PlatonColor.surface2

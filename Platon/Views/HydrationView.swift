@@ -369,6 +369,17 @@ struct HydrationView: View {
                             // and title-row alignment, in both log
                             // states (this header is shared).
                             .padding(.top, 8)
+                            // Patch 93.2: the 8pt top inset above
+                            // pushed this row 8pt low in the card
+                            // (22pt above the row, 14pt below: card
+                            // padding 14 + inset 8 vs padding 14
+                            // alone), so the collapsed card read
+                            // bottom-aligned. A matching 8pt bottom
+                            // inset ONLY when collapsed centres the
+                            // row (22/22); the expanded state is
+                            // pixel-identical, and the 91.8 corner
+                            // clearance is untouched in both states.
+                            .padding(.bottom, drinksExpanded ? 0 : 8)
 
                             if drinksExpanded {
                                 if dayEntries.isEmpty {
@@ -414,7 +425,15 @@ struct HydrationView: View {
                                     // note keeps its own 20pt top
                                     // padding. Deliberate deviation
                                     // from the reference geometry.
-                                    VStack(spacing: 9) {
+                                    // Patch 93.2 (structural scroll
+                                    // experiment): LazyVStack — rows
+                                    // materialise as scrolled, as the
+                                    // drink picker does since 93.1
+                                    // (H1). Same spacing, same rows;
+                                    // off-screen rows (and their drag
+                                    // gestures) no longer exist while
+                                    // scrolling past them.
+                                    LazyVStack(spacing: 9) {
                                         ForEach(dayEntries) { entry in
                                             HydrationRow(
                                                 entry: entry,
@@ -927,13 +946,20 @@ private struct HydrationRow: View {
                     // horizontal-first drag tracks exactly as
                     // before.
                     let t = value.translation
+                    // Patch 93.2 (structural scroll experiment):
+                    // write-on-change ONLY below — no @State write
+                    // fires when the value is unchanged, so a scroll
+                    // starting on a row cannot invalidate the row's
+                    // body on any sample. No threshold, ratio, or
+                    // value changes: the same values are written,
+                    // only never redundantly.
                     if verticalLocked {
-                        dragOffset = 0
+                        if dragOffset != 0 { dragOffset = 0 }
                         return
                     }
                     if abs(t.height) > abs(t.width), abs(t.height) >= 12 {
                         verticalLocked = true
-                        dragOffset = 0
+                        if dragOffset != 0 { dragOffset = 0 }
                         return
                     }
                     // Commit gate (Patch 91.13): the slot must not
@@ -959,7 +985,7 @@ private struct HydrationRow: View {
                     // at worst track late, never fail to open.
                     if !swipeCommitted {
                         guard abs(t.width) >= 24, abs(t.width) > abs(t.height) * 2.0 else {
-                            dragOffset = 0
+                            if dragOffset != 0 { dragOffset = 0 }
                             return
                         }
                         swipeCommitted = true
@@ -975,7 +1001,8 @@ private struct HydrationRow: View {
                     // threshold in this file (`daySwipeGesture`); a
                     // scroll-intended drag never passes it, and
                     // swipe thresholds/settle are untouched.
-                    dragOffset = abs(t.width) > abs(t.height) * 1.4 && abs(t.width) >= 12 ? t.width : 0
+                    let tracked = abs(t.width) > abs(t.height) * 1.4 && abs(t.width) >= 12 ? t.width : 0
+                    if dragOffset != tracked { dragOffset = tracked }
                 }
                 .onEnded { value in
                     // Direction lock + commit flag reset on EVERY end
@@ -2079,13 +2106,19 @@ private struct DrinkRowView: View {
                         // pins the slot shut for the rest of the
                         // gesture.
                         let t = value.translation
+                        // Patch 93.2: write-on-change ONLY, mirroring
+                        // HydrationRow — no @State write fires when
+                        // the value is unchanged, so a scroll
+                        // starting on a picker row cannot invalidate
+                        // the row's body on any sample. No threshold,
+                        // ratio, or value changes.
                         if verticalLocked {
-                            dragOffset = 0
+                            if dragOffset != 0 { dragOffset = 0 }
                             return
                         }
                         if abs(t.height) > abs(t.width), abs(t.height) >= 12 {
                             verticalLocked = true
-                            dragOffset = 0
+                            if dragOffset != 0 { dragOffset = 0 }
                             return
                         }
                         // Commit gate (Patch 91.13): mirrors
@@ -2104,7 +2137,7 @@ private struct DrinkRowView: View {
                         // unchanged.
                         if !swipeCommitted {
                             guard abs(t.width) >= 24, abs(t.width) > abs(t.height) * 2.0 else {
-                                dragOffset = 0
+                                if dragOffset != 0 { dragOffset = 0 }
                                 return
                             }
                             swipeCommitted = true
@@ -2118,7 +2151,8 @@ private struct DrinkRowView: View {
                         // stick). Ratio 1.4 is the day-swipe's own
                         // threshold; swipe thresholds/settle
                         // untouched.
-                        dragOffset = abs(t.width) > abs(t.height) * 1.4 && abs(t.width) >= 12 ? t.width : 0
+                        let tracked = abs(t.width) > abs(t.height) * 1.4 && abs(t.width) >= 12 ? t.width : 0
+                        if dragOffset != tracked { dragOffset = tracked }
                     }
                     .onEnded { value in
                         // Direction lock + commit flag reset on EVERY
