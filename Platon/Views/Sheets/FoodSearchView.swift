@@ -393,6 +393,7 @@ struct FoodSearchView: View {
             CustomFoodPage(
                 meal: meal, date: date, initialName: initialName,
                 openAddFoodAfterSave: openAddFoodAfterSave,
+                pickMode: isPickMode,
                 onCreated: { custom in
                     // H-32 mirror (Patch 91.15): the create page
                     // is replaced by the new food's Add Food
@@ -405,7 +406,18 @@ struct FoodSearchView: View {
                 }
             )
         case .addFood(let item):
-            AddFoodView(food: item, meal: meal, date: date)
+            // Patch 93.4: in pick mode the detail hands its
+            // portion to the picker callback instead of
+            // logging — the same terminal dismiss as the queue
+            // summary's onPick path, so one tap adds the food
+            // to the meal under construction and returns to it.
+            AddFoodView(
+                food: item, meal: meal, date: date,
+                onPick: isPickMode ? { queued in
+                    onPickItems?([queued])
+                    dismiss()
+                } : nil
+            )
         case .itemLog:
             // Patch 92 (C): the queue summary. "Add foods" pops
             // this page (the summary's own dismiss); the final
@@ -641,7 +653,12 @@ struct FoodSearchView: View {
             SearchTile(title: "Barcode", systemImage: "barcode.viewfinder") { pushDestination(.barcode) }
             SearchTile(title: "AI Scan", systemImage: "camera.viewfinder", subtitle: "Not yet available") { pushDestination(.aiScan) }
             SearchTile(title: "Describe", systemImage: "text.bubble") { pushDestination(.describe) }
-            SearchTile(title: "Quick Log", systemImage: "bolt.fill") { pushDestination(.quickLog) }
+            // Quick Log hides in pick mode (Patch 93.4): it
+            // inserts a real entry with no detail step, so no
+            // pick callback could intercept it.
+            if !isPickMode {
+                SearchTile(title: "Quick Log", systemImage: "bolt.fill") { pushDestination(.quickLog) }
+            }
         }
     }
 
@@ -920,11 +937,18 @@ struct FoodSearchView: View {
             // custom records merge once; distinct records sharing
             // a name/brand are all kept (see `mergeCustomFoods`).
             // Matching is folded like the bundled search, so
-            // diacritics do not hide a custom food.
+            // diacritics do not hide a custom food. Token
+            // matching (Patch 93.4): every word of the query
+            // must appear in the name/brand, in any order —
+            // the bundled rule — so "breast grilled" finds
+            // "Grilled Chicken Breast". The whole-query
+            // substring match stays as a fallback.
             let q = normalizedSearchText(searched)
+            let tokens = descriptionTokens(searched)
             let customs = customsSnapshot
                 .filter {
-                    normalizedSearchText($0.name).contains(q)
+                    matchesDescriptionTokens(name: $0.name, brand: $0.brand, tokens: tokens)
+                        || normalizedSearchText($0.name).contains(q)
                         || normalizedSearchText($0.brand ?? "").contains(q)
                 }
             let newCustoms = mergeCustomFoods(customs, into: found)
@@ -1361,7 +1385,7 @@ private struct ItemLogSummaryView: View {
                 VStack(alignment: .trailing, spacing: 1) {
                     if let calories = queued.wrappedValue.scaledCalories,
                        let protein = queued.wrappedValue.scaledProtein {
-                        Text("\(Int(calories.rounded())) Cal • \(Int(protein.rounded())) P")
+                        Text("\(cappedInt(calories)) Cal • \(cappedInt(protein)) P")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(PlatonColor.text)
@@ -1495,7 +1519,7 @@ private struct AddSavedMealView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         VStack(alignment: .trailing, spacing: 1) {
-                            Text("\(Int(item.calories.rounded())) cal")
+                            Text("\(cappedInt(item.calories)) cal")
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(PlatonColor.text)
@@ -2398,6 +2422,12 @@ private struct CustomFoodPage: View {
     /// already log an entry. Always supplied by the parent;
     /// never called when the flag is false.
     var onCreated: ((CustomFood) -> Void)? = nil
+    /// Pick mode (Patch 93.4): the "Save & log" button hides —
+    /// logging from the picker would write a real entry. "Save"
+    /// still creates the definition (no log); with
+    /// `openAddFoodAfterSave` set it continues to the detail,
+    /// which picks instead of logging.
+    var pickMode: Bool = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -2529,9 +2559,11 @@ private struct CustomFoodPage: View {
                 Button("Save") { saveCustomFood(logEntry: false) }
                     .platonSecondary()
                     .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood)
-                Button("Save & log") { saveCustomFood(logEntry: true) }
-                    .platonPrimary()
-                    .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood)
+                if !pickMode {
+                    Button("Save & log") { saveCustomFood(logEntry: true) }
+                        .platonPrimary()
+                        .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood)
+                }
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)

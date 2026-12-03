@@ -13,17 +13,26 @@ struct AddFoodView: View {
     var date: Date
     /// When non-nil, editing this entry instead of creating one.
     var existingEntry: FoodEntry?
+    /// Pick mode (Patch 93.4): when set, saving hands the portion
+    /// to this callback (the saved-meal editor's picker) instead
+    /// of inserting a FoodEntry — the search sheet's documented
+    /// "picking happens instead of logging" contract, which the
+    /// detail page previously bypassed by always logging. Nil
+    /// for every direct-log caller; favorite/last-used writes
+    /// are skipped in pick mode (nothing was logged).
+    var onPick: ((QueuedFood) -> Void)? = nil
 
     /// The meal this entry logs into. A local state (not the passed-in
     /// `meal` directly) so the detail shows a meal picker the user can
     /// change before saving.
     @State private var selectedMeal: Meal
 
-    init(food: FoodItem, meal: Meal, date: Date, existingEntry: FoodEntry? = nil) {
+    init(food: FoodItem, meal: Meal, date: Date, existingEntry: FoodEntry? = nil, onPick: ((QueuedFood) -> Void)? = nil) {
         self.food = food
         self.meal = meal
         self.date = date
         self.existingEntry = existingEntry
+        self.onPick = onPick
         _selectedMeal = State(initialValue: existingEntry?.meal ?? meal)
     }
 
@@ -193,17 +202,22 @@ struct AddFoodView: View {
                     // L751 transparency is superseded by that
                     // later rule (verification report §8 #1/#25).
                     // Size (36), glyph (21pt filled star) and
-                    // on-colour were already correct.
-                    Button { isFavorite.toggle() } label: {
-                        Image(systemName: "star.fill")
-                            .font(.system(size: 21))
-                            .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.muted)
-                            .frame(width: 36, height: 36)
-                            .background(Circle().fill(PlatonColor.surfaceSecondary))
-                            .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                    // on-colour were already correct. Hidden when
+                    // the entry has no genuine favorite key
+                    // (Patch 93.4): no star for a key that would
+                    // be invented and match nothing.
+                    if genuineFavoriteKey {
+                        Button { isFavorite.toggle() } label: {
+                            Image(systemName: "star.fill")
+                                .font(.system(size: 21))
+                                .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.muted)
+                                .frame(width: 36, height: 36)
+                                .background(Circle().fill(PlatonColor.surfaceSecondary))
+                                .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Favorite this food")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Favorite this food")
                 }
                 // "Listed serving" line: EXCLUDED (§10) — wording
                 // and styling left exactly as they were.
@@ -346,8 +360,11 @@ struct AddFoodView: View {
                 }
 
                 // Save button: NO CHANGE (verified-clean in the
-                // audit: primary geometry, 52pt capsule).
-                Button(existingEntry == nil ? "Add to \(selectedMeal.label)" : "Save changes") {
+                // audit: primary geometry, 52pt capsule). In pick
+                // mode the label reads "Add item": nothing is
+                // logged to the meal — the portion joins the meal
+                // under construction.
+                Button(existingEntry == nil ? (onPick != nil ? "Add item" : "Add to \(selectedMeal.label)") : "Save changes") {
                     save()
                 }
                 .platonPrimary()
@@ -412,7 +429,7 @@ struct AddFoodView: View {
                     .tracking(-0.12)
                     .foregroundStyle(PlatonColor.muted)
             } else if let value {
-                (Text("\(Int(value.rounded()))")
+                (Text("\(cappedInt(value))")
                     .font(.system(size: PlatonType.title3, weight: .bold))
                     .monospacedDigit()
                     + (unitSmall ? Text("g").font(.system(size: PlatonType.body, weight: .bold)) : Text("")))
@@ -439,6 +456,15 @@ struct AddFoodView: View {
     }
 
     private var servingFactValue: String {
+        // Patch 93.4: on edit, `food.serving` is the LOGGED
+        // amount but `food.servingWeightGrams` is the weight of
+        // the ORIGINAL listed serving — pairing them ("7 oz ·
+        // 36 g") misstates the portion's weight. Edits show
+        // the logged amount and unit only; the computed Total
+        // weight/volume rows below carry the portion's weight.
+        if existingEntry != nil {
+            return "\(food.serving.cleanNumber) \(food.servingUnit)"
+        }
         if food.source == "Custom food" {
             if let weight = food.servingWeightGrams {
                 return "\(food.serving.cleanNumber) \(food.servingUnit) · \(weight.cleanNumber) g"
@@ -519,6 +545,19 @@ struct AddFoodView: View {
         existingEntry?.foodKey ?? foodKey
     }
 
+    /// Whether the favorites key is genuine (Patch 93.4): a
+    /// fresh add always has one (barcode or "source:name"); an
+    /// edit has one only when the entry stored one. Editing an
+    /// entry with no stored key (Quick Log entries carry none)
+    /// would otherwise INVENT "Logged food:<name>", a key no
+    /// search ranking ever matches — starring it fragments
+    /// favorites. With no genuine key the star hides and no
+    /// favorite record is written (a stale invented record is
+    /// removed on save).
+    private var genuineFavoriteKey: Bool {
+        existingEntry?.foodKey != nil || existingEntry == nil
+    }
+
     /// "Listed serving: 100 g" — the weight suffix is omitted when the
     /// serving unit is already grams, so it never reads "100 g · 100 g".
     /// On EDIT the rebuilt food's serving is the logged amount, so
@@ -555,6 +594,16 @@ struct AddFoodView: View {
         let carbs = scaledCarbs ?? 0
         let fat = scaledFat ?? 0
 
+        // Pick mode (Patch 93.4): hand the portion to the picker
+        // callback instead of logging — no entry, no favorite
+        // or last-used writes, just the callback + dismiss,
+        // mirroring the queue summary's onPick path.
+        if let onPick {
+            onPick(QueuedFood(item: effectiveFood, amountText: amountText, unit: selectedUnit))
+            dismiss()
+            return
+        }
+
         if let existingEntry {
             existingEntry.meal = selectedMeal
             existingEntry.foodName = food.name
@@ -572,7 +621,12 @@ struct AddFoodView: View {
             // serving (from the rebuilt food), never the
             // per-logged-unit weight `effectiveFood` scales with.
             existingEntry.servingWeightGrams = food.servingWeightGrams
-            existingEntry.foodKey = effectiveFoodKey
+            // Never overwrite a missing stored key with the
+            // invented fallback (Patch 93.4): no stable key
+            // stays no key.
+            if genuineFavoriteKey {
+                existingEntry.foodKey = effectiveFoodKey
+            }
         } else {
             let entry = FoodEntry(
                 date: date, meal: selectedMeal, foodName: food.name, brand: food.brand,
@@ -589,10 +643,17 @@ struct AddFoodView: View {
 
         let key = effectiveFoodKey
         let alreadyFavorite = favorites.contains { $0.foodKey == key }
-        if isFavorite && !alreadyFavorite {
-            modelContext.insert(FavoriteFood(foodKey: key))
-        } else if !isFavorite && alreadyFavorite,
-                  let record = favorites.first(where: { $0.foodKey == key }) {
+        if genuineFavoriteKey {
+            if isFavorite && !alreadyFavorite {
+                modelContext.insert(FavoriteFood(foodKey: key))
+            } else if !isFavorite && alreadyFavorite,
+                      let record = favorites.first(where: { $0.foodKey == key }) {
+                modelContext.delete(record)
+            }
+        } else if let record = favorites.first(where: { $0.foodKey == key }) {
+            // Stale invented record (written before the Patch
+            // 93.4 guard): it matches no searchable food, so
+            // saving removes it instead of preserving it.
             modelContext.delete(record)
         }
 

@@ -242,7 +242,35 @@ struct HydrationView: View {
                     // (touch handlers exempt `.food` rows).
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         dayPager
+                    }
+                    .frame(maxWidth: .infinity)
+                    .simultaneousGesture(daySwipeGesture)
 
+                    // "Back to today" (Patch 93.3, Item 6; moved
+                    // to the Nutrition spot in Patch 93.4): the
+                    // shared Dashboard button, shown only while
+                    // viewing a non-today day — top-right directly
+                    // below the day pager, above the hero card,
+                    // the same spot as the Nutrition tab. Outside
+                    // both day-swipe wrappers, so the swipe region
+                    // stays pager + hero exactly. Chevrons and
+                    // swipes are unchanged.
+                    if !isToday {
+                        HStack {
+                            Spacer()
+                            PlatonBackToTodayButton { selectedDate = Date() }
+                        }
+                    }
+
+                    // Hero wrapper (Patch 76, H-09): the swipe
+                    // gesture lives on this wrapper too — pager +
+                    // hero only — so a swipe starting on a
+                    // logged-drink row belongs to the row, as in
+                    // the reference (touch handlers exempt
+                    // `.food` rows). Split from the pager wrapper
+                    // in Patch 93.4 so the pill can sit between
+                    // them; the gesture covers both wrappers.
+                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         // Hero bar vs goal (reference layout): header row
                         // with the day label + goal pill, huge total,
                         // goal subline, bar, axis labels. Gaps are the
@@ -326,21 +354,6 @@ struct HydrationView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .simultaneousGesture(daySwipeGesture)
-
-                    // "Back to today" (Patch 93.3, Item 6): the
-                    // shared Dashboard button, shown only while
-                    // viewing a non-today day — paging back
-                    // through logged days no longer strands the
-                    // user paging forward one day at a time.
-                    // Outside the day-swipe wrapper above, so the
-                    // swipe region stays pager + hero exactly.
-                    // Chevrons and swipes are unchanged.
-                    if !isToday {
-                        HStack {
-                            Spacer()
-                            PlatonBackToTodayButton { selectedDate = Date() }
-                        }
-                    }
 
                     // Drinks log, collapsed by default. Header row
                     // (reference form): "Drinks" + count + chevron
@@ -549,13 +562,23 @@ struct HydrationView: View {
                     )
                 case .editEntry(let id):
                     if let entry = allEntries.first(where: { $0.persistentModelID == id }) {
+                        // Patch 93.4: pass the catalogue category
+                        // ONLY when every bundled row sharing the
+                        // name agrees on it — 59 names span
+                        // several categories, and the first
+                        // name-match could label the entry with a
+                        // category it never came from. No
+                        // agreement (or no match) means no
+                        // subtitle, never a possibly-wrong one.
+                        let entryCategories = bundledDrinks.filter { $0.name == entry.drinkName }.map(\.category)
+                        let entryCategory = Set(entryCategories).count == 1 ? entryCategories.first ?? nil : nil
                         BeverageDetailPage(
                             drinkName: entry.drinkName,
                             defaultOz: entry.amountOz,
                             isCustom: entry.isCustomDrink,
                             date: entry.date,
                             goalOz: goalOz,
-                            category: bundledDrinks.first(where: { $0.name == entry.drinkName })?.category,
+                            category: entryCategory,
                             entry: entry,
                             onEditDrink: { id in path.append(.editDrink(id)) }
                         )
@@ -1173,7 +1196,21 @@ private struct HydrationAmountUnitRow: View {
     private var unitMenu: some View {
         Menu {
             ForEach(units, id: \.self) { unitOption in
-                Button(unitOption) { unit = unitOption }
+                Button(unitOption) {
+                    // Unit reconvert (Patch 93.4, mirroring the
+                    // detail page's H-15 handler): convert the
+                    // displayed number so the ounce value is
+                    // preserved (12 oz → 354.88 ml). Assigning
+                    // the unit with the number untouched
+                    // REINTERPRETED the amount (12 ml logged as
+                    // 12 oz, up to ~34× too much). The unit is
+                    // assigned after converting from the old one.
+                    if let current = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)), current.isFinite, current > 0 {
+                        let oz = hydrationAmountInOz(current, unit: unit)
+                        amountText = trim2String(hydrationAmountFromOz(oz, unit: unitOption))
+                    }
+                    unit = unitOption
+                }
             }
         } label: {
             Text(unit)
@@ -1291,6 +1328,13 @@ private struct BeverageDetailPage: View {
 
     @State private var amountText = ""
     @State private var unit = "oz"
+    @State private var didPrefillAmount = false
+    /// Prefill guard (Patch 93.4): the `onAppear` prefill below
+    /// runs once per page lifetime. Without it, returning from
+    /// the pencil flow in edit-entry mode — where the covered
+    /// page survives and observes the store change — re-fired
+    /// `onAppear` and wiped the typed amount/unit draft. Fresh
+    /// pages (new identity) still prefill on first appear.
 
     /// Reference unit order (Patch 76, H-16): `DRINK_UNIT_ORDER`
     /// (v.126 L34211) is oz / fl oz / ml / cup / L. The native
@@ -1584,6 +1628,9 @@ private struct BeverageDetailPage: View {
         // or the Log/Save button.
         .toolbar(.hidden, for: .navigationBar)
         .onAppear {
+            // Prefill once per page lifetime (Patch 93.4: the
+            // `didPrefillAmount` guard): re-appearing after the
+            // pencil flow must not discard a typed draft.
             // cleanNumber, not full-Double precision: a stored
             // 16.899999… oz must not reopen as a long decimal.
             // A drink with no usable default opens empty, so the
@@ -1591,6 +1638,8 @@ private struct BeverageDetailPage: View {
             // preserved (entries store ounces only), so the unit
             // picker restarts at ounces — assigned explicitly
             // here, not left to fresh @State.
+            guard !didPrefillAmount else { return }
+            didPrefillAmount = true
             amountText = (defaultOz.isFinite && defaultOz > 0) ? defaultOz.cleanNumber : ""
             unit = "oz"
         }
@@ -2247,7 +2296,11 @@ private struct DrinkRowView: View {
                     }
             )
             if logOz == nil {
-                Text("This drink has no usable default amount, so it cannot be logged. Delete it and create it again with an amount greater than 0.")
+                // Patch 93.4: the old wording claimed the drink
+                // "cannot be logged" — false. Tapping the row
+                // opens the detail page, where typing an amount
+                // logs it. Only the default is unusable.
+                Text("This drink has no usable default amount. Tap it and type an amount to log it, or delete it and create it again with an amount greater than 0.")
                     .font(.system(size: PlatonType.sub))
                     .foregroundStyle(PlatonColor.danger)
             }

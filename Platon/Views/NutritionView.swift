@@ -116,7 +116,7 @@ struct NutritionView: View {
         guard let top = heroCalorieTop, calories > top else { return nil }
         // An overage under half a calorie rounds to 0: no "+0"
         // chip beside text saying "0.4 calories over".
-        let over = Int((calories - top).rounded())
+        let over = cappedInt(calories - top)
         return over >= 1 ? over : nil
     }
 
@@ -796,19 +796,31 @@ struct NutritionView: View {
     /// items, including brand, foodKey, micros and serving
     /// weight — the same snapshot the old save path took.
     private func snapshotItems(for meal: Meal) -> [SavedMealItem] {
-        entries(for: meal).map {
-            SavedMealItem(
-                name: $0.foodName, calories: $0.calories, protein: $0.protein,
-                carbs: $0.carbs, fat: $0.fat,
-                servingAmount: $0.servingAmount, servingUnit: $0.servingUnit,
-                fiber: $0.fiber, sugar: $0.sugar, sodium: $0.sodium,
-                brand: $0.brand, foodKey: $0.foodKey,
-                servingWeightGrams: $0.servingWeightGrams,
-                // Recover verified per-unit weights from the
-                // catalog record the foodKey points at (Patch
-                // 93.1, G1): entries store no weights, so a
-                // snapshot without this would lose conversion.
-                unitWeightsGrams: $0.foodKey.flatMap { FoodDatabase.lookupByFoodKey($0)?.unitWeightsGrams }
+        entries(for: meal).map { entry in
+            // Recover the catalog record the foodKey points at
+            // (Patch 93.1, G1): entries store no weights, so a
+            // snapshot without this would lose conversion. The
+            // same record resolves the per-unit weight (Patch
+            // 93.4): grams in one unit of the LOGGED unit, from
+            // the listed serving — the bridge the editor's
+            // rescale uses instead of a wrong divisor.
+            let catalog = entry.foodKey.flatMap { FoodDatabase.lookupByFoodKey($0) }
+            return SavedMealItem(
+                name: entry.foodName, calories: entry.calories, protein: entry.protein,
+                carbs: entry.carbs, fat: entry.fat,
+                servingAmount: entry.servingAmount, servingUnit: entry.servingUnit,
+                fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
+                brand: entry.brand, foodKey: entry.foodKey,
+                servingWeightGrams: entry.servingWeightGrams,
+                weightPerServingUnit: catalog.flatMap {
+                    gramsInOneUnit(
+                        unit: entry.servingUnit,
+                        serving: $0.serving, servingUnit: $0.servingUnit,
+                        servingWeightGrams: entry.servingWeightGrams ?? $0.servingWeightGrams,
+                        unitWeightsGrams: $0.unitWeightsGrams
+                    )
+                } ?? gramsPerMassUnit(entry.servingUnit),
+                unitWeightsGrams: catalog?.unitWeightsGrams
             )
         }
     }
@@ -1424,7 +1436,7 @@ struct NutritionTotalsRow: View {
     private func totalsColumn(label: String, value: Double?, color: Color, showsGrams: Bool) -> some View {
         VStack(spacing: 2) {
             if let value {
-                (Text("\(Int(value.rounded()))")
+                (Text("\(cappedInt(value))")
                     .font(.system(size: PlatonType.title3, weight: .bold))
                     .monospacedDigit()
                     + (showsGrams ? Text("g").font(.system(size: PlatonType.body, weight: .bold)) : Text("")))
@@ -1591,15 +1603,27 @@ struct PortionEditorRow: View {
 /// stores the exact grams in the new portion; the unchanged
 /// unit keeps the stored weight; any other unit change drops
 /// it to nil (unknown, never guessed).
+/// Rescales a saved-meal snapshot item to an edited portion
+/// (Patch 93.4 fix for the weight divisor): snapshot nutrients
+/// are TOTALS for `servingAmount` in `servingUnit`, so the
+/// per-one-servingUnit values are totals ÷ servingAmount, and
+/// the scale is computed against serving 1 with the snapshot's
+/// resolved grams-per-one-servingUnit
+/// (`weightPerServingUnit`) as the weight bridge — never
+/// `servingWeightGrams ÷ servingAmount`, which mixed the
+/// listed-serving weight with the logged amount and corrupted
+/// unit changes (1 tbsp of 2-tbsp/36 g Jif changed to ounces
+/// read ~75 cal instead of ~150). When no per-unit weight is
+/// known (older snapshots), cross-family conversions honestly
+/// return nil while same-family rescaling still works.
 func scaledSavedMealItem(_ item: SavedMealItem, amount: Double, unit: String) -> SavedMealItem? {
     guard amount > 0, amount.isFinite, item.servingAmount > 0, item.servingAmount.isFinite else { return nil }
-    let perUnitWeight = item.servingWeightGrams.map { $0 / item.servingAmount }
     guard let scale = scaleForAmount(
         amount: amount,
         selectedUnit: unit,
         serving: 1,
         servingUnit: item.servingUnit,
-        servingWeightGrams: perUnitWeight,
+        servingWeightGrams: item.weightPerServingUnit,
         gramsPerUnit: gramsPerMassUnit(unit),
         unitWeightsGrams: item.unitWeightsGrams
     ) else { return nil }
@@ -1614,6 +1638,18 @@ func scaledSavedMealItem(_ item: SavedMealItem, amount: Double, unit: String) ->
     scaled.sodium = item.sodium.map { ($0 / divide) * scale }
     scaled.servingAmount = amount
     scaled.servingUnit = unit
+    // Grams in one unit of the NEW unit, for the next rescale:
+    // the new portion weighs scale × grams-per-old-unit, spread
+    // over the new amount. Falls back to direct mass/household
+    // weights when no per-unit weight is known.
+    let directWeight = gramsPerMassUnit(unit)
+        ?? gramsPerHouseholdUnit(unit, unitWeightsGrams: item.unitWeightsGrams)
+    if let perUnitWeight = item.weightPerServingUnit, perUnitWeight > 0, perUnitWeight.isFinite {
+        let perNewUnit = (scale * perUnitWeight) / amount
+        scaled.weightPerServingUnit = (perNewUnit > 0 && perNewUnit.isFinite) ? perNewUnit : directWeight
+    } else {
+        scaled.weightPerServingUnit = directWeight
+    }
     if let grams = gramsPerMassUnit(unit) {
         scaled.servingWeightGrams = amount * grams
     } else if unit == item.servingUnit {
@@ -1741,6 +1777,17 @@ struct SavedMealEditorView: View {
                 brand: item.brand,
                 foodKey: item.foodKey,
                 servingWeightGrams: item.servingWeightGrams,
+                // Per-unit weight for the editor's rescale (Patch
+                // 93.4): grams in one unit of the picked unit,
+                // from the food's own listed serving — the picked
+                // portion's bridge, resolved while the catalog
+                // record is in hand.
+                weightPerServingUnit: gramsInOneUnit(
+                    unit: queued.unit,
+                    serving: item.serving, servingUnit: item.servingUnit,
+                    servingWeightGrams: item.servingWeightGrams,
+                    unitWeightsGrams: item.unitWeightsGrams
+                ) ?? gramsPerMassUnit(queued.unit),
                 unitWeightsGrams: item.unitWeightsGrams
             )
             items.append(entry)
@@ -1917,7 +1964,7 @@ struct SavedMealEditorView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .trailing, spacing: 1) {
                         if let displayed {
-                            Text("\(Int(displayed.calories.rounded())) cal")
+                            Text("\(cappedInt(displayed.calories)) cal")
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(PlatonColor.text)

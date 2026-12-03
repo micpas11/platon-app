@@ -2537,6 +2537,21 @@ extension Double {
     }
 }
 
+/// Crash-safe `Int` conversion for display (Patch 93.4): `Int()`
+/// TRAPS when a Double is out of range, and amount fields are
+/// uncapped plain text, so a very large typed amount (for example
+/// 1e20 grams) scaled into a displayed total crashed the render.
+/// In-range values are bit-identical to `Int(value.rounded())`;
+/// out-of-range values clamp to `Int.max`/`Int.min` instead of
+/// trapping, and non-finite values read 0. Use this everywhere a
+/// user-scaled value is rendered as an integer.
+func cappedInt(_ value: Double) -> Int {
+    guard value.isFinite else { return 0 }
+    let rounded = value.rounded()
+    if let exact = Int(exactly: rounded) { return exact }
+    return rounded > 0 ? Int.max : Int.min
+}
+
 // MARK: - Shared profile helper
 
 /// Calorie / macro targets from Logic (free functions in the Logic
@@ -2604,7 +2619,7 @@ enum PlatonTargets {
         }
         guard let center = calorieCenter(profile: profile, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay),
               let weight = profile.weightLbs else { return nil }
-        let ranges = Platon.macroTargets(calorieCenter: Int(center.rounded()), weightLbs: weight)
+        let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
         return (
             protein: Double(ranges.protein.upperBound),
             carbs: Double(ranges.carbs.upperBound),
@@ -2630,7 +2645,7 @@ enum PlatonTargets {
     static func recommendationMacroTargets(profile: Profile) -> (protein: Double, carbs: Double, fat: Double)? {
         guard let center = recommendationCalorieCenter(profile: profile),
               let weight = profile.weightLbs else { return nil }
-        let ranges = Platon.macroTargets(calorieCenter: Int(center.rounded()), weightLbs: weight)
+        let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
         return (
             protein: Double(ranges.protein.upperBound),
             carbs: Double(ranges.carbs.upperBound),
