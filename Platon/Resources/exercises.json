@@ -4780,5 +4780,3941 @@
   "videoURL": null,
   "isVerifiedVideo": false,
   "repRange": null
+ },
+ {
+  "id": "low-incline-dumbbell-press",
+  "name": "Low Incline Dumbbell Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "clavicular head"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Dumbbells, low-incline bench (15-30 degrees)",
+  "instructions": [
+   "Set the bench to a low incline and sit back, dumbbells at chest height, palms forward.",
+   "Press both dumbbells up and slightly together, elbows tracking under the wrists.",
+   "Pause briefly at the top without letting the dumbbells touch hard.",
+   "Lower with control to a stretch at chest level, elbows about 45 degrees from the torso.",
+   "Tip: keep ribs down and feet flat; do not bounce the dumbbells off the chest."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "decline-dumbbell-press",
+  "name": "Decline Dumbbell Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major (lower/sternal)"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Dumbbells, decline bench",
+  "instructions": [
+   "Secure feet under the pads and lie back, dumbbells at lower-chest height, palms forward.",
+   "Press the dumbbells up and slightly together over the lower chest.",
+   "Pause briefly at the top, wrists over elbows.",
+   "Lower with control to a stretch at the sides of the chest.",
+   "Tip: keep shoulder blades pulled back and down; do not let the dumbbells drift toward the face."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "low-incline-barbell-press",
+  "name": "Low Incline Barbell Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "clavicular head"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Barbell, low-incline bench (15-30 degrees), rack",
+  "instructions": [
+   "Set the bench to a low incline, eyes under the bar, feet flat, shoulder blades back and down.",
+   "Grip slightly wider than shoulders, wrists over forearms.",
+   "Unrack and hold the bar over the upper chest.",
+   "Lower to the upper chest with elbows about 45 degrees from the torso.",
+   "Press up and slightly back to the start.",
+   "Tip: keep a slight upper-back arch and drive the feet into the floor."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "low-incline-smith-machine-press",
+  "name": "Low Incline Smith Machine Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "clavicular head"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Smith machine, low-incline bench (15-30 degrees)",
+  "instructions": [
+   "Set the bench to a low incline under the bar, feet flat, shoulder blades back and down.",
+   "Grip slightly wider than shoulders and unrack the bar over the upper chest.",
+   "Lower with control to the upper chest, elbows about 45 degrees from the torso.",
+   "Press up to near lockout without letting the shoulders shrug.",
+   "Tip: the fixed path is not an excuse to bounce; keep every rep controlled."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "close-grip-smith-machine-press",
+  "name": "Close-Grip Smith Machine Press",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps (all heads, lateral/medial emphasis)"
+  ],
+  "secondaryMuscles": [
+   "pecs",
+   "anterior delts"
+  ],
+  "equipment": "Smith machine, flat bench",
+  "instructions": [
+   "Lie back with feet flat, hands close together on the bar, about shoulder width or slightly inside.",
+   "Unrack and hold the bar over the chest with wrists straight.",
+   "Lower with control to the lower chest, elbows tucked close to the torso.",
+   "Press up without flaring the elbows.",
+   "Tip: if the wrists bend back or the shoulders take over, narrow the grip less, not more."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "decline-machine-chest-press",
+  "name": "Decline Machine Chest Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major (lower/sternal)"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Decline chest-press machine",
+  "instructions": [
+   "Adjust the seat so the handles sit at lower-chest height, back flat, feet braced.",
+   "Grip the handles with wrists straight and shoulders down and back.",
+   "Press forward, squeezing the chest at full extension without locking the elbows hard.",
+   "Return slowly to a stretch, no slamming the stack.",
+   "Tip: keep the shoulders pinned to the pad through the whole rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "seated-flat-cable-press",
+  "name": "Seated Flat Cable Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Dual-cable machine, flat bench, D-handles",
+  "instructions": [
+   "Place a flat bench between the low pulleys and sit with D-handles at chest height.",
+   "Sit tall, feet flat, shoulder blades back and down.",
+   "Press both handles forward and slightly together, squeezing the chest.",
+   "Return slowly to a stretch at chest level, elbows level with the torso.",
+   "Tip: keep the torso still; the arms press, the body does not rock."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "close-grip-dumbbell-press",
+  "name": "Close Grip Dumbbell Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "anterior deltoid"
+  ],
+  "equipment": "Dumbbells, flat bench",
+  "instructions": [
+   "Lie back holding the dumbbells pressed together over the chest, palms facing each other.",
+   "Keep the dumbbells touching through the whole rep.",
+   "Lower with control to the lower chest, elbows tucked close to the torso.",
+   "Press up, squeezing the chest and triceps at the top.",
+   "Tip: if the dumbbells separate, the load is too heavy for the close grip."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "neutral-grip-dumbbell-press",
+  "name": "Neutral Grip Dumbbell Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Dumbbells, flat bench",
+  "instructions": [
+   "Lie back with dumbbells at chest height, palms facing each other.",
+   "Press up and slightly together, wrists straight, elbows tracking under the wrists.",
+   "Pause briefly at the top without banging the dumbbells together.",
+   "Lower with control to a stretch at chest level.",
+   "Tip: keep the shoulder blades pulled back and down throughout."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-floor-press",
+  "name": "Dumbbell Floor Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "anterior deltoid"
+  ],
+  "equipment": "Dumbbells, mat or floor",
+  "instructions": [
+   "Lie on the floor with knees bent, dumbbells at chest height, palms forward.",
+   "Press the dumbbells up over the chest, wrists over elbows.",
+   "Pause briefly at the top.",
+   "Lower with control until the upper arms rest lightly on the floor, then press again without bouncing.",
+   "Tip: the floor stops the range short on purpose; drive from the chest and triceps, not momentum."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "low-to-high-cable-fly",
+  "name": "Low to High Cable Fly",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "clavicular head"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "biceps"
+  ],
+  "equipment": "Dual-cable machine, low pulleys, D-handles",
+  "instructions": [
+   "Stand between the low pulleys with a handle in each hand, slight forward lean, soft knees.",
+   "Start with arms wide and low, palms up, slight bend in the elbows.",
+   "Sweep the handles up and together in a wide arc to chest height, squeezing the upper chest.",
+   "Return slowly to the wide start without letting the stack rest.",
+   "Tip: the elbows stay softly bent and fixed; the chest moves the weight, not the arms."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "seated-mid-chest-cable-fly",
+  "name": "Seated Mid-Chest Cable Fly",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid"
+  ],
+  "equipment": "Dual-cable machine, bench, D-handles",
+  "instructions": [
+   "Sit on a bench between the pulleys with handles at mid-chest height, feet flat.",
+   "Sit tall with shoulder blades back and down, arms wide, elbows softly bent.",
+   "Bring the handles together in a wide arc in front of the chest, squeezing the chest.",
+   "Return slowly to the wide start without letting the stack rest.",
+   "Tip: keep the torso still; the seat removes leg drive on purpose."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bent-over-dumbbell-face-pulls",
+  "name": "Bent Over Dumbbell Face Pulls",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "posterior deltoids",
+   "mid/lower traps"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "rhomboids"
+  ],
+  "equipment": "Dumbbells, bench for support",
+  "instructions": [
+   "Hinge forward with a flat back, one hand braced on a bench, dumbbell hanging below the shoulder.",
+   "Pull the dumbbell toward the face, elbow leading wide, turning the thumb back and up.",
+   "Finish with the hand beside the ear and the elbow high and wide.",
+   "Lower with control to a full stretch.",
+   "Tip: light weight and full external rotation; if the torso rocks, the load is too heavy."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-standing-underhand-fly",
+  "name": "Banded Standing Underhand Fly",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid"
+  ],
+  "equipment": "Resistance band anchored behind at low or mid height",
+  "instructions": [
+   "Stand facing away from the anchor, band handles in hand, palms up, arms wide and low.",
+   "Step forward until the band is taut, slight forward lean, soft knees.",
+   "Sweep the hands up and together in a wide arc to chest height, squeezing the chest.",
+   "Return slowly to the wide start, keeping tension on the band.",
+   "Tip: palms stay up and elbows softly bent through the whole arc."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "standing-underhand-dumbbell-fly",
+  "name": "Standing Underhand Dumbbell Fly",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "clavicular head"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid"
+  ],
+  "equipment": "Dumbbells",
+  "instructions": [
+   "Stand tall with dumbbells at the sides, palms facing forward and up, elbows softly bent.",
+   "Raise the dumbbells in a wide arc to shoulder height, palms up through the whole rep.",
+   "Pause briefly at the top, squeezing the upper chest.",
+   "Lower with control to the start.",
+   "Tip: keep the torso still and the weight light; swinging turns it into a different exercise."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "standing-dumbbell-shoulder-press",
+  "name": "Standing Dumbbell Shoulder Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid",
+   "lateral deltoids"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "upper traps"
+  ],
+  "equipment": "Dumbbells",
+  "instructions": [
+   "Stand with feet hip-width, dumbbells at shoulder height, palms forward, core braced.",
+   "Press both dumbbells overhead until the arms are straight, without leaning back.",
+   "Pause briefly at the top, wrists over elbows.",
+   "Lower with control to shoulder height.",
+   "Tip: squeeze the glutes and brace the core; if the lower back arches, the load is too heavy."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "seated-neutral-grip-dumbbell-shoulder-press",
+  "name": "Seated Neutral-Grip Dumbbell Shoulder Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "lateral deltoids"
+  ],
+  "equipment": "Dumbbells, upright bench",
+  "instructions": [
+   "Sit with back supported, dumbbells at shoulder height, palms facing each other.",
+   "Press overhead until the arms are straight, keeping the palms facing in.",
+   "Pause briefly at the top without shrugging.",
+   "Lower with control to shoulder height.",
+   "Tip: the neutral grip keeps the shoulders in a friendlier position; keep the wrists straight."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "standing-banded-shoulder-press",
+  "name": "Standing Banded Shoulder Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "lateral deltoids"
+  ],
+  "equipment": "Resistance band under feet",
+  "instructions": [
+   "Stand on the band with feet hip-width, holding the handles at shoulder height, palms forward.",
+   "Brace the core and press both handles overhead until the arms are straight.",
+   "Pause briefly at the top without leaning back.",
+   "Lower with control to shoulder height, keeping tension on the band.",
+   "Tip: stand centered on the band so both sides load evenly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "half-kneeling-landmine-press",
+  "name": "Half Kneeling Landmine Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "core"
+  ],
+  "equipment": "Barbell, landmine attachment (or corner), plates",
+  "instructions": [
+   "Kneel on one knee with the landmine bar held at the shoulder on the same side as the back knee.",
+   "Brace the core and keep the ribs down.",
+   "Press the bar up and forward along its arc until the arm is straight.",
+   "Lower with control to the shoulder.",
+   "Finish the side, then switch knees and arms.",
+   "Tip: press on a slight diagonal, not straight up; the bar sets the path."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "lu-raises",
+  "name": "LU Raises",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "lateral deltoids",
+   "upper traps"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "posterior delt"
+  ],
+  "equipment": "Dumbbells or plates",
+  "instructions": [
+   "Stand tall holding light dumbbells at the sides, palms facing the thighs.",
+   "Raise both arms in a wide arc out to the sides and overhead, palms facing up at the top.",
+   "Pause briefly overhead without shrugging.",
+   "Lower with control along the same wide arc.",
+   "Tip: keep the weight light and the arc wide; momentum is the enemy here."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "lean-in-lateral-raise",
+  "name": "Lean In Lateral Raise",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "lateral deltoids"
+  ],
+  "secondaryMuscles": [
+   "upper traps",
+   "anterior deltoid"
+  ],
+  "equipment": "Dumbbell, rack or post for support (or cable)",
+  "instructions": [
+   "Hold a support with one hand and lean away from it, dumbbell in the outside hand.",
+   "Let the working arm hang straight down, slight bend in the elbow.",
+   "Raise the dumbbell out to the side to shoulder height, leading with the elbow.",
+   "Lower with control to the start.",
+   "Finish the side, then switch.",
+   "Tip: the lean changes the resistance angle; keep the torso fixed and the rep slow."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "lying-incline-lateral-raise",
+  "name": "Lying Incline Lateral Raise",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "lateral deltoids"
+  ],
+  "secondaryMuscles": [
+   "upper traps"
+  ],
+  "equipment": "Dumbbells, incline bench",
+  "instructions": [
+   "Lie on one side on an incline bench, dumbbell in the top hand, arm hanging down.",
+   "Brace the core and keep the torso still.",
+   "Raise the dumbbell out to the side to shoulder height, leading with the elbow.",
+   "Lower with control to the start.",
+   "Finish the side, then switch.",
+   "Tip: the bench removes momentum, so keep the weight light and the rep strict."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-lateral-raises",
+  "name": "Banded Lateral Raises",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "lateral deltoids"
+  ],
+  "secondaryMuscles": [
+   "upper traps"
+  ],
+  "equipment": "Resistance band under feet",
+  "instructions": [
+   "Stand on the band with feet hip-width, holding the band at the sides, palms down.",
+   "Keep a slight bend in the elbows and the chest tall.",
+   "Raise both arms out to the sides to shoulder height, leading with the elbows.",
+   "Lower with control, keeping tension on the band.",
+   "Tip: stop at shoulder height; higher turns it into a trap exercise."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-standing-reverse-flyes",
+  "name": "Banded Standing Reverse Flyes",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "posterior deltoids"
+  ],
+  "secondaryMuscles": [
+   "mid traps",
+   "rhomboids"
+  ],
+  "equipment": "Resistance band anchored at chest height",
+  "instructions": [
+   "Stand facing the anchor holding the band with arms straight ahead, palms down.",
+   "Step back until the band is taut, feet hip-width, soft knees.",
+   "Pull the band apart in a wide arc to the sides, squeezing the shoulder blades together.",
+   "Return slowly to the start without letting the band go slack.",
+   "Tip: keep the arms straight but not locked; the rear delts move the band."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "wall-slides",
+  "name": "Wall Slides",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "mid/lower traps"
+  ],
+  "secondaryMuscles": [
+   "serratus",
+   "posterior delt"
+  ],
+  "equipment": "None (wall)",
+  "instructions": [
+   "Stand with back, head, and hips against a wall, arms up in a goalpost shape, backs of hands on the wall.",
+   "Keep the lower back, head, and elbows in contact with the wall.",
+   "Slide the arms slowly overhead, keeping the hands and elbows on the wall.",
+   "Slide back down to the goalpost start without the elbows leaving the wall.",
+   "Tip: only slide as high as the wall contact holds; the range, not the height, is the point."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-face-pulls",
+  "name": "Banded Face Pulls",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "posterior deltoids",
+   "mid/lower traps"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "rhomboids"
+  ],
+  "equipment": "Resistance band anchored at eye height",
+  "instructions": [
+   "Stand facing the anchor holding the band with both hands, arms straight ahead.",
+   "Step back until the band is taut, feet hip-width.",
+   "Pull toward the face, elbows leading wide, turning the thumbs back and up.",
+   "Finish with the hands beside the ears and squeeze the shoulder blades together.",
+   "Return slowly to the start.",
+   "Tip: light resistance and full external rotation; do not let the shoulders shrug."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "chest-to-wall-handstand",
+  "name": "Chest-to-Wall Handstand",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "core",
+   "upper traps",
+   "triceps"
+  ],
+  "equipment": "None (wall)",
+  "instructions": [
+   "Face the wall and walk the feet up it, walking the hands toward the wall until the chest faces the wall.",
+   "Stack the wrists under the shoulders, fingers spread, arms straight.",
+   "Push the floor away, ribs in, glutes squeezed, body in one straight line.",
+   "Hold the position, breathing steadily.",
+   "Walk the feet back down the wall with control to finish.",
+   "Tip: keep the neck neutral and the shoulders pushed away from the ears."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "lat-focused-cable-row",
+  "name": "Lat Focused Cable Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "posterior delt"
+  ],
+  "equipment": "Cable machine, low pulley, D-handle or bar",
+  "instructions": [
+   "Sit with knees slightly bent, holding the handle with arms straight, back tall.",
+   "Drive the elbow down and back to the hip, pulling the handle to the lower ribs.",
+   "Squeeze the lat at the bottom without leaning back.",
+   "Return slowly to a full stretch, shoulders reaching forward.",
+   "Tip: elbows stay tucked to the sides; flaring them turns it into an upper-back row."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-chest-supported-row-mid-upper-back",
+  "name": "Dumbbell Chest Supported Row (mid/upper back focused)",
+  "group": "BACK",
+  "primaryMuscles": [
+   "rhomboids",
+   "mid traps"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "posterior delt"
+  ],
+  "equipment": "Dumbbells, incline bench (chest-supported)",
+  "instructions": [
+   "Lie chest-down on an incline bench, dumbbells hanging below the shoulders.",
+   "Pull the dumbbells up with elbows flared wide, aiming for the upper ribs.",
+   "Squeeze the shoulder blades together at the top.",
+   "Lower with control to a full stretch.",
+   "Tip: the bench removes momentum; let the upper back, not the arms, move the weight."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "chest-supported-dumbbell-rear-delt-row",
+  "name": "Chest Supported Dumbbell Rear Delt Row",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "posterior deltoids"
+  ],
+  "secondaryMuscles": [
+   "mid traps",
+   "rhomboids"
+  ],
+  "equipment": "Dumbbells, incline bench (chest-supported)",
+  "instructions": [
+   "Lie chest-down on an incline bench, dumbbells hanging below the shoulders.",
+   "Row the dumbbells up and out with elbows wide, finishing with the hands level with the shoulders.",
+   "Squeeze the rear delts at the top.",
+   "Lower with control to a full stretch.",
+   "Tip: think elbows wide and back, not hands up; the rear delts drive the rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "chest-supported-dumbbell-row-lat-focused",
+  "name": "Chest Supported Dumbbell Row (lat focused)",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "rhomboids"
+  ],
+  "equipment": "Dumbbells, incline bench (chest-supported)",
+  "instructions": [
+   "Lie chest-down on an incline bench, dumbbells hanging below the shoulders.",
+   "Drive the elbows down and back toward the hips, pulling the dumbbells to the lower ribs.",
+   "Squeeze the lats at the top without shrugging.",
+   "Lower with control to a full stretch.",
+   "Tip: elbows stay tucked to the sides; flaring them shifts the work to the upper back."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "rear-delt-cable-row",
+  "name": "Rear Delt Cable Row",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "posterior deltoids"
+  ],
+  "secondaryMuscles": [
+   "mid traps",
+   "rhomboids"
+  ],
+  "equipment": "Cable machine, low pulley, rope or D-handles",
+  "instructions": [
+   "Stand facing the low pulley holding the rope or handles, arms straight ahead.",
+   "Step back until the cable is taut, feet hip-width, slight hinge.",
+   "Row with elbows wide, pulling toward the upper chest and turning the thumbs back.",
+   "Squeeze the rear delts and shoulder blades at the top.",
+   "Return slowly to a full stretch.",
+   "Tip: keep the elbows high and wide; tucking them turns it into a lat row."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "barbell-row-lat-focused",
+  "name": "Barbell Row (Lat Focused)",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "posterior delt"
+  ],
+  "equipment": "Barbell, plates",
+  "instructions": [
+   "Hinge to about 45 degrees with a flat back, knees soft, grip just outside the knees.",
+   "Drive the elbows down and back to the hips, pulling the bar to the lower ribs.",
+   "Squeeze the lats without letting the torso rise.",
+   "Lower with control to straight arms, torso angle fixed.",
+   "Tip: elbows tucked and bar to the hips keeps the work on the lats."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "barbell-row-mid-upper-back-focused",
+  "name": "Barbell Row (mid/upper back focused)",
+  "group": "BACK",
+  "primaryMuscles": [
+   "rhomboids",
+   "mid traps"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "posterior delt"
+  ],
+  "equipment": "Barbell, plates",
+  "instructions": [
+   "Hinge to about 45 degrees with a flat back, knees soft, grip just outside the knees.",
+   "Row with elbows flared wide, pulling the bar toward the upper chest or sternum.",
+   "Squeeze the shoulder blades together at the top.",
+   "Lower with control to straight arms, torso angle fixed.",
+   "Tip: wide elbows and a higher touch point shift the work to the mid and upper back."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "half-kneeling-cable-row",
+  "name": "Half-Kneeling Cable Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "core"
+  ],
+  "equipment": "Cable machine, low pulley, D-handle",
+  "instructions": [
+   "Kneel on one knee facing the low pulley, holding the handle with the arm straight.",
+   "Sit tall with the core braced and the pelvis level.",
+   "Pull the handle to the lower ribs, elbow driving down and back to the hip.",
+   "Return slowly to a full stretch without rotating the torso.",
+   "Finish the side, then switch knees and arms.",
+   "Tip: the half-kneeling stance is the point; do not let the hips shift to help."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "3-point-dumbbell-row",
+  "name": "3 Point Dumbbell Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "rhomboids/mid traps"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "core"
+  ],
+  "equipment": "Dumbbell, bench for support",
+  "instructions": [
+   "Stand beside a bench with one hand on it and both feet on the floor, torso near-parallel, flat back.",
+   "Hold the dumbbell under the shoulder with the arm straight.",
+   "Drive the elbow up and back to the hip, dumbbell close to the body.",
+   "Squeeze without rotating the torso.",
+   "Lower to a full stretch, finish the side, then switch.",
+   "Tip: both feet stay planted; the three points of contact keep the hips square."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "meadows-row",
+  "name": "Meadows Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "upper back"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "posterior delt"
+  ],
+  "equipment": "Barbell, landmine attachment (or corner), plates",
+  "instructions": [
+   "Stand perpendicular to a landmine bar with the loaded end beside the outside foot.",
+   "Hinge forward with a flat back and grip the thick end of the bar with the outside hand.",
+   "Row the bar up toward the hip, elbow driving back.",
+   "Squeeze the lat at the top without rotating the torso.",
+   "Lower with control to a full stretch, finish the side, then switch.",
+   "Tip: use straps if grip gives out before the back does."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-bent-over-row",
+  "name": "Banded Bent Over Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "rhomboids"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "posterior delt"
+  ],
+  "equipment": "Resistance band under feet",
+  "instructions": [
+   "Stand on the band with feet hip-width, hinge to about 45 degrees with a flat back.",
+   "Hold the band with both hands, arms straight below the shoulders.",
+   "Row with elbows driving back, pulling the hands to the lower ribs.",
+   "Squeeze the shoulder blades together at the top.",
+   "Return slowly to a full stretch, torso angle fixed.",
+   "Tip: keep the back flat and the band taut at the bottom."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-kneeling-one-arm-row",
+  "name": "Banded Kneeling One Arm Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "core"
+  ],
+  "equipment": "Resistance band anchored low, kneeling pad",
+  "instructions": [
+   "Kneel facing the anchor holding the band with one hand, arm straight ahead.",
+   "Sit tall with the core braced and the pelvis level.",
+   "Pull the band to the lower ribs, elbow driving down and back to the hip.",
+   "Return slowly to a full stretch without rotating the torso.",
+   "Finish the side, then switch arms.",
+   "Tip: the kneeling stance removes leg drive; the back does all the work."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-kneeling-rear-delt-row",
+  "name": "Banded Kneeling Rear Delt Row",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "posterior deltoids"
+  ],
+  "secondaryMuscles": [
+   "mid traps",
+   "rhomboids"
+  ],
+  "equipment": "Resistance band anchored low, kneeling pad",
+  "instructions": [
+   "Kneel facing the anchor holding the band with both hands, arms straight ahead.",
+   "Sit tall with the core braced.",
+   "Row with elbows wide, pulling toward the upper chest and turning the thumbs back.",
+   "Squeeze the rear delts and shoulder blades at the top.",
+   "Return slowly to a full stretch.",
+   "Tip: elbows high and wide; tucking them turns it into a lat row."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kneeling-one-arm-lat-pulldown",
+  "name": "Kneeling One Arm Lat Pulldown",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "posterior delt"
+  ],
+  "equipment": "Cable machine, high pulley, D-handle",
+  "instructions": [
+   "Kneel facing the high pulley holding a D-handle with one hand, arm straight overhead.",
+   "Sit tall with the core braced and the pelvis level.",
+   "Pull the handle down to the shoulder, elbow driving down to the hip.",
+   "Return slowly to a full stretch overhead without rotating the torso.",
+   "Finish the side, then switch arms.",
+   "Tip: keep the torso square; leaning to the side shifts the work off the lat."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-single-arm-lat-pulldown",
+  "name": "Banded Single Arm Lat Pulldown",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "core"
+  ],
+  "equipment": "Resistance band anchored overhead",
+  "instructions": [
+   "Kneel or stand under the anchor holding the band with one hand, arm straight overhead.",
+   "Brace the core and keep the torso square.",
+   "Pull the band down to the shoulder, elbow driving down to the hip.",
+   "Return slowly to a full stretch overhead.",
+   "Finish the side, then switch arms.",
+   "Tip: keep tension on the band at the top; do not let it go slack."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-straight-arm-pulldown",
+  "name": "Banded Straight Arm Pulldown",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "posterior delt",
+   "triceps"
+  ],
+  "equipment": "Resistance band anchored overhead",
+  "instructions": [
+   "Stand facing the anchor holding the band with both hands, arms straight overhead.",
+   "Step back until the band is taut, slight hinge, core braced.",
+   "Pull the band down to the thighs with straight arms, sweeping the hands past the hips.",
+   "Return slowly overhead, keeping the arms straight and the back flat.",
+   "Tip: the arms stay straight; the lats, not the arms, move the band."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "close-grip-underhand-lat-pulldown",
+  "name": "Close-Grip Underhand Lat Pulldown",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "biceps"
+  ],
+  "secondaryMuscles": [
+   "posterior delt"
+  ],
+  "equipment": "Lat pulldown machine, close-grip underhand bar",
+  "instructions": [
+   "Sit with thighs braced, holding the close-grip bar underhand, arms straight overhead.",
+   "Sit tall with the chest up and the shoulder blades down.",
+   "Pull the bar to the upper chest, elbows driving down and close to the torso.",
+   "Squeeze the lats at the bottom.",
+   "Return slowly to a full stretch overhead.",
+   "Tip: keep the torso still; leaning back turns it into a row."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dead-hang",
+  "name": "Dead Hang",
+  "group": "FOREARMS",
+  "primaryMuscles": [
+   "forearm flexors/grip"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "shoulders"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Grip the bar overhand, hands just outside the shoulders.",
+   "Hang with arms straight, shoulders relaxed away from the ears but engaged, feet off the floor.",
+   "Breathe steadily and keep the body still, no swinging.",
+   "Hold for time, then step down with control.",
+   "Tip: use a box to mount and dismount; do not jump off the bar."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "high-pulls",
+  "name": "High Pulls",
+  "group": "BACK",
+  "primaryMuscles": [
+   "upper traps",
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "posterior delt",
+   "biceps"
+  ],
+  "equipment": "Barbell, plates",
+  "instructions": [
+   "Stand with feet hip-width, bar at mid-thigh, overhand grip just outside the shoulders.",
+   "Hinge slightly, then drive explosively through the hips and shrug, pulling the bar up the torso.",
+   "Guide the elbows high and wide, bar finishing near collarbone height.",
+   "Lower with control to the start and reset each rep.",
+   "Tip: the hips launch the bar; the arms guide it, they do not curl it."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "chest-to-bar-pull-ups",
+  "name": "Chest to Bar Pull-ups",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "upper back"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "posterior delt"
+  ],
+  "equipment": "Pull-up bar; belt/band optional",
+  "instructions": [
+   "Grip the bar overhand, hands just outside the shoulders, arms straight.",
+   "Pull explosively, driving the elbows down, until the chest touches the bar.",
+   "Pause briefly at the top without swinging.",
+   "Lower with control to straight arms.",
+   "Tip: if the chest cannot reach the bar without kicking, use a band or build strict pull-up strength first."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "pull-up-negatives",
+  "name": "Pull-Up Negatives",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Pull-up bar, box or step for the start",
+  "instructions": [
+   "Step or jump to the top position with the chin over the bar, overhand grip.",
+   "Brace the core and keep the body still.",
+   "Lower as slowly as possible to straight arms, fighting gravity the whole way down.",
+   "Step back up and repeat; do not pull up between reps.",
+   "Tip: a slow lower of several seconds is the whole exercise; do not just drop."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "scapular-pull-ups",
+  "name": "Scapular Pull-ups",
+  "group": "BACK",
+  "primaryMuscles": [
+   "mid/lower traps"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "rhomboids"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Hang from the bar with arms straight, overhand grip, feet off the floor.",
+   "Without bending the elbows, pull the shoulder blades down and together, lifting the body a few inches.",
+   "Hold briefly at the top of the shrug.",
+   "Return slowly to a full relaxed hang.",
+   "Tip: the elbows stay straight; only the shoulder blades move."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "muscle-up",
+  "name": "Muscle-up",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "upper back"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "biceps",
+   "core"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Grip the bar overhand with a false grip, hands just outside the shoulders, arms straight.",
+   "Pull explosively, driving the elbows down and leaning the chest over the bar.",
+   "Transition by rolling the chest over the bar and pressing up to straight arms.",
+   "Pause briefly at the top, then lower with control to straight arms.",
+   "Tip: this is an advanced skill; build strict pull-ups and dips first."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "band-assisted-pull-ups",
+  "name": "Band Assisted Pull-Ups",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Pull-up bar, resistance band",
+  "instructions": [
+   "Loop the band over the bar and place a knee or foot in it, overhand grip, arms straight.",
+   "Pull the chest to the bar, elbows driving down.",
+   "Pause briefly at the top without swinging.",
+   "Lower with control to straight arms.",
+   "Tip: use the lightest band that still allows full range; the band assists, it does not do the rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "machine-assisted-chin-ups",
+  "name": "Machine Assisted Chin-Ups",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "biceps"
+  ],
+  "secondaryMuscles": [
+   "upper back"
+  ],
+  "equipment": "Assisted pull-up/dip machine, knee pad",
+  "instructions": [
+   "Set the assistance, kneel on the pad, and grip the handles underhand, shoulder-width apart.",
+   "Hang with arms straight and the core braced.",
+   "Pull the chin over the handles, elbows driving down and close to the torso.",
+   "Lower with control to straight arms.",
+   "Tip: keep the torso still; the pad moves, the body does not swing."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "front-lever",
+  "name": "Front Lever",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "rectus abdominis",
+   "hip flexors",
+   "posterior delt"
+  ],
+  "equipment": "Pull-up bar or rings",
+  "instructions": [
+   "Hang from the bar with an overhand grip, arms straight.",
+   "Brace the core and pull the shoulder blades down.",
+   "Raise the straight body to horizontal, arms straight, body in one line.",
+   "Hold the position, breathing steadily.",
+   "Lower with control to the hang.",
+   "Tip: build up through tucked and single-leg versions before the full lever."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "single-arm-overhead-rope-extensions",
+  "name": "Single Arm Overhead Rope Extensions",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps long head"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid"
+  ],
+  "equipment": "Cable machine, low pulley, rope",
+  "instructions": [
+   "Stand facing away from the low pulley holding one end of the rope overhead with one hand.",
+   "Step forward until the cable is taut, elbow pointing up and close to the head.",
+   "Extend the elbow until the arm is straight overhead, keeping the upper arm still.",
+   "Lower with control to a full stretch behind the head.",
+   "Finish the side, then switch arms.",
+   "Tip: the elbow stays fixed; only the forearm moves."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-overhead-tricep-extensions",
+  "name": "Dumbbell Overhead Tricep Extensions",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps long head"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid"
+  ],
+  "equipment": "Dumbbells",
+  "instructions": [
+   "Stand or sit holding a dumbbell in each hand overhead, arms straight, palms facing each other.",
+   "Keep the elbows close to the head and pointing forward.",
+   "Lower both dumbbells behind the head with control, elbows still.",
+   "Extend the elbows to straight arms overhead.",
+   "Tip: do not let the elbows flare wide; the stretch behind the head is the point."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "incline-dumbbell-overhead-extensions",
+  "name": "Incline Dumbbell Overhead Extensions",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps long head"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid"
+  ],
+  "equipment": "Dumbbells, incline bench",
+  "instructions": [
+   "Lie back on an incline bench holding a dumbbell in each hand overhead, palms facing each other.",
+   "Keep the elbows close to the head.",
+   "Lower the dumbbells behind the head with control, elbows still.",
+   "Extend the elbows to straight arms overhead.",
+   "Tip: the incline sets the arms slightly behind the torso for a deeper stretch."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "cross-cable-tricep-extensions",
+  "name": "Cross Cable Tricep Extensions",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid"
+  ],
+  "equipment": "Dual-cable machine, high pulleys, D-handles",
+  "instructions": [
+   "Stand between the high pulleys holding the left handle in the right hand and the right handle in the left hand.",
+   "Step forward until the cables are taut, arms crossed in front of the chest, elbows at the sides.",
+   "Extend the elbows, pressing the hands down and out to the sides.",
+   "Return slowly to the crossed start without letting the stack rest.",
+   "Tip: keep the elbows pinned to the torso; the forearms do the work."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-tricep-pushdown",
+  "name": "Banded Tricep Pushdown",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid"
+  ],
+  "equipment": "Resistance band anchored overhead",
+  "instructions": [
+   "Stand facing the anchor holding the band with both hands, elbows at the sides.",
+   "Step back until the band is taut, core braced.",
+   "Press the hands down until the arms are straight, elbows pinned to the torso.",
+   "Return slowly to the start, keeping tension on the band.",
+   "Tip: only the forearms move; the upper arms stay glued to the sides."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-single-arm-overhead-extensions",
+  "name": "Banded Single Arm Overhead Extensions",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps long head"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid"
+  ],
+  "equipment": "Resistance band anchored low",
+  "instructions": [
+   "Stand facing away from the low anchor holding the band overhead with one hand.",
+   "Step forward until the band is taut, elbow pointing up and close to the head.",
+   "Extend the elbow until the arm is straight overhead, keeping the upper arm still.",
+   "Lower with control to a full stretch behind the head.",
+   "Finish the side, then switch arms.",
+   "Tip: keep the elbow fixed and the band path straight overhead."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-preacher-curl",
+  "name": "Dumbbell Preacher Curl",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps brachii"
+  ],
+  "secondaryMuscles": [
+   "brachialis"
+  ],
+  "equipment": "Dumbbells, preacher bench",
+  "instructions": [
+   "Sit at the preacher bench with the upper arm flat on the pad, dumbbell in hand, palm up.",
+   "Keep the shoulder and upper arm pinned to the pad.",
+   "Curl the dumbbell up, squeezing the biceps at the top.",
+   "Lower with control to a full stretch without letting the elbow leave the pad.",
+   "Finish the side, then switch arms.",
+   "Tip: no swinging; the pad removes momentum on purpose."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "preacher-curl-barbell",
+  "name": "Preacher Curl (Barbell)",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps brachii"
+  ],
+  "secondaryMuscles": [
+   "brachialis"
+  ],
+  "equipment": "Barbell, preacher bench",
+  "instructions": [
+   "Sit at the preacher bench with the upper arms flat on the pad, barbell held underhand.",
+   "Keep the shoulders and upper arms pinned to the pad.",
+   "Curl the bar up, squeezing the biceps at the top.",
+   "Lower with control to a full stretch without letting the elbows leave the pad.",
+   "Tip: keep the wrists straight; do not flick the bar up."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "incline-hammer-preacher-curl",
+  "name": "Incline Hammer Preacher Curl",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "brachioradialis",
+   "biceps brachii"
+  ],
+  "secondaryMuscles": [
+   "brachialis"
+  ],
+  "equipment": "Dumbbells, incline bench",
+  "instructions": [
+   "Kneel or stand with the chest braced against an incline bench, dumbbells hanging, palms facing each other.",
+   "Keep the upper arms still and the torso braced on the bench.",
+   "Curl both dumbbells up with a neutral grip, squeezing at the top.",
+   "Lower with control to a full stretch.",
+   "Tip: the neutral grip shifts the work toward the brachioradialis; keep the wrists neutral."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "reverse-curls-dumbbell",
+  "name": "Reverse Curls (Dumbbell)",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "brachioradialis",
+   "brachialis"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "forearm extensors"
+  ],
+  "equipment": "Dumbbells",
+  "instructions": [
+   "Stand with feet hip-width, dumbbells held overhand, palms down, elbows close.",
+   "Curl by bending the elbows, upper arms still.",
+   "Squeeze at the top without letting the elbows drift forward.",
+   "Lower with control to a full stretch.",
+   "Tip: keep the wrists straight and the weight lighter than a regular curl."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "reverse-curls-cables",
+  "name": "Reverse Curls (Cables)",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "brachioradialis",
+   "brachialis"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "forearm extensors"
+  ],
+  "equipment": "Cable machine, low pulley, straight bar",
+  "instructions": [
+   "Stand facing the low pulley holding a straight bar overhand, palms down, elbows at the sides.",
+   "Step back until the cable is taut.",
+   "Curl by bending the elbows, upper arms still.",
+   "Squeeze at the top, then lower with control to a full stretch.",
+   "Tip: keep the wrists straight and the torso still; constant tension is the point."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-bicep-curls",
+  "name": "Banded Bicep Curls",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps brachii"
+  ],
+  "secondaryMuscles": [
+   "brachialis"
+  ],
+  "equipment": "Resistance band under feet",
+  "instructions": [
+   "Stand on the band with feet hip-width, holding the band underhand, palms up, elbows at the sides.",
+   "Curl by bending the elbows, upper arms still.",
+   "Squeeze the biceps at the top.",
+   "Lower with control to a full stretch, keeping tension on the band.",
+   "Tip: stand centered on the band so both sides load evenly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "wrist-extension-dumbbell",
+  "name": "Wrist Extension (Dumbbell)",
+  "group": "FOREARMS",
+  "primaryMuscles": [
+   "wrist/finger extensors"
+  ],
+  "secondaryMuscles": [
+   "forearms"
+  ],
+  "equipment": "Dumbbell, flat bench or thighs",
+  "instructions": [
+   "Sit with the forearm flat on a bench or thigh, wrist just past the edge, dumbbell in hand, palm down.",
+   "Let the hand drop toward the floor with control.",
+   "Extend the wrist, raising the back of the hand as high as comfortable.",
+   "Lower slowly to the start.",
+   "Finish the side, then switch.",
+   "Tip: only the wrist moves; the forearm stays pinned."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "wrist-extensions-cables",
+  "name": "Wrist Extensions (Cables)",
+  "group": "FOREARMS",
+  "primaryMuscles": [
+   "wrist/finger extensors"
+  ],
+  "secondaryMuscles": [
+   "forearms"
+  ],
+  "equipment": "Cable machine, low pulley, straight bar",
+  "instructions": [
+   "Sit or kneel with the forearms braced on a bench, holding the bar overhand, palms down, wrists past the edge.",
+   "Let the hands drop with control.",
+   "Extend the wrists, raising the backs of the hands as high as comfortable.",
+   "Lower slowly to the start.",
+   "Tip: only the wrists move; keep the forearms flat on the bench."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "wrist-curls-dumbbell",
+  "name": "Wrist Curls (Dumbbell)",
+  "group": "FOREARMS",
+  "primaryMuscles": [
+   "wrist/finger flexors"
+  ],
+  "secondaryMuscles": [
+   "forearms"
+  ],
+  "equipment": "Dumbbell, flat bench or thighs",
+  "instructions": [
+   "Sit with the forearm flat on a bench or thigh, wrist just past the edge, dumbbell in hand, palm up.",
+   "Let the hand drop toward the floor with control.",
+   "Curl the wrist, raising the palm as high as comfortable.",
+   "Lower slowly to the start.",
+   "Finish the side, then switch.",
+   "Tip: only the wrist moves; the forearm stays pinned."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "wrist-curls-cable",
+  "name": "Wrist Curls (Cable)",
+  "group": "FOREARMS",
+  "primaryMuscles": [
+   "wrist/finger flexors"
+  ],
+  "secondaryMuscles": [
+   "forearms"
+  ],
+  "equipment": "Cable machine, low pulley, straight bar",
+  "instructions": [
+   "Sit or kneel with the forearms braced on a bench, holding the bar underhand, palms up, wrists past the edge.",
+   "Let the hands drop with control.",
+   "Curl the wrists, raising the palms as high as comfortable.",
+   "Lower slowly to the start.",
+   "Tip: only the wrists move; keep the forearms flat on the bench."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "lying-dumbbell-curls",
+  "name": "Lying Dumbbell Curls",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps brachii"
+  ],
+  "secondaryMuscles": [
+   "brachialis"
+  ],
+  "equipment": "Dumbbells, flat bench",
+  "instructions": [
+   "Lie back on a flat bench holding dumbbells with arms straight up, palms forward.",
+   "Keep the upper arms vertical and still.",
+   "Curl both dumbbells toward the shoulders, squeezing the biceps at the top.",
+   "Lower with control to straight arms.",
+   "Tip: the upper arms stay pointing at the ceiling; only the forearms move."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "cable-shrugs",
+  "name": "Cable Shrugs",
+  "group": "BACK",
+  "primaryMuscles": [
+   "upper trapezius"
+  ],
+  "secondaryMuscles": [
+   "levator scapulae",
+   "rhomboids",
+   "grip"
+  ],
+  "equipment": "Cable machine, low pulley, straight bar or D-handles",
+  "instructions": [
+   "Stand facing the low pulley holding the bar or handles, arms straight, core braced.",
+   "Shrug the shoulders straight up toward the ears.",
+   "Hold briefly at the top.",
+   "Lower with control to a full stretch.",
+   "Tip: shrug straight up, not forward or back; do not roll the shoulders."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "barbell-back-squat-progression",
+  "name": "Barbell Back Squat Progression",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "gluteus maximus"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Barbell, plates, rack",
+  "instructions": [
+   "Start with the lightest stage you can control: bodyweight squat, then goblet squat, then the barbell back squat.",
+   "At each stage, squat to full depth with the chest up, knees tracking over the toes, and heels down.",
+   "Move to the next stage only when depth and control hold for every rep.",
+   "With the barbell, set the bar on the upper back, brace, and squat under control.",
+   "Add load only when the current load moves with the same depth and control.",
+   "Tip: the progression is the program; do not skip stages to chase load."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "barbell-deadlift-progression",
+  "name": "Barbell Deadlift Progression",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "spinal erectors"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "quads",
+   "forearms",
+   "core"
+  ],
+  "equipment": "Barbell, plates, rack or blocks",
+  "instructions": [
+   "Start with the lightest stage you can control: hip-hinge drill, then Romanian deadlift, then deadlift from blocks, then from the floor.",
+   "At each stage, hinge with a flat back, the bar close, and the hips driving the movement.",
+   "Move to the next stage only when the back stays flat and the bar path stays close for every rep.",
+   "From the floor, pull with the chest up and the hips and shoulders rising together.",
+   "Add load only when the current load moves with the same positions.",
+   "Tip: the progression is the program; do not skip stages to chase load."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "barbell-hip-thrust-progression",
+  "name": "Barbell Hip Thrust Progression",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "gluteus maximus/medius"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Barbell, plates, bar pad, flat bench",
+  "instructions": [
+   "Start with the lightest stage you can control: bodyweight glute bridge, then barbell glute bridge, then the barbell hip thrust.",
+   "At each stage, drive through the heels to full hip lockout, ribs down, glutes squeezed.",
+   "Move to the next stage only when full lockout holds without the lower back arching.",
+   "With the barbell, pad the bar at the hip crease and keep the chin tucked.",
+   "Add load only when the current load locks out with the same control.",
+   "Tip: the progression is the program; do not skip stages to chase load."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "front-foot-elevated-reverse-lunges",
+  "name": "Front Foot Elevated Reverse Lunges",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "gluteus maximus"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Dumbbells or barbell, low platform or step",
+  "instructions": [
+   "Stand on a low platform with dumbbells at the sides or a bar on the back.",
+   "Step one foot back into a lunge, lowering until both knees are near 90 degrees.",
+   "Keep the front knee tracking over the toes and the torso tall.",
+   "Drive through the front foot to return to the start.",
+   "Finish the side, then switch.",
+   "Tip: the front foot stays planted on the platform; the elevation adds range, not momentum."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bulgarian-split-squat-glute-focused",
+  "name": "Bulgarian Split Squat (Glute Focused)",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "gluteus maximus"
+  ],
+  "secondaryMuscles": [
+   "quadriceps",
+   "hamstrings"
+  ],
+  "equipment": "Dumbbells, bench for the rear foot",
+  "instructions": [
+   "Stand a step in front of a bench, rear foot resting on it, dumbbells at the sides.",
+   "Lean the torso slightly forward and sit the hips back and down.",
+   "Lower until the front thigh is near parallel, front knee tracking over the toes.",
+   "Drive through the front heel to stand, squeezing the glute at the top.",
+   "Finish the side, then switch.",
+   "Tip: a longer stance and a forward lean shift the work to the glutes."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bulgarian-split-squat-quad-focused",
+  "name": "Bulgarian Split Squat (Quad Focused)",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "gluteus maximus",
+   "hamstrings"
+  ],
+  "equipment": "Dumbbells, bench for the rear foot",
+  "instructions": [
+   "Stand close in front of a bench, rear foot resting on it, dumbbells at the sides.",
+   "Stay tall and drop straight down, front knee tracking forward over the toes.",
+   "Lower until the front thigh is near parallel.",
+   "Drive through the front foot to stand, keeping the torso upright.",
+   "Finish the side, then switch.",
+   "Tip: a shorter stance and an upright torso keep the work on the quads."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "walking-lunges-quad-focused",
+  "name": "Walking Lunges (Quad Focused)",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "gluteus maximus",
+   "hamstrings"
+  ],
+  "equipment": "Dumbbells",
+  "instructions": [
+   "Stand tall holding dumbbells at the sides, core braced.",
+   "Step forward into a lunge, dropping straight down with the torso upright.",
+   "Keep the front knee tracking over the toes and the back knee near the floor.",
+   "Drive through the front foot into the next step without pausing.",
+   "Tip: short steps and an upright torso keep the work on the quads."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "reverse-lunges",
+  "name": "Reverse Lunges",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "gluteus maximus"
+  ],
+  "secondaryMuscles": [
+   "hamstrings"
+  ],
+  "equipment": "Dumbbells or barbell; bodyweight optional",
+  "instructions": [
+   "Stand tall holding dumbbells at the sides or a bar on the back.",
+   "Step one foot back into a lunge, lowering until both knees are near 90 degrees.",
+   "Keep the front knee tracking over the toes and the torso tall.",
+   "Drive through the front foot to return to the start.",
+   "Finish the side, then switch.",
+   "Tip: stepping back keeps the front knee in a friendlier position than stepping forward."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "heel-elevated-split-squat",
+  "name": "Heel Elevated Split Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "gluteus maximus"
+  ],
+  "equipment": "Dumbbells, heel wedge or plate",
+  "instructions": [
+   "Stand in a split stance with the front heel on a wedge or plate, dumbbells at the sides.",
+   "Stay tall and drop straight down, front knee tracking forward over the toes.",
+   "Lower until the front thigh is near parallel.",
+   "Drive through the front foot to stand.",
+   "Finish the side, then switch.",
+   "Tip: the heel lift lets the knee travel forward for more quad range; keep the heel down on the wedge."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "heel-elevated-goblet-squat",
+  "name": "Heel Elevated Goblet Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "gluteus maximus",
+   "core"
+  ],
+  "equipment": "Dumbbell or kettlebell, heel wedge or plate",
+  "instructions": [
+   "Hold a dumbbell or kettlebell at the chest, heels on a wedge or plate, feet hip-width.",
+   "Squat down with the chest up, knees tracking over the toes.",
+   "Lower until the thighs are at least parallel.",
+   "Drive through the whole foot to stand.",
+   "Tip: the heel lift adds knee range for the quads; keep the heels down on the wedge."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-split-squat-glute-focused",
+  "name": "Banded Split Squat (Glute Focused)",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "gluteus maximus"
+  ],
+  "secondaryMuscles": [
+   "quadriceps",
+   "hamstrings"
+  ],
+  "equipment": "Resistance band under the front foot",
+  "instructions": [
+   "Stand in a long split stance with the band under the front foot, holding it at hip height.",
+   "Lean the torso slightly forward and sit the hips back and down.",
+   "Lower until the front thigh is near parallel.",
+   "Drive through the front heel to stand, squeezing the glute.",
+   "Finish the side, then switch.",
+   "Tip: a longer stance and a forward lean shift the work to the glutes."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-split-squat-quad-focused",
+  "name": "Banded Split Squat (Quad Focused)",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "gluteus maximus"
+  ],
+  "equipment": "Resistance band under the front foot",
+  "instructions": [
+   "Stand in a short split stance with the band under the front foot, holding it at shoulder height.",
+   "Stay tall and drop straight down, front knee tracking forward over the toes.",
+   "Lower until the front thigh is near parallel.",
+   "Drive through the front foot to stand.",
+   "Finish the side, then switch.",
+   "Tip: a shorter stance and an upright torso keep the work on the quads."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-goblet-squat",
+  "name": "Banded Goblet Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "gluteus maximus"
+  ],
+  "secondaryMuscles": [
+   "core",
+   "hamstrings"
+  ],
+  "equipment": "Resistance band, dumbbell or kettlebell",
+  "instructions": [
+   "Hold a dumbbell or kettlebell at the chest with a band looped around the knees or under the feet.",
+   "Push the knees slightly out against the band and brace the core.",
+   "Squat down with the chest up, knees tracking over the toes.",
+   "Drive through the whole foot to stand, keeping the knees out.",
+   "Tip: the band cues the knees out; do not let them cave in."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "single-leg-leg-press",
+  "name": "Single-Leg Leg Press",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "gluteus maximus"
+  ],
+  "secondaryMuscles": [
+   "hamstrings"
+  ],
+  "equipment": "Leg press machine, plates",
+  "instructions": [
+   "Sit with one foot centered on the platform, the other foot resting off to the side.",
+   "Release the safeties and lower with control until the working knee is near 90 degrees.",
+   "Keep the working knee tracking over the toes and the heel flat.",
+   "Press through the whole foot to near lockout without locking the knee hard.",
+   "Finish the side, then switch.",
+   "Tip: use a lighter load than the two-leg press; one leg does all the work."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "glute-focused-leg-press",
+  "name": "Glute Focused Leg Press",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "gluteus maximus"
+  ],
+  "secondaryMuscles": [
+   "quadriceps",
+   "hamstrings"
+  ],
+  "equipment": "Leg press machine, plates",
+  "instructions": [
+   "Sit with feet high and wide on the platform, toes slightly out.",
+   "Release the safeties and lower with control until the knees are near 90 degrees.",
+   "Keep the heels flat and the knees tracking over the toes.",
+   "Press through the heels to near lockout, squeezing the glutes.",
+   "Tip: high, wide feet and driving through the heels shift the work to the glutes."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "zercher-squat",
+  "name": "Zercher Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "gluteus maximus"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Barbell, plates, rack, bar pad optional",
+  "instructions": [
+   "Hold the bar in the crooks of the elbows at chest height, arms wrapped around it, core braced.",
+   "Squat down with the chest up, knees tracking over the toes.",
+   "Lower until the thighs are at least parallel.",
+   "Drive through the whole foot to stand.",
+   "Tip: pad the bar if the elbows complain; keep the torso as upright as possible."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "pendulum-squat",
+  "name": "Pendulum Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "gluteus maximus",
+   "hamstrings"
+  ],
+  "equipment": "Pendulum squat machine, plates",
+  "instructions": [
+   "Set the shoulders under the pads and the feet on the platform, hip-width.",
+   "Release the safeties and lower with control until the thighs are at least parallel.",
+   "Keep the knees tracking over the toes and the heels flat.",
+   "Drive through the whole foot to stand without locking the knees hard.",
+   "Tip: the machine sets the path; keep the torso braced and the range full."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "barbell-back-box-squat",
+  "name": "Barbell Back Box Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "gluteus maximus"
+  ],
+  "secondaryMuscles": [
+   "hamstrings"
+  ],
+  "equipment": "Barbell, plates, rack, box",
+  "instructions": [
+   "Set the bar on the upper back and stand in front of a box set so the thighs reach parallel at the sit.",
+   "Brace and sit the hips back to the box with control, keeping the chest up.",
+   "Pause briefly on the box without rocking or relaxing.",
+   "Drive through the whole foot to stand, squeezing the glutes at the top.",
+   "Tip: the pause kills momentum on purpose; do not bounce off the box."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bodyweight-sliding-reverse-lunges",
+  "name": "Bodyweight Sliding Reverse Lunges",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "gluteus maximus"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "None (sliders or towel on a smooth floor)",
+  "instructions": [
+   "Stand tall with one foot on a slider, core braced.",
+   "Slide the foot back into a lunge, lowering until both knees are near 90 degrees.",
+   "Keep the front knee tracking over the toes and the torso tall.",
+   "Pull the slider back with the front leg to return to the start.",
+   "Finish the side, then switch.",
+   "Tip: the slide adds control work; move slowly and keep the torso still."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bodyweight-assisted-single-leg-lunge",
+  "name": "Bodyweight Assisted Single Leg Lunge",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "gluteus maximus",
+   "core"
+  ],
+  "equipment": "None (rack or wall for support)",
+  "instructions": [
+   "Stand beside a rack or wall, holding it lightly with one hand for balance.",
+   "Lift one foot and lower on the standing leg, knee tracking over the toes.",
+   "Lower as far as control allows, keeping the torso tall.",
+   "Drive through the standing foot to return to the start.",
+   "Finish the side, then switch.",
+   "Tip: the support is for balance only; the standing leg does the work."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "asian-squat",
+  "name": "Asian Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hip flexors"
+  ],
+  "equipment": "None",
+  "instructions": [
+   "Stand with feet about shoulder-width, toes slightly out.",
+   "Squat all the way down, resting with hips near the heels, heels flat on the floor.",
+   "Keep the chest up and the back as straight as the position allows.",
+   "Hold the deep position, breathing steadily.",
+   "Rise with control to finish.",
+   "Tip: if the heels lift, widen the stance or turn the toes out slightly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "single-leg-romanian-deadlift",
+  "name": "Single-Leg Romanian Deadlift",
+  "group": "HAMSTRINGS",
+  "primaryMuscles": [
+   "hamstrings",
+   "gluteus maximus"
+  ],
+  "secondaryMuscles": [
+   "core",
+   "Spinal erectors"
+  ],
+  "equipment": "Dumbbell or dumbbells, barbell optional",
+  "instructions": [
+   "Stand on one leg holding a dumbbell in the opposite hand, knee soft, core braced.",
+   "Hinge at the hips, sending the free leg straight back as the dumbbell lowers toward the floor.",
+   "Keep a flat back and the hips square to the floor.",
+   "Drive the hips forward to stand, squeezing the glute at the top.",
+   "Finish the side, then switch.",
+   "Tip: balance is the limiter at first; go slow and keep the hips level."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-lying-leg-curls",
+  "name": "Dumbbell Lying Leg Curls",
+  "group": "HAMSTRINGS",
+  "primaryMuscles": [
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "calves"
+  ],
+  "equipment": "Dumbbell, flat bench",
+  "instructions": [
+   "Lie face down on a flat bench with a dumbbell held upright between the feet, knees just past the bench edge.",
+   "Hold the bench for stability and keep the hips pressed into the pad.",
+   "Curl the dumbbell up by bending the knees, squeezing the hamstrings at the top.",
+   "Lower with control to near straight legs without letting the dumbbell touch down.",
+   "Tip: keep the hips down; lifting them turns it into a back exercise."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "swiss-ball-leg-curls",
+  "name": "Swiss Ball Leg Curls",
+  "group": "HAMSTRINGS",
+  "primaryMuscles": [
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "gluteus maximus",
+   "core"
+  ],
+  "equipment": "Stability ball, mat",
+  "instructions": [
+   "Lie on the back with heels on a stability ball, arms at the sides.",
+   "Lift the hips so the body forms a straight line from shoulders to heels.",
+   "Bend the knees, rolling the ball toward the hips while keeping the hips up.",
+   "Roll the ball back out with control, hips still lifted.",
+   "Tip: if the hips drop, the hamstrings stop working; keep them high."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bodyweight-sliding-hamstring-curls",
+  "name": "Bodyweight Sliding Hamstring Curls",
+  "group": "HAMSTRINGS",
+  "primaryMuscles": [
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "gluteus maximus",
+   "core"
+  ],
+  "equipment": "None (sliders or towel on a smooth floor), mat",
+  "instructions": [
+   "Lie on the back with heels on sliders, arms at the sides.",
+   "Lift the hips so the body forms a straight line from shoulders to heels.",
+   "Bend the knees, sliding the heels toward the hips while keeping the hips up.",
+   "Slide the heels back out with control, hips still lifted.",
+   "Tip: move slowly; the slide makes the hamstrings work through the whole range."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-hamstring-curls",
+  "name": "Banded Hamstring Curls",
+  "group": "HAMSTRINGS",
+  "primaryMuscles": [
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "calves"
+  ],
+  "equipment": "Resistance band anchored low",
+  "instructions": [
+   "Lie face down with a band looped around one ankle, anchored behind and low.",
+   "Hold the floor for stability and keep the hips pressed down.",
+   "Curl the heel toward the glutes, squeezing the hamstring at the top.",
+   "Lower with control to near straight legs, keeping tension on the band.",
+   "Finish the side, then switch.",
+   "Tip: keep the hips down; lifting them turns it into a back exercise."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "barbell-good-mornings",
+  "name": "Barbell Good Mornings",
+  "group": "HAMSTRINGS",
+  "primaryMuscles": [
+   "hamstrings",
+   "spinal erectors"
+  ],
+  "secondaryMuscles": [
+   "gluteus maximus"
+  ],
+  "equipment": "Barbell, plates, rack",
+  "instructions": [
+   "Set the bar on the upper back as for a squat, feet hip-width, knees soft.",
+   "Brace the core and hinge at the hips, sending them back with a flat back.",
+   "Lower until the torso is near parallel or the hamstrings are fully stretched.",
+   "Drive the hips forward to stand, squeezing the glutes at the top.",
+   "Tip: keep the load light and the back flat; this is a hinge, not a squat."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bench-reverse-hyperextensions",
+  "name": "Bench Reverse Hyperextensions",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "gluteus maximus",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "Spinal erectors"
+  ],
+  "equipment": "Flat bench, mat",
+  "instructions": [
+   "Lie face down on a flat bench with the hips at the edge and the legs hanging straight down.",
+   "Hold the bench for stability and brace the core.",
+   "Raise the straight legs to hip height, squeezing the glutes at the top.",
+   "Lower with control to the start without swinging.",
+   "Tip: lift with the glutes, not momentum; keep the range controlled."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "hyperextensions-glute-focused",
+  "name": "Hyperextensions (Glute Focused)",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "gluteus maximus"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "Spinal erectors"
+  ],
+  "equipment": "45-degree back-extension bench; plate or dumbbell optional",
+  "instructions": [
+   "Set the pad just below the hips, feet braced, arms crossed over the chest.",
+   "Round the upper back slightly and tuck the chin to bias the glutes.",
+   "Lower with control to a stretch, then drive the hips into the pad to rise.",
+   "Squeeze the glutes hard at the top without arching the lower back.",
+   "Tip: think hips into the pad and glutes squeezed, not back arched."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "trap-bar-deadlift",
+  "name": "Trap Bar Deadlift",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "spinal erectors"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "quads",
+   "forearms",
+   "core"
+  ],
+  "equipment": "Trap bar, plates",
+  "instructions": [
+   "Stand inside the trap bar with feet hip-width, hands on the handles.",
+   "Sit the hips down, chest up, back flat, arms straight.",
+   "Drive through the whole foot to stand, hips and shoulders rising together.",
+   "Lock out tall with the glutes squeezed, then lower with control to the floor.",
+   "Tip: the handles sit at the sides, so the torso stays more upright than a barbell pull."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-deadlift",
+  "name": "Banded Deadlift",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "spinal erectors"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "quads",
+   "forearms",
+   "core"
+  ],
+  "equipment": "Barbell, plates, resistance bands",
+  "instructions": [
+   "Loop bands over the bar and anchor them under the feet or to the platform.",
+   "Set up as for a deadlift: feet hip-width, chest up, back flat, arms straight.",
+   "Pull with the hips and shoulders rising together, fighting the rising band tension.",
+   "Lock out tall with the glutes squeezed, then lower with control.",
+   "Tip: the bands load the lockout most; keep the bar close through the whole pull."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-hip-abductions",
+  "name": "Banded Hip Abductions",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "gluteus medius/minimus"
+  ],
+  "secondaryMuscles": [
+   "tensor fasciae latae"
+  ],
+  "equipment": "Resistance band around the knees or ankles",
+  "instructions": [
+   "Stand with the band around the knees or ankles, feet hip-width, soft knees.",
+   "Brace the core and keep the pelvis level.",
+   "Step or press one leg out to the side against the band, keeping the knee soft.",
+   "Return slowly to the start without letting the band go slack.",
+   "Finish the side, then switch, or alternate sides.",
+   "Tip: keep the pelvis level; leaning away cheats the rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-donkey-kicks",
+  "name": "Banded Donkey Kicks",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "gluteus maximus"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Resistance band, mat",
+  "instructions": [
+   "Start on hands and knees with the band looped around one foot and anchored to the other.",
+   "Brace the core and keep the lower back flat.",
+   "Kick the working leg back and up, knee bent, pushing the foot toward the ceiling.",
+   "Squeeze the glute at the top without arching the lower back.",
+   "Lower with control, finish the side, then switch.",
+   "Tip: the knee stays bent and the pelvis stays level through the rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "glute-focused-step-downs",
+  "name": "Glute-Focused Step Downs",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "gluteus maximus"
+  ],
+  "secondaryMuscles": [
+   "quadriceps",
+   "hamstrings"
+  ],
+  "equipment": "Box or step, dumbbells optional",
+  "instructions": [
+   "Stand on a box with one foot, the other foot hovering off the edge.",
+   "Sit the hips back and lean the torso slightly forward as the free foot lowers toward the floor.",
+   "Tap the floor lightly with the heel, keeping the weight on the standing leg.",
+   "Drive through the standing heel to return to the start, squeezing the glute.",
+   "Finish the side, then switch.",
+   "Tip: the standing leg does all the work; the tapping foot only touches down."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "side-lying-hip-raise",
+  "name": "Side Lying Hip Raise",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "gluteus medius/minimus"
+  ],
+  "secondaryMuscles": [
+   "tensor fasciae latae",
+   "obliques"
+  ],
+  "equipment": "None (mat optional)",
+  "instructions": [
+   "Lie on one side with legs straight, head resting on the lower arm.",
+   "Brace the core and keep the pelvis stacked.",
+   "Lift the top leg to about 45 degrees, leading with the heel, foot flexed.",
+   "Hold briefly at the top, then lower with control.",
+   "Finish the side, then switch.",
+   "Tip: keep the top leg in line with the body; letting it drift forward shifts the work."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "side-lying-leg-raise",
+  "name": "Side Lying Leg Raise",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "gluteus medius/minimus"
+  ],
+  "secondaryMuscles": [
+   "tensor fasciae latae"
+  ],
+  "equipment": "None (mat optional)",
+  "instructions": [
+   "Lie on one side with legs straight and stacked, head resting on the lower arm.",
+   "Brace the core and keep the pelvis stacked and still.",
+   "Raise the top leg slowly to about 45 degrees, toe pointing forward.",
+   "Lower with control to the start.",
+   "Finish the side, then switch.",
+   "Tip: the pelvis must not roll back; the range stays small and controlled."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "prone-arm-circles",
+  "name": "Prone Arm Circles",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "posterior deltoids"
+  ],
+  "secondaryMuscles": [
+   "mid traps",
+   "rhomboids"
+  ],
+  "equipment": "None (mat optional); light dumbbells optional",
+  "instructions": [
+   "Lie face down with arms extended out to the sides, palms down, forehead resting on the mat.",
+   "Lift the arms slightly off the floor, keeping the neck neutral.",
+   "Draw slow, small circles with the hands in one direction.",
+   "Reverse the direction for the same number of circles.",
+   "Tip: keep the circles small and the shoulders away from the ears."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "standing-weighted-calf-raises",
+  "name": "Standing Weighted Calf Raises (Barbell or Dumbbell)",
+  "group": "CALVES",
+  "primaryMuscles": [
+   "gastrocnemius"
+  ],
+  "secondaryMuscles": [
+   "soleus"
+  ],
+  "equipment": "Barbell or dumbbells, raised platform or step",
+  "instructions": [
+   "Stand with the balls of the feet on a platform edge, heels off, holding a barbell on the back or dumbbells at the sides.",
+   "Hold a rack or wall lightly for balance if needed.",
+   "Lower the heels for a full stretch.",
+   "Press through the balls of the feet, rising as high as possible.",
+   "Pause and squeeze at the top, then lower slowly.",
+   "Tip: rise straight up on the big-toe side; do not roll onto the outer foot."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "toes-elevated-smith-machine-calf-raises",
+  "name": "Toes-Elevated Smith Machine Calf Raises",
+  "group": "CALVES",
+  "primaryMuscles": [
+   "gastrocnemius"
+  ],
+  "secondaryMuscles": [
+   "soleus"
+  ],
+  "equipment": "Smith machine, wedge or plate under the toes",
+  "instructions": [
+   "Stand under the Smith bar with a wedge or plate under the toes, heels lower than the toes.",
+   "Set the bar on the upper back and unrack it, feet hip-width.",
+   "Lower the heels for a full stretch.",
+   "Press through the balls of the feet, rising as high as possible.",
+   "Pause and squeeze at the top, then lower slowly.",
+   "Tip: the toe wedge adds stretch at the bottom; keep the knees straight but not locked."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "tibialis-raise",
+  "name": "Tibialis Raise",
+  "group": "CALVES",
+  "primaryMuscles": [
+   "calves"
+  ],
+  "secondaryMuscles": [
+   "ankle stabilisers"
+  ],
+  "equipment": "None (wall for balance); weight plate optional",
+  "instructions": [
+   "Stand with the back against a wall, feet a step forward, heels on the floor.",
+   "Keeping the heels down, lift the toes and forefoot as high as possible toward the shins.",
+   "Hold briefly at the top, squeezing the front of the shins.",
+   "Lower with control to the start.",
+   "Tip: only the forefoot moves; the heels stay planted."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "weighted-crunches",
+  "name": "Weighted Crunches",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "obliques",
+   "hip flexors"
+  ],
+  "equipment": "Plate or dumbbell, mat",
+  "instructions": [
+   "Lie on the back with knees bent, feet flat, holding a plate or dumbbell at the chest.",
+   "Curl the ribcage toward the pelvis, lifting the shoulder blades off the floor.",
+   "Squeeze hard at the top.",
+   "Lower with control to the start without letting the shoulders rest flat between reps.",
+   "Tip: the lower back stays near the floor; the ribs move, not the hips."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "decline-weighted-sit-ups",
+  "name": "Decline Weighted Sit Ups",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "obliques"
+  ],
+  "equipment": "Decline bench, plate or dumbbell",
+  "instructions": [
+   "Secure the feet and lie back on a decline bench holding a plate or dumbbell at the chest.",
+   "Curl the ribcage toward the pelvis and sit all the way up.",
+   "Squeeze at the top.",
+   "Lower with control to a full stretch without bouncing off the bench.",
+   "Tip: keep the weight at the chest; reaching with the arms shifts the work."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "rkc-plank",
+  "name": "RKC Plank",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "transverse abdominis",
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "quadriceps"
+  ],
+  "equipment": "None (mat optional)",
+  "instructions": [
+   "Start in a forearm plank with elbows under the shoulders.",
+   "Pull the elbows toward the toes and the toes toward the elbows without moving them, tensing the whole body.",
+   "Squeeze the glutes, quads, and fists as hard as possible.",
+   "Hold the maximum tension for short bursts, breathing behind the brace.",
+   "Tip: this is a tension plank, not a long hold; short and hard beats long and loose."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bird-dog",
+  "name": "Bird Dog",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "transverse abdominis",
+   "gluteus maximus"
+  ],
+  "secondaryMuscles": [
+   "erectors",
+   "obliques"
+  ],
+  "equipment": "None (mat optional)",
+  "instructions": [
+   "Start on hands and knees with the back flat and the core braced.",
+   "Extend the opposite arm and leg straight out, reaching long in both directions.",
+   "Hold briefly with the hips level and the back flat.",
+   "Return with control to the start.",
+   "Finish the side, then switch.",
+   "Tip: no rotating or arching; a glass of water should stay balanced on the lower back."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "cat-cow",
+  "name": "Cat Cow",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "erectors",
+   "core"
+  ],
+  "equipment": "None (mat optional)",
+  "instructions": [
+   "Start on hands and knees with the back flat and the core lightly braced.",
+   "On an inhale, drop the belly toward the floor, lift the chest and tailbone, and look slightly forward.",
+   "On an exhale, round the back toward the ceiling, tucking the chin and pelvis.",
+   "Move slowly between the two positions, breathing with each one.",
+   "Tip: move the spine segment by segment; do not force the end ranges."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "worlds-greatest-stretch",
+  "name": "World's Greatest Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "core"
+  ],
+  "equipment": "None (mat optional)",
+  "instructions": [
+   "Step into a deep lunge with the front knee over the ankle and the back leg straight.",
+   "Place both hands on the floor inside the front foot.",
+   "Drop the back-knee-side elbow toward the floor, then rotate open, reaching that arm to the ceiling.",
+   "Return the hand to the floor and step forward into the next lunge.",
+   "Tip: move slowly and breathe; the rotation, not the depth, is the point."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bodyweight-mountain-climbers",
+  "name": "Bodyweight Mountain Climbers",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis",
+   "hip flexors"
+  ],
+  "secondaryMuscles": [
+   "shoulders",
+   "quadriceps"
+  ],
+  "equipment": "None (mat optional)",
+  "instructions": [
+   "Start in a high plank with hands under the shoulders and the body in one line.",
+   "Drive one knee toward the chest without letting the hips rise.",
+   "Return that foot and immediately drive the other knee in.",
+   "Alternate at a steady pace, keeping the torso level.",
+   "Tip: the hips stay level; bouncing them up and down shifts the work off the core."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bodyweight-bicycle-kicks",
+  "name": "Bodyweight Bicycle Kicks",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis (lower)",
+   "hip flexors"
+  ],
+  "secondaryMuscles": [
+   "obliques"
+  ],
+  "equipment": "None (mat optional)",
+  "instructions": [
+   "Lie on the back with hands under the hips or at the sides, legs straight.",
+   "Lift the legs slightly and press the lower back into the floor.",
+   "Kick the legs in a small, alternating flutter, keeping the lower back pressed down.",
+   "Breathe steadily and keep the range small and controlled.",
+   "Tip: if the lower back arches, lift the legs higher or shorten the range."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bodyweight-hollow-body-hold",
+  "name": "Bodyweight Hollow Body Hold",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "transverse abdominis",
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors"
+  ],
+  "equipment": "None (mat optional)",
+  "instructions": [
+   "Lie on the back and press the lower back into the floor.",
+   "Lift the arms overhead and the legs off the floor, forming a shallow banana shape.",
+   "Keep the lower back pressed down and the ribs in.",
+   "Hold the position, breathing steadily behind the brace.",
+   "Tip: if the lower back arches, bend the knees or raise the legs until it stays flat."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bodyweight-compressions",
+  "name": "Bodyweight Compressions",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "hip flexors",
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "quadriceps"
+  ],
+  "equipment": "None (mat optional)",
+  "instructions": [
+   "Sit on the floor with legs straight, hands beside the hips, torso tall.",
+   "Brace the core and press the hands into the floor.",
+   "Lift one or both straight legs a few inches, keeping the knees straight.",
+   "Hold briefly, then lower with control.",
+   "Tip: keep the torso tall and the legs straight; the hip flexors lift, the hands only balance."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bodyweight-butterfly-kicks",
+  "name": "Bodyweight Butterfly Kicks",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis (lower)",
+   "hip flexors"
+  ],
+  "secondaryMuscles": [
+   "obliques"
+  ],
+  "equipment": "None (mat optional)",
+  "instructions": [
+   "Lie on the back with hands under the hips, legs straight and slightly lifted.",
+   "Press the lower back into the floor.",
+   "Kick the legs up and down in a small alternating scissor motion, crossing over and under.",
+   "Breathe steadily and keep the lower back pressed down.",
+   "Tip: keep the kicks small and fast but controlled; the lower back must not arch."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "lying-windshield-wipers",
+  "name": "Lying Windshield Wipers",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "obliques",
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors"
+  ],
+  "equipment": "None (mat optional)",
+  "instructions": [
+   "Lie on the back with arms out to the sides, legs straight up toward the ceiling.",
+   "Press the lower back into the floor.",
+   "Lower both legs slowly to one side without letting the opposite shoulder lift.",
+   "Return to center and lower to the other side.",
+   "Tip: keep the legs straight and the range only as wide as the shoulders stay down."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dragon-flag",
+  "name": "Dragon Flag",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis",
+   "hip flexors"
+  ],
+  "secondaryMuscles": [
+   "obliques"
+  ],
+  "equipment": "Flat bench",
+  "instructions": [
+   "Lie on a flat bench holding the bench behind the head, body straight.",
+   "Lift the straight body up until it rests on the upper back and shoulders.",
+   "Lower the straight body slowly toward the bench without touching down.",
+   "Raise back up with control, keeping the body in one line.",
+   "Tip: the body stays straight as a plank; bending at the hips makes it a different exercise."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "garhammer-hold",
+  "name": "Garhammer Hold",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis",
+   "hip flexors"
+  ],
+  "secondaryMuscles": [
+   "forearms",
+   "obliques"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Hang from the bar with an overhand grip, arms straight.",
+   "Raise the knees toward the chest until the thighs are at least parallel to the floor.",
+   "Hold the tucked position, keeping the torso still and the grip firm.",
+   "Breathe steadily behind the brace.",
+   "Lower the legs with control to finish.",
+   "Tip: keep the pelvis tucked under; swinging kills the hold."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "garhammer-raise",
+  "name": "Garhammer Raise",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis",
+   "hip flexors"
+  ],
+  "secondaryMuscles": [
+   "forearms",
+   "obliques"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Hang from the bar with an overhand grip, arms straight, body still.",
+   "Raise the knees toward the chest with control, tucking the pelvis under.",
+   "Pause briefly at the top without swinging.",
+   "Lower the legs slowly to the start.",
+   "Tip: the knees rise by curling the pelvis, not by swinging the legs."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ab-mat-reverse-crunches",
+  "name": "Ab Mat Reverse Crunches",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis (lower)",
+   "hip flexors"
+  ],
+  "secondaryMuscles": [
+   "obliques"
+  ],
+  "equipment": "Ab mat, mat",
+  "instructions": [
+   "Lie on the back with the hips on the ab mat, knees bent, hands at the sides.",
+   "Curl the knees toward the chest, lifting the hips off the mat by curling the pelvis.",
+   "Pause briefly at the top.",
+   "Lower with control to the start without letting the hips slam down.",
+   "Tip: the pelvis curls; the legs do not just swing."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ab-crunch",
+  "name": "Ab Crunch",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "obliques",
+   "hip flexors"
+  ],
+  "equipment": "None (mat optional)",
+  "instructions": [
+   "Lie on the back with knees bent, feet flat, hands behind the head without pulling on the neck.",
+   "Curl the ribcage toward the pelvis, lifting the shoulder blades off the floor.",
+   "Squeeze hard at the top.",
+   "Lower with control to the start.",
+   "Tip: the lower back stays near the floor; the ribs move, not the hips."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ab-mat-crunch",
+  "name": "Ab Mat Crunch",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "obliques"
+  ],
+  "equipment": "Ab mat, mat",
+  "instructions": [
+   "Sit with the ab mat under the lower back, knees bent, feet flat, hands behind the head.",
+   "Lie back over the mat to a full stretch.",
+   "Curl the ribcage toward the pelvis, lifting the shoulder blades off the mat.",
+   "Squeeze at the top, then lower with control to the full stretch.",
+   "Tip: the mat adds range at the bottom; use it, do not bounce off it."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "forearm-push-ups",
+  "name": "Forearm Push-Ups",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "core",
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "shoulders",
+   "pecs"
+  ],
+  "equipment": "None (mat optional)",
+  "instructions": [
+   "Start in a forearm plank with elbows under the shoulders and the body in one line.",
+   "Press up onto one hand, then the other, finishing in a high plank without rotating the hips.",
+   "Lower back down to the forearms one arm at a time, keeping the hips level.",
+   "Alternate the leading arm each rep.",
+   "Tip: the hips stay level through the whole rep; rocking side to side cheats it."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "incline-push-ups",
+  "name": "Incline Push-Ups",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Bench, box, or bar, sturdy and waist or chest height",
+  "instructions": [
+   "Place the hands on a sturdy raised surface, shoulder-width apart, body in one line.",
+   "Lower the chest to the surface with control, elbows about 45 degrees from the torso.",
+   "Press back up to straight arms without letting the hips sag.",
+   "Tip: the higher the surface, the easier the rep; keep the body straight as a plank."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "decline-push-ups",
+  "name": "Decline Push-Ups",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "clavicular head"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Bench or box for the feet",
+  "instructions": [
+   "Place the feet on a bench or box and the hands on the floor, shoulder-width apart, body in one line.",
+   "Lower the chest to the floor with control, elbows about 45 degrees from the torso.",
+   "Press back up to straight arms without letting the hips sag or pike.",
+   "Tip: the higher the feet, the harder the rep and the more the upper chest works."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bodyweight-close-grip-push-ups",
+  "name": "Bodyweight Close-Grip Push-Ups",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "anterior deltoid"
+  ],
+  "equipment": "None (mat optional)",
+  "instructions": [
+   "Start in a high plank with the hands close together under the chest, body in one line.",
+   "Lower the chest toward the hands with the elbows tucked close to the torso.",
+   "Press back up to straight arms without letting the hips sag.",
+   "Tip: the elbows stay tucked; flaring them shifts the work off the triceps."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "pike-push-up",
+  "name": "Pike Push-up",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "upper traps"
+  ],
+  "equipment": "None (mat optional); box for the feet optional",
+  "instructions": [
+   "Start in a pike position with the hips high, hands shoulder-width apart, head between the arms.",
+   "Bend the elbows and lower the top of the head toward the floor between the hands.",
+   "Press back up to straight arms, keeping the hips high.",
+   "Tip: the hips stay high through the rep; dropping them turns it into a regular push-up."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kneeling-cable-crunch-facing-away",
+  "name": "Kneeling Cable Crunch (Facing Away)",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "obliques"
+  ],
+  "equipment": "Cable machine, high pulley, rope, kneeling pad",
+  "instructions": [
+   "Kneel with your back to the machine, rope held at the sides of the head, hips over the knees.",
+   "Brace the core and keep the hips still.",
+   "Curl the ribcage toward the pelvis, flexing the spine.",
+   "Squeeze hard at the bottom, hips not moving.",
+   "Return slowly to tall kneeling without letting the weight pull you back.",
+   "Tip: hands only hold the rope; the abs curl the torso, no yanking with the arms."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "standing-cable-crunch-facing-away",
+  "name": "Standing Cable Crunch (Facing Away)",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "obliques"
+  ],
+  "equipment": "Cable machine, high pulley, rope",
+  "instructions": [
+   "Stand with your back to the machine, rope held at the sides of the head, feet hip-width.",
+   "Brace the core and keep the hips still.",
+   "Curl the ribcage toward the pelvis, flexing the spine.",
+   "Squeeze hard at the bottom.",
+   "Return slowly to tall standing without letting the weight pull you back.",
+   "Tip: the hips stay fixed; only the spine flexes."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "lat-pulldown-cable-crunch-facing-away",
+  "name": "Lat Pulldown Cable Crunch (Facing Away)",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "obliques",
+   "lats"
+  ],
+  "equipment": "Lat pulldown machine, bar or rope",
+  "instructions": [
+   "Kneel with your back to the lat pulldown machine, holding the bar or rope at the shoulders.",
+   "Brace the core and keep the hips still over the knees.",
+   "Curl the ribcage toward the pelvis, flexing the spine.",
+   "Squeeze hard at the bottom.",
+   "Return slowly to tall kneeling without letting the weight pull you back.",
+   "Tip: the arms only hold the bar; the abs curl the torso."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "lat-pulldown-cable-crunch-facing-machine",
+  "name": "Lat Pulldown Cable Crunch (Facing Machine)",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "obliques",
+   "lats"
+  ],
+  "equipment": "Lat pulldown machine, bar or rope",
+  "instructions": [
+   "Kneel facing the lat pulldown machine, holding the bar or rope at the shoulders.",
+   "Brace the core and keep the hips still over the knees.",
+   "Curl the ribcage toward the pelvis, flexing the spine.",
+   "Squeeze hard at the bottom.",
+   "Return slowly to tall kneeling without letting the weight pull you forward.",
+   "Tip: the arms only hold the bar; the abs curl the torso."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "unassisted-lat-pulldown-crunch",
+  "name": "Unassisted Lat Pulldown Crunch",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "obliques",
+   "lats"
+  ],
+  "equipment": "Lat pulldown machine, bar",
+  "instructions": [
+   "Kneel on the floor facing the lat pulldown machine with no thigh brace, holding the bar at the shoulders.",
+   "Brace the core hard; without a brace the core must hold the position alone.",
+   "Curl the ribcage toward the pelvis, flexing the spine.",
+   "Squeeze hard at the bottom, hips not moving.",
+   "Return slowly to tall kneeling without letting the weight pull you forward.",
+   "Tip: keep the hips over the knees; the unbraced position is the challenge."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "assisted-lat-pulldown-crunch",
+  "name": "Assisted Lat Pulldown Crunch",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "obliques",
+   "lats"
+  ],
+  "equipment": "Lat pulldown machine with knee pad, bar",
+  "instructions": [
+   "Kneel on the machine with the thighs braced under the knee pad, holding the bar at the shoulders.",
+   "Brace the core and keep the hips still.",
+   "Curl the ribcage toward the pelvis, flexing the spine.",
+   "Squeeze hard at the bottom.",
+   "Return slowly to tall kneeling without letting the weight pull you forward.",
+   "Tip: the pad braces the legs so the abs can curl through a fuller range."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "wide-grip-barbell-upright-row",
+  "name": "Wide Grip Barbell Upright Row",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "lateral deltoids",
+   "upper traps"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "anterior deltoid"
+  ],
+  "equipment": "Barbell, plates",
+  "instructions": [
+   "Stand with feet hip-width, holding a barbell with a wide overhand grip, arms straight.",
+   "Pull the bar up along the torso, elbows leading high and wide.",
+   "Stop when the elbows reach shoulder height; do not force the bar higher.",
+   "Lower with control to the start.",
+   "Tip: if the shoulders pinch, widen the grip or stop the pull lower."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "weakpoint-pause-bench-press",
+  "name": "Weakpoint Pause Bench Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Barbell, flat bench, rack",
+  "instructions": [
+   "Set up as for a bench press: eyes under the bar, feet flat, shoulder blades back and down.",
+   "Unrack and lower the bar with control to the chest.",
+   "Pause at the sticking point, usually just off the chest, holding the bar still.",
+   "Press up from the dead pause without bouncing.",
+   "Tip: the pause removes momentum exactly where the lift is hardest; keep the load moderate."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "incline-barbell-skullcrushers",
+  "name": "Incline Barbell Skullcrushers",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps long head"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid"
+  ],
+  "equipment": "Barbell or EZ-bar, incline bench",
+  "instructions": [
+   "Lie back on an incline bench holding the bar overhead with arms straight, palms down.",
+   "Keep the upper arms still and angled slightly back.",
+   "Lower the bar toward the forehead by bending the elbows.",
+   "Extend the elbows to straight arms overhead.",
+   "Tip: only the forearms move; the elbows stay fixed and do not flare wide."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-single-arm-rear-delt-row",
+  "name": "Dumbbell Single Arm Rear Delt Row",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "posterior deltoids"
+  ],
+  "secondaryMuscles": [
+   "mid traps",
+   "rhomboids"
+  ],
+  "equipment": "Dumbbell, bench for support",
+  "instructions": [
+   "Place one hand on a bench, torso near-parallel, flat back, dumbbell hanging below the shoulder.",
+   "Row the dumbbell up and out with the elbow wide, finishing with the hand level with the shoulder.",
+   "Squeeze the rear delt at the top without rotating the torso.",
+   "Lower with control to a full stretch.",
+   "Finish the side, then switch.",
+   "Tip: the elbow stays wide; tucking it turns the row into a lat row."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "low-incline-cable-press",
+  "name": "Low Incline Cable Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "clavicular head"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Dual-cable machine, low pulleys, D-handles, low-incline bench",
+  "instructions": [
+   "Set a low-incline bench between the low pulleys and sit back with a handle in each hand at chest height.",
+   "Sit tall with the shoulder blades back and down, feet flat.",
+   "Press both handles up and slightly together, squeezing the upper chest.",
+   "Return slowly to a stretch at chest level.",
+   "Tip: keep the torso still; the cables, not momentum, move the weight."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kneeling-lat-pulldowns",
+  "name": "Kneeling Lat Pulldowns",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "core"
+  ],
+  "equipment": "Lat pulldown machine, bar",
+  "instructions": [
+   "Kneel on the floor facing the lat pulldown machine, holding the bar overhand, arms straight overhead.",
+   "Sit tall with the chest up and the core braced; no thigh brace holds you down.",
+   "Pull the bar to the upper chest, elbows driving down and close to the torso.",
+   "Squeeze the lats at the bottom.",
+   "Return slowly to a full stretch overhead.",
+   "Tip: the kneeling position removes leg drive; the lats do all the work."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "light-overhead-press-isometric",
+  "name": "Light Overhead Press Isometric",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "core"
+  ],
+  "equipment": "Barbell in a rack or dumbbells, light load",
+  "instructions": [
+   "Set a light barbell at forehead height in the rack, or hold light dumbbells at shoulder height.",
+   "Press to the hold position, arms bent with the bar just above the forehead, elbows slightly forward.",
+   "Brace the core and keep the ribs down.",
+   "Hold the position, breathing steadily behind the brace.",
+   "Rack the bar or lower the dumbbells with control to finish.",
+   "Tip: light load and a still hold; the shoulders, not momentum, do the work."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "half-way-push-up-isometric",
+  "name": "Half-way Push-up Isometric",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "core"
+  ],
+  "equipment": "None (mat optional)",
+  "instructions": [
+   "Start in a high plank with hands under the shoulders and the body in one line.",
+   "Lower halfway down, elbows about 90 degrees, and stop.",
+   "Hold the halfway position with the body straight as a plank.",
+   "Breathe steadily behind the brace.",
+   "Press back up or lower to the floor with control to finish.",
+   "Tip: the hips must not sag or pike; one straight line from head to heels."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "leg-extensions-isometric",
+  "name": "Leg Extensions Isometric",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [],
+  "equipment": "Leg extension machine",
+  "instructions": [
+   "Sit with the back supported, ankles behind the pad, knees bent.",
+   "Extend the knees to straight legs and hold.",
+   "Squeeze the quads hard at the top.",
+   "Hold the position, breathing steadily.",
+   "Lower with control to finish.",
+   "Tip: keep the back pressed into the pad; do not let the hips lift."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "pulldowns-isometric",
+  "name": "Pulldowns Isometric",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Lat pulldown machine, bar",
+  "instructions": [
+   "Sit with thighs braced, holding the bar overhand, arms straight overhead.",
+   "Pull the bar to the upper chest and hold.",
+   "Squeeze the lats and keep the chest up.",
+   "Hold the position, breathing steadily behind the brace.",
+   "Return slowly to the start to finish.",
+   "Tip: the bar stays still at the chest; the hold, not the pull, is the exercise."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "preacher-curl-isometric",
+  "name": "Preacher Curl Isometric",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps brachii"
+  ],
+  "secondaryMuscles": [
+   "brachialis"
+  ],
+  "equipment": "Preacher bench, barbell or dumbbell",
+  "instructions": [
+   "Sit at the preacher bench with the upper arm flat on the pad, holding the weight with the elbow bent halfway.",
+   "Keep the shoulder and upper arm pinned to the pad.",
+   "Hold the halfway position without moving.",
+   "Squeeze the biceps and breathe steadily.",
+   "Lower with control to finish.",
+   "Tip: the pad removes momentum; the biceps hold the load alone."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "lateral-raise-wall-push-isometric",
+  "name": "Lateral Raise Wall Push Isometric",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "lateral deltoids"
+  ],
+  "secondaryMuscles": [
+   "upper traps"
+  ],
+  "equipment": "None (wall)",
+  "instructions": [
+   "Stand sideways to a wall with the outside arm straight down, back of the hand against the wall.",
+   "Press the back of the hand outward into the wall as if raising the arm, without moving it.",
+   "Hold the push, squeezing the side delt.",
+   "Breathe steadily behind the brace.",
+   "Relax, then switch sides.",
+   "Tip: the arm does not move; the push against the wall is the exercise."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "cable-curl-isometric",
+  "name": "Cable Curl Isometric",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps brachii"
+  ],
+  "secondaryMuscles": [
+   "brachialis"
+  ],
+  "equipment": "Cable machine, low pulley, straight bar",
+  "instructions": [
+   "Stand facing the low pulley holding a straight bar underhand, elbows at the sides.",
+   "Curl to the halfway position and hold, upper arms still.",
+   "Squeeze the biceps and keep the torso still.",
+   "Hold the position, breathing steadily.",
+   "Lower with control to finish.",
+   "Tip: the bar stays still; constant cable tension is the point."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "wall-push-isometric",
+  "name": "Wall Push Isometric",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "None (wall)",
+  "instructions": [
+   "Stand facing a wall with hands on it at shoulder height, arms bent, leaning in.",
+   "Keep the body in one straight line from head to heels.",
+   "Push into the wall and hold the bent-arm position without moving.",
+   "Squeeze the chest and breathe steadily.",
+   "Step back to finish.",
+   "Tip: the lean sets the load; step further back for more, closer for less."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "light-bench-press-isometric",
+  "name": "Light Bench Press Isometric",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Barbell, flat bench, rack, light load",
+  "instructions": [
+   "Set a light barbell in the rack and lie back with eyes under the bar, feet flat.",
+   "Unrack and lower to the hold position just off the chest.",
+   "Hold the bar still, shoulder blades back and down.",
+   "Breathe steadily behind the brace.",
+   "Press back up and rack the bar with control to finish.",
+   "Tip: light load and a still hold; the chest holds the bar, momentum does not."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "overhead-extensions-isometric",
+  "name": "Overhead Extensions Isometric",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps long head"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid"
+  ],
+  "equipment": "Cable machine, rope, or dumbbell",
+  "instructions": [
+   "Stand or sit holding the rope or a dumbbell overhead with the elbows bent halfway.",
+   "Keep the elbows close to the head and pointing forward.",
+   "Hold the halfway position without moving.",
+   "Squeeze the triceps and breathe steadily.",
+   "Return with control to finish.",
+   "Tip: the elbows stay fixed; only the hold works the triceps."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "light-lateral-raise-isometric",
+  "name": "Light Lateral Raise Isometric",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "lateral deltoids"
+  ],
+  "secondaryMuscles": [
+   "upper traps"
+  ],
+  "equipment": "Light dumbbells",
+  "instructions": [
+   "Stand tall holding light dumbbells at the sides, palms down.",
+   "Raise both arms out to shoulder height and hold.",
+   "Keep a slight bend in the elbows and the shoulders away from the ears.",
+   "Hold the position, breathing steadily.",
+   "Lower with control to finish.",
+   "Tip: keep the load light; the hold, not the weight, is the exercise."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bodyweight-leg-extension-isometric",
+  "name": "Bodyweight Leg Extension Isometric",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "hip flexors"
+  ],
+  "equipment": "None (chair or wall for balance)",
+  "instructions": [
+   "Sit tall in a chair with feet flat, or stand holding a wall for balance.",
+   "Extend one leg straight out in front and hold it there.",
+   "Squeeze the quad hard, keeping the torso tall.",
+   "Hold the position, breathing steadily.",
+   "Lower with control, then switch legs.",
+   "Tip: the knee stays straight and the torso stays tall through the hold."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "towel-curl-isometric",
+  "name": "Towel Curl Isometric",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps brachii"
+  ],
+  "secondaryMuscles": [
+   "brachialis"
+  ],
+  "equipment": "Towel",
+  "instructions": [
+   "Loop a towel under one foot and hold the ends with the same-side hand, elbow at the side.",
+   "Curl to the halfway position, the foot pressing down to resist the pull.",
+   "Hold the halfway position, upper arm still.",
+   "Squeeze the biceps and breathe steadily.",
+   "Return with control, then switch sides.",
+   "Tip: the foot sets the resistance; press down harder for more load."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "towel-lateral-raise-isometric",
+  "name": "Towel Lateral Raise Isometric",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "lateral deltoids"
+  ],
+  "secondaryMuscles": [
+   "upper traps"
+  ],
+  "equipment": "Towel",
+  "instructions": [
+   "Hold a towel with both hands, arms out to the sides at shoulder height, towel pulled taut.",
+   "Press outward against the towel with both hands as if pulling it apart.",
+   "Hold the push, squeezing the side delts.",
+   "Breathe steadily behind the brace.",
+   "Relax with control to finish.",
+   "Tip: the arms stay at shoulder height; the outward push is the exercise."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "heavy-bench-press-isometric",
+  "name": "Heavy Bench Press Isometric",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Barbell, flat bench, rack with safeties, heavy load",
+  "instructions": [
+   "Set the safeties just below the hold position and load a heavy barbell.",
+   "Lie back with eyes under the bar, feet flat, shoulder blades back and down.",
+   "Unrack and lower to the hold position, pressing the bar into the safeties if set for it.",
+   "Hold the position, driving hard without moving the bar.",
+   "Rack the bar with control to finish.",
+   "Tip: use safeties and a spotter; the load is heavy on purpose."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-curl-isometric",
+  "name": "Dumbbell Curl Isometric",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps brachii"
+  ],
+  "secondaryMuscles": [
+   "brachialis"
+  ],
+  "equipment": "Dumbbells",
+  "instructions": [
+   "Stand with feet hip-width, dumbbells in hand, palms up, elbows at the sides.",
+   "Curl to the halfway position and hold, upper arms still.",
+   "Squeeze the biceps and keep the torso still.",
+   "Hold the position, breathing steadily.",
+   "Lower with control to finish.",
+   "Tip: the dumbbells stay still; the hold, not the curl, is the exercise."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "heavy-chest-machine-isometric",
+  "name": "Heavy Chest Machine Isometric",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Seated chest-press machine, heavy load",
+  "instructions": [
+   "Adjust the seat so the handles sit at mid-chest height, back flat, feet braced.",
+   "Press the handles partway out and hold.",
+   "Squeeze the chest and keep the shoulders pinned to the pad.",
+   "Hold the position, breathing steadily.",
+   "Return slowly to the start to finish.",
+   "Tip: the handles stay still; the heavy hold is the exercise."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "pull-ups-isometric",
+  "name": "Pull-ups Isometric",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Grip the bar overhand, hands just outside the shoulders.",
+   "Pull up to the hold position, chin over the bar, and hold.",
+   "Squeeze the lats and keep the core braced.",
+   "Hold the position, breathing steadily.",
+   "Lower with control to straight arms to finish.",
+   "Tip: if the full hold is too hard, hold the top of a band-assisted pull-up instead."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bodyweight-pushdown-isometric",
+  "name": "Bodyweight Pushdown Isometric",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid"
+  ],
+  "equipment": "None (wall or counter)",
+  "instructions": [
+   "Stand facing a wall or counter with hands on it, elbows bent, leaning in.",
+   "Keep the body in one straight line from head to heels.",
+   "Push down through the hands and hold the bent-arm position without moving.",
+   "Squeeze the triceps and breathe steadily.",
+   "Step back to finish.",
+   "Tip: the lean sets the load; step further back for more, closer for less."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "towel-overhead-press-isometric",
+  "name": "Towel Overhead Press Isometric",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "core"
+  ],
+  "equipment": "Towel",
+  "instructions": [
+   "Hold a towel overhead with both hands, arms straight, towel pulled taut.",
+   "Press up against the towel as if pulling it apart overhead.",
+   "Keep the ribs down and the core braced.",
+   "Hold the push, breathing steadily.",
+   "Lower with control to finish.",
+   "Tip: the towel stays taut overhead; the upward push is the exercise."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "pushdown-isometric",
+  "name": "Pushdown Isometric",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid"
+  ],
+  "equipment": "Cable machine, rope or straight bar",
+  "instructions": [
+   "Stand facing the cable holding the rope or bar, elbows at the sides.",
+   "Press down to the halfway position and hold, elbows pinned to the torso.",
+   "Squeeze the triceps and keep the torso still.",
+   "Hold the position, breathing steadily.",
+   "Return slowly to the start to finish.",
+   "Tip: the attachment stays still; constant tension is the point."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "towel-overhead-extensions-isometric",
+  "name": "Towel Overhead Extensions Isometric",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps long head"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid"
+  ],
+  "equipment": "Towel",
+  "instructions": [
+   "Hold a towel overhead with both hands, elbows bent, towel pulled taut behind the head.",
+   "Pull the ends of the towel apart gently to load the triceps stretch.",
+   "Hold the bent-elbow position without moving.",
+   "Squeeze the triceps and breathe steadily.",
+   "Return with control to finish.",
+   "Tip: the elbows stay close to the head; the towel provides the resistance."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
  }
 ]
