@@ -393,7 +393,6 @@ struct FoodSearchView: View {
             CustomFoodPage(
                 meal: meal, date: date, initialName: initialName,
                 openAddFoodAfterSave: openAddFoodAfterSave,
-                pickMode: isPickMode,
                 onCreated: { custom in
                     // H-32 mirror (Patch 91.15): the create page
                     // is replaced by the new food's Add Food
@@ -403,7 +402,11 @@ struct FoodSearchView: View {
                     // entry passes the same closure but never
                     // calls it — see `saveCustomFood`.
                     replaceTop(with: .addFood(customFoodItem(custom)))
-                }
+                },
+                // Argument order (Patch 93.4.2): the memberwise
+                // init takes `onCreated` before `pickMode`
+                // (declaration order in `CustomFoodPage`).
+                pickMode: isPickMode
             )
         case .addFood(let item):
             // Patch 93.4: in pick mode the detail hands its
