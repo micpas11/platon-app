@@ -33,11 +33,6 @@ struct NutritionView: View {
     @AppStorage("nutrition.display.showConsumed") private var showConsumed = true
     @State private var expandedMeal: Meal?
     @State private var path: [NutritionPage] = []
-    /// Reports pushed-ness to MainTabView (Patch 93.3): the
-    /// floating tab bar hides on any pushed page. Defaults to
-    /// always-false so standalone/preview construction is
-    /// unaffected.
-    var tabBarHidden: Binding<Bool> = .constant(false)
     /// Per-macro meal-header chip visibility (Display Settings sheet).
     /// Persisted with @AppStorage so a change survives relaunch;
     /// defaults all ON; the hero macros always show.
@@ -116,7 +111,7 @@ struct NutritionView: View {
         guard let top = heroCalorieTop, calories > top else { return nil }
         // An overage under half a calorie rounds to 0: no "+0"
         // chip beside text saying "0.4 calories over".
-        let over = cappedInt(calories - top)
+        let over = Int((calories - top).rounded())
         return over >= 1 ? over : nil
     }
 
@@ -126,18 +121,6 @@ struct NutritionView: View {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     PlatonTabHeader(title: "Nutrition")
                     dayPager
-                    // "Back to today" (Patch 93.3, Item 6): the
-                    // shared Dashboard button, shown only while
-                    // viewing a non-today day — paging back a
-                    // week no longer strands the user paging
-                    // forward one day at a time. Chevrons and
-                    // day swipes are unchanged.
-                    if !selectedDate.isSameDay(as: Date()) {
-                        HStack {
-                            Spacer()
-                            PlatonBackToTodayButton { selectedDate = Date() }
-                        }
-                    }
                     topControlsRow
                     calorieHeroCard
                     mealsCard
@@ -180,12 +163,7 @@ struct NutritionView: View {
                     if let entry = allEntries.first(where: { $0.persistentModelID == id }) {
                         // Owned by Worker E (AddFoodView), a pushed
                         // page: no own stack. Rebuild the FoodItem
-                        // from the stored entry for editing. The
-                        // catalog lookup (Patch 93.1, G1) recovers
-                        // the bundled record's verified per-unit
-                        // weights — the entry stores its own values
-                        // but no weights, so without it a re-edit
-                        // would lose grams<->tablespoons conversion.
+                        // from the stored entry for editing.
                         AddFoodView(
                             food: FoodItem(
                                 id: UUID().uuidString, name: entry.foodName, brand: entry.brand,
@@ -194,8 +172,7 @@ struct NutritionView: View {
                                 carbs: entry.carbs, fat: entry.fat,
                                 fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
                                 barcode: nil, source: "Logged food",
-                                servingWeightGrams: entry.servingWeightGrams,
-                                unitWeightsGrams: entry.foodKey.flatMap { FoodDatabase.lookupByFoodKey($0)?.unitWeightsGrams }
+                                servingWeightGrams: entry.servingWeightGrams
                             ),
                             meal: entry.meal, date: entry.date, existingEntry: entry
                         )
@@ -242,7 +219,6 @@ struct NutritionView: View {
                         initialItems: snapshotItems(for: meal),
                         otherNames: savedMeals.map(\.name),
                         saveButtonTitle: "Create meal",
-                        title: "Create New Meal",
                         meal: meal,
                         date: selectedDate,
                         onSave: { name, items in
@@ -250,6 +226,7 @@ struct NutritionView: View {
                             path.removeAll()
                         }
                     )
+                    .platonSheetTopChrome(title: "Create New Meal")
                 case .savedMeals:
                     SavedMealsManagePage(
                         savedMeals: savedMeals,
@@ -283,13 +260,6 @@ struct NutritionView: View {
                 }
                 Button("Cancel", role: .cancel) { entryToCopy = nil }
             }
-            // Patch 93.3: hide the floating tab bar on any
-            // pushed page — the path signal, reported to
-            // MainTabView. Also onAppear, so returning to this
-            // tab with a pushed page (or at root) reports the
-            // current depth, not a stale one.
-            .onChange(of: path) { _, _ in tabBarHidden.wrappedValue = !path.isEmpty }
-            .onAppear { tabBarHidden.wrappedValue = !path.isEmpty }
         }
     }
 
@@ -796,31 +766,14 @@ struct NutritionView: View {
     /// items, including brand, foodKey, micros and serving
     /// weight — the same snapshot the old save path took.
     private func snapshotItems(for meal: Meal) -> [SavedMealItem] {
-        entries(for: meal).map { entry in
-            // Recover the catalog record the foodKey points at
-            // (Patch 93.1, G1): entries store no weights, so a
-            // snapshot without this would lose conversion. The
-            // same record resolves the per-unit weight (Patch
-            // 93.4): grams in one unit of the LOGGED unit, from
-            // the listed serving — the bridge the editor's
-            // rescale uses instead of a wrong divisor.
-            let catalog = entry.foodKey.flatMap { FoodDatabase.lookupByFoodKey($0) }
-            return SavedMealItem(
-                name: entry.foodName, calories: entry.calories, protein: entry.protein,
-                carbs: entry.carbs, fat: entry.fat,
-                servingAmount: entry.servingAmount, servingUnit: entry.servingUnit,
-                fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
-                brand: entry.brand, foodKey: entry.foodKey,
-                servingWeightGrams: entry.servingWeightGrams,
-                weightPerServingUnit: catalog.flatMap {
-                    gramsInOneUnit(
-                        unit: entry.servingUnit,
-                        serving: $0.serving, servingUnit: $0.servingUnit,
-                        servingWeightGrams: entry.servingWeightGrams ?? $0.servingWeightGrams,
-                        unitWeightsGrams: $0.unitWeightsGrams
-                    )
-                } ?? gramsPerMassUnit(entry.servingUnit),
-                unitWeightsGrams: catalog?.unitWeightsGrams
+        entries(for: meal).map {
+            SavedMealItem(
+                name: $0.foodName, calories: $0.calories, protein: $0.protein,
+                carbs: $0.carbs, fat: $0.fat,
+                servingAmount: $0.servingAmount, servingUnit: $0.servingUnit,
+                fiber: $0.fiber, sugar: $0.sugar, sodium: $0.sodium,
+                brand: $0.brand, foodKey: $0.foodKey,
+                servingWeightGrams: $0.servingWeightGrams
             )
         }
     }
@@ -1436,7 +1389,7 @@ struct NutritionTotalsRow: View {
     private func totalsColumn(label: String, value: Double?, color: Color, showsGrams: Bool) -> some View {
         VStack(spacing: 2) {
             if let value {
-                (Text("\(cappedInt(value))")
+                (Text("\(Int(value.rounded()))")
                     .font(.system(size: PlatonType.title3, weight: .bold))
                     .monospacedDigit()
                     + (showsGrams ? Text("g").font(.system(size: PlatonType.body, weight: .bold)) : Text("")))
@@ -1486,70 +1439,15 @@ struct MealItemTile: View {
 /// weight and a non-volume serving unit, the list is just
 /// the serving unit alone — that is honest, not a gap:
 /// offering grams there 0'd the entry (checks 14/17).
-/// Patch 93.1, G1: grams-per-listed-serving is now known
-/// more often — an explicit serving weight, a serving
-/// expressed in a mass unit (pure unit math), or a serving
-/// expressed in a weighted household unit — and weighted
-/// household units are offered when the food carries a
-/// verified per-unit weight for them (`unitWeightsGrams`).
-/// Patch 93.3 (full conversion engine): the volume family
-/// gains litres ("l"), and a weighted household unit is
-/// offered ONLY when grams-per-listed-serving is known —
-/// the weight alone is not enough, because the scale pivots
-/// through grams-per-serving, so a weighted unit on a food
-/// whose serving itself has no known weight would offer a
-/// unit the scale cannot honour. The picker still never
-/// offers a unit the scale cannot honour: the offered set
-/// is exactly the derivable set — the serving unit's family
-/// (mass or volume, pure arithmetic) plus the other family
-/// only when the serving pairs with a verified gram weight
-/// (the density bridge), plus weighted household units only
-/// when both their own weight and grams-per-serving are
-/// known. Cross-family conversion without a verified weight
-/// is never offered and never guessed.
-func portionUnitOptions(
-    servingUnit: String,
-    servingWeightGrams: Double?,
-    unitWeightsGrams: [String: Double]? = nil
-) -> [String] {
+func portionUnitOptions(servingUnit: String, servingWeightGrams: Double?) -> [String] {
     var list = [servingUnit]
-    let gramsPerServingKnown = (servingWeightGrams ?? 0) > 0
-        || gramsPerMassUnit(servingUnit) != nil
-        || gramsPerHouseholdUnit(servingUnit, unitWeightsGrams: unitWeightsGrams) != nil
-    if gramsPerServingKnown {
+    if servingWeightGrams != nil {
         for unit in ["g", "oz", "lb", "kg"] where !list.contains(unit) {
             list.append(unit)
         }
     }
-    // Weighted household units in canonical order, then any
-    // remaining weighted keys sorted. Gated on
-    // grams-per-serving (Patch 93.3): without it the scale's
-    // grams pivot has no divisor and the unit cannot convert.
-    let weightedOrder = ["tbsp", "tsp", "cup", "fl oz", "slice", "slices",
-                         "piece", "pieces", "cookie", "cookies", "bar", "bars",
-                         "packet", "scoop", "patty", "stick", "can", "bottle",
-                         "container", "pouch", "tortilla", "serving"]
-    for unit in weightedOrder where !list.contains(unit) {
-        if gramsPerServingKnown,
-           gramsPerHouseholdUnit(unit, unitWeightsGrams: unitWeightsGrams) != nil {
-            list.append(unit)
-        }
-    }
-    if gramsPerServingKnown, let unitWeightsGrams {
-        let canonical = Set(weightedOrder)
-        let extras = Set(
-            unitWeightsGrams.keys
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-                .filter { !$0.isEmpty && !canonical.contains($0) && $0 != servingUnit.lowercased() }
-        )
-        for unit in extras.sorted() where !list.contains(unit) {
-            if gramsPerHouseholdUnit(unit, unitWeightsGrams: unitWeightsGrams) != nil {
-                list.append(unit)
-            }
-        }
-    }
     if mlPerVolumeUnit(servingUnit) != nil {
-        for unit in ["ml", "fl oz", "cup", "tbsp", "tsp", "l"] where !list.contains(unit) {
+        for unit in ["ml", "fl oz", "cup", "tbsp", "tsp"] where !list.contains(unit) {
             list.append(unit)
         }
     }
@@ -1603,29 +1501,16 @@ struct PortionEditorRow: View {
 /// stores the exact grams in the new portion; the unchanged
 /// unit keeps the stored weight; any other unit change drops
 /// it to nil (unknown, never guessed).
-/// Rescales a saved-meal snapshot item to an edited portion
-/// (Patch 93.4 fix for the weight divisor): snapshot nutrients
-/// are TOTALS for `servingAmount` in `servingUnit`, so the
-/// per-one-servingUnit values are totals ÷ servingAmount, and
-/// the scale is computed against serving 1 with the snapshot's
-/// resolved grams-per-one-servingUnit
-/// (`weightPerServingUnit`) as the weight bridge — never
-/// `servingWeightGrams ÷ servingAmount`, which mixed the
-/// listed-serving weight with the logged amount and corrupted
-/// unit changes (1 tbsp of 2-tbsp/36 g Jif changed to ounces
-/// read ~75 cal instead of ~150). When no per-unit weight is
-/// known (older snapshots), cross-family conversions honestly
-/// return nil while same-family rescaling still works.
 func scaledSavedMealItem(_ item: SavedMealItem, amount: Double, unit: String) -> SavedMealItem? {
     guard amount > 0, amount.isFinite, item.servingAmount > 0, item.servingAmount.isFinite else { return nil }
+    let perUnitWeight = item.servingWeightGrams.map { $0 / item.servingAmount }
     guard let scale = scaleForAmount(
         amount: amount,
         selectedUnit: unit,
         serving: 1,
         servingUnit: item.servingUnit,
-        servingWeightGrams: item.weightPerServingUnit,
-        gramsPerUnit: gramsPerMassUnit(unit),
-        unitWeightsGrams: item.unitWeightsGrams
+        servingWeightGrams: perUnitWeight,
+        gramsPerUnit: gramsPerMassUnit(unit)
     ) else { return nil }
     let divide = item.servingAmount
     var scaled = item
@@ -1638,18 +1523,6 @@ func scaledSavedMealItem(_ item: SavedMealItem, amount: Double, unit: String) ->
     scaled.sodium = item.sodium.map { ($0 / divide) * scale }
     scaled.servingAmount = amount
     scaled.servingUnit = unit
-    // Grams in one unit of the NEW unit, for the next rescale:
-    // the new portion weighs scale × grams-per-old-unit, spread
-    // over the new amount. Falls back to direct mass/household
-    // weights when no per-unit weight is known.
-    let directWeight = gramsPerMassUnit(unit)
-        ?? gramsPerHouseholdUnit(unit, unitWeightsGrams: item.unitWeightsGrams)
-    if let perUnitWeight = item.weightPerServingUnit, perUnitWeight > 0, perUnitWeight.isFinite {
-        let perNewUnit = (scale * perUnitWeight) / amount
-        scaled.weightPerServingUnit = (perNewUnit > 0 && perNewUnit.isFinite) ? perNewUnit : directWeight
-    } else {
-        scaled.weightPerServingUnit = directWeight
-    }
     if let grams = gramsPerMassUnit(unit) {
         scaled.servingWeightGrams = amount * grams
     } else if unit == item.servingUnit {
@@ -1670,28 +1543,18 @@ func scaledSavedMealItem(_ item: SavedMealItem, amount: Double, unit: String) ->
 /// navigation via `onSave`; this view pops itself after
 /// saving (Back discards).
 ///
-/// Portion editors + "Add foods" (Patch 92.1, F4, reworked
-/// Patch 93.1, G2): the "+ Add foods" link above the list is
-/// ALWAYS visible and ALWAYS opens food search in pick mode
-/// (the queue flow: circles queue, the summary's final button
-/// appends the picked portions to THIS meal) — in both the
-/// pencil edit and the Create flow, with the editors expanded
-/// or collapsed. There is no separate "Done" link: the
-/// top-left BACK button performs Done's function while the
-/// editors are expanded (first back press collapses them,
-/// keeping every edit — the portion texts/units live in
-/// state and the displayed values derive from them), and a
-/// further back press with the editors collapsed pops
-/// normally (discarding, as before). The pencil opens the
-/// editor with the editors already expanded
+/// Portion editors + "Add foods" (Patch 92.1, F4): the link
+/// above the list reads "Add foods" while the editors are
+/// collapsed and opens food search in pick mode (the queue
+/// flow: circles queue, the summary's final button appends
+/// the picked portions to THIS meal); it reads "Done" while
+/// the editors are expanded and collapses them. The pencil
+/// opens the editor with the editors already expanded
 /// (`initialEditingItems`); the Create flow opens collapsed.
 /// Tapping an item row expands the editors, so portion
-/// editing stays reachable in the Create flow. The × removes
-/// in either mode.
-/// FLAGGED, two-stage back: back collapses first, pops
-/// second. A swipe-back gesture bypasses the chrome's
-/// `onBack` and pops at once, discarding edits — the
-/// pre-existing discard behaviour, unchanged.
+/// editing stays reachable in the Create flow after the
+/// "Edit items" link is gone (flagged). The × removes in
+/// either mode.
 ///
 /// The name field is the app's standard field with a "Meal
 /// name" label above it: no outlined/floating-label field
@@ -1703,13 +1566,6 @@ struct SavedMealEditorView: View {
     var initialItems: [SavedMealItem]
     var otherNames: [String]
     var saveButtonTitle: String
-    /// The chrome title ("Create New Meal" / "Edit Meal"),
-    /// owned by the editor (Patch 93.1, G2) so its back
-    /// button can be the two-stage back-as-Done below.
-    var title: String
-    /// Whether the chrome paints the field background: true
-    /// for the Nutrition stack, false inside the sheet stack.
-    var paintsField: Bool
     /// Whether the portion editors start expanded (Patch
     /// 92.1, F4): true for the pencil edit, false for Create.
     var initialEditingItems: Bool
@@ -1730,13 +1586,11 @@ struct SavedMealEditorView: View {
     /// pick mode, appending to this meal under construction.
     @State private var showingFoodPicker = false
 
-    init(initialName: String, initialItems: [SavedMealItem], otherNames: [String], saveButtonTitle: String, title: String, paintsField: Bool = true, initialEditingItems: Bool = false, meal: Meal, date: Date, onSave: @escaping (_ name: String, _ items: [SavedMealItem]) -> Void) {
+    init(initialName: String, initialItems: [SavedMealItem], otherNames: [String], saveButtonTitle: String, initialEditingItems: Bool = false, meal: Meal, date: Date, onSave: @escaping (_ name: String, _ items: [SavedMealItem]) -> Void) {
         self.initialName = initialName
         self.initialItems = initialItems
         self.otherNames = otherNames
         self.saveButtonTitle = saveButtonTitle
-        self.title = title
-        self.paintsField = paintsField
         self.initialEditingItems = initialEditingItems
         self.meal = meal
         self.date = date
@@ -1776,19 +1630,7 @@ struct SavedMealEditorView: View {
                 sodium: item.sodium.map { scale * $0 },
                 brand: item.brand,
                 foodKey: item.foodKey,
-                servingWeightGrams: item.servingWeightGrams,
-                // Per-unit weight for the editor's rescale (Patch
-                // 93.4): grams in one unit of the picked unit,
-                // from the food's own listed serving — the picked
-                // portion's bridge, resolved while the catalog
-                // record is in hand.
-                weightPerServingUnit: gramsInOneUnit(
-                    unit: queued.unit,
-                    serving: item.serving, servingUnit: item.servingUnit,
-                    servingWeightGrams: item.servingWeightGrams,
-                    unitWeightsGrams: item.unitWeightsGrams
-                ) ?? gramsPerMassUnit(queued.unit),
-                unitWeightsGrams: item.unitWeightsGrams
+                servingWeightGrams: item.servingWeightGrams
             )
             items.append(entry)
             amountTexts[entry.id] = exactNumberText(amount)
@@ -1848,25 +1690,30 @@ struct SavedMealEditorView: View {
                     fat: totals.fat
                 )
                 Rectangle().fill(PlatonColor.line).frame(height: 1)
-                // Patch 93.1 (G2): "+ Add foods" is always
-                // visible and always opens the picker sheet,
-                // expanded or collapsed. The separate "Done"
-                // link is gone: back performs its function
-                // (see `handleBack`).
+                // Patch 92.1 (F4): collapsed → "Add foods"
+                // opens the picker sheet; expanded → "Done"
+                // collapses the editors. The old "Edit items"
+                // label is gone: the pencil opens expanded, so
+                // it was redundant there, and tapping a row
+                // expands here (see `editorRow`).
                 Button {
-                    showingFoodPicker = true
+                    if editingItems {
+                        editingItems = false
+                    } else {
+                        showingFoodPicker = true
+                    }
                 } label: {
                     HStack(spacing: 7) {
-                        Image(systemName: "plus")
+                        Image(systemName: editingItems ? "pencil" : "plus")
                             .font(.system(size: PlatonType.body, weight: .semibold))
-                        Text("Add foods")
+                        Text(editingItems ? "Done" : "Add foods")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                     }
                     .foregroundStyle(PlatonColor.accent)
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Add foods to this meal")
+                .accessibilityLabel(editingItems ? "Finish editing items" : "Add foods to this meal")
                 if items.isEmpty {
                     Text("This meal has no items.")
                         .font(.system(size: PlatonType.sub))
@@ -1886,52 +1733,23 @@ struct SavedMealEditorView: View {
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.danger)
                 }
-                // Patch 93.1 (G3): the save pill lives INSIDE
-                // the scroll content, as its last row — NOT in
-                // a bottom safe-area inset. The inset form
-                // rendered behind the floating tab bar on a
-                // real iPhone (the "Create meal" pill was
-                // completely hidden, check 14), while
-                // in-scroll buttons demonstrably render and
-                // the content already carries 96pt of bottom
-                // clearance over the tab bar (the Hydration
-                // picker pattern, Patch 85). Same button,
-                // same save semantics, visible in both hosts
-                // (Nutrition stack + sheet stack).
-                Button(saveButtonTitle) {
-                    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                    onSave(trimmed, displayedItems.compactMap { $0 })
-                    dismiss()
-                }
-                .platonPrimary()
-                .disabled(!canSave)
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
+        .safeAreaInset(edge: .bottom) {
+            Button(saveButtonTitle) {
+                let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                onSave(trimmed, displayedItems.compactMap { $0 })
+                dismiss()
+            }
+            .platonPrimary()
+            .disabled(!canSave)
+            .padding(.horizontal, PlatonLayout.margin)
+            .padding(.bottom, 12)
+        }
         .sheet(isPresented: $showingFoodPicker) {
             FoodSearchView(meal: meal, date: date, onPickItems: appendPicked)
-        }
-        // The chrome lives here, not at the call sites (Patch
-        // 93.1, G2): only the editor owns `editingItems`, so
-        // only it can make back collapse-first.
-        .platonSheetTopChrome(title: title, onBack: handleBack, paintsField: paintsField) {
-            EmptyView()
-        }
-    }
-
-    /// Two-stage back (Patch 93.1, G2): while the portion
-    /// editors are expanded, back collapses them and keeps
-    /// every edit — exactly what the removed "Done" link did
-    /// (the portion texts/units are state; `displayedItems`
-    /// derives from them, so collapsing loses nothing). With
-    /// the editors collapsed, back pops normally (discarding
-    /// unsaved edits, as before).
-    private func handleBack() {
-        if editingItems {
-            editingItems = false
-        } else {
-            dismiss()
         }
     }
 
@@ -1964,7 +1782,7 @@ struct SavedMealEditorView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .trailing, spacing: 1) {
                         if let displayed {
-                            Text("\(cappedInt(displayed.calories)) cal")
+                            Text("\(Int(displayed.calories.rounded())) cal")
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(PlatonColor.text)
@@ -2005,7 +1823,7 @@ struct SavedMealEditorView: View {
                         get: { units[item.id] ?? item.servingUnit },
                         set: { units[item.id] = $0 }
                     ),
-                    units: portionUnitOptions(servingUnit: item.servingUnit, servingWeightGrams: item.servingWeightGrams, unitWeightsGrams: item.unitWeightsGrams)
+                    units: portionUnitOptions(servingUnit: item.servingUnit, servingWeightGrams: item.servingWeightGrams)
                 )
             }
         }

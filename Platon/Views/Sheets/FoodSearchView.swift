@@ -402,25 +402,10 @@ struct FoodSearchView: View {
                     // entry passes the same closure but never
                     // calls it — see `saveCustomFood`.
                     replaceTop(with: .addFood(customFoodItem(custom)))
-                },
-                // Argument order (Patch 93.4.2): the memberwise
-                // init takes `onCreated` before `pickMode`
-                // (declaration order in `CustomFoodPage`).
-                pickMode: isPickMode
+                }
             )
         case .addFood(let item):
-            // Patch 93.4: in pick mode the detail hands its
-            // portion to the picker callback instead of
-            // logging — the same terminal dismiss as the queue
-            // summary's onPick path, so one tap adds the food
-            // to the meal under construction and returns to it.
-            AddFoodView(
-                food: item, meal: meal, date: date,
-                onPick: isPickMode ? { queued in
-                    onPickItems?([queued])
-                    dismiss()
-                } : nil
-            )
+            AddFoodView(food: item, meal: meal, date: date)
         case .itemLog:
             // Patch 92 (C): the queue summary. "Add foods" pops
             // this page (the summary's own dismiss); the final
@@ -463,8 +448,6 @@ struct FoodSearchView: View {
                     initialItems: savedMeal.snapshotEntries,
                     otherNames: savedMeals.filter { $0.persistentModelID != id }.map(\.name),
                     saveButtonTitle: "Save meal",
-                    title: "Edit Meal",
-                    paintsField: false,
                     initialEditingItems: true,
                     meal: meal,
                     date: date,
@@ -474,6 +457,7 @@ struct FoodSearchView: View {
                         try? modelContext.save()
                     }
                 )
+                .platonSheetTopChrome(title: "Edit Meal", paintsField: false)
             } else {
                 PlatonEmptyState(message: "This saved meal no longer exists.", systemImage: "tray")
                     .platonSheetTopChrome(title: "Edit Meal", paintsField: false)
@@ -656,12 +640,7 @@ struct FoodSearchView: View {
             SearchTile(title: "Barcode", systemImage: "barcode.viewfinder") { pushDestination(.barcode) }
             SearchTile(title: "AI Scan", systemImage: "camera.viewfinder", subtitle: "Not yet available") { pushDestination(.aiScan) }
             SearchTile(title: "Describe", systemImage: "text.bubble") { pushDestination(.describe) }
-            // Quick Log hides in pick mode (Patch 93.4): it
-            // inserts a real entry with no detail step, so no
-            // pick callback could intercept it.
-            if !isPickMode {
-                SearchTile(title: "Quick Log", systemImage: "bolt.fill") { pushDestination(.quickLog) }
-            }
+            SearchTile(title: "Quick Log", systemImage: "bolt.fill") { pushDestination(.quickLog) }
         }
     }
 
@@ -940,18 +919,11 @@ struct FoodSearchView: View {
             // custom records merge once; distinct records sharing
             // a name/brand are all kept (see `mergeCustomFoods`).
             // Matching is folded like the bundled search, so
-            // diacritics do not hide a custom food. Token
-            // matching (Patch 93.4): every word of the query
-            // must appear in the name/brand, in any order —
-            // the bundled rule — so "breast grilled" finds
-            // "Grilled Chicken Breast". The whole-query
-            // substring match stays as a fallback.
+            // diacritics do not hide a custom food.
             let q = normalizedSearchText(searched)
-            let tokens = descriptionTokens(searched)
             let customs = customsSnapshot
                 .filter {
-                    matchesDescriptionTokens(name: $0.name, brand: $0.brand, tokens: tokens)
-                        || normalizedSearchText($0.name).contains(q)
+                    normalizedSearchText($0.name).contains(q)
                         || normalizedSearchText($0.brand ?? "").contains(q)
                 }
             let newCustoms = mergeCustomFoods(customs, into: found)
@@ -1388,7 +1360,7 @@ private struct ItemLogSummaryView: View {
                 VStack(alignment: .trailing, spacing: 1) {
                     if let calories = queued.wrappedValue.scaledCalories,
                        let protein = queued.wrappedValue.scaledProtein {
-                        Text("\(cappedInt(calories)) Cal • \(cappedInt(protein)) P")
+                        Text("\(Int(calories.rounded())) Cal • \(Int(protein.rounded())) P")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(PlatonColor.text)
@@ -1407,7 +1379,7 @@ private struct ItemLogSummaryView: View {
             PortionEditorRow(
                 amountText: queued.amountText,
                 unit: queued.unit,
-                units: portionUnitOptions(servingUnit: item.servingUnit, servingWeightGrams: item.servingWeightGrams, unitWeightsGrams: item.unitWeightsGrams)
+                units: portionUnitOptions(servingUnit: item.servingUnit, servingWeightGrams: item.servingWeightGrams)
             )
         }
     }
@@ -1522,7 +1494,7 @@ private struct AddSavedMealView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         VStack(alignment: .trailing, spacing: 1) {
-                            Text("\(cappedInt(item.calories)) cal")
+                            Text("\(Int(item.calories.rounded())) cal")
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(PlatonColor.text)
@@ -1603,15 +1575,6 @@ private struct BarcodePage: View {
     /// it resolves drops its result instead of resurrecting
     /// state the user already moved past (Patch 92.1, F6).
     @State private var lookupGeneration = 0
-    /// A code the camera just delivered, awaiting lookup
-    /// (Patch 93.1, G5): the camera callback writes ONLY
-    /// this + `barcode` + `scanning`, and the `.onChange`
-    /// below consumes it a full update turn later, after
-    /// the scanner view is gone — so the navigation a
-    /// bundled hit triggers never lands inside the update
-    /// that removes the scanner (the Dec 2
-    /// `boundPathChange` trap; see `deliverFound`).
-    @State private var pendingScannedCode: String?
 
     var body: some View {
         // Scroll container (UN-2m): the 260pt scanner plus the
@@ -1632,22 +1595,9 @@ private struct BarcodePage: View {
                 if scanning && !cameraDenied {
                     BarcodeScannerView(
                         onCode: { code in
-                            // Patch 93.1 (G5): stage ONLY. The
-                            // camera callback must not look up
-                            // or navigate: the path write it
-                            // used to trigger (via the dispatch
-                            // hop in `deliverFound`) landed
-                            // inside the update that removes
-                            // this scanner view and tripped the
-                            // NavigationStack `boundPathChange`
-                            // assertion (both Dec 2 crash logs).
-                            // The staged code is consumed by the
-                            // `.onChange` below, a full update
-                            // turn later, after the scanner is
-                            // gone.
                             barcode = code
                             scanning = false
-                            pendingScannedCode = code
+                            lookUp(code: code)
                         },
                         onDenied: { denialMessage in
                             cameraDenied = true
@@ -1665,19 +1615,7 @@ private struct BarcodePage: View {
                     Text("Point the camera at the barcode.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.faint)
-                } else {
-                    // Patch 93.1 (G5): "Scan again" is offered
-                    // whenever the scanner is not showing —
-                    // INCLUDING the denied state. Before, the
-                    // `!cameraDenied` gate hid the only retry
-                    // exactly when the camera could not start,
-                    // wedging the page on the denial message
-                    // (check 23): after allowing the camera in
-                    // Settings, there was no way back to the
-                    // camera. The reset below already clears
-                    // `cameraDenied`; the fresh scanner re-runs
-                    // permission/configure and reports honestly
-                    // again if it still cannot start.
+                } else if !cameraDenied {
                     Button("Scan again") {
                         // Full reset (Patch 92.1, F6): a stale
                         // in-flight live lookup is superseded
@@ -1689,7 +1627,6 @@ private struct BarcodePage: View {
                         // still cannot start.
                         lookupGeneration += 1
                         isLookingUp = false
-                        pendingScannedCode = nil
                         found = nil
                         message = nil
                         barcode = ""
@@ -1775,16 +1712,6 @@ private struct BarcodePage: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: "Barcode", paintsField: false)
-        // Patch 93.1 (G5): consume a staged scan a full update
-        // turn after the camera callback wrote it — the
-        // scanner view is gone by now, so the lookup (and any
-        // navigation it triggers) starts a fresh update
-        // instead of riding the scanner-removal update.
-        .onChange(of: pendingScannedCode) { _, code in
-            guard let code else { return }
-            pendingScannedCode = nil
-            lookUp(code: code)
-        }
     }
 
     /// Navigates to the Add Food page for a food the bundled
@@ -1793,13 +1720,7 @@ private struct BarcodePage: View {
     /// "Add {name}" tap for the user to miss. One deferred hop
     /// so the path write always lands in a fresh update turn
     /// (Patch 92, F: never mid-update), then the parent's
-    /// single replace-top choke point. RETAINED in Patch 93.1
-    /// (G5) as the second deferral: the primary separation is
-    /// now the pending-code staging above (camera callback
-    /// turn -> onChange turn -> this hop turn -> path write).
-    /// The hop alone was proven insufficient by the second
-    /// Dec 2 crash log, which postdates it — but nothing
-    /// proves it harmful, so it stays.
+    /// single replace-top choke point.
     private func deliverFound(_ item: FoodItem) {
         let select = onSelect
         DispatchQueue.main.async { select(item) }
@@ -1814,35 +1735,19 @@ private struct BarcodePage: View {
         // distinguishes "not found" from "unavailable", so
         // each gets its own message.
         // The code arrives as a PARAMETER, never read back
-        // from @State after writing it: the staged scan and
+        // from @State after writing it: the scan callback and
         // the manual button share one exact path, and no
         // state-read timing can silently swallow a scan.
-        // Order (Patch 93.1, G5): bundled FIRST, then the
-        // live-lookup guard. The guard used to run first, so
-        // a scan arriving while a live lookup was in flight
-        // was silently swallowed — the scanner vanished, no
-        // lookup ran, no message appeared (the "wedged"
-        // reports, checks 20/21).
+        // Double-tap safe (UN-2g): a lookup already running
+        // cannot be started again.
+        guard !isLookingUp else { return }
         let code = rawCode.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !code.isEmpty else { return }
         if let bundled = FoodDatabase.lookupBarcode(code) {
             found = nil
             message = nil
             barcodeNotFound = false
-            // Supersede any in-flight live lookup: this page
-            // is about to be replaced, and a late result must
-            // not resurrect state afterwards.
-            lookupGeneration += 1
-            isLookingUp = false
             deliverFound(bundled)
-            return
-        }
-        // Double-tap safe (UN-2g): a live lookup already
-        // running cannot be started again — but the attempt
-        // is NOT silent: the code stays in the field and the
-        // message says to retry when the lookup finishes.
-        guard !isLookingUp else {
-            message = "A lookup is already running — tap Look up again when it finishes."
             return
         }
         isLookingUp = true
@@ -2425,12 +2330,6 @@ private struct CustomFoodPage: View {
     /// already log an entry. Always supplied by the parent;
     /// never called when the flag is false.
     var onCreated: ((CustomFood) -> Void)? = nil
-    /// Pick mode (Patch 93.4): the "Save & log" button hides —
-    /// logging from the picker would write a real entry. "Save"
-    /// still creates the definition (no log); with
-    /// `openAddFoodAfterSave` set it continues to the detail,
-    /// which picks instead of logging.
-    var pickMode: Bool = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -2454,11 +2353,9 @@ private struct CustomFoodPage: View {
     /// (the serving unit first, then the mass/volume units), so
     /// a custom food's unit is always one Add Food can convert
     /// from — no free-text synonyms like "grams" vs "g".
-    /// Patch 93.3: litres ("l") joins the set, matching the
-    /// conversion engine's volume family.
     private var unitOptions: [String] {
         var list = ["serving"]
-        for unit in ["g", "oz", "lb", "kg", "ml", "fl oz", "cup", "tbsp", "tsp", "l"] where !list.contains(unit) {
+        for unit in ["g", "oz", "lb", "kg", "ml", "fl oz", "cup", "tbsp", "tsp"] where !list.contains(unit) {
             list.append(unit)
         }
         return list
@@ -2562,11 +2459,9 @@ private struct CustomFoodPage: View {
                 Button("Save") { saveCustomFood(logEntry: false) }
                     .platonSecondary()
                     .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood)
-                if !pickMode {
-                    Button("Save & log") { saveCustomFood(logEntry: true) }
-                        .platonPrimary()
-                        .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood)
-                }
+                Button("Save & log") { saveCustomFood(logEntry: true) }
+                    .platonPrimary()
+                    .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood)
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
@@ -2700,8 +2595,7 @@ struct QueuedFood: Identifiable, Equatable {
             serving: item.serving,
             servingUnit: item.servingUnit,
             servingWeightGrams: item.servingWeightGrams,
-            gramsPerUnit: gramsPerMassUnit(unit),
-            unitWeightsGrams: item.unitWeightsGrams
+            gramsPerUnit: gramsPerMassUnit(unit)
         )
     }
 
