@@ -178,11 +178,6 @@ struct HydrationView: View {
     @State private var selectedDate = Date()
     @State private var drinksExpanded = false
     @State private var path: [HydrationPage] = []
-    /// Reports pushed-ness to MainTabView (Patch 93.3): the
-    /// floating tab bar hides on any pushed page. Defaults to
-    /// always-false so standalone/preview construction is
-    /// unaffected.
-    var tabBarHidden: Binding<Bool> = .constant(false)
     /// Goal-editor dialog (Patch 45): a centered dialog over the
     /// tab, matching the reference — not a pushed page.
     @State private var showingGoalDialog = false
@@ -200,15 +195,12 @@ struct HydrationView: View {
     /// "Today" wording is used only when the displayed day is today.
     private var isToday: Bool { selectedDate.isSameDay(as: Date()) }
 
-    /// No back floor (Patch 93.3.1): the pager goes back as far
-    /// as the Nutrition pager does — unbounded. Patch 93.3's
-    /// floor (yesterday at minimum, extended to the earliest
-    /// logged drink) stopped at the earliest logged day, so a
-    /// fresh install with two days of drinks could only go back
-    /// two days, while Nutrition pages back freely. Empty past
-    /// days stay honestly empty, as before. Days after today
-    /// are never reachable (the next chevron disables at today
-    /// and `moveDay` refuses future days).
+    /// Whether the displayed day is yesterday: the first (and
+    /// only) past day the pager can reach (Patch 76, H-08).
+    private var isYesterday: Bool {
+        guard let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date()) else { return false }
+        return selectedDate.isSameDay(as: yesterday)
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -228,35 +220,7 @@ struct HydrationView: View {
                     // (touch handlers exempt `.food` rows).
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         dayPager
-                    }
-                    .frame(maxWidth: .infinity)
-                    .simultaneousGesture(daySwipeGesture)
 
-                    // "Back to today" (Patch 93.3, Item 6; moved
-                    // to the Nutrition spot in Patch 93.4): the
-                    // shared Dashboard button, shown only while
-                    // viewing a non-today day — top-right directly
-                    // below the day pager, above the hero card,
-                    // the same spot as the Nutrition tab. Outside
-                    // both day-swipe wrappers, so the swipe region
-                    // stays pager + hero exactly. Chevrons and
-                    // swipes are unchanged.
-                    if !isToday {
-                        HStack {
-                            Spacer()
-                            PlatonBackToTodayButton { selectedDate = Date() }
-                        }
-                    }
-
-                    // Hero wrapper (Patch 76, H-09): the swipe
-                    // gesture lives on this wrapper too — pager +
-                    // hero only — so a swipe starting on a
-                    // logged-drink row belongs to the row, as in
-                    // the reference (touch handlers exempt
-                    // `.food` rows). Split from the pager wrapper
-                    // in Patch 93.4 so the pill can sit between
-                    // them; the gesture covers both wrappers.
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         // Hero bar vs goal (reference layout): header row
                         // with the day label + goal pill, huge total,
                         // goal subline, bar, axis labels. Gaps are the
@@ -405,17 +369,6 @@ struct HydrationView: View {
                             // and title-row alignment, in both log
                             // states (this header is shared).
                             .padding(.top, 8)
-                            // Patch 93.2: the 8pt top inset above
-                            // pushed this row 8pt low in the card
-                            // (22pt above the row, 14pt below: card
-                            // padding 14 + inset 8 vs padding 14
-                            // alone), so the collapsed card read
-                            // bottom-aligned. A matching 8pt bottom
-                            // inset ONLY when collapsed centres the
-                            // row (22/22); the expanded state is
-                            // pixel-identical, and the 91.8 corner
-                            // clearance is untouched in both states.
-                            .padding(.bottom, drinksExpanded ? 0 : 8)
 
                             if drinksExpanded {
                                 if dayEntries.isEmpty {
@@ -461,15 +414,7 @@ struct HydrationView: View {
                                     // note keeps its own 20pt top
                                     // padding. Deliberate deviation
                                     // from the reference geometry.
-                                    // Patch 93.2 (structural scroll
-                                    // experiment): LazyVStack — rows
-                                    // materialise as scrolled, as the
-                                    // drink picker does since 93.1
-                                    // (H1). Same spacing, same rows;
-                                    // off-screen rows (and their drag
-                                    // gestures) no longer exist while
-                                    // scrolling past them.
-                                    LazyVStack(spacing: 9) {
+                                    VStack(spacing: 9) {
                                         ForEach(dayEntries) { entry in
                                             HydrationRow(
                                                 entry: entry,
@@ -548,23 +493,13 @@ struct HydrationView: View {
                     )
                 case .editEntry(let id):
                     if let entry = allEntries.first(where: { $0.persistentModelID == id }) {
-                        // Patch 93.4: pass the catalogue category
-                        // ONLY when every bundled row sharing the
-                        // name agrees on it — 59 names span
-                        // several categories, and the first
-                        // name-match could label the entry with a
-                        // category it never came from. No
-                        // agreement (or no match) means no
-                        // subtitle, never a possibly-wrong one.
-                        let entryCategories = bundledDrinks.filter { $0.name == entry.drinkName }.map(\.category)
-                        let entryCategory = Set(entryCategories).count == 1 ? entryCategories.first ?? nil : nil
                         BeverageDetailPage(
                             drinkName: entry.drinkName,
                             defaultOz: entry.amountOz,
                             isCustom: entry.isCustomDrink,
                             date: entry.date,
                             goalOz: goalOz,
-                            category: entryCategory,
+                            category: bundledDrinks.first(where: { $0.name == entry.drinkName })?.category,
                             entry: entry,
                             onEditDrink: { id in path.append(.editDrink(id)) }
                         )
@@ -670,13 +605,6 @@ struct HydrationView: View {
                     }
                 }
             }
-            // Patch 93.3: hide the floating tab bar on any
-            // pushed page — the path signal, reported to
-            // MainTabView. Also onAppear, so returning to this
-            // tab with a pushed page (or at root) reports the
-            // current depth, not a stale one.
-            .onChange(of: path) { _, _ in tabBarHidden.wrappedValue = !path.isEmpty }
-            .onAppear { tabBarHidden.wrappedValue = !path.isEmpty }
         }
         // Goal dialog (Patch 45): an overlay over the tab, not a
         // pushed destination — the reference shows it as a
@@ -692,12 +620,12 @@ struct HydrationView: View {
     }
 
     /// Relative day label for the pager centre and the hero
-    /// header: "Today" / "Yesterday" for the two nearest pager
-    /// days, otherwise the weekday name. Pure formatting of the
-    /// existing selected date; no state change. (Patch 76, H-08;
-    /// range extended Patch 93.3: the reference `relLabel` keeps
-    /// "2 days ago"/weekday fallbacks for other surfaces, and
-    /// the weekday name is the fallback here for older days.)
+    /// header: "Today" / "Yesterday" for the two pager days,
+    /// otherwise the weekday name. Pure formatting of the
+    /// existing selected date; no state change. (Patch 76, H-08:
+    /// the pager holds exactly yesterday + today, so no
+    /// "Tomorrow" state exists; the reference `relLabel` keeps
+    /// "2 days ago"/weekday fallbacks for other surfaces.)
     private var relativeDayLabel: String {
         let calendar = Calendar.current
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()), to: calendar.startOfDay(for: selectedDate)).day ?? 0
@@ -724,9 +652,11 @@ struct HydrationView: View {
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)
-            // No back floor (Patch 93.3.1): the prev chevron is
-            // always enabled, matching the Nutrition pager —
-            // there is no first panel going back.
+            // Reference (v.126 L6727–6728): prev is disabled at
+            // the first panel (yesterday). Dimmed to match the
+            // next chevron's today treatment.
+            .disabled(isYesterday)
+            .opacity(isYesterday ? 0.4 : 1)
             Spacer()
             // Centre label (Patch 76, H-08): the reference
             // `.dlabel` is not tappable — plain text, no jump
@@ -758,14 +688,14 @@ struct HydrationView: View {
         }
     }
 
-    /// Day pager (Patch 76, H-08; back floor removed Patch
-    /// 93.3.1): back as far as the Nutrition pager goes —
-    /// unbounded. `moveDay` refuses only future days; there
+    /// Day pager (Patch 76, H-08): exactly two days — yesterday
+    /// and today (v.126 L6691: `hydDates = [yesterday, today]`,
+    /// opening on today). `moveDay` clamps to that range; there
     /// is no "Tomorrow" state.
     private func moveDay(by offset: Int) {
         guard let moved = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) else { return }
         let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: Calendar.current.startOfDay(for: moved)).day ?? 0
-        guard days <= 0 else { return }
+        guard (-1...0).contains(days) else { return }
         selectedDate = moved
     }
 
@@ -997,20 +927,13 @@ private struct HydrationRow: View {
                     // horizontal-first drag tracks exactly as
                     // before.
                     let t = value.translation
-                    // Patch 93.2 (structural scroll experiment):
-                    // write-on-change ONLY below — no @State write
-                    // fires when the value is unchanged, so a scroll
-                    // starting on a row cannot invalidate the row's
-                    // body on any sample. No threshold, ratio, or
-                    // value changes: the same values are written,
-                    // only never redundantly.
                     if verticalLocked {
-                        if dragOffset != 0 { dragOffset = 0 }
+                        dragOffset = 0
                         return
                     }
                     if abs(t.height) > abs(t.width), abs(t.height) >= 12 {
                         verticalLocked = true
-                        if dragOffset != 0 { dragOffset = 0 }
+                        dragOffset = 0
                         return
                     }
                     // Commit gate (Patch 91.13): the slot must not
@@ -1036,7 +959,7 @@ private struct HydrationRow: View {
                     // at worst track late, never fail to open.
                     if !swipeCommitted {
                         guard abs(t.width) >= 24, abs(t.width) > abs(t.height) * 2.0 else {
-                            if dragOffset != 0 { dragOffset = 0 }
+                            dragOffset = 0
                             return
                         }
                         swipeCommitted = true
@@ -1052,8 +975,7 @@ private struct HydrationRow: View {
                     // threshold in this file (`daySwipeGesture`); a
                     // scroll-intended drag never passes it, and
                     // swipe thresholds/settle are untouched.
-                    let tracked = abs(t.width) > abs(t.height) * 1.4 && abs(t.width) >= 12 ? t.width : 0
-                    if dragOffset != tracked { dragOffset = tracked }
+                    dragOffset = abs(t.width) > abs(t.height) * 1.4 && abs(t.width) >= 12 ? t.width : 0
                 }
                 .onEnded { value in
                     // Direction lock + commit flag reset on EVERY end
@@ -1085,12 +1007,7 @@ private struct HydrationRow: View {
                     // transaction. Semantics unchanged: open
                     // stays open unless dragged right past
                     // halfway; closed opens only past halfway left.
-                    // Patch 93.3: a 0.05s delay on the settle
-                    // only — the slot glides a beat later instead
-                    // of popping the instant the finger lifts.
-                    // Thresholds, commit gate, and settle targets
-                    // are untouched; tap-closes keep no delay.
-                    withAnimation(.easeOut(duration: 0.2).delay(0.05)) {
+                    withAnimation(.easeOut(duration: 0.2)) {
                         if isDeleteOpen {
                             isDeleteOpen = drag <= deleteWidth / 2
                         } else {
@@ -1176,21 +1093,7 @@ private struct HydrationAmountUnitRow: View {
     private var unitMenu: some View {
         Menu {
             ForEach(units, id: \.self) { unitOption in
-                Button(unitOption) {
-                    // Unit reconvert (Patch 93.4, mirroring the
-                    // detail page's H-15 handler): convert the
-                    // displayed number so the ounce value is
-                    // preserved (12 oz → 354.88 ml). Assigning
-                    // the unit with the number untouched
-                    // REINTERPRETED the amount (12 ml logged as
-                    // 12 oz, up to ~34× too much). The unit is
-                    // assigned after converting from the old one.
-                    if let current = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)), current.isFinite, current > 0 {
-                        let oz = hydrationAmountInOz(current, unit: unit)
-                        amountText = trim2String(hydrationAmountFromOz(oz, unit: unitOption))
-                    }
-                    unit = unitOption
-                }
+                Button(unitOption) { unit = unitOption }
             }
         } label: {
             Text(unit)
@@ -1308,13 +1211,6 @@ private struct BeverageDetailPage: View {
 
     @State private var amountText = ""
     @State private var unit = "oz"
-    @State private var didPrefillAmount = false
-    /// Prefill guard (Patch 93.4): the `onAppear` prefill below
-    /// runs once per page lifetime. Without it, returning from
-    /// the pencil flow in edit-entry mode — where the covered
-    /// page survives and observes the store change — re-fired
-    /// `onAppear` and wiped the typed amount/unit draft. Fresh
-    /// pages (new identity) still prefill on first appear.
 
     /// Reference unit order (Patch 76, H-16): `DRINK_UNIT_ORDER`
     /// (v.126 L34211) is oz / fl oz / ml / cup / L. The native
@@ -1414,9 +1310,15 @@ private struct BeverageDetailPage: View {
     /// the "= X oz toward your goal" / "qty unit = X oz" line was
     /// redundant — the hero total already shows the converted
     /// ounces. The helper and its call site are gone; `trim2String`
-    /// lives at file scope below (Patch 93.4.1: it is used by two
-    /// views in this file, so it cannot stay a private method of
-    /// this one).
+    /// stays (the unit reconvert still uses it).
+
+    /// Reference `trim2` (v.126 L31780): round to 2 decimals,
+    /// plain string ("354.88", "12").
+    private func trim2String(_ value: Double) -> String {
+        let rounded = (value * 100).rounded() / 100
+        if rounded.truncatingRemainder(dividingBy: 1) == 0 { return String(Int(rounded)) }
+        return String(rounded)
+    }
 
     var body: some View {
         // `.sheet-top` chrome (Patch 67, D-39) over the pushed-page
@@ -1602,9 +1504,6 @@ private struct BeverageDetailPage: View {
         // or the Log/Save button.
         .toolbar(.hidden, for: .navigationBar)
         .onAppear {
-            // Prefill once per page lifetime (Patch 93.4: the
-            // `didPrefillAmount` guard): re-appearing after the
-            // pencil flow must not discard a typed draft.
             // cleanNumber, not full-Double precision: a stored
             // 16.899999… oz must not reopen as a long decimal.
             // A drink with no usable default opens empty, so the
@@ -1612,8 +1511,6 @@ private struct BeverageDetailPage: View {
             // preserved (entries store ounces only), so the unit
             // picker restarts at ounces — assigned explicitly
             // here, not left to fresh @State.
-            guard !didPrefillAmount else { return }
-            didPrefillAmount = true
             amountText = (defaultOz.isFinite && defaultOz > 0) ? defaultOz.cleanNumber : ""
             unit = "oz"
         }
@@ -1712,12 +1609,6 @@ private struct PickerDrink: Identifiable {
         if let brand, !brand.isEmpty { return brand }
         return kind.isEmpty ? nil : kind
     }
-    /// Whether this row is starred (Patch 93.1, H1): stamped
-    /// by `visibleDrinks` from the ONE favorites decode per
-    /// evaluation, so the list body never re-decodes the
-    /// favorites JSON per row. Name-keyed, like the star
-    /// itself: same-name rows share the star.
-    var isStarred: Bool = false
 }
 private struct BeverageSearchView: View {
     var date: Date
@@ -1769,20 +1660,12 @@ private struct BeverageSearchView: View {
     /// and starring stays name-keyed (same-name rows share the
     /// star) — the pre-existing name-keyed semantics, unchanged.
     private var visibleDrinks: [PickerDrink] {
-        // Patch 93.1 (H1): the favorites decode happens ONCE
-        // here, into a Set, and the sort + row flags read the
-        // Set. Before, the sort comparator called `isStarred`
-        // -> the computed `favoriteNames` property -> a JSON
-        // parse on EVERY comparison (~200k parses over the
-        // 7,539-row catalogue per evaluation), which froze
-        // the picker the moment Patch 93 grew the catalogue.
-        let favoriteSet = Set(decodeFavoriteDrinkNames(favoriteNamesJSON))
         let q = trimmedQuery.lowercased()
         var rows: [PickerDrink] = bundledDrinks.map {
-            PickerDrink(id: "bundled-\($0.name)|\($0.brand ?? "")", name: $0.name, defaultOz: $0.amountOz, kind: $0.category ?? "", isCustom: false, drink: nil, category: $0.category, brand: $0.brand, isStarred: favoriteSet.contains($0.name))
+            PickerDrink(id: "bundled-\($0.name)|\($0.brand ?? "")", name: $0.name, defaultOz: $0.amountOz, kind: $0.category ?? "", isCustom: false, drink: nil, category: $0.category, brand: $0.brand)
         }
         rows += customDrinks.map {
-            PickerDrink(id: "custom-\(ObjectIdentifier($0))", name: $0.name, defaultOz: $0.defaultAmountOz, kind: customDrinkKind($0), isCustom: true, drink: $0, category: nil, brand: nil, isStarred: favoriteSet.contains($0.name))
+            PickerDrink(id: "custom-\(ObjectIdentifier($0))", name: $0.name, defaultOz: $0.defaultAmountOz, kind: customDrinkKind($0), isCustom: true, drink: $0, category: nil, brand: nil)
         }
         let filtered: [PickerDrink]
         if q.isEmpty {
@@ -1803,16 +1686,16 @@ private struct BeverageSearchView: View {
         }
         // Stable favorites-first sort: `sorted(by:)` is not
         // documented stable, so stability is explicit via the
-        // pre-sort offsets. The comparator reads the stamped
-        // `isStarred` flag (Patch 93.1, H1) — never a fresh
-        // favorites decode per comparison.
+        // pre-sort offsets.
         return deduped.enumerated().sorted { lhs, rhs in
-            let lFav = lhs.element.isStarred
-            let rFav = rhs.element.isStarred
+            let lFav = isStarred(lhs.element.name)
+            let rFav = isStarred(rhs.element.name)
             if lFav != rFav { return lFav }
             return lhs.offset < rhs.offset
         }.map(\.element)
     }
+
+    private func isStarred(_ name: String) -> Bool { favoriteNames.contains(name) }
 
     private func toggleStar(_ name: String) {
         favoriteNamesJSON = encodeFavoriteDrinkNames(toggleFavoriteDrinkName(favoriteNames, name: name))
@@ -1890,18 +1773,14 @@ private struct BeverageSearchView: View {
                     sheetNote("No beverages match that search.")
                 } else {
                     // `.foodrow` rows stack at 10pt (D-04).
-                    // Lazy (Patch 93.1, H1): with the 7,539-row
-                    // catalogue, the eager VStack built every
-                    // row before first paint and froze the
-                    // picker. Rows now build as scrolled.
-                    LazyVStack(spacing: 10) {
+                    VStack(spacing: 10) {
                         ForEach(visibleDrinks) { row in
                             DrinkRowView(
                                 name: row.name,
                                 defaultOz: row.defaultOz,
                                 isCustom: row.isCustom,
                                 drink: row.drink,
-                                isStarred: row.isStarred,
+                                isStarred: isStarred(row.name),
                                 subtitle: row.subtitle,
                                 onStar: { toggleStar(row.name) },
                                 onRequestDelete: { drink in
@@ -2182,19 +2061,13 @@ private struct DrinkRowView: View {
                         // pins the slot shut for the rest of the
                         // gesture.
                         let t = value.translation
-                        // Patch 93.2: write-on-change ONLY, mirroring
-                        // HydrationRow — no @State write fires when
-                        // the value is unchanged, so a scroll
-                        // starting on a picker row cannot invalidate
-                        // the row's body on any sample. No threshold,
-                        // ratio, or value changes.
                         if verticalLocked {
-                            if dragOffset != 0 { dragOffset = 0 }
+                            dragOffset = 0
                             return
                         }
                         if abs(t.height) > abs(t.width), abs(t.height) >= 12 {
                             verticalLocked = true
-                            if dragOffset != 0 { dragOffset = 0 }
+                            dragOffset = 0
                             return
                         }
                         // Commit gate (Patch 91.13): mirrors
@@ -2213,7 +2086,7 @@ private struct DrinkRowView: View {
                         // unchanged.
                         if !swipeCommitted {
                             guard abs(t.width) >= 24, abs(t.width) > abs(t.height) * 2.0 else {
-                                if dragOffset != 0 { dragOffset = 0 }
+                                dragOffset = 0
                                 return
                             }
                             swipeCommitted = true
@@ -2227,8 +2100,7 @@ private struct DrinkRowView: View {
                         // stick). Ratio 1.4 is the day-swipe's own
                         // threshold; swipe thresholds/settle
                         // untouched.
-                        let tracked = abs(t.width) > abs(t.height) * 1.4 && abs(t.width) >= 12 ? t.width : 0
-                        if dragOffset != tracked { dragOffset = tracked }
+                        dragOffset = abs(t.width) > abs(t.height) * 1.4 && abs(t.width) >= 12 ? t.width : 0
                     }
                     .onEnded { value in
                         // Direction lock + commit flag reset on EVERY
@@ -2254,12 +2126,7 @@ private struct DrinkRowView: View {
                         // 91.4 @GestureState-reset claim is
                         // disproved (see HydrationRow). Semantics
                         // unchanged.
-                        // Patch 93.3: the same 0.05s settle delay
-                        // as HydrationRow, so both row types feel
-                        // identical. Thresholds, commit gate, and
-                        // settle targets untouched; tap-closes
-                        // keep no delay.
-                        withAnimation(.easeOut(duration: 0.2).delay(0.05)) {
+                        withAnimation(.easeOut(duration: 0.2)) {
                             if isDeleteOpen {
                                 isDeleteOpen = drag <= deleteWidth / 2
                             } else {
@@ -2270,11 +2137,7 @@ private struct DrinkRowView: View {
                     }
             )
             if logOz == nil {
-                // Patch 93.4: the old wording claimed the drink
-                // "cannot be logged" — false. Tapping the row
-                // opens the detail page, where typing an amount
-                // logs it. Only the default is unusable.
-                Text("This drink has no usable default amount. Tap it and type an amount to log it, or delete it and create it again with an amount greater than 0.")
+                Text("This drink has no usable default amount, so it cannot be logged. Delete it and create it again with an amount greater than 0.")
                     .font(.system(size: PlatonType.sub))
                     .foregroundStyle(PlatonColor.danger)
             }
@@ -2716,16 +2579,6 @@ func hydrationAmountFromOz(_ ounces: Double, unit: String) -> Double {
     case "L": return ounces / 33.8140227
     default: return ounces
     }
-}
-
-/// Reference `trim2` (v.126 L31780): round to 2 decimals,
-/// plain string ("354.88", "12"). File scope (Patch 93.4.1):
-/// used by both `BeverageDetailPage` and `HydrationAmountUnitRow`,
-/// so it cannot be a private method of one view.
-func trim2String(_ value: Double) -> String {
-    let rounded = (value * 100).rounded() / 100
-    if rounded.truncatingRemainder(dividingBy: 1) == 0 { return String(Int(rounded)) }
-    return String(rounded)
 }
 
 /// Whether the logged-entry editor holds unsaved changes
