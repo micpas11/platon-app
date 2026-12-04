@@ -5120,7 +5120,13 @@ private struct AddExerciseSheet: View {
                 .padding(.top, 14)
             if results.isEmpty {
                 // `#lib-empty` (W-24): plain `.sheet-note`.
+                // Patch 96: the note stretches to the full page
+                // height so the pushed-page field background
+                // paints the whole screen — without it the
+                // short content left the rest of the screen
+                // black on a no-match search.
                 SheetNote(text: "No exercises match that search.")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 8) {
@@ -5138,6 +5144,12 @@ private struct AddExerciseSheet: View {
                         }
                     }
                 }
+                // Patch 96: dragging the results dismisses the
+                // keyboard (the Hydration / food-search pattern)
+                // — the tab's keyboard-safe-area ignore leaves
+                // the list under the keyboard, so rows at the
+                // bottom were cropped by it.
+                .scrollDismissesKeyboard(.interactively)
             }
         }
         .padding(PlatonLayout.margin)
@@ -5217,8 +5229,14 @@ private struct SwapExerciseSheet: View {
                 .lineSpacing(3)
                 .padding(.top, 8)
             if candidates.isEmpty {
-                // `.sheet-note` empty state (W-23).
+                // `.sheet-note` empty state (W-23). Patch 96:
+                // the note stretches to the full page height so
+                // the pushed-page field background paints the
+                // whole screen (same no-match black gap as the
+                // library — this page has no search field, so
+                // no keyboard change).
                 SheetNote(text: "No other exercise in the library targets \(swapPrimaryMuscle ?? "") as its primary muscle — nothing honest to recommend here.")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 8) {
@@ -6101,7 +6119,13 @@ struct ExerciseLibraryView: View {
             if filteredResults.isEmpty {
                 // W-41: plain `.sheet-note` (HTML L5051) — no
                 // empty-state container, no quoted query.
+                // Patch 96: the note stretches to the full page
+                // height so the pushed-page field background
+                // paints the whole screen — without it the
+                // short content left the rest of the screen
+                // black on a no-match search.
                 SheetNote(text: "No exercises match that search.")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 8) {
@@ -6115,6 +6139,12 @@ struct ExerciseLibraryView: View {
                         }
                     }
                 }
+                // Patch 96: dragging the results dismisses the
+                // keyboard (the Hydration / food-search pattern)
+                // — the tab's keyboard-safe-area ignore leaves
+                // the list under the keyboard, so rows at the
+                // bottom were cropped by it.
+                .scrollDismissesKeyboard(.interactively)
             }
         }
         .padding(PlatonLayout.margin)
