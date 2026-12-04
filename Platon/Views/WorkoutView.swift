@@ -5129,6 +5129,12 @@ private struct AddExerciseSheet: View {
             // the visible list window by that much while the
             // keyboard was up, slicing rows mid-card well above
             // the keyboard.
+            // Patch 98: the list runs to the bottom edge of the
+            // screen — the container safe area (home-indicator
+            // strip) is ignored, so no bare band sits below the
+            // last row. The keyboard inset is still respected,
+            // so with the keyboard up the list ends at the
+            // keyboard as before.
             ScrollView {
                 if results.isEmpty {
                     // `#lib-empty` (W-24): plain `.sheet-note`.
@@ -5153,8 +5159,9 @@ private struct AddExerciseSheet: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            .ignoresSafeArea(.container, edges: .bottom)
         }
-        .padding(PlatonLayout.margin)
+        .padding([.top, .leading, .trailing], PlatonLayout.margin)
         .platonSheetTopChrome(title: "Add exercise")
         .navigationDestination(item: $detailEntry) { entry in
             ExerciseDetailView(entry: entry)
@@ -5235,6 +5242,10 @@ private struct SwapExerciseSheet: View {
             // whole screen, and the 96pt bottom clearance lives
             // inside the scroll content. This page has no search
             // field, so no keyboard change.
+            // Patch 98: the list runs to the bottom edge of the
+            // screen — the container safe area (home-indicator
+            // strip) is ignored, so no bare band sits below the
+            // last row.
             ScrollView {
                 if candidates.isEmpty {
                     // `.sheet-note` empty state (W-23).
@@ -5259,8 +5270,9 @@ private struct SwapExerciseSheet: View {
                     .padding(.bottom, PlatonLayout.bottomClearance)
                 }
             }
+            .ignoresSafeArea(.container, edges: .bottom)
         }
-        .padding(PlatonLayout.margin)
+        .padding([.top, .leading, .trailing], PlatonLayout.margin)
         .platonSheetTopChrome(title: "Swap Exercise")
     }
 }
@@ -6129,6 +6141,12 @@ struct ExerciseLibraryView: View {
             // the visible list window by that much while the
             // keyboard was up, slicing rows mid-card well above
             // the keyboard.
+            // Patch 98: the list runs to the bottom edge of the
+            // screen — the container safe area (home-indicator
+            // strip) is ignored, so no bare band sits below the
+            // last row. The keyboard inset is still respected,
+            // so with the keyboard up the list ends at the
+            // keyboard as before.
             ScrollView {
                 if filteredResults.isEmpty {
                     // W-41: plain `.sheet-note` (HTML L5051) — no
@@ -6150,8 +6168,9 @@ struct ExerciseLibraryView: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            .ignoresSafeArea(.container, edges: .bottom)
         }
-        .padding(PlatonLayout.margin)
+        .padding([.top, .leading, .trailing], PlatonLayout.margin)
         .platonSheetTopChrome(title: "Exercise Library")
         .navigationDestination(isPresented: Binding(
             get: { selectedEntry != nil },

@@ -197,6 +197,21 @@ struct HydrationView: View {
     private var totalOz: Double { dayEntries.reduce(0) { $0 + $1.amountOz } }
     private var ozToGo: Double { max(0, goalOz - totalOz) }
 
+    /// Overage rounded to the display precision (Patch 98): the
+    /// over message shows only for a visible overage — a
+    /// sub-0.05 oz sliver still reads "Goal reached", as
+    /// Nutrition's over badge skips a "+0".
+    private var ozOverRounded: Double { (max(0, totalOz - goalOz) * 10).rounded() / 10 }
+
+    /// Bar caption (Patch 98): over the goal, "N oz over" — the
+    /// shared over wording (`remainingText`). At the goal,
+    /// "Goal reached"; under it, "N oz to go".
+    private var goalCaption: String {
+        if ozOverRounded > 0 { return "\(ozOverRounded.cleanNumber) oz over" }
+        if totalOz >= goalOz { return "Goal reached" }
+        return "\(ozToGo.cleanNumber) oz to go"
+    }
+
     /// "Today" wording is used only when the displayed day is today.
     private var isToday: Bool { selectedDate.isSameDay(as: Date()) }
 
@@ -324,15 +339,15 @@ struct HydrationView: View {
                             // "N oz goal" labels are gone. The single
                             // remaining label is the dynamic
                             // remaining amount, right-aligned as
-                            // before; at/over goal it reads "Goal
-                            // reached" (assistant-chosen wording —
-                            // FLAG for the user's correction;
-                            // alternative: "0 oz to go").
+                            // before. At the goal it reads "Goal
+                            // reached"; over the goal (Patch 98) it
+                            // reads "N oz over" in amber — the shared
+                            // over wording and the over-range color.
                             HStack {
                                 Spacer()
-                                Text(totalOz >= goalOz ? "Goal reached" : "\(ozToGo.cleanNumber) oz to go")
+                                Text(goalCaption)
                                     .font(.system(size: PlatonType.caption, weight: .semibold))
-                                    .foregroundStyle(PlatonColor.faint)
+                                    .foregroundStyle(ozOverRounded > 0 ? PlatonColor.amber : PlatonColor.faint)
                             }
                             .padding(.top, 8)
                         }
