@@ -200,16 +200,16 @@ enum OpenFoodFactsService {
             // stay nil on live items until the harvest verifies
             // the units — the breakdown renders nil as
             // "Not tracked yet", never zero.
+            barcode: code,
+            source: "Open Food Facts",
+            servingWeightGrams: 100,
             cholesterol: number("cholesterol_100g").map { $0 * 1000 },
             vitaminC: number("vitamin-c_100g").map { $0 * 1000 },
             calcium: number("calcium_100g").map { $0 * 1000 },
             iron: number("iron_100g").map { $0 * 1000 },
             magnesium: number("magnesium_100g").map { $0 * 1000 },
             potassium: number("potassium_100g").map { $0 * 1000 },
-            zinc: number("zinc_100g").map { $0 * 1000 },
-            barcode: code,
-            source: "Open Food Facts",
-            servingWeightGrams: 100
+            zinc: number("zinc_100g").map { $0 * 1000 }
         )
     }
 }

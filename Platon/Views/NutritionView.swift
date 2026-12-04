@@ -207,14 +207,14 @@ struct NutritionView: View {
                                 calories: entry.calories, protein: entry.protein,
                                 carbs: entry.carbs, fat: entry.fat,
                                 fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
+                                barcode: nil, source: "Logged food",
+                                servingWeightGrams: entry.servingWeightGrams,
+                                unitWeightsGrams: entry.foodKey.flatMap { FoodDatabase.lookupByFoodKey($0)?.unitWeightsGrams },
                                 cholesterol: entry.cholesterol, vitaminC: entry.vitaminC,
                                 vitaminD: entry.vitaminD, vitaminB12: entry.vitaminB12,
                                 calcium: entry.calcium, iron: entry.iron,
                                 magnesium: entry.magnesium, potassium: entry.potassium,
-                                zinc: entry.zinc,
-                                barcode: nil, source: "Logged food",
-                                servingWeightGrams: entry.servingWeightGrams,
-                                unitWeightsGrams: entry.foodKey.flatMap { FoodDatabase.lookupByFoodKey($0)?.unitWeightsGrams }
+                                zinc: entry.zinc
                             ),
                             meal: entry.meal, date: entry.date, existingEntry: entry
                         )

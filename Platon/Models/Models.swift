@@ -181,7 +181,12 @@ struct SavedMealItem: Codable, Identifiable {
          brand: String? = nil, foodKey: String? = nil,
          servingWeightGrams: Double? = nil,
          weightPerServingUnit: Double? = nil,
-         unitWeightsGrams: [String: Double]? = nil) {
+         unitWeightsGrams: [String: Double]? = nil,
+         cholesterol: Double? = nil, vitaminC: Double? = nil,
+         vitaminD: Double? = nil, vitaminB12: Double? = nil,
+         calcium: Double? = nil, iron: Double? = nil,
+         magnesium: Double? = nil, potassium: Double? = nil,
+         zinc: Double? = nil) {
         self.name = name
         self.calories = calories
         self.protein = protein
@@ -197,6 +202,15 @@ struct SavedMealItem: Codable, Identifiable {
         self.servingWeightGrams = servingWeightGrams
         self.weightPerServingUnit = weightPerServingUnit
         self.unitWeightsGrams = unitWeightsGrams
+        self.cholesterol = cholesterol
+        self.vitaminC = vitaminC
+        self.vitaminD = vitaminD
+        self.vitaminB12 = vitaminB12
+        self.calcium = calcium
+        self.iron = iron
+        self.magnesium = magnesium
+        self.potassium = potassium
+        self.zinc = zinc
     }
 }
 
