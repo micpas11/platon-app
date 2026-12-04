@@ -5118,17 +5118,23 @@ private struct AddExerciseSheet: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 14)
-            if results.isEmpty {
-                // `#lib-empty` (W-24): plain `.sheet-note`.
-                // Patch 96: the note stretches to the full page
-                // height so the pushed-page field background
-                // paints the whole screen — without it the
-                // short content left the rest of the screen
-                // black on a no-match search.
-                SheetNote(text: "No exercises match that search.")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            } else {
-                ScrollView {
+            // Patch 97: the ScrollView is ALWAYS rendered, with
+            // the results or the no-match note inside it — so the
+            // page always fills the full height and the field
+            // background paints the whole screen. (Patch 96's
+            // stretch-the-note frame did not take effect on the
+            // phone.) The 96pt bottom clearance lives INSIDE the
+            // scroll content as bottom padding, not as padding
+            // under the ScrollView: padding under it shortened
+            // the visible list window by that much while the
+            // keyboard was up, slicing rows mid-card well above
+            // the keyboard.
+            ScrollView {
+                if results.isEmpty {
+                    // `#lib-empty` (W-24): plain `.sheet-note`.
+                    SheetNote(text: "No exercises match that search.")
+                        .padding(.bottom, PlatonLayout.bottomClearance)
+                } else {
                     LazyVStack(spacing: 8) {
                         ForEach(results, id: \.id) { entry in
                             ExercisePickerRowView(
@@ -5143,17 +5149,12 @@ private struct AddExerciseSheet: View {
                             .accessibilityLabel("\(entry.name). Open form guide.")
                         }
                     }
+                    .padding(.bottom, PlatonLayout.bottomClearance)
                 }
-                // Patch 96: dragging the results dismisses the
-                // keyboard (the Hydration / food-search pattern)
-                // — the tab's keyboard-safe-area ignore leaves
-                // the list under the keyboard, so rows at the
-                // bottom were cropped by it.
-                .scrollDismissesKeyboard(.interactively)
             }
+            .scrollDismissesKeyboard(.interactively)
         }
         .padding(PlatonLayout.margin)
-        .padding(.bottom, PlatonLayout.bottomClearance)
         .platonSheetTopChrome(title: "Add exercise")
         .navigationDestination(item: $detailEntry) { entry in
             ExerciseDetailView(entry: entry)
@@ -5228,17 +5229,18 @@ private struct SwapExerciseSheet: View {
                 .foregroundStyle(PlatonColor.faint)
                 .lineSpacing(3)
                 .padding(.top, 8)
-            if candidates.isEmpty {
-                // `.sheet-note` empty state (W-23). Patch 96:
-                // the note stretches to the full page height so
-                // the pushed-page field background paints the
-                // whole screen (same no-match black gap as the
-                // library — this page has no search field, so
-                // no keyboard change).
-                SheetNote(text: "No other exercise in the library targets \(swapPrimaryMuscle ?? "") as its primary muscle — nothing honest to recommend here.")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            } else {
-                ScrollView {
+            // Patch 97: same always-ScrollView structure as the
+            // library (see there): the page always fills the
+            // full height so the field background paints the
+            // whole screen, and the 96pt bottom clearance lives
+            // inside the scroll content. This page has no search
+            // field, so no keyboard change.
+            ScrollView {
+                if candidates.isEmpty {
+                    // `.sheet-note` empty state (W-23).
+                    SheetNote(text: "No other exercise in the library targets \(swapPrimaryMuscle ?? "") as its primary muscle — nothing honest to recommend here.")
+                        .padding(.bottom, PlatonLayout.bottomClearance)
+                } else {
                     LazyVStack(spacing: 8) {
                         ForEach(candidates, id: \.id) { entry in
                             Button {
@@ -5254,11 +5256,11 @@ private struct SwapExerciseSheet: View {
                             .buttonStyle(.plain)
                         }
                     }
+                    .padding(.bottom, PlatonLayout.bottomClearance)
                 }
             }
         }
         .padding(PlatonLayout.margin)
-        .padding(.bottom, PlatonLayout.bottomClearance)
         .platonSheetTopChrome(title: "Swap Exercise")
     }
 }
@@ -6116,18 +6118,24 @@ struct ExerciseLibraryView: View {
                     }
                 }
             }
-            if filteredResults.isEmpty {
-                // W-41: plain `.sheet-note` (HTML L5051) — no
-                // empty-state container, no quoted query.
-                // Patch 96: the note stretches to the full page
-                // height so the pushed-page field background
-                // paints the whole screen — without it the
-                // short content left the rest of the screen
-                // black on a no-match search.
-                SheetNote(text: "No exercises match that search.")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            } else {
-                ScrollView {
+            // Patch 97: the ScrollView is ALWAYS rendered, with
+            // the results or the no-match note inside it — so the
+            // page always fills the full height and the field
+            // background paints the whole screen. (Patch 96's
+            // stretch-the-note frame did not take effect on the
+            // phone.) The 96pt bottom clearance lives INSIDE the
+            // scroll content as bottom padding, not as padding
+            // under the ScrollView: padding under it shortened
+            // the visible list window by that much while the
+            // keyboard was up, slicing rows mid-card well above
+            // the keyboard.
+            ScrollView {
+                if filteredResults.isEmpty {
+                    // W-41: plain `.sheet-note` (HTML L5051) — no
+                    // empty-state container, no quoted query.
+                    SheetNote(text: "No exercises match that search.")
+                        .padding(.bottom, PlatonLayout.bottomClearance)
+                } else {
                     LazyVStack(spacing: 8) {
                         ForEach(filteredResults, id: \.id) { entry in
                             Button {
@@ -6138,17 +6146,12 @@ struct ExerciseLibraryView: View {
                             .buttonStyle(.plain)
                         }
                     }
+                    .padding(.bottom, PlatonLayout.bottomClearance)
                 }
-                // Patch 96: dragging the results dismisses the
-                // keyboard (the Hydration / food-search pattern)
-                // — the tab's keyboard-safe-area ignore leaves
-                // the list under the keyboard, so rows at the
-                // bottom were cropped by it.
-                .scrollDismissesKeyboard(.interactively)
             }
+            .scrollDismissesKeyboard(.interactively)
         }
         .padding(PlatonLayout.margin)
-        .padding(.bottom, PlatonLayout.bottomClearance)
         .platonSheetTopChrome(title: "Exercise Library")
         .navigationDestination(isPresented: Binding(
             get: { selectedEntry != nil },
