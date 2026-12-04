@@ -850,11 +850,6 @@ struct NutritionView: View {
                 carbs: entry.carbs, fat: entry.fat,
                 servingAmount: entry.servingAmount, servingUnit: entry.servingUnit,
                 fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
-                cholesterol: entry.cholesterol, vitaminC: entry.vitaminC,
-                vitaminD: entry.vitaminD, vitaminB12: entry.vitaminB12,
-                calcium: entry.calcium, iron: entry.iron,
-                magnesium: entry.magnesium, potassium: entry.potassium,
-                zinc: entry.zinc,
                 brand: entry.brand, foodKey: entry.foodKey,
                 servingWeightGrams: entry.servingWeightGrams,
                 weightPerServingUnit: catalog.flatMap {
@@ -865,7 +860,12 @@ struct NutritionView: View {
                         unitWeightsGrams: $0.unitWeightsGrams
                     )
                 } ?? gramsPerMassUnit(entry.servingUnit),
-                unitWeightsGrams: catalog?.unitWeightsGrams
+                unitWeightsGrams: catalog?.unitWeightsGrams,
+                cholesterol: entry.cholesterol, vitaminC: entry.vitaminC,
+                vitaminD: entry.vitaminD, vitaminB12: entry.vitaminB12,
+                calcium: entry.calcium, iron: entry.iron,
+                magnesium: entry.magnesium, potassium: entry.potassium,
+                zinc: entry.zinc
             )
         }
     }
@@ -1828,15 +1828,6 @@ struct SavedMealEditorView: View {
                 fiber: item.fiber.map { scale * $0 },
                 sugar: item.sugar.map { scale * $0 },
                 sodium: item.sodium.map { scale * $0 },
-                cholesterol: item.cholesterol.map { scale * $0 },
-                vitaminC: item.vitaminC.map { scale * $0 },
-                vitaminD: item.vitaminD.map { scale * $0 },
-                vitaminB12: item.vitaminB12.map { scale * $0 },
-                calcium: item.calcium.map { scale * $0 },
-                iron: item.iron.map { scale * $0 },
-                magnesium: item.magnesium.map { scale * $0 },
-                potassium: item.potassium.map { scale * $0 },
-                zinc: item.zinc.map { scale * $0 },
                 brand: item.brand,
                 foodKey: item.foodKey,
                 servingWeightGrams: item.servingWeightGrams,
@@ -1851,7 +1842,16 @@ struct SavedMealEditorView: View {
                     servingWeightGrams: item.servingWeightGrams,
                     unitWeightsGrams: item.unitWeightsGrams
                 ) ?? gramsPerMassUnit(queued.unit),
-                unitWeightsGrams: item.unitWeightsGrams
+                unitWeightsGrams: item.unitWeightsGrams,
+                cholesterol: item.cholesterol.map { scale * $0 },
+                vitaminC: item.vitaminC.map { scale * $0 },
+                vitaminD: item.vitaminD.map { scale * $0 },
+                vitaminB12: item.vitaminB12.map { scale * $0 },
+                calcium: item.calcium.map { scale * $0 },
+                iron: item.iron.map { scale * $0 },
+                magnesium: item.magnesium.map { scale * $0 },
+                potassium: item.potassium.map { scale * $0 },
+                zinc: item.zinc.map { scale * $0 }
             )
             items.append(entry)
             amountTexts[entry.id] = exactNumberText(amount)
@@ -2924,6 +2924,7 @@ private struct FullBreakdownPage: View {
     /// target-less rows show consumed only, with no bar.
     /// Micro bars use the accent fill (assistant-chosen: no
     /// per-nutrient token exists for these rows).
+    @ViewBuilder
     private func breakdownMicroRow(target: MicroTarget, consumed: Double?) -> some View {
         let displayConsumed = consumed.map { $0 * target.consumedDisplayScale }
         let displayTop = target.value.map { $0 * target.consumedDisplayScale }
