@@ -1093,7 +1093,7 @@ private struct DexaDetailContent: View {
                                 showDexaDatePicker = true
                             } label: {
                                 Text((profile.dexaDate ?? Date()).formatted(date: .abbreviated, time: .omitted))
-                                    .font(.body)
+                                    .font(.system(size: PlatonType.body))
                                     .foregroundStyle(PlatonColor.text)
                             }
                             .buttonStyle(.plain)
@@ -1126,7 +1126,7 @@ private struct DexaDetailContent: View {
                                     )
                                     .overlay(
                                         Text("Set date")
-                                            .font(.body)
+                                            .font(.system(size: PlatonType.body))
                                             .foregroundStyle(PlatonColor.muted)
                                     )
                             }

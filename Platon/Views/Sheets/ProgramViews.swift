@@ -587,7 +587,7 @@ struct ProgramSetupWizardView: View {
                     if daysPerWeek > 2 { daysPerWeek -= 1 }
                 } label: {
                     Text("−")
-                        .font(.system(size: 22, weight: .bold))
+                        .font(.system(size: PlatonType.value, weight: .bold))
                         .foregroundStyle(PlatonColor.text)
                         .frame(width: 48, height: 48)
                         .background(PlatonColor.surface2)
@@ -605,7 +605,7 @@ struct ProgramSetupWizardView: View {
                     if daysPerWeek < maxDaysPerWeek { daysPerWeek += 1 }
                 } label: {
                     Text("+")
-                        .font(.system(size: 22, weight: .bold))
+                        .font(.system(size: PlatonType.value, weight: .bold))
                         .foregroundStyle(PlatonColor.text)
                         .frame(width: 48, height: 48)
                         .background(PlatonColor.surface2)
@@ -1908,12 +1908,25 @@ struct ProgramExercisePickerList: View {
         // this picker too. Flagged, not re-litigated here.
         let all = ExerciseLibrary.loadAll().filter { $0.group != "CARDIO" }
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return Array(all.prefix(40)) }
-        let needle = query.lowercased()
-        return Array(all.filter {
-            $0.name.lowercased().contains(needle)
-                || $0.group.lowercased().contains(needle)
-                || $0.primaryMuscles.joined(separator: " ").lowercased().contains(needle)
-        }.prefix(40))
+        // Patch 99: same token ranking as the Library
+        // (`searchMatchRank`) over this list's own field set
+        // (name/group/primary muscles) — word order does not
+        // matter. Ranked best-first, alphabetical within a
+        // rank; the 40-cap and CARDIO exclusion are unchanged.
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        let tokens = descriptionTokens(trimmed)
+        var ranked: [(entry: ExerciseEntry, rank: Int)] = []
+        for entry in all {
+            let haystack = ([entry.name, entry.group] + entry.primaryMuscles).joined(separator: " ")
+            if let rank = searchMatchRank(name: entry.name, haystack: haystack, query: trimmed, tokens: tokens) {
+                ranked.append((entry: entry, rank: rank))
+            }
+        }
+        ranked.sort {
+            if $0.rank != $1.rank { return $0.rank < $1.rank }
+            return $0.entry.name.localizedCaseInsensitiveCompare($1.entry.name) == .orderedAscending
+        }
+        return Array(ranked.prefix(40).map(\.entry))
     }
 
     var body: some View {

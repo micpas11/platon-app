@@ -208,7 +208,12 @@ struct FoodSearchView: View {
             carbs: custom.carbs, fat: custom.fat,
             fiber: custom.fiber, sugar: custom.sugar, sodium: custom.sodium,
             barcode: custom.barcode, source: "Custom food",
-            servingWeightGrams: custom.servingWeightGrams
+            servingWeightGrams: custom.servingWeightGrams,
+            cholesterol: custom.cholesterol, vitaminC: custom.vitaminC,
+            vitaminD: custom.vitaminD, vitaminB12: custom.vitaminB12,
+            calcium: custom.calcium, iron: custom.iron,
+            magnesium: custom.magnesium, potassium: custom.potassium,
+            zinc: custom.zinc
         )
     }
 
@@ -333,7 +338,16 @@ struct FoodSearchView: View {
                 sodium: item.sodium.map { scale * $0 },
                 servingAmount: amount, servingUnit: queued.unit,
                 servingWeightGrams: item.servingWeightGrams,
-                foodKey: item.foodKey
+                foodKey: item.foodKey,
+                cholesterol: item.cholesterol.map { scale * $0 },
+                vitaminC: item.vitaminC.map { scale * $0 },
+                vitaminD: item.vitaminD.map { scale * $0 },
+                vitaminB12: item.vitaminB12.map { scale * $0 },
+                calcium: item.calcium.map { scale * $0 },
+                iron: item.iron.map { scale * $0 },
+                magnesium: item.magnesium.map { scale * $0 },
+                potassium: item.potassium.map { scale * $0 },
+                zinc: item.zinc.map { scale * $0 }
             ))
             storeLastUsedServing(
                 foodKey: item.foodKey,
@@ -362,7 +376,12 @@ struct FoodSearchView: View {
                 sodium: item.sodium,
                 servingAmount: item.servingAmount, servingUnit: item.servingUnit,
                 servingWeightGrams: item.servingWeightGrams,
-                foodKey: item.foodKey
+                foodKey: item.foodKey,
+                cholesterol: item.cholesterol, vitaminC: item.vitaminC,
+                vitaminD: item.vitaminD, vitaminB12: item.vitaminB12,
+                calcium: item.calcium, iron: item.iron,
+                magnesium: item.magnesium, potassium: item.potassium,
+                zinc: item.zinc
             ))
         }
         try? modelContext.save()
@@ -419,7 +438,13 @@ struct FoodSearchView: View {
                 onPick: isPickMode ? { queued in
                     onPickItems?([queued])
                     dismiss()
-                } : nil
+                } : nil,
+                // Patch 99: a single add from this search sheet
+                // returns to the Nutrition tab on save (the
+                // circle-queue flow still logs from the summary
+                // and dismisses there). AddFoodView only calls
+                // this for a fresh non-pick save.
+                onLogged: { dismiss() }
             )
         case .itemLog:
             // Patch 92 (C): the queue summary. "Add foods" pops
@@ -539,6 +564,11 @@ struct FoodSearchView: View {
                                 Text("Search the built-in food database, or use a tile above.")
                                     .font(.system(size: PlatonType.sub))
                                     .foregroundStyle(PlatonColor.faint)
+                                // Patch 99: pin the hint to the top
+                                // (Meals-tab precedent) — without an
+                                // expanding child the branch floated
+                                // mid-screen on first presentation.
+                                Spacer()
                             } else {
                                 recentsList
                             }
@@ -586,6 +616,10 @@ struct FoodSearchView: View {
                                 }
                                 .platonCompactSecondary()
                             }
+                            // Patch 99: pin the empty state to the
+                            // top — same mid-screen float as the
+                            // hint branch above.
+                            Spacer()
                         } else {
                             foodResultsList
                         }
@@ -598,8 +632,12 @@ struct FoodSearchView: View {
                         // field restoration (see `logSavedMeal`).
                         savedMealsList
                     }
-                    // No Spacer: the results/recents ScrollViews take
-                    // the remaining height (PATCH24-MENU card lists).
+                    // No Spacer at this level: the results/recents
+                    // ScrollViews take the remaining height
+                    // (PATCH24-MENU card lists). The empty branches
+                    // above carry their own trailing Spacers
+                    // (Patch 99) so they pin to the top instead of
+                    // floating mid-screen.
                 }
                 // Patch 92 (C): the floating "Log items (N)" pill.
                 // A bottom safe-area inset (not an overlay): the
@@ -804,6 +842,21 @@ struct FoodSearchView: View {
                 ForEach(results, id: \.id) { item in
                     foodRow(item)
                 }
+                // Patch 99: the create entry point also sits at
+                // the bottom of the results — a search whose
+                // results are not what was wanted must not
+                // dead-end. No live-lookup gate here: the user
+                // asked for it after any search. Same
+                // destination and styling as the no-results
+                // button above; pick-mode behavior is preserved
+                // by the destination itself.
+                Button {
+                    pushDestination(.customFood(initialName: trimmedQuery, openAddFoodAfterSave: true))
+                } label: {
+                    Text("+ Create custom food")
+                        .frame(maxWidth: .infinity)
+                }
+                .platonCompactSecondary()
             }
         }
     }
@@ -916,6 +969,10 @@ struct FoodSearchView: View {
             results = []
             return
         }
+        // Patch 99: clear the previous query's results before
+        // the new scan lands, so stale hits never sit on
+        // screen under the new query with no indication.
+        results = []
         let favoriteSet = Set(favoriteKeys)
         let often = oftenLoggedNames
         // Custom foods live in SwiftData, not the bundled database:

@@ -23,12 +23,47 @@ public enum MicroKey: String, CaseIterable {
     case potassium
     case vitaminC
     case vitaminD
+    /// Patch 99: the Full Breakdown's remaining rows.
+    case cholesterol
+    case magnesium
+    case zinc
+    case vitaminB12
 }
 
 private func microListedMean(_ values: [Double?], loggedDays: Int) -> Double? {
     let listed = values.compactMap { $0 }
     guard loggedDays > 0, !listed.isEmpty else { return nil }
     return listed.reduce(0, +) / Double(loggedDays)
+}
+
+/// Sum of the values LISTED for a single day (Patch 99, for the
+/// Full Breakdown): the same nil-never-zero rule as the averages
+/// above — a nutrient no entry lists returns nil ("not listed"),
+/// never zero, so an untracked nutrient never reads as "ate
+/// none of it". The caller maps entries to the tuple; the
+/// tuple shape mirrors `microAverage`'s.
+public func microDaySums(
+    entries: [(fiber: Double?, sugar: Double?, sodium: Double?, cholesterol: Double?, vitaminC: Double?, vitaminD: Double?, vitaminB12: Double?, calcium: Double?, iron: Double?, magnesium: Double?, potassium: Double?, zinc: Double?)]
+) -> [MicroKey: Double?] {
+    func listedSum(_ values: [Double?]) -> Double? {
+        let listed = values.compactMap { $0 }
+        guard !listed.isEmpty else { return nil }
+        return listed.reduce(0, +)
+    }
+    return [
+        .fiber: listedSum(entries.map { $0.fiber }),
+        .sugar: listedSum(entries.map { $0.sugar }),
+        .sodium: listedSum(entries.map { $0.sodium }),
+        .cholesterol: listedSum(entries.map { $0.cholesterol }),
+        .vitaminC: listedSum(entries.map { $0.vitaminC }),
+        .vitaminD: listedSum(entries.map { $0.vitaminD }),
+        .vitaminB12: listedSum(entries.map { $0.vitaminB12 }),
+        .calcium: listedSum(entries.map { $0.calcium }),
+        .iron: listedSum(entries.map { $0.iron }),
+        .magnesium: listedSum(entries.map { $0.magnesium }),
+        .potassium: listedSum(entries.map { $0.potassium }),
+        .zinc: listedSum(entries.map { $0.zinc }),
+    ]
 }
 
 /// Average consumption per logged day for each nutrient, keyed by

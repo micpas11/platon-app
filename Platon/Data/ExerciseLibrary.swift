@@ -91,12 +91,25 @@ public enum ExerciseLibrary {
         guard !trimmed.isEmpty else {
             return sorted
         }
-        let q = trimmed.lowercased()
-        return sorted.filter { entry in
-            entry.name.lowercased().contains(q)
-                || entry.equipment.lowercased().contains(q)
-                || entry.primaryMuscles.contains { $0.lowercased().contains(q) }
-                || entry.secondaryMuscles.contains { $0.lowercased().contains(q) }
+        // Patch 99: token ranking shared with food search
+        // (`searchMatchRank`) — every query word must appear
+        // somewhere in the name/equipment/muscles, in any order,
+        // so "barbell squat" finds "Barbell Back Squat". Ranked
+        // best-first, alphabetical within a rank; no cap.
+        let tokens = descriptionTokens(trimmed)
+        var ranked: [(entry: ExerciseEntry, rank: Int)] = []
+        ranked.reserveCapacity(sorted.count)
+        for entry in sorted {
+            let haystack = ([entry.name, entry.equipment] + entry.primaryMuscles + entry.secondaryMuscles)
+                .joined(separator: " ")
+            if let rank = searchMatchRank(name: entry.name, haystack: haystack, query: trimmed, tokens: tokens) {
+                ranked.append((entry: entry, rank: rank))
+            }
         }
+        ranked.sort {
+            if $0.rank != $1.rank { return $0.rank < $1.rank }
+            return $0.entry.name.localizedCaseInsensitiveCompare($1.entry.name) == .orderedAscending
+        }
+        return ranked.map(\.entry)
     }
 }

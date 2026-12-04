@@ -191,6 +191,22 @@ enum OpenFoodFactsService {
             // (grams), which OFF reports as sodium x 2.5.
             sodium: number("sodium_100g").map { $0 * 1000 }
                 ?? number("salt_100g").map { $0 * 400 },
+            // Patch 99: the same grams-per-100g convention as
+            // sodium holds for these seven (OFF reports them in
+            // grams; the app stores milligrams). Vitamin D and
+            // B12 are deliberately NOT parsed here: their OFF
+            // unit (micrograms vs grams) is unverified, and a
+            // wrong assumption is a million-fold error. They
+            // stay nil on live items until the harvest verifies
+            // the units — the breakdown renders nil as
+            // "Not tracked yet", never zero.
+            cholesterol: number("cholesterol_100g").map { $0 * 1000 },
+            vitaminC: number("vitamin-c_100g").map { $0 * 1000 },
+            calcium: number("calcium_100g").map { $0 * 1000 },
+            iron: number("iron_100g").map { $0 * 1000 },
+            magnesium: number("magnesium_100g").map { $0 * 1000 },
+            potassium: number("potassium_100g").map { $0 * 1000 },
+            zinc: number("zinc_100g").map { $0 * 1000 },
             barcode: code,
             source: "Open Food Facts",
             servingWeightGrams: 100

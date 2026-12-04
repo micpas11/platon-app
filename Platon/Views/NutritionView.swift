@@ -112,6 +112,20 @@ struct NutritionView: View {
         }
     }
 
+    /// Full macro ranges for the breakdown's low–high display
+    /// (Patch 99), and the effective calorie centre for the
+    /// fiber target — same inputs as `calorieTop`/`macroTop`.
+    private var macroRanges: (protein: ClosedRange<Int>, carbs: ClosedRange<Int>, fat: ClosedRange<Int>)? {
+        profile.flatMap {
+            PlatonTargets.macroRanges(profile: $0, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
+        }
+    }
+    private var effectiveCalorieCenter: Double? {
+        profile.flatMap {
+            PlatonTargets.calorieCenter(profile: $0, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
+        }
+    }
+
     private var overBadge: Int? {
         guard let top = heroCalorieTop, calories > top else { return nil }
         // An overage under half a calorie rounds to 0: no "+0"
@@ -193,6 +207,11 @@ struct NutritionView: View {
                                 calories: entry.calories, protein: entry.protein,
                                 carbs: entry.carbs, fat: entry.fat,
                                 fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
+                                cholesterol: entry.cholesterol, vitaminC: entry.vitaminC,
+                                vitaminD: entry.vitaminD, vitaminB12: entry.vitaminB12,
+                                calcium: entry.calcium, iron: entry.iron,
+                                magnesium: entry.magnesium, potassium: entry.potassium,
+                                zinc: entry.zinc,
                                 barcode: nil, source: "Logged food",
                                 servingWeightGrams: entry.servingWeightGrams,
                                 unitWeightsGrams: entry.foodKey.flatMap { FoodDatabase.lookupByFoodKey($0)?.unitWeightsGrams }
@@ -212,7 +231,7 @@ struct NutritionView: View {
                     )
                     .platonSheetTopChrome(title: "Display Settings")
                 case .breakdown:
-                    FullBreakdownPage(entries: dayEntries, date: selectedDate, calorieTop: heroCalorieTop, macroTop: macroTop)
+                    FullBreakdownPage(entries: dayEntries, date: selectedDate, calorieTop: heroCalorieTop, macroTop: macroTop, macroRanges: macroRanges, calorieCenter: effectiveCalorieCenter, sex: profile?.sex, ageYears: profile?.ageYears)
                         .platonSheetTopChrome(title: "Full Breakdown")
                 case .copyMeals:
                     CopyMealsPage(
@@ -320,13 +339,19 @@ struct NutritionView: View {
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
                     } else if let top = heroCalorieTop {
-                        // Remaining headline at hero (34pt) scale,
-                        // matching Consumed mode (UM-8). Wording and
-                        // math are the existing remainingText value.
-                        Text(remainingText(consumed: calories, top: top, unit: "calories"))
+                        // Remaining headline mirrors Consumed mode
+                        // (Patch 99): just the number + small
+                        // "kcal" — no "calories remaining"
+                        // wording. Over the target the number
+                        // reads 0 and the amber +N chip carries
+                        // the overage.
+                        Text(max(top - calories, 0).cleanNumber)
                             .font(.system(size: PlatonType.hero, weight: .bold))
                             .tracking(-0.68)
                             .monospacedDigit()
+                        Text("kcal")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.muted)
                     } else if calorieRangeTop != nil {
                         // A target exists but is not positive:
                         // honest about it instead of showing
@@ -689,6 +714,11 @@ struct NutritionView: View {
                                 showCarbs: showCarbsChip,
                                 showFat: showFatChip
                             )
+                            // Patch 99: the chips keep their width in
+                            // this row instead of truncating — the
+                            // squeeze was layout, not font size, so
+                            // the chip text stays at the 11pt token.
+                            .layoutPriority(1)
                         }
                         Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                             .font(.system(size: 15))
@@ -768,7 +798,12 @@ struct NutritionView: View {
             fat: entry.fat, fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
             servingAmount: entry.servingAmount, servingUnit: entry.servingUnit,
             servingWeightGrams: entry.servingWeightGrams, isCustom: entry.isCustom,
-            foodKey: entry.foodKey
+            foodKey: entry.foodKey,
+            cholesterol: entry.cholesterol, vitaminC: entry.vitaminC,
+            vitaminD: entry.vitaminD, vitaminB12: entry.vitaminB12,
+            calcium: entry.calcium, iron: entry.iron,
+            magnesium: entry.magnesium, potassium: entry.potassium,
+            zinc: entry.zinc
         )
         modelContext.insert(copy)
         try? modelContext.save()
@@ -786,7 +821,12 @@ struct NutritionView: View {
                 fat: entry.fat, fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
                 servingAmount: entry.servingAmount, servingUnit: entry.servingUnit,
                 servingWeightGrams: entry.servingWeightGrams, isCustom: entry.isCustom,
-                foodKey: entry.foodKey
+                foodKey: entry.foodKey,
+                cholesterol: entry.cholesterol, vitaminC: entry.vitaminC,
+                vitaminD: entry.vitaminD, vitaminB12: entry.vitaminB12,
+                calcium: entry.calcium, iron: entry.iron,
+                magnesium: entry.magnesium, potassium: entry.potassium,
+                zinc: entry.zinc
             ))
         }
         try? modelContext.save()
@@ -810,6 +850,11 @@ struct NutritionView: View {
                 carbs: entry.carbs, fat: entry.fat,
                 servingAmount: entry.servingAmount, servingUnit: entry.servingUnit,
                 fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
+                cholesterol: entry.cholesterol, vitaminC: entry.vitaminC,
+                vitaminD: entry.vitaminD, vitaminB12: entry.vitaminB12,
+                calcium: entry.calcium, iron: entry.iron,
+                magnesium: entry.magnesium, potassium: entry.potassium,
+                zinc: entry.zinc,
                 brand: entry.brand, foodKey: entry.foodKey,
                 servingWeightGrams: entry.servingWeightGrams,
                 weightPerServingUnit: catalog.flatMap {
@@ -1636,6 +1681,15 @@ func scaledSavedMealItem(_ item: SavedMealItem, amount: Double, unit: String) ->
     scaled.fiber = item.fiber.map { ($0 / divide) * scale }
     scaled.sugar = item.sugar.map { ($0 / divide) * scale }
     scaled.sodium = item.sodium.map { ($0 / divide) * scale }
+    scaled.cholesterol = item.cholesterol.map { ($0 / divide) * scale }
+    scaled.vitaminC = item.vitaminC.map { ($0 / divide) * scale }
+    scaled.vitaminD = item.vitaminD.map { ($0 / divide) * scale }
+    scaled.vitaminB12 = item.vitaminB12.map { ($0 / divide) * scale }
+    scaled.calcium = item.calcium.map { ($0 / divide) * scale }
+    scaled.iron = item.iron.map { ($0 / divide) * scale }
+    scaled.magnesium = item.magnesium.map { ($0 / divide) * scale }
+    scaled.potassium = item.potassium.map { ($0 / divide) * scale }
+    scaled.zinc = item.zinc.map { ($0 / divide) * scale }
     scaled.servingAmount = amount
     scaled.servingUnit = unit
     // Grams in one unit of the NEW unit, for the next rescale:
@@ -1774,6 +1828,15 @@ struct SavedMealEditorView: View {
                 fiber: item.fiber.map { scale * $0 },
                 sugar: item.sugar.map { scale * $0 },
                 sodium: item.sodium.map { scale * $0 },
+                cholesterol: item.cholesterol.map { scale * $0 },
+                vitaminC: item.vitaminC.map { scale * $0 },
+                vitaminD: item.vitaminD.map { scale * $0 },
+                vitaminB12: item.vitaminB12.map { scale * $0 },
+                calcium: item.calcium.map { scale * $0 },
+                iron: item.iron.map { scale * $0 },
+                magnesium: item.magnesium.map { scale * $0 },
+                potassium: item.potassium.map { scale * $0 },
+                zinc: item.zinc.map { scale * $0 },
                 brand: item.brand,
                 foodKey: item.foodKey,
                 servingWeightGrams: item.servingWeightGrams,
@@ -2620,28 +2683,55 @@ private struct DisplayChipPreview: View {
     }
 }
 
-/// Full Breakdown (pushed page, D14 rebuild, Patch 67 / V-13):
-/// the reference sheet is Calories + Macronutrients + ONE
-/// `.sheet-note` only — no "Other Nutrients" section, no
-/// "Vitamins" section, no partial-data caption. Date line,
-/// section rhythm, row padding and value colours follow
-/// `.bd-*` (L1019–1032); bar fills/heights and the top-based
-/// warn rules stay. Status icons: only the TOP-based warn rules
-/// are reproduced (calories and carbs over the range top); the
-/// Protein OK icon needs the range LOW bound, which
-/// PlatonTargets does not expose (tops only), so no OK icons
-/// are drawn rather than inventing a threshold — flagged. Fat
-/// has no icon in the reference.
+/// Full Breakdown (pushed page, D14 rebuild, Patch 67 / V-13;
+/// micronutrient sections + range display, Patch 99): Calories
+/// + Macronutrients + Other Nutrients + Vitamins + Minerals.
+/// Date line, section rhythm, row padding and value colours
+/// follow `.bd-*` (L1019–1032); bar fills/heights and the
+/// top-based warn rules stay. Status icons: only the warn
+/// rules are drawn (calories and carbs over the range top,
+/// limit nutrients over their limit); no OK icons, rather
+/// than inventing a threshold — flagged. Fat has no icon in
+/// the reference. Consumed micro totals sum only the values
+/// foods listed (nil = "not listed", never zero); rows with
+/// no listed value show "Not tracked yet" with the target,
+/// never a false 0.
 private struct FullBreakdownPage: View {
     var entries: [FoodEntry]
     var date: Date
     var calorieTop: Double?
     var macroTop: (protein: Double, carbs: Double, fat: Double)?
+    /// Patch 99: full macro ranges for the low–high display
+    /// (nil under a custom override — tops only then), the
+    /// effective calorie centre for the fiber target, and the
+    /// sex/age the DRI targets branch on.
+    var macroRanges: (protein: ClosedRange<Int>, carbs: ClosedRange<Int>, fat: ClosedRange<Int>)?
+    var calorieCenter: Double?
+    var sex: Sex?
+    var ageYears: Int?
 
     private var calories: Double { entries.reduce(0) { $0 + $1.calories } }
     private var protein: Double { entries.reduce(0) { $0 + $1.protein } }
     private var carbs: Double { entries.reduce(0) { $0 + $1.carbs } }
     private var fat: Double { entries.reduce(0) { $0 + $1.fat } }
+
+    /// Single-day listed sums (nil-never-zero) + DRI targets.
+    private var dayMicros: [MicroKey: Double?] {
+        microDaySums(entries: entries.map {
+            (fiber: $0.fiber, sugar: $0.sugar, sodium: $0.sodium,
+             cholesterol: $0.cholesterol, vitaminC: $0.vitaminC,
+             vitaminD: $0.vitaminD, vitaminB12: $0.vitaminB12,
+             calcium: $0.calcium, iron: $0.iron,
+             magnesium: $0.magnesium, potassium: $0.potassium,
+             zinc: $0.zinc)
+        })
+    }
+    private var targets: [MicroTarget] {
+        microTargets(sex: sex, ageYears: ageYears, calorieCenter: calorieCenter)
+    }
+    private func target(for key: MicroKey) -> MicroTarget? {
+        targets.first { $0.key == key }
+    }
 
     /// Date line per `renderBreakdown` (L32508): Today/Yesterday +
     /// short date, otherwise the SHORT weekday ("Mon, Nov 30").
@@ -2669,18 +2759,25 @@ private struct FullBreakdownPage: View {
                 .padding(.top, 10)
             if entries.isEmpty {
                 NutritionEmptyText(message: "No logged foods yet.")
-            } else {
-                breakdownSection(title: "Calories Eaten") {
-                    breakdownMetricRow(
-                        name: calorieTop == nil ? "Calories Eaten" : "Daily Target",
-                        consumed: calories,
-                        top: calorieTop,
-                        unit: "cal",
-                        fill: PlatonColor.calories,
-                        showWarn: calorieTop.map { calories > $0 } ?? false
-                    )
-                }
-                breakdownSection(title: "Macronutrients") {
+            }
+            breakdownSection(title: "Calories Eaten") {
+                breakdownMetricRow(
+                    name: calorieTop == nil ? "Calories Eaten" : "Daily Target",
+                    consumed: calories,
+                    top: calorieTop,
+                    unit: "cal",
+                    fill: PlatonColor.calories,
+                    showWarn: calorieTop.map { calories > $0 } ?? false
+                )
+            }
+            breakdownSection(title: "Macronutrients") {
+                if let ranges = macroRanges {
+                    breakdownRangeRow(name: "Protein", consumed: protein, range: ranges.protein, unit: "g", fill: PlatonColor.protein, showWarn: false)
+                    bdDivider
+                    breakdownRangeRow(name: "Fat", consumed: fat, range: ranges.fat, unit: "g", fill: PlatonColor.fat, showWarn: false)
+                    bdDivider
+                    breakdownRangeRow(name: "Carbs", consumed: carbs, range: ranges.carbs, unit: "g", fill: PlatonColor.carbs, showWarn: carbs > Double(ranges.carbs.upperBound))
+                } else {
                     breakdownMetricRow(name: "Protein", consumed: protein, top: positiveTargetTop(macroTop?.protein), unit: "g", fill: PlatonColor.protein, showWarn: false)
                     bdDivider
                     breakdownMetricRow(name: "Fat", consumed: fat, top: positiveTargetTop(macroTop?.fat), unit: "g", fill: PlatonColor.fat, showWarn: false)
@@ -2688,18 +2785,29 @@ private struct FullBreakdownPage: View {
                     breakdownMetricRow(name: "Carbs", consumed: carbs, top: positiveTargetTop(macroTop?.carbs), unit: "g", fill: PlatonColor.carbs, showWarn: positiveTargetTop(macroTop?.carbs).map { carbs > $0 } ?? false)
                 }
             }
-            // The reference sheet's ONE `.sheet-note` (L4322,
-            // verbatim copy; `.sheet-note` L785: centred, faint,
-            // 14/500, margin-top 26 = the 12pt stack gap + 14pt
-            // here). It renders in both branches: the breakdown
-            // covers calories and macros whether or not anything
-            // was logged.
-            Text("Fiber, sugar, sodium and vitamin totals aren't tracked yet — this breakdown covers calories and macros.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
-                .foregroundStyle(PlatonColor.faint)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.top, 14)
+            breakdownSection(title: "Other Nutrients") {
+                microRows(for: [.fiber, .cholesterol, .sugar])
+            }
+            breakdownSection(title: "Vitamins") {
+                microRows(for: [.vitaminC, .vitaminD, .vitaminB12])
+            }
+            breakdownSection(title: "Minerals") {
+                microRows(for: [.calcium, .iron, .magnesium, .potassium, .sodium, .zinc])
+            }
+            // Honest partial-data caption (Patch 99): it names
+            // only the nutrients no logged food listed, and
+            // disappears entirely once the data exists. The
+            // old caption claimed fiber/sugar/sodium were not
+            // tracked at all — they are stored per entry; the
+            // page just never summed them.
+            if let caption = partialDataCaption {
+                Text(caption)
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.faint)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.top, 14)
+            }
         }
         .platonPushedPage()
     }
@@ -2771,6 +2879,114 @@ private struct FullBreakdownPage: View {
             PlatonBar(value: consumed, topOfRange: top ?? max(consumed * 25, 1), fillColor: fill, height: 7)
         }
         .padding(.vertical, 14)
+    }
+
+    /// One macro row with the low–high range display (Patch 99).
+    /// Bar top is the range high; the warn rule is the caller's
+    /// (carbs only, as before).
+    private func breakdownRangeRow(name: String, consumed: Double, range: ClosedRange<Int>, unit: String, fill: Color, showWarn: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text(name)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+                Spacer()
+                if showWarn { breakdownWarnIcon }
+                (Text(consumed.cleanNumber)
+                    .font(.system(size: PlatonType.sub, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(PlatonColor.text)
+                    + Text(" / \(range.lowerBound)–\(range.upperBound) \(unit)")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(PlatonColor.muted))
+                    .lineLimit(1)
+            }
+            PlatonBar(value: consumed, topOfRange: max(Double(range.upperBound), 1), fillColor: fill, height: 7)
+        }
+        .padding(.vertical, 14)
+    }
+
+    /// The rows of one micronutrient section, dividers between.
+    @ViewBuilder
+    private func microRows(for keys: [MicroKey]) -> some View {
+        ForEach(keys, id: \.self) { key in
+            if key != keys.first { bdDivider }
+            if let target = target(for: key) {
+                breakdownMicroRow(target: target, consumed: dayMicros[key].flatMap { $0 })
+            }
+        }
+    }
+
+    /// One micronutrient row (Patch 99): kind-aware value text
+    /// and bar. Untracked (consumed nil) shows "Not tracked
+    /// yet" with the target, never a false 0; sugar and
+    /// target-less rows show consumed only, with no bar.
+    /// Micro bars use the accent fill (assistant-chosen: no
+    /// per-nutrient token exists for these rows).
+    private func breakdownMicroRow(target: MicroTarget, consumed: Double?) -> some View {
+        let displayConsumed = consumed.map { $0 * target.consumedDisplayScale }
+        let displayTop = target.value.map { $0 * target.consumedDisplayScale }
+        let showWarn: Bool = {
+            guard target.kind == .limit, let c = displayConsumed, let t = displayTop else { return false }
+            return c > t
+        }()
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text(target.name)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+                Spacer()
+                if showWarn { breakdownWarnIcon }
+                if let c = displayConsumed, !target.displayTarget.isEmpty {
+                    (Text(c.cleanNumber)
+                        .font(.system(size: PlatonType.sub, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(PlatonColor.text)
+                        + Text(" / \(target.displayTarget)")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(PlatonColor.muted))
+                    .lineLimit(1)
+                } else if let c = displayConsumed {
+                    (Text(c.cleanNumber)
+                        .font(.system(size: PlatonType.sub, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(PlatonColor.text)
+                        + Text(" \(target.unit)")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(PlatonColor.muted))
+                    .lineLimit(1)
+                } else if !target.displayTarget.isEmpty {
+                    Text(target.displayTarget)
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(PlatonColor.muted)
+                        .lineLimit(1)
+                }
+            }
+            if consumed == nil {
+                Text("Not tracked yet")
+                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .foregroundStyle(PlatonColor.faint)
+            }
+            if displayTop != nil {
+                PlatonBar(value: displayConsumed ?? 0, topOfRange: max(displayTop ?? 1, 1), fillColor: PlatonColor.accent, height: 7)
+            }
+        }
+        .padding(.vertical, 14)
+    }
+
+    /// Honest partial-data caption: names only the nutrients no
+    /// logged food listed today. Nil on an empty day (the empty
+    /// text covers it) and when everything listed — it
+    /// disappears entirely once the data exists.
+    private var partialDataCaption: String? {
+        guard !entries.isEmpty else { return nil }
+        let untracked = targets.filter { dayMicros[$0.key].flatMap { $0 } == nil }.map(\.name)
+        guard !untracked.isEmpty else { return nil }
+        return "\(untracked.joined(separator: ", ")) aren't listed on the foods logged today, so their totals are incomplete."
     }
 }
 

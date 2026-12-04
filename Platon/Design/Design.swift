@@ -2627,6 +2627,27 @@ enum PlatonTargets {
         )
     }
 
+    /// Full macro RANGES (Patch 99, for the Full Breakdown's
+    /// low–high display). Nil when the user picked their own
+    /// tops: a picked top is a single number, not a range, so
+    /// the breakdown falls back to the tops-only display
+    /// rather than inventing a low bound. Existing callers of
+    /// `macroTargets` are untouched.
+    static func macroRanges(
+        profile: Profile,
+        cardioCaloriesByDay: [Date: Double] = [:],
+        stepsByDay: [Date: Int] = [:]
+    ) -> (protein: ClosedRange<Int>, carbs: ClosedRange<Int>, fat: ClosedRange<Int>)? {
+        if profile.customProteinTop != nil,
+           profile.customCarbsTop != nil,
+           profile.customFatTop != nil,
+           profile.customCalorieCenter != nil {
+            return nil
+        }
+        guard let center = calorieCenter(profile: profile, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay),
+              let weight = profile.weightLbs else { return nil }
+        return Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
+    }
     /// Picker-only recommendation helpers: the computed values from
     /// the profile alone, bypassing the `custom*` override fields
     /// entirely — the same direct computation profile setup uses

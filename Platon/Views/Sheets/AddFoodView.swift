@@ -21,18 +21,24 @@ struct AddFoodView: View {
     /// for every direct-log caller; favorite/last-used writes
     /// are skipped in pick mode (nothing was logged).
     var onPick: ((QueuedFood) -> Void)? = nil
+    /// Patch 99: when set, a fresh (non-edit, non-pick) save
+    /// calls this instead of the plain pop — the search sheet
+    /// passes its sheet dismiss so a single add returns to
+    /// the Nutrition tab. Nil everywhere else.
+    var onLogged: (() -> Void)? = nil
 
     /// The meal this entry logs into. A local state (not the passed-in
     /// `meal` directly) so the detail shows a meal picker the user can
     /// change before saving.
     @State private var selectedMeal: Meal
 
-    init(food: FoodItem, meal: Meal, date: Date, existingEntry: FoodEntry? = nil, onPick: ((QueuedFood) -> Void)? = nil) {
+    init(food: FoodItem, meal: Meal, date: Date, existingEntry: FoodEntry? = nil, onPick: ((QueuedFood) -> Void)? = nil, onLogged: (() -> Void)? = nil) {
         self.food = food
         self.meal = meal
         self.date = date
         self.existingEntry = existingEntry
         self.onPick = onPick
+        self.onLogged = onLogged
         _selectedMeal = State(initialValue: existingEntry?.meal ?? meal)
     }
 
@@ -338,12 +344,6 @@ struct AddFoodView: View {
                     .padding(.bottom, 2)
                 VStack(spacing: 0) {
                     factRow(label: servingFactLabel, value: servingFactValue, showDivider: false)
-                    if let totalWeight = totalWeightText {
-                        factRow(label: "Total weight", value: totalWeight)
-                    }
-                    if let totalVolume = totalVolumeText {
-                        factRow(label: "Total volume", value: totalVolume)
-                    }
                     factRow(label: "Calories", value: factValue(scaledCalories, listed: true, unit: "cal"))
                     factRow(label: "Total Fat", value: factValue(scaledFat, listed: effectiveFood.fat != nil, unit: "g"), isSub: true)
                     factRow(label: "Total Carbs", value: factValue(scaledCarbs, listed: effectiveFood.carbs != nil, unit: "g"), isSub: true)
@@ -460,8 +460,9 @@ struct AddFoodView: View {
         // amount but `food.servingWeightGrams` is the weight of
         // the ORIGINAL listed serving — pairing them ("7 oz ·
         // 36 g") misstates the portion's weight. Edits show
-        // the logged amount and unit only; the computed Total
-        // weight/volume rows below carry the portion's weight.
+        // the logged amount and unit only. Patch 99 removed
+        // the Total weight/volume rows as redundant, so on
+        // edit no grams figure appears on this page.
         if existingEntry != nil {
             return "\(food.serving.cleanNumber) \(food.servingUnit)"
         }
@@ -476,29 +477,6 @@ struct AddFoodView: View {
             text += " · \(weight.cleanNumber) g"
         }
         return text
-    }
-
-    /// Total grams in the chosen portion, only when the chosen
-    /// unit is a mass unit and the portion converts (the
-    /// reference shows it only for weight selections with a
-    /// valid factor).
-    private var totalWeightText: String? {
-        guard let scale, let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)),
-              let gramsPerUnit = gramsPerMassUnit(selectedUnit) else { return nil }
-        _ = scale
-        return "\((amount * gramsPerUnit).cleanNumber) g"
-    }
-
-    /// Total millilitres in the chosen portion, only when the
-    /// chosen unit AND the serving unit are both volume units
-    /// and the portion converts (the reference's `fuKind ===
-    /// "volume"` rule, via the Logic `mlPerVolumeUnit` helper).
-    private var totalVolumeText: String? {
-        guard let scale, let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)),
-              let mlPerUnit = mlPerVolumeUnit(selectedUnit),
-              mlPerVolumeUnit(effectiveFood.servingUnit) != nil else { return nil }
-        _ = scale
-        return "\((amount * mlPerUnit).cleanNumber) ml"
     }
 
     /// One facts value: "not listed" when the source never
@@ -615,6 +593,15 @@ struct AddFoodView: View {
             existingEntry.fiber = effectiveFood.fiber.map { $0 * scale }
             existingEntry.sugar = effectiveFood.sugar.map { $0 * scale }
             existingEntry.sodium = effectiveFood.sodium.map { $0 * scale }
+            existingEntry.cholesterol = effectiveFood.cholesterol.map { $0 * scale }
+            existingEntry.vitaminC = effectiveFood.vitaminC.map { $0 * scale }
+            existingEntry.vitaminD = effectiveFood.vitaminD.map { $0 * scale }
+            existingEntry.vitaminB12 = effectiveFood.vitaminB12.map { $0 * scale }
+            existingEntry.calcium = effectiveFood.calcium.map { $0 * scale }
+            existingEntry.iron = effectiveFood.iron.map { $0 * scale }
+            existingEntry.magnesium = effectiveFood.magnesium.map { $0 * scale }
+            existingEntry.potassium = effectiveFood.potassium.map { $0 * scale }
+            existingEntry.zinc = effectiveFood.zinc.map { $0 * scale }
             existingEntry.servingAmount = amount
             existingEntry.servingUnit = selectedUnit
             // The stored serving weight is per ORIGINAL listed
@@ -636,7 +623,16 @@ struct AddFoodView: View {
                 sodium: effectiveFood.sodium.map { $0 * scale },
                 servingAmount: amount, servingUnit: selectedUnit,
                 servingWeightGrams: food.servingWeightGrams,
-                foodKey: foodKey
+                foodKey: foodKey,
+                cholesterol: effectiveFood.cholesterol.map { $0 * scale },
+                vitaminC: effectiveFood.vitaminC.map { $0 * scale },
+                vitaminD: effectiveFood.vitaminD.map { $0 * scale },
+                vitaminB12: effectiveFood.vitaminB12.map { $0 * scale },
+                calcium: effectiveFood.calcium.map { $0 * scale },
+                iron: effectiveFood.iron.map { $0 * scale },
+                magnesium: effectiveFood.magnesium.map { $0 * scale },
+                potassium: effectiveFood.potassium.map { $0 * scale },
+                zinc: effectiveFood.zinc.map { $0 * scale }
             )
             modelContext.insert(entry)
         }
@@ -662,7 +658,15 @@ struct AddFoodView: View {
         // log above, so a cancelled sheet never writes history and
         // a future add prefills the amount actually used.
         storeLastUsedServing(foodKey: key, serving: LastUsedServing(amount: amount, unit: selectedUnit), in: .standard)
-        dismiss()
+        // Patch 99: a fresh single add from the search sheet
+        // returns to the Nutrition tab instead of staying in
+        // the search. Edits and pick-mode saves keep the plain
+        // pop (the onPick branch above already returned).
+        if existingEntry == nil, onPick == nil, let onLogged {
+            onLogged()
+        } else {
+            dismiss()
+        }
     }
 }
 

@@ -838,3 +838,95 @@ final class NutritionHydrationTests: XCTestCase {
         XCTAssertEqual(FoodDatabase.normalizedBarcode(""), "")
     }
 }
+
+// MARK: - Patch 99: Full Breakdown micro targets
+
+final class MicroTargetsTests: XCTestCase {
+
+    private func value(_ targets: [MicroTarget], for key: MicroKey) -> Double? {
+        targets.first { $0.key == key }?.value ?? nil
+    }
+
+    func testMale35Targets() {
+        let targets = microTargets(sex: .male, ageYears: 35, calorieCenter: 1785)
+        XCTAssertEqual(value(targets, for: .vitaminC), 90)
+        XCTAssertEqual(value(targets, for: .vitaminD), 15)
+        XCTAssertEqual(targets.first { $0.key == .vitaminD }?.displayTarget, "600 IU")
+        XCTAssertEqual(value(targets, for: .vitaminB12), 2.4)
+        XCTAssertEqual(value(targets, for: .calcium), 1000)
+        XCTAssertEqual(value(targets, for: .iron), 8)
+        XCTAssertEqual(value(targets, for: .magnesium), 420)
+        XCTAssertEqual(value(targets, for: .potassium), 3400)
+        XCTAssertEqual(value(targets, for: .zinc), 11)
+        XCTAssertEqual(value(targets, for: .cholesterol), 300)
+        XCTAssertEqual(value(targets, for: .sodium), 2300)
+        XCTAssertEqual(value(targets, for: .fiber), 25)
+        XCTAssertEqual(targets.first { $0.key == .fiber }?.displayTarget, "25g+")
+        XCTAssertEqual(targets.first { $0.key == .sugar }?.kind, .none)
+    }
+
+    func testFemaleAgeBands() {
+        let young = microTargets(sex: .female, ageYears: 35, calorieCenter: nil)
+        XCTAssertEqual(value(young, for: .vitaminC), 75)
+        XCTAssertEqual(value(young, for: .iron), 18)
+        XCTAssertEqual(value(young, for: .magnesium), 320)
+        XCTAssertEqual(value(young, for: .potassium), 2600)
+        XCTAssertEqual(value(young, for: .zinc), 8)
+        XCTAssertEqual(value(young, for: .calcium), 1000)
+
+        let midlife = microTargets(sex: .female, ageYears: 55, calorieCenter: nil)
+        XCTAssertEqual(value(midlife, for: .calcium), 1200)
+        XCTAssertEqual(value(midlife, for: .iron), 8)
+        let midlifeMale = microTargets(sex: .male, ageYears: 55, calorieCenter: nil)
+        XCTAssertEqual(value(midlifeMale, for: .calcium), 1000)
+
+        let older = microTargets(sex: .male, ageYears: 75, calorieCenter: nil)
+        XCTAssertEqual(value(older, for: .vitaminD), 20)
+        XCTAssertEqual(older.first { $0.key == .vitaminD }?.displayTarget, "800 IU")
+        XCTAssertEqual(value(older, for: .calcium), 1200)
+
+        XCTAssertEqual(value(microTargets(sex: .male, ageYears: 25, calorieCenter: nil), for: .magnesium), 400)
+        XCTAssertEqual(value(microTargets(sex: .male, ageYears: 31, calorieCenter: nil), for: .magnesium), 420)
+        XCTAssertEqual(value(microTargets(sex: .female, ageYears: 30, calorieCenter: nil), for: .magnesium), 310)
+        XCTAssertEqual(value(microTargets(sex: .female, ageYears: 31, calorieCenter: nil), for: .magnesium), 320)
+    }
+
+    func testMissingInputsYieldNilTargets() {
+        let noSex = microTargets(sex: nil, ageYears: 35, calorieCenter: 2000)
+        XCTAssertNil(value(noSex, for: .vitaminC))
+        XCTAssertNil(value(noSex, for: .potassium))
+        XCTAssertNil(value(noSex, for: .zinc))
+        // Constants need no inputs.
+        XCTAssertEqual(value(noSex, for: .vitaminB12), 2.4)
+        XCTAssertEqual(value(noSex, for: .cholesterol), 300)
+        XCTAssertEqual(value(noSex, for: .sodium), 2300)
+
+        let noAge = microTargets(sex: .male, ageYears: nil, calorieCenter: nil)
+        XCTAssertNil(value(noAge, for: .vitaminD))
+        XCTAssertNil(value(noAge, for: .calcium))
+        XCTAssertNil(value(noAge, for: .iron))
+        XCTAssertNil(value(noAge, for: .magnesium))
+        XCTAssertNil(value(noAge, for: .fiber))
+
+        // Under 19: no adult DRI bands.
+        let teen = microTargets(sex: .male, ageYears: 16, calorieCenter: nil)
+        XCTAssertNil(value(teen, for: .vitaminD))
+        XCTAssertNil(value(teen, for: .calcium))
+        XCTAssertEqual(value(teen, for: .vitaminC), 90)
+    }
+
+    func testMicroDaySumsNilNeverZero() {
+        let sums = microDaySums(entries: [
+            (fiber: 5.0, sugar: nil, sodium: 300.0, cholesterol: nil, vitaminC: 20.0, vitaminD: nil, vitaminB12: nil, calcium: nil, iron: 2.0, magnesium: nil, potassium: nil, zinc: nil),
+            (fiber: nil, sugar: 10.0, sodium: 200.0, cholesterol: nil, vitaminC: nil, vitaminD: nil, vitaminB12: nil, calcium: nil, iron: nil, magnesium: nil, potassium: nil, zinc: nil),
+        ])
+        XCTAssertEqual(sums[.fiber] ?? nil, 5)
+        XCTAssertEqual(sums[.sugar] ?? nil, 10)
+        XCTAssertEqual(sums[.sodium] ?? nil, 500)
+        XCTAssertEqual(sums[.vitaminC] ?? nil, 20)
+        XCTAssertNil(sums[.cholesterol] ?? nil)
+        XCTAssertNil(sums[.calcium] ?? nil)
+        XCTAssertNil(sums[.zinc] ?? nil)
+        XCTAssertEqual(microDaySums(entries: []).count, 12)
+    }
+}

@@ -22,6 +22,23 @@ public struct FoodItem: Codable, Identifiable, Hashable {
     public var fiber: Double?
     public var sugar: Double?
     public var sodium: Double?
+    /// Micronutrients per listed serving (Patch 99). All optional:
+    /// nil means "not listed", never zero. Canonical units:
+    /// cholesterol/calcium/iron/magnesium/potassium/zinc/vitamin C
+    /// in milligrams, vitamin D and vitamin B12 in micrograms
+    /// (vitamin D displays in IU, converted ×40 at display time).
+    /// The bundled file carries none of these keys yet (the
+    /// combined OFF re-harvest populates them); live-lookup and
+    /// custom foods may carry them sooner.
+    public var cholesterol: Double?
+    public var vitaminC: Double?
+    public var vitaminD: Double?
+    public var vitaminB12: Double?
+    public var calcium: Double?
+    public var iron: Double?
+    public var magnesium: Double?
+    public var potassium: Double?
+    public var zinc: Double?
     public var barcode: String?
     public var source: String
     public var servingWeightGrams: Double?
@@ -55,7 +72,16 @@ public struct FoodItem: Codable, Identifiable, Hashable {
         barcode: String?,
         source: String,
         servingWeightGrams: Double?,
-        unitWeightsGrams: [String: Double]? = nil
+        unitWeightsGrams: [String: Double]? = nil,
+        cholesterol: Double? = nil,
+        vitaminC: Double? = nil,
+        vitaminD: Double? = nil,
+        vitaminB12: Double? = nil,
+        calcium: Double? = nil,
+        iron: Double? = nil,
+        magnesium: Double? = nil,
+        potassium: Double? = nil,
+        zinc: Double? = nil
     ) {
         self.id = id
         self.name = name
@@ -73,6 +99,15 @@ public struct FoodItem: Codable, Identifiable, Hashable {
         self.source = source
         self.servingWeightGrams = servingWeightGrams
         self.unitWeightsGrams = unitWeightsGrams
+        self.cholesterol = cholesterol
+        self.vitaminC = vitaminC
+        self.vitaminD = vitaminD
+        self.vitaminB12 = vitaminB12
+        self.calcium = calcium
+        self.iron = iron
+        self.magnesium = magnesium
+        self.potassium = potassium
+        self.zinc = zinc
     }
 
     /// Convenience initialiser that derives `id` the same way decoding does.
@@ -91,7 +126,16 @@ public struct FoodItem: Codable, Identifiable, Hashable {
         barcode: String?,
         source: String,
         servingWeightGrams: Double?,
-        unitWeightsGrams: [String: Double]? = nil
+        unitWeightsGrams: [String: Double]? = nil,
+        cholesterol: Double? = nil,
+        vitaminC: Double? = nil,
+        vitaminD: Double? = nil,
+        vitaminB12: Double? = nil,
+        calcium: Double? = nil,
+        iron: Double? = nil,
+        magnesium: Double? = nil,
+        potassium: Double? = nil,
+        zinc: Double? = nil
     ) {
         let derivedID: String
         if let barcode, !barcode.isEmpty {
@@ -115,7 +159,16 @@ public struct FoodItem: Codable, Identifiable, Hashable {
             barcode: barcode,
             source: source,
             servingWeightGrams: servingWeightGrams,
-            unitWeightsGrams: unitWeightsGrams
+            unitWeightsGrams: unitWeightsGrams,
+            cholesterol: cholesterol,
+            vitaminC: vitaminC,
+            vitaminD: vitaminD,
+            vitaminB12: vitaminB12,
+            calcium: calcium,
+            iron: iron,
+            magnesium: magnesium,
+            potassium: potassium,
+            zinc: zinc
         )
     }
 
@@ -132,6 +185,15 @@ public struct FoodItem: Codable, Identifiable, Hashable {
         case fiber
         case sugar
         case sodium
+        case cholesterol
+        case vitaminC
+        case vitaminD
+        case vitaminB12
+        case calcium
+        case iron
+        case magnesium
+        case potassium
+        case zinc
         case barcode
         case source
         case servingWeightGrams
@@ -151,6 +213,15 @@ public struct FoodItem: Codable, Identifiable, Hashable {
         let fiber = try container.decodeIfPresent(Double.self, forKey: .fiber)
         let sugar = try container.decodeIfPresent(Double.self, forKey: .sugar)
         let sodium = try container.decodeIfPresent(Double.self, forKey: .sodium)
+        let cholesterol = try container.decodeIfPresent(Double.self, forKey: .cholesterol)
+        let vitaminC = try container.decodeIfPresent(Double.self, forKey: .vitaminC)
+        let vitaminD = try container.decodeIfPresent(Double.self, forKey: .vitaminD)
+        let vitaminB12 = try container.decodeIfPresent(Double.self, forKey: .vitaminB12)
+        let calcium = try container.decodeIfPresent(Double.self, forKey: .calcium)
+        let iron = try container.decodeIfPresent(Double.self, forKey: .iron)
+        let magnesium = try container.decodeIfPresent(Double.self, forKey: .magnesium)
+        let potassium = try container.decodeIfPresent(Double.self, forKey: .potassium)
+        let zinc = try container.decodeIfPresent(Double.self, forKey: .zinc)
         let barcode = try container.decodeIfPresent(String.self, forKey: .barcode)
         let source = try container.decode(String.self, forKey: .source)
         let servingWeightGrams = try container.decodeIfPresent(Double.self, forKey: .servingWeightGrams)
@@ -178,7 +249,16 @@ public struct FoodItem: Codable, Identifiable, Hashable {
             barcode: barcode,
             source: source,
             servingWeightGrams: servingWeightGrams,
-            unitWeightsGrams: unitWeightsGrams
+            unitWeightsGrams: unitWeightsGrams,
+            cholesterol: cholesterol,
+            vitaminC: vitaminC,
+            vitaminD: vitaminD,
+            vitaminB12: vitaminB12,
+            calcium: calcium,
+            iron: iron,
+            magnesium: magnesium,
+            potassium: potassium,
+            zinc: zinc
         )
     }
 
@@ -208,6 +288,15 @@ public struct FoodItem: Codable, Identifiable, Hashable {
         try container.encodeIfPresent(fiber, forKey: .fiber)
         try container.encodeIfPresent(sugar, forKey: .sugar)
         try container.encodeIfPresent(sodium, forKey: .sodium)
+        try container.encodeIfPresent(cholesterol, forKey: .cholesterol)
+        try container.encodeIfPresent(vitaminC, forKey: .vitaminC)
+        try container.encodeIfPresent(vitaminD, forKey: .vitaminD)
+        try container.encodeIfPresent(vitaminB12, forKey: .vitaminB12)
+        try container.encodeIfPresent(calcium, forKey: .calcium)
+        try container.encodeIfPresent(iron, forKey: .iron)
+        try container.encodeIfPresent(magnesium, forKey: .magnesium)
+        try container.encodeIfPresent(potassium, forKey: .potassium)
+        try container.encodeIfPresent(zinc, forKey: .zinc)
         try container.encodeIfPresent(barcode, forKey: .barcode)
         try container.encode(source, forKey: .source)
         try container.encodeIfPresent(servingWeightGrams, forKey: .servingWeightGrams)
@@ -403,6 +492,32 @@ struct IndexedFood {
         self.brand = normalizedSearchText(item.brand ?? "")
         self.haystack = "\(name) \(brand)"
     }
+}
+
+/// Shared token-match ranking (Patch 99): one rule for food and
+/// exercise search, so a query finds its target however the words
+/// are ordered ("barbell squat" finds "Barbell Back Squat").
+/// Ranks mirror `rankSearchIndex` exactly — the two must stay in
+/// sync: 0 exact folded name, 1 folded-name prefix, 2 every token
+/// in the folded name, 3 every token in the folded haystack, 4 the
+/// whole folded query as a substring of name or haystack (the
+/// stopword-only fallback). Nil when nothing matches.
+/// `rankSearchIndex` keeps its own pre-folded fast path over the
+/// 23k-entry index and does NOT call this (re-folding per entry
+/// per keystroke would defeat the precomputation); this helper
+/// serves the small exercise lists, where folding cost is trivial.
+/// Pure and testable without the bundle.
+func searchMatchRank(name: String, haystack: String, query: String, tokens: [String]) -> Int? {
+    let q = normalizedSearchText(query)
+    guard !q.isEmpty else { return nil }
+    let foldedName = normalizedSearchText(name)
+    let foldedHaystack = normalizedSearchText(haystack)
+    if foldedName == q { return 0 }
+    if foldedName.hasPrefix(q) { return 1 }
+    if !tokens.isEmpty, tokens.allSatisfy({ foldedName.contains($0) }) { return 2 }
+    if !tokens.isEmpty, tokens.allSatisfy({ foldedHaystack.contains($0) }) { return 3 }
+    if foldedName.contains(q) || foldedHaystack.contains(q) { return 4 }
+    return nil
 }
 
 /// Ranked matches over a prebuilt index (capped at 100).

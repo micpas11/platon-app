@@ -722,7 +722,7 @@ struct DashboardView: View {
                             Text("Day streak")
                                 .font(.system(size: PlatonType.footnote, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
-                            Text("Complete any daily task to build it")
+                            Text("Complete any task to keep it going!")
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                         }
@@ -1641,6 +1641,11 @@ private struct ChecklistRow: View {
             // 2pt at the bottom, inside the card.
             .padding(.top, isFirst ? 2 : 16)
             .padding(.bottom, isLast ? 2 : 16)
+            // Patch 99: the whole padded row rect is the tap
+            // target (the Patch 42 dead-zone fix) — without a
+            // hit shape only the rendered glyphs were tappable,
+            // so the row felt tappable only on the word itself.
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

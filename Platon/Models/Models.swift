@@ -139,6 +139,15 @@ struct SavedMealItem: Codable, Identifiable {
     var fiber: Double? = nil
     var sugar: Double? = nil
     var sodium: Double? = nil
+    var cholesterol: Double? = nil
+    var vitaminC: Double? = nil
+    var vitaminD: Double? = nil
+    var vitaminB12: Double? = nil
+    var calcium: Double? = nil
+    var iron: Double? = nil
+    var magnesium: Double? = nil
+    var potassium: Double? = nil
+    var zinc: Double? = nil
     var brand: String? = nil
     var foodKey: String? = nil
     /// Grams in one listed serving, when the source entry listed
@@ -356,6 +365,18 @@ final class FoodEntry {
     var fiber: Double?
     var sugar: Double?
     var sodium: Double?
+    /// Micronutrients in the logged portion (Patch 99). Same
+    /// canonical units as FoodItem (vitamin D/B12 in mcg).
+    /// Nil means "not listed", never zero.
+    var cholesterol: Double?
+    var vitaminC: Double?
+    var vitaminD: Double?
+    var vitaminB12: Double?
+    var calcium: Double?
+    var iron: Double?
+    var magnesium: Double?
+    var potassium: Double?
+    var zinc: Double?
     var servingAmount: Double
     var servingUnit: String
     var servingWeightGrams: Double?
@@ -373,7 +394,12 @@ final class FoodEntry {
          fiber: Double? = nil, sugar: Double? = nil, sodium: Double? = nil,
          servingAmount: Double, servingUnit: String,
          servingWeightGrams: Double? = nil, isCustom: Bool = false,
-         foodKey: String? = nil) {
+         foodKey: String? = nil,
+         cholesterol: Double? = nil, vitaminC: Double? = nil,
+         vitaminD: Double? = nil, vitaminB12: Double? = nil,
+         calcium: Double? = nil, iron: Double? = nil,
+         magnesium: Double? = nil, potassium: Double? = nil,
+         zinc: Double? = nil) {
         self.date = date
         self.meal = meal
         self.foodName = foodName
@@ -390,6 +416,15 @@ final class FoodEntry {
         self.servingWeightGrams = servingWeightGrams
         self.isCustom = isCustom
         self.foodKey = foodKey
+        self.cholesterol = cholesterol
+        self.vitaminC = vitaminC
+        self.vitaminD = vitaminD
+        self.vitaminB12 = vitaminB12
+        self.calcium = calcium
+        self.iron = iron
+        self.magnesium = magnesium
+        self.potassium = potassium
+        self.zinc = zinc
     }
 }
 
@@ -416,13 +451,27 @@ final class CustomFood {
     var fiber: Double?
     var sugar: Double?
     var sodium: Double?
+    var cholesterol: Double?
+    var vitaminC: Double?
+    var vitaminD: Double?
+    var vitaminB12: Double?
+    var calcium: Double?
+    var iron: Double?
+    var magnesium: Double?
+    var potassium: Double?
+    var zinc: Double?
     var barcode: String?
 
     init(name: String, brand: String? = nil, servingAmount: Double,
          servingUnit: String, servingWeightGrams: Double? = nil,
          calories: Double, protein: Double, carbs: Double, fat: Double,
          fiber: Double? = nil, sugar: Double? = nil, sodium: Double? = nil,
-         barcode: String? = nil) {
+         barcode: String? = nil,
+         cholesterol: Double? = nil, vitaminC: Double? = nil,
+         vitaminD: Double? = nil, vitaminB12: Double? = nil,
+         calcium: Double? = nil, iron: Double? = nil,
+         magnesium: Double? = nil, potassium: Double? = nil,
+         zinc: Double? = nil) {
         self.name = name
         self.brand = brand
         self.servingAmount = servingAmount
@@ -436,6 +485,15 @@ final class CustomFood {
         self.sugar = sugar
         self.sodium = sodium
         self.barcode = barcode
+        self.cholesterol = cholesterol
+        self.vitaminC = vitaminC
+        self.vitaminD = vitaminD
+        self.vitaminB12 = vitaminB12
+        self.calcium = calcium
+        self.iron = iron
+        self.magnesium = magnesium
+        self.potassium = potassium
+        self.zinc = zinc
     }
 }
 

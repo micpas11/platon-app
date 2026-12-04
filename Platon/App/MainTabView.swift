@@ -202,7 +202,7 @@ private struct PlatonFloatingTabBar: View {
             VStack(spacing: 2) {
                 tabIcon(item.icon, color: color)
                 Text(item.label)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: PlatonType.micro, weight: .semibold))
                     .tracking(0.1)
                     .lineLimit(1)
                     // Large-text safety net only: at the default

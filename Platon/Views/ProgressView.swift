@@ -817,14 +817,14 @@ struct ProgressView: View {
                                     AxisGridLine(stroke: StrokeStyle(lineWidth: 1))
                                         .foregroundStyle(PlatonColor.line)
                                     AxisValueLabel()
-                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .font(.system(size: PlatonType.micro, weight: .semibold))
                                         .foregroundStyle(PlatonColor.faint)
                                 }
                             }
                             .chartXAxis {
                                 AxisMarks { _ in
                                     AxisValueLabel()
-                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .font(.system(size: PlatonType.micro, weight: .semibold))
                                         .foregroundStyle(PlatonColor.faint)
                                 }
                             }
@@ -1736,7 +1736,7 @@ struct ProgressView: View {
                                     .frame(width: 118, height: 246)
                             )
                         Text(showBackFigure ? "BACK" : "FRONT")
-                            .font(.system(size: 7, weight: .bold))
+                            .font(.system(size: PlatonType.micro, weight: .bold))
                             .tracking(1.5)
                             .foregroundStyle(PlatonColor.faint)
                     }

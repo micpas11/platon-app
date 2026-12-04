@@ -144,6 +144,11 @@ private enum HydrationPage: Hashable {
     /// PersistentIdentifier of the CustomDrink row. Identity by
     /// ID, never by name — the name itself is editable.
     case editDrink(PersistentIdentifier)
+    /// Rename ONE logged entry (Patch 99): the
+    /// PersistentIdentifier of the HydrationEntry. For catalog
+    /// drinks (and custom drinks whose definition no longer
+    /// resolves) — no definition is created or edited.
+    case renameEntry(PersistentIdentifier)
 }
 
 /// Patch 59: the Hydration-local color/type enums (`HydrationColor` /
@@ -581,7 +586,8 @@ struct HydrationView: View {
                             goalOz: goalOz,
                             category: entryCategory,
                             entry: entry,
-                            onEditDrink: { id in path.append(.editDrink(id)) }
+                            onEditDrink: { id in path.append(.editDrink(id)) },
+                            onRenameEntry: { id in path.append(.renameEntry(id)) }
                         )
                     } else {
                         // The entry was deleted while this page was
@@ -682,6 +688,30 @@ struct HydrationView: View {
                         // stale editor for a missing definition.
                         PlatonEmptyState(message: "This drink no longer exists.", systemImage: "drop")
                             .platonSheetTopChrome(title: "Edit drink")
+                    }
+                case .renameEntry(let id):
+                    // Rename ONE logged entry (Patch 99): the
+                    // entry-only rename for catalog drinks. The
+                    // write + favorite migration run HERE, in
+                    // the surviving root view (Patch 91.17) —
+                    // the form only collects the name. The
+                    // covered detail page reads the entry's live
+                    // name, so it refreshes without rebuilding
+                    // and the typed amount/unit draft survives.
+                    if let entry = allEntries.first(where: { $0.persistentModelID == id }) {
+                        RenameDrinkEntryPage(currentName: entry.drinkName) { newName in
+                            guard !path.isEmpty else { return }
+                            let oldName = entry.drinkName
+                            if newName != oldName {
+                                entry.drinkName = newName
+                                try? modelContext.save()
+                                favoriteNamesJSON = encodeFavoriteDrinkNames(migrateFavoriteDrinkName(decodeFavoriteDrinkNames(favoriteNamesJSON), from: oldName, to: newName))
+                            }
+                            path.removeLast()
+                        }
+                    } else {
+                        PlatonEmptyState(message: "This drink entry no longer exists.", systemImage: "drop")
+                            .platonSheetTopChrome(title: "Rename drink")
                     }
                 }
             }
@@ -1310,6 +1340,10 @@ private struct BeverageDetailPage: View {
     /// Passed by both destinations; nil only if a future
     /// caller presents this page outside the stack.
     var onEditDrink: ((PersistentIdentifier) -> Void)? = nil
+    /// Entry-only rename (Patch 99): pushes the rename page
+    /// for the entry being edited. Passed by the edit-entry
+    /// destination only; nil in log mode.
+    var onRenameEntry: ((PersistentIdentifier) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -1456,13 +1490,29 @@ private struct BeverageDetailPage: View {
                 // color assistant-chosen (flagged): no reference
                 // value exists for editing a drink definition.
                 // It hides when no stored definition resolves (a
-                // custom drink deleted after logging). The two
-                // circles widen the trailing cluster, so the
+                // custom drink deleted after logging) — UNLESS an
+                // entry is being edited (Patch 99): then the
+                // pencil renames just that entry (see below). The
+                // two circles widen the trailing cluster, so the
                 // title sits slightly left of center on this page
                 // (flagged, device check).
                 HStack(spacing: 8) {
-                    if let drink = resolvedCustomDrink {
-                        Button { onEditDrink?(drink.persistentModelID) } label: {
+                    // Patch 99: the pencil shows in edit-entry
+                    // mode for EVERY entry, not only custom
+                    // drinks. A resolvable definition still
+                    // edits the definition (91.2 behavior,
+                    // unchanged); an entry without one (a
+                    // catalog drink, or a custom drink whose
+                    // definition was deleted) renames just
+                    // this entry — no definition is created.
+                    if resolvedCustomDrink != nil || entry != nil {
+                        Button {
+                            if let drink = resolvedCustomDrink {
+                                onEditDrink?(drink.persistentModelID)
+                            } else if let entry {
+                                onRenameEntry?(entry.persistentModelID)
+                            }
+                        } label: {
                             ZStack {
                                 Circle()
                                     .fill(PlatonColor.surfaceSecondary)
@@ -2396,6 +2446,46 @@ private struct HydrationGoalDialog: View {
 /// closes unconditionally (Patch 76, H-24): the reference create
 /// handler has no draft check. Create stores the drink and opens
 /// its detail page (Patch 76, H-32), via `onCreated`.
+/// Rename ONE logged drink entry (Patch 99): the entry-only
+/// rename for catalog drinks (and custom drinks whose
+/// definition no longer resolves). No definition is created
+/// or edited, no other entry sharing the old name changes,
+/// and the entry's amount and time are untouched — only its
+/// stored name. The write runs in the parent (the surviving
+/// root view), which also migrates the favorite star (the
+/// Patch 91.17 pattern); this page only collects the name.
+/// Pushed page: the back circle is Cancel (writes nothing).
+private struct RenameDrinkEntryPage: View {
+    var currentName: String
+    var onSaved: (String) -> Void
+
+    @State private var nameText: String
+
+    init(currentName: String, onSaved: @escaping (String) -> Void) {
+        self.currentName = currentName
+        self.onSaved = onSaved
+        _nameText = State(initialValue: currentName)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            TextField("Drink name", text: $nameText)
+                .platonField()
+            Text("Only this logged entry is renamed. Other entries with the old name keep it, and no drink definition is changed.")
+                .font(.system(size: PlatonType.sub))
+                .foregroundStyle(PlatonColor.muted)
+            Button("Save Changes") {
+                onSaved(nameText.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+            .platonPrimary()
+            .disabled(nameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Spacer()
+        }
+        .padding(PlatonLayout.margin)
+        .platonSheetTopChrome(title: "Rename drink")
+    }
+}
+
 private struct NewDrinkPage: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
