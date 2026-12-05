@@ -5376,7 +5376,7 @@ private struct AddExerciseSheet: View {
     }
 }
 
-private struct SwapExerciseSheet: View {
+struct SwapExerciseSheet: View {
     /// The exercise being swapped out, as id + name only —
     /// the sheet never reads anything else about it. The
     /// `current:` init keeps the live view's call site
