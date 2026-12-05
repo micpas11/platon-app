@@ -499,6 +499,24 @@ struct WorkoutView: View {
                         },
                         onUngroupPlanExercise: { index in
                             ungroupPlanExercise(at: index, date: date)
+                        },
+                        // Patch 99.10: session-row menu actions
+                        // — mutate the recorded session and
+                        // persist, so the preview re-derives.
+                        onRemoveSessionExercise: { index in
+                            removeSessionExercise(at: index, date: date)
+                        },
+                        onSwapSessionExercise: { index, replacement in
+                            swapSessionExercise(at: index, with: replacement, date: date)
+                        },
+                        onEditSessionSets: { index, sets, reps in
+                            editSessionSets(at: index, sets: sets, reps: reps, date: date)
+                        },
+                        onGroupSessionSuperset: { source, partner in
+                            groupSessionSuperset(source: source, partner: partner, date: date)
+                        },
+                        onUngroupSessionExercise: { index in
+                            ungroupSessionExercise(at: index, date: date)
                         }
                     )
                 }
@@ -762,6 +780,104 @@ struct WorkoutView: View {
         exercises = result
         weekPlans[planIndex].exercises = exercises
         savePlanEdits()
+    }
+
+    // MARK: - Recorded-session menu actions (Patch 99.10)
+
+    /// Removes one RECORDED exercise from a finished
+    /// workout (preview menu on a session row with no plan
+    /// match): the `LoggedExercise` leaves the session.
+    /// The previous exercise's superset link is cleared,
+    /// as in `removePlanExercise`. Sessions store
+    /// exercises as JSON (`WorkoutSession.exercises` is a
+    /// computed accessor), so the array is read once,
+    /// mutated, and written back, then saved.
+    private func removeSessionExercise(at index: Int, date: Date) {
+        guard let session = sessions.first(where: { $0.date.isSameDay(as: date) }),
+              session.exercises.indices.contains(index) else { return }
+        var exercises = session.exercises
+        exercises.remove(at: index)
+        if index > 0 {
+            exercises[index - 1].isSupersetWithNext = false
+        }
+        session.exercises = exercises
+        try? modelContext.save()
+    }
+
+    /// Swaps one RECORDED exercise for a library
+    /// replacement (menu Swap): same spot, recorded sets
+    /// kept, note cleared (it belonged to the old
+    /// exercise) — the plan swap's rule, over the
+    /// session. Both the id and the stored name change:
+    /// session rows carry the name directly.
+    private func swapSessionExercise(at index: Int, with replacement: ExerciseEntry, date: Date) {
+        guard let session = sessions.first(where: { $0.date.isSameDay(as: date) }),
+              session.exercises.indices.contains(index) else { return }
+        var exercises = session.exercises
+        exercises[index].exerciseId = replacement.id
+        exercises[index].exerciseName = replacement.name
+        exercises[index].note = nil
+        session.exercises = exercises
+        try? modelContext.save()
+    }
+
+    /// Edits one RECORDED exercise's sets + reps (menu
+    /// Edit Sets & Reps): the recorded sets resize to
+    /// `sets`, and every set's reps become `reps` —
+    /// recorded sets have no rep range, so the one value
+    /// applies uniformly. Each set's weight, type, and
+    /// notes are kept; new sets start uncompleted at 0 lb.
+    private func editSessionSets(at index: Int, sets: Int, reps: Int, date: Date) {
+        guard let session = sessions.first(where: { $0.date.isSameDay(as: date) }),
+              session.exercises.indices.contains(index) else { return }
+        var exercises = session.exercises
+        var recorded = exercises[index].sets
+        recorded = recorded.map { LoggedSet(weight: $0.weight, reps: reps, type: $0.type, effort: $0.effort, note: $0.note, isComplete: $0.isComplete) }
+        while recorded.count < sets {
+            recorded.append(LoggedSet(weight: 0, reps: reps, type: .working, isComplete: false))
+        }
+        while recorded.count > sets {
+            recorded.removeLast()
+        }
+        exercises[index].sets = recorded
+        session.exercises = exercises
+        try? modelContext.save()
+    }
+
+    /// Removes one RECORDED exercise from its superset
+    /// group (menu "Remove from superset"): the live
+    /// view's `removeFromSuperset` — its own forward link
+    /// and the previous exercise's link are cleared, so it
+    /// becomes a single and the rest of the group stays
+    /// grouped. Recorded order never moves.
+    private func ungroupSessionExercise(at index: Int, date: Date) {
+        guard let session = sessions.first(where: { $0.date.isSameDay(as: date) }),
+              session.exercises.indices.contains(index) else { return }
+        var exercises = session.exercises
+        exercises[index].isSupersetWithNext = false
+        if index > 0 {
+            exercises[index - 1].isSupersetWithNext = false
+        }
+        session.exercises = exercises
+        try? modelContext.save()
+    }
+
+    /// Groups two ADJACENT recorded exercises (menu
+    /// "Superset with..."): the earlier row's forward link
+    /// is set, so the two share one card. Only adjacent
+    /// rows link — recorded order never moves, and a
+    /// forward link chains positionally, so a distant
+    /// pick would swallow everything between. The picker
+    /// only offers neighbors, and this guard enforces it.
+    private func groupSessionSuperset(source sourceIndex: Int, partner partnerIndex: Int, date: Date) {
+        guard let session = sessions.first(where: { $0.date.isSameDay(as: date) }),
+              session.exercises.indices.contains(sourceIndex),
+              session.exercises.indices.contains(partnerIndex),
+              abs(sourceIndex - partnerIndex) == 1 else { return }
+        var exercises = session.exercises
+        exercises[min(sourceIndex, partnerIndex)].isSupersetWithNext = true
+        session.exercises = exercises
+        try? modelContext.save()
     }
 
     /// Deletes one day's scheduled workout immediately — no
