@@ -2902,15 +2902,40 @@ func pairedFoodItems(
 /// to the database. Live-lookup items are ranked by the same
 /// function after being appended, so the final displayed list
 /// follows this order across sources.
+/// Ranking order for search results (Patch 99.9): match
+/// quality dominates, then the tier rule, then the incoming
+/// order. Before 99.9 this sorted by (tier, offset) alone,
+/// which destroyed `rankSearchIndex`'s ranking: every
+/// branded exact match ("Banana" — Dole, Del Monte, ...)
+/// sat in the bottom tier behind ALL generic prefix
+/// matches, so a plain banana never surfaced for "banana".
+/// Rank comes from the shared `searchMatchRank` (the same
+/// 0–4 rule as `rankSearchIndex`); items it does not match
+/// (live-lookup stragglers, whose server-side match is
+/// looser) keep rank 5 and stay at the end. Within one
+/// rank, favorites (tier 0) still beat generics (tier 1),
+/// which beat the rest (tier 2) — the standing Nov 29 tier
+/// rule, now as a tiebreak instead of the whole order. The
+/// offset tiebreak preserves the incoming order, which is
+/// `rankSearchIndex`'s (favorite, often-logged,
+/// alphabetical) order within a rank for bundled results,
+/// and keeps bundled results ahead of live ones merged in
+/// behind them.
 func orderSearchResults(_ items: [FoodItem], query: String, favoriteKeys: Set<String>) -> [FoodItem] {
-    guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return items }
+    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return items }
+    let tokens = descriptionTokens(trimmed)
     func tier(of item: FoodItem) -> Int {
         if favoriteKeys.contains(item.foodKey) { return 0 }
         if isGenericFood(item) { return 1 }
         return 2
     }
+    func rank(of item: FoodItem) -> Int {
+        let haystack = "\(item.name) \(item.brand ?? "")"
+        return searchMatchRank(name: item.name, haystack: haystack, query: trimmed, tokens: tokens) ?? 5
+    }
     return items.enumerated()
-        .sorted { (tier(of: $0.element), $0.offset) < (tier(of: $1.element), $1.offset) }
+        .sorted { (rank(of: $0.element), tier(of: $0.element), $0.offset) < (rank(of: $1.element), tier(of: $1.element), $1.offset) }
         .map(\.element)
 }
 

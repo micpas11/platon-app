@@ -46,6 +46,12 @@ struct WorkoutPreviewView: View {
     @State private var editPlanIndex: Int?
     @State private var supersetSourcePlanIndex: Int?
     @State private var removePlanIndex: Int?
+    /// Patch 99.8: the kebab menu's open row. The 99.6
+    /// SwiftUI `Menu` never presented on-device, so the menu
+    /// is the live view's bottom-anchored overlay instead
+    /// (see `previewMenuOverlay`) — the same Button + overlay
+    /// primitives the live workout already uses.
+    @State private var menuPlanIndex: Int?
 
     // MARK: - Derived data
 
@@ -229,6 +235,7 @@ struct WorkoutPreviewView: View {
         }
         .background(PlatonField())
         .background(PlatonField())
+        .overlay { previewMenuOverlay }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
         .navigationDestination(isPresented: Binding(
@@ -513,28 +520,97 @@ struct WorkoutPreviewView: View {
         .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
     }
 
-    /// Patch 99.6: the row menu from the reference
+    /// Patch 99.6/99.8: the row menu from the reference
     /// workout-detail sheet — Swap, Remove, Edit Sets & Reps,
     /// Superset with... — in the reference's order. The
     /// superset item reads "Remove from superset" while the
     /// exercise already sits in a group (the live view's
     /// wording); grouping and ungrouping are exclusive, as
     /// in the live menu. Remove confirms first, mirroring
-    /// the live view's remove alert.
+    /// the live view's remove alert. The kebab is a plain
+    /// Button opening the bottom-anchored overlay
+    /// (`previewMenuOverlay`): the 99.6 SwiftUI `Menu` never
+    /// presented on-device, and the overlay is the live
+    /// view's proven menu pattern.
     private func rowMenu(row: PreviewRow, planIndex: Int) -> some View {
-        Menu {
-            Button("Swap") { swapPlanIndex = planIndex }
-            Button("Remove", role: .destructive) { removePlanIndex = planIndex }
-            Button("Edit Sets & Reps") { editPlanIndex = planIndex }
-            if isPlanInSupersetGroup(planIndex) {
-                Button("Remove from superset") { onUngroupPlanExercise?(planIndex) }
-            } else {
-                Button("Superset with...") { supersetSourcePlanIndex = planIndex }
-            }
+        Button {
+            menuPlanIndex = planIndex
         } label: {
             previewKebab
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Patch 99.8: the kebab menu overlay — the live view's
+    /// `liveMenuOverlay` (`WorkoutView.swift`), ported to
+    /// plan rows: backdrop scrim (tap dismisses) + the
+    /// bottom card, same geometry, same row styling
+    /// (`PreviewMenuButton` mirrors `LiveMenuButton`). Each
+    /// action clears the menu first, then triggers the
+    /// existing destination state — the live view's exact
+    /// sequencing, including Remove's alert.
+    @ViewBuilder
+    private var previewMenuOverlay: some View {
+        if let index = menuPlanIndex, plan.exercises.indices.contains(index) {
+            previewMenuContent(index: index)
+        }
+    }
+
+    private func previewMenuContent(index: Int) -> some View {
+        let exercise = plan.exercises[index]
+        let name = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }?.name ?? exercise.exerciseId
+        return GeometryReader { proxy in
+            ZStack {
+                PlatonColor.backdrop
+                    .ignoresSafeArea()
+                    .onTapGesture { menuPlanIndex = nil }
+                VStack {
+                    Spacer()
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(name)
+                            .font(.system(size: PlatonType.sub, weight: .bold))
+                            .tracking(-0.14)
+                            .foregroundStyle(PlatonColor.muted)
+                            .padding(.top, 10)
+                            .padding(.horizontal, 14)
+                            .padding(.bottom, 6)
+                        PreviewMenuButton(title: "Swap") {
+                            menuPlanIndex = nil
+                            swapPlanIndex = index
+                        }
+                        PreviewMenuButton(title: "Remove", isDanger: true) {
+                            menuPlanIndex = nil
+                            removePlanIndex = index
+                        }
+                        PreviewMenuButton(title: "Edit Sets & Reps") {
+                            menuPlanIndex = nil
+                            editPlanIndex = index
+                        }
+                        if isPlanInSupersetGroup(index) {
+                            PreviewMenuButton(title: "Remove from superset") {
+                                menuPlanIndex = nil
+                                onUngroupPlanExercise?(index)
+                            }
+                        } else {
+                            PreviewMenuButton(title: "Superset with...") {
+                                menuPlanIndex = nil
+                                supersetSourcePlanIndex = index
+                            }
+                        }
+                    }
+                    .padding(8)
+                    .frame(maxWidth: 398)
+                    .background(PlatonColor.surfaceSolid)
+                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(PlatonColor.glassLine, lineWidth: 1))
+                    .shadow(color: .black.opacity(0.5), radius: 54, x: 0, y: 24)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 14 + proxy.safeAreaInsets.bottom)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -857,5 +933,37 @@ private struct PlanSupersetPickerSheet: View {
         .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: 24))
+    }
+}
+
+/// Patch 99.8: one row of the kebab menu overlay —
+/// `LiveMenuButton` (`WorkoutView.swift`), mirrored: the
+/// reference `.live-menu button` is 46pt TOTAL, so the frame
+/// goes last and the padding counts toward the 46; pressed
+/// fill `surfaceSecondary`, r11 clip. (`LiveMenuButton`
+/// itself is private to WorkoutView.swift.)
+private struct PreviewMenuButton: View {
+    var title: String
+    var isDanger: Bool = false
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .foregroundStyle(isDanger ? PlatonColor.danger : PlatonColor.text)
+                .padding(.vertical, 12)
+                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+        }
+        .buttonStyle(PreviewMenuButtonStyle())
+    }
+}
+
+private struct PreviewMenuButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? PlatonColor.surfaceSecondary : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: 11))
     }
 }

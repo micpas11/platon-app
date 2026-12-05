@@ -1240,23 +1240,29 @@ struct WorkoutView: View {
                         // Collapsed row (`.wk-card` gap 11): icon
                         // tile 40×40/r12, glyph 22px (the
                         // `wkDbIcon`/`wkRunIcon` SVG size).
+                        // Patch 99.8: the whole pill expands — one
+                        // Button spans icon + name + chevron, so a
+                        // tap anywhere on the pill body expands it.
+                        // The kebab stays a sibling control with
+                        // its own tap (never nested, UH-4).
                         HStack(spacing: 11) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 12)
-                                    .fill(isCompleted ? PlatonColor.volt.opacity(0.16) : (plan.isRest ? PlatonColor.surfaceSecondary : PlatonColor.linkSoft))
-                                    .frame(width: 40, height: 40)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 12)
-                                            .stroke(PlatonColor.glassLine, lineWidth: 1)
-                                    )
-                                Image(systemName: plan.isRest ? "figure.run" : "dumbbell.fill")
-                                    .font(.system(size: PlatonType.value))
-                                    .foregroundStyle(isCompleted ? PlatonColor.volt : (plan.isRest ? PlatonColor.faint : PlatonColor.accent))
-                            }
                             Button {
                                 expandedDay = plan.date
                             } label: {
-                                VStack(alignment: .leading, spacing: 1) {
+                                HStack(spacing: 11) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 12)
+                                            .fill(isCompleted ? PlatonColor.volt.opacity(0.16) : (plan.isRest ? PlatonColor.surfaceSecondary : PlatonColor.linkSoft))
+                                            .frame(width: 40, height: 40)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 12)
+                                                    .stroke(PlatonColor.glassLine, lineWidth: 1)
+                                            )
+                                        Image(systemName: plan.isRest ? "figure.run" : "dumbbell.fill")
+                                            .font(.system(size: PlatonType.value))
+                                            .foregroundStyle(isCompleted ? PlatonColor.volt : (plan.isRest ? PlatonColor.faint : PlatonColor.accent))
+                                    }
+                                    VStack(alignment: .leading, spacing: 1) {
                                     if isToday || isCompleted {
                                         HStack(spacing: 5) {
                                             Text(isToday ? (isCompleted ? "Today · Complete" : "Today") : "Complete")
@@ -1303,25 +1309,22 @@ struct WorkoutView: View {
                                                     .stroke(PlatonColor.line, lineWidth: 1)
                                             )
                                     }
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    // No "Completed" pill: the v.126 collapsed
+                                    // row has none (icon + status + name +
+                                    // chevron + kebab only). The pill squeezed
+                                    // the text column and truncated it (user
+                                    // photo, Patch 65). Done state is carried
+                                    // by the volt border, done icon, "Complete"
+                                    // status line, and muted name. Removed
+                                    // Patch 66.
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 17))
+                                        .foregroundStyle(PlatonColor.faint)
+                                        .frame(width: 36, height: 36)
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .buttonStyle(.plain)
-                            // No "Completed" pill: the v.126 collapsed
-                            // row has none (icon + status + name +
-                            // chevron + kebab only). The pill squeezed
-                            // the text column and truncated it (user
-                            // photo, Patch 65). Done state is carried
-                            // by the volt border, done icon, "Complete"
-                            // status line, and muted name. Removed
-                            // Patch 66.
-                            Button {
-                                expandedDay = plan.date
-                            } label: {
-                                Image(systemName: "chevron.down")
-                                    .font(.system(size: 17))
-                                    .foregroundStyle(PlatonColor.faint)
-                                    .frame(width: 36, height: 36)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             Button { menuDayPlan = plan } label: {
