@@ -128,7 +128,7 @@ struct WorkoutView: View {
         Calendar.current.startOfWeek(for: Date(), weekStart: profile?.weekStart ?? .monday)
     }
 
-    /// Day targets for the Library "Add to day" flow (Patch 99),
+    /// Day targets for the Library "Add to workout" flow (Patch 99),
     /// snapshotted from the current `weekPlans`. The add itself
     /// re-resolves the day by weekday at tap time.
     private var libraryDayOptions: [LibraryDayOption] {
@@ -455,8 +455,8 @@ struct WorkoutView: View {
             // fullScreenCover by design (a full-screen flow, the
             // same treatment as accessory live workouts).
             .navigationDestination(isPresented: $showLibrary) {
-                ExerciseLibraryView(dayOptions: libraryDayOptions, onAddToDay: { weekday, entry in
-                    addLibraryExercise(entry, toWeekday: weekday)
+                ExerciseLibraryView(dayOptions: libraryDayOptions, onAddToDays: { weekdays, entry in
+                    addLibraryExercise(entry, toWeekdays: weekdays)
                 })
             }
             // PUSHED (Patch 68): the workout preview — the native
@@ -595,7 +595,8 @@ struct WorkoutView: View {
     /// editor). The live workout is deliberately NOT a
     /// destination here: while a live session is open it
     /// covers the tab, and it already has its own add sheet.
-    private func addLibraryExercise(_ entry: ExerciseEntry, toWeekday weekday: Int) {
+    @discardableResult
+    private func addLibraryExercise(_ entry: ExerciseEntry, toWeekday weekday: Int) -> Bool {
         if activeProgram == nil {
             let program = TrainingProgram(name: "My Program", isCustom: true, isActive: true, days: blankProgram())
             modelContext.insert(program)
@@ -603,16 +604,27 @@ struct WorkoutView: View {
             builtWeekStart = nil
             buildWeekIfNeeded()
         }
-        guard let index = weekPlans.firstIndex(where: { Calendar.current.component(.weekday, from: $0.date) == weekday }) else { return }
+        guard let index = weekPlans.firstIndex(where: { Calendar.current.component(.weekday, from: $0.date) == weekday }) else { return false }
         // Reference dedupe (same rule as the day-editor picker):
         // an exercise already on the day is not added twice.
-        guard !weekPlans[index].exercises.contains(where: { $0.exerciseId == entry.id }) else { return }
+        guard !weekPlans[index].exercises.contains(where: { $0.exerciseId == entry.id }) else { return false }
         let range = defaultRepRange(for: entry) ?? 8...12
         weekPlans[index].exercises.append(ProgramExercise(exerciseId: entry.id, sets: 3, repRangeLower: range.lowerBound, repRangeUpper: range.upperBound))
         if weekPlans[index].isRest {
             weekPlans[index].isRest = false
         }
         savePlanEdits()
+        return true
+    }
+
+    /// Adds one Library exercise to each of the given weekdays
+    /// (Patch 99.4), returning the weekdays it actually landed
+    /// on — days that already list the exercise are skipped by
+    /// the dedupe guard and absent from the result, so the
+    /// detail's confirmation can tell "added" from
+    /// "already there".
+    private func addLibraryExercise(_ entry: ExerciseEntry, toWeekdays weekdays: [Int]) -> [Int] {
+        weekdays.filter { addLibraryExercise(entry, toWeekday: $0) }
     }
 
     /// Deletes one day's scheduled workout immediately — no
@@ -6102,7 +6114,7 @@ struct TargetMusclesView: View {
 
 // MARK: - Exercise library + detail
 
-/// One program-day target for the Library "Add to day" flow
+/// One program-day target for the Library "Add to workout" flow
 /// (Patch 99): the weekday plus the chooser row labels,
 /// snapshotted from `weekPlans` when the Library is pushed.
 /// The add itself re-resolves the day by weekday at tap time,
@@ -6114,23 +6126,56 @@ struct LibraryDayOption: Hashable {
     var exerciseCount: Int
 }
 
-/// Day chooser for the Library "Add to day" flow (Patch 99):
-/// one row per program day of the current week — weekday,
-/// workout name (or "Rest day"), exercise count. Tap adds
-/// the exercise; the parent pops this page and confirms in
-/// place on the detail.
+/// Day chooser for the Library "Add to workout" flow (Patch
+/// 99.4): one row per program day of the current week —
+/// weekday, workout name (or "Rest day"), exercise count.
+/// Rows multi-select with the Settings check circle; the
+/// bottom pill adds the exercise to every picked day at
+/// once. The parent pops this page and confirms in place
+/// on the detail.
 private struct LibraryDayChooserView: View {
     var days: [LibraryDayOption]
-    var onPick: (Int) -> Void
+    var onAdd: ([Int]) -> Void
+
+    @State private var selectedWeekdays: Set<Int> = []
+
+    /// Picked days, in week order (the order `days` lists
+    /// them), for the add and the confirmation.
+    private var pickedWeekdays: [Int] {
+        days.map(\.weekday).filter { selectedWeekdays.contains($0) }
+    }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 8) {
                 ForEach(days, id: \.weekday) { day in
+                    let isSelected = selectedWeekdays.contains(day.weekday)
                     Button {
-                        onPick(day.weekday)
+                        if isSelected {
+                            selectedWeekdays.remove(day.weekday)
+                        } else {
+                            selectedWeekdays.insert(day.weekday)
+                        }
                     } label: {
-                        HStack {
+                        HStack(spacing: PlatonLayout.gap) {
+                            // Settings `.theme-check` (25x25):
+                            // surface-3 ring unselected, volt
+                            // fill + volt-ink check selected.
+                            if isSelected {
+                                ZStack {
+                                    Circle()
+                                        .fill(PlatonColor.volt)
+                                        .frame(width: 25, height: 25)
+                                        .overlay(Circle().stroke(PlatonColor.volt, lineWidth: 2))
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundStyle(PlatonColor.voltInk)
+                                }
+                            } else {
+                                Circle()
+                                    .stroke(PlatonColor.surface3, lineWidth: 2)
+                                    .frame(width: 25, height: 25)
+                            }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(day.title)
                                     .font(.system(size: PlatonType.body, weight: .semibold))
@@ -6146,26 +6191,39 @@ private struct LibraryDayChooserView: View {
                                 .foregroundStyle(PlatonColor.muted)
                         }
                         .padding(PlatonLayout.margin)
-                        .background(PlatonColor.surface)
+                        .background(isSelected ? PlatonColor.surface2 : PlatonColor.surface)
                         .clipShape(RoundedRectangle(cornerRadius: 18))
                     }
                     .buttonStyle(.plain)
+                }
+                // Food-queue pill pattern ("Log items (N)"):
+                // in-flow, only once a day is picked.
+                if !pickedWeekdays.isEmpty {
+                    Button {
+                        onAdd(pickedWeekdays)
+                    } label: {
+                        Text(pickedWeekdays.count == 1 ? "Add to workout" : "Add to workouts (\(pickedWeekdays.count))")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .platonPrimary()
+                    .padding(.top, 4)
                 }
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .platonSheetTopChrome(title: "Add to day")
+        .platonSheetTopChrome(title: "Add to workout")
     }
 }
 
 struct ExerciseLibraryView: View {
-    /// Patch 99: program days the detail's "Add to day" flow
-    /// can target, and the add callback (weekday + entry).
-    /// Both default to empty/nil, which hides the button —
-    /// only the tab root supplies them.
+    /// Patch 99: program days the detail's "Add to workout"
+    /// flow can target, and the add callback (weekdays +
+    /// entry, returning the weekdays actually added). Both
+    /// default to empty/nil, which hides the button — only
+    /// the tab root supplies them.
     var dayOptions: [LibraryDayOption] = []
-    var onAddToDay: ((Int, ExerciseEntry) -> Void)? = nil
+    var onAddToDays: (([Int], ExerciseEntry) -> [Int])? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
@@ -6292,7 +6350,7 @@ struct ExerciseLibraryView: View {
             set: { if !$0 { selectedEntry = nil } }
         )) {
             if let entry = selectedEntry {
-                ExerciseDetailView(entry: entry, dayOptions: dayOptions, onAddToDay: onAddToDay)
+                ExerciseDetailView(entry: entry, dayOptions: dayOptions, onAddToDays: onAddToDays)
             }
         }
     }
@@ -6504,16 +6562,20 @@ private struct ExercisePhotoView: View {
 
 struct ExerciseDetailView: View {
     var entry: ExerciseEntry
-    /// Patch 99: "Add to day" destinations, supplied only by
-    /// the standalone Library. Empty/nil everywhere else, so
-    /// the preview/live/picker details show no button.
+    /// Patch 99: "Add to workout" destinations, supplied only
+    /// by the standalone Library; the callback adds to every
+    /// picked weekday and returns the ones it landed on.
+    /// Empty/nil everywhere else, so the preview/live/picker
+    /// details show no button.
     var dayOptions: [LibraryDayOption] = []
-    var onAddToDay: ((Int, ExerciseEntry) -> Void)? = nil
+    var onAddToDays: (([Int], ExerciseEntry) -> [Int])? = nil
 
     @State private var showDayChooser = false
-    /// Weekday just added to (Patch 99): the button confirms
-    /// in place ("Added to Monday") instead of popping twice.
-    @State private var addedWeekday: Int?
+    /// Weekdays the exercise landed on (Patch 99.4; nil until
+    /// the first add): the button confirms in place instead of
+    /// popping twice. Empty means every picked day already
+    /// listed the exercise.
+    @State private var addedWeekdays: [Int]?
 
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
     @Query private var profiles: [Profile]
@@ -6737,16 +6799,16 @@ struct ExerciseDetailView: View {
                     // Patch 99: add from the Library — only the
                     // standalone Library supplies destinations.
                     // The button confirms in place with the day
-                    // name; Back returns to the Library list.
-                    if onAddToDay != nil, !dayOptions.isEmpty {
+                    // name or count; Back returns to the Library list.
+                    if onAddToDays != nil, !dayOptions.isEmpty {
                         Button {
                             showDayChooser = true
                         } label: {
-                            Text(addedWeekdayName.map { "Added to \($0)" } ?? "Add to day")
+                            Text(addConfirmationText)
                                 .frame(maxWidth: .infinity)
                         }
                         .platonPrimary()
-                        .disabled(addedWeekday != nil)
+                        .disabled(addedWeekdays != nil)
                         .padding(.top, 6)
                     }
                 }
@@ -6763,18 +6825,24 @@ struct ExerciseDetailView: View {
             }
         }
         .navigationDestination(isPresented: $showDayChooser) {
-            LibraryDayChooserView(days: dayOptions) { weekday in
-                onAddToDay?(weekday, entry)
-                addedWeekday = weekday
+            LibraryDayChooserView(days: dayOptions) { weekdays in
+                addedWeekdays = onAddToDays?(weekdays, entry)
                 showDayChooser = false
             }
         }
     }
 
-    /// Weekday name for the in-place add confirmation, if any.
-    private var addedWeekdayName: String? {
-        guard let addedWeekday else { return nil }
-        return Calendar.current.weekdaySymbols[addedWeekday - 1]
+    /// In-place add confirmation (Patch 99.4): the day name for
+    /// a single-day add, a count for several, and the
+    /// already-there wording when every picked day already
+    /// listed the exercise.
+    private var addConfirmationText: String {
+        guard let addedWeekdays else { return "Add to workout" }
+        if addedWeekdays.isEmpty { return "Already in those workouts" }
+        if addedWeekdays.count == 1 {
+            return "Added to \(Calendar.current.weekdaySymbols[addedWeekdays[0] - 1])"
+        }
+        return "Added to \(addedWeekdays.count) workouts"
     }
 
     /// `h3.wo-sec` (L1081): 18/700, −0.015em, margin 26/0/14 —
