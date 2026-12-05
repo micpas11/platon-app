@@ -26,10 +26,26 @@ struct WorkoutPreviewView: View {
     var onStart: () -> Void
     var onEdit: () -> Void
     var onOpenLibrary: () -> Void
+    /// Patch 99.6: plan-row menu actions (the kebab menu).
+    /// Each takes the index into `plan.exercises`; the parent
+    /// mutates `weekPlans` and persists, so the preview
+    /// re-derives. Nil everywhere except the tab root.
+    var onRemovePlanExercise: ((Int) -> Void)? = nil
+    var onSwapPlanExercise: ((Int, ExerciseEntry) -> Void)? = nil
+    var onEditPlanSets: ((Int, Int, Int, Int) -> Void)? = nil
+    var onGroupPlanSuperset: ((Int, Int) -> Void)? = nil
+    var onUngroupPlanExercise: ((Int) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var detailEntry: ExerciseEntry?
     @State private var showWarmup = false
+    /// Patch 99.6: kebab-menu destinations, holding the index
+    /// into `plan.exercises` (never a row id — rows are
+    /// re-derived every evaluation).
+    @State private var swapPlanIndex: Int?
+    @State private var editPlanIndex: Int?
+    @State private var supersetSourcePlanIndex: Int?
+    @State private var removePlanIndex: Int?
 
     // MARK: - Derived data
 
@@ -95,27 +111,39 @@ struct WorkoutPreviewView: View {
                     sets: logged.sets.count,
                     repLower: recorded.min(),
                     repUpper: recorded.max(),
-                    isSupersetWithNext: logged.isSupersetWithNext
+                    isSupersetWithNext: logged.isSupersetWithNext,
+                    planIndex: nil
                 )
             }
         }
-        return plan.exercises.map { programExercise in
+        return plan.exercises.enumerated().map { index, programExercise in
             PreviewRow(
                 exerciseId: programExercise.exerciseId,
                 name: library.first { $0.id == programExercise.exerciseId }?.name ?? programExercise.exerciseId,
                 sets: programExercise.sets,
                 repLower: programExercise.repRangeLower,
                 repUpper: programExercise.repRangeUpper,
-                isSupersetWithNext: false
+                isSupersetWithNext: programExercise.isSupersetWithNext,
+                planIndex: index
             )
         }
     }
 
+    /// Whether the plan exercise at `index` sits in a superset
+    /// group (Patch 99.6): it links forward, or the previous
+    /// exercise links into it — the live view's
+    /// `isInSupersetGroup`, over program flags.
+    private func isPlanInSupersetGroup(_ index: Int) -> Bool {
+        guard plan.exercises.indices.contains(index) else { return false }
+        if plan.exercises[index].isSupersetWithNext { return true }
+        return index > 0 && plan.exercises[index - 1].isSupersetWithNext
+    }
+
     /// Consecutive superset-linked rows share one grouped card
     /// (the screenshot composition; the same run-grouping the
-    /// live view uses). Program days never link supersets
-    /// (`ProgramExercise` carries no link flag), so groups
-    /// only form for recorded sessions — flagged.
+    /// live view uses). Program rows link through the
+    /// `ProgramExercise` flag (Patch 99.6); session rows
+    /// through the `LoggedExercise` flag.
     private var rowGroups: [[PreviewRow]] {
         var groups: [[PreviewRow]] = []
         var current: [PreviewRow] = []
@@ -210,6 +238,75 @@ struct WorkoutPreviewView: View {
             if let entry = detailEntry {
                 ExerciseDetailView(entry: entry)
             }
+        }
+        // Patch 99.6: kebab-menu destinations. The swap sheet
+        // is the live view's pushed SwapExerciseSheet, fed the
+        // plan exercise's id + name.
+        .navigationDestination(isPresented: Binding(
+            get: { swapPlanIndex != nil },
+            set: { if !$0 { swapPlanIndex = nil } }
+        )) {
+            if let index = swapPlanIndex,
+               plan.exercises.indices.contains(index),
+               let entry = ExerciseLibrary.loadAll().first(where: { $0.id == plan.exercises[index].exerciseId }) {
+                SwapExerciseSheet(exerciseId: entry.id, exerciseName: entry.name) { replacement in
+                    onSwapPlanExercise?(index, replacement)
+                    swapPlanIndex = nil
+                }
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { editPlanIndex != nil },
+            set: { if !$0 { editPlanIndex = nil } }
+        )) {
+            if let index = editPlanIndex,
+               plan.exercises.indices.contains(index) {
+                let exercise = plan.exercises[index]
+                let name = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }?.name ?? exercise.exerciseId
+                EditPlanSetsSheet(
+                    exerciseName: name,
+                    sets: exercise.sets,
+                    repLower: exercise.repRangeLower,
+                    repUpper: exercise.repRangeUpper
+                ) { sets, lower, upper in
+                    onEditPlanSets?(index, sets, lower, upper)
+                    editPlanIndex = nil
+                } onCancel: {
+                    editPlanIndex = nil
+                }
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { supersetSourcePlanIndex != nil },
+            set: { if !$0 { supersetSourcePlanIndex = nil } }
+        )) {
+            if let sourceIndex = supersetSourcePlanIndex,
+               plan.exercises.indices.contains(sourceIndex) {
+                PlanSupersetPickerSheet(sourceIndex: sourceIndex, exercises: plan.exercises) { partnerIndex in
+                    onGroupPlanSuperset?(sourceIndex, partnerIndex)
+                    supersetSourcePlanIndex = nil
+                } onCancel: {
+                    supersetSourcePlanIndex = nil
+                }
+            }
+        }
+        // Remove confirms first, mirroring the live view's
+        // remove alert (title + message verbatim).
+        .alert("Remove this exercise?", isPresented: Binding(
+            get: { removePlanIndex != nil },
+            set: { if !$0 { removePlanIndex = nil } }
+        )) {
+            Button("Remove", role: .destructive) {
+                if let index = removePlanIndex {
+                    onRemovePlanExercise?(index)
+                }
+                removePlanIndex = nil
+            }
+            Button("Cancel", role: .cancel) {
+                removePlanIndex = nil
+            }
+        } message: {
+            Text("The exercise and all its sets will be removed from this workout.")
         }
         .sheet(isPresented: $showWarmup) { warmupSheet }
     }
@@ -358,55 +455,87 @@ struct WorkoutPreviewView: View {
     /// nowrap of its own, and the single-line truncation is
     /// the task-specified translation of it. Subline (`.exs`
     /// muted 14/500 tabular; the sets run semibold in the
-    /// text color), faint kebab. The row is a button to the
-    /// exercise detail (v.126 `data-ex` behavior); the kebab
-    /// is decorative there too — no preview-row menu exists
-    /// natively, so none is invented (flagged). The first row
-    /// of a superset group carries the screenshot's blue "N
-    /// SETS • SUPERSET" label above its name (no v.126 value
-    /// — flagged) and its subline drops the sets run, which
-    /// the label already carries.
+    /// text color). Tapping the row body opens the exercise
+    /// detail (v.126 `data-ex` behavior); the kebab opens the
+    /// row menu (Patch 99.6) on plan rows, and stays
+    /// decorative on recorded-session rows, which are history
+    /// the menu does not edit. The first row of a superset
+    /// group carries the screenshot's blue "N SETS • SUPERSET"
+    /// label above its name (no v.126 value — flagged) and
+    /// its subline drops the sets run, which the label
+    /// already carries.
     private func exerciseRow(_ row: PreviewRow, isGroupFirst: Bool, groupSets: Int) -> some View {
         let isSupersetFirst = isGroupFirst && row.isSupersetWithNext
-        return Button {
-            if let entry = ExerciseLibrary.loadAll().first(where: { $0.id == row.exerciseId }) {
-                detailEntry = entry
-            }
-        } label: {
-            HStack(spacing: 13) {
-                ExerciseThumbnailView(exerciseId: row.exerciseId, size: 60)
-                VStack(alignment: .leading, spacing: 2) {
-                    if isSupersetFirst {
-                        HStack(spacing: 3) {
-                            Text("\(groupSets) SETS • SUPERSET")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                .tracking(0.5)
-                                .foregroundStyle(PlatonColor.accent)
-                            Image(systemName: "bolt.fill")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(PlatonColor.accent)
-                        }
-                    }
-                    Text(row.name)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                        .tracking(-0.16)
-                        .foregroundStyle(PlatonColor.text)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    sublineText(for: row, hideSets: isSupersetFirst)
-                        .monospacedDigit()
+        return HStack(spacing: 13) {
+            Button {
+                if let entry = ExerciseLibrary.loadAll().first(where: { $0.id == row.exerciseId }) {
+                    detailEntry = entry
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // Decorative kebab (v.126: a faint span with no
-                // handler; the row tap opens the detail).
+            } label: {
+                HStack(spacing: 13) {
+                    ExerciseThumbnailView(exerciseId: row.exerciseId, size: 60)
+                    VStack(alignment: .leading, spacing: 2) {
+                        if isSupersetFirst {
+                            HStack(spacing: 3) {
+                                Text("\(groupSets) SETS • SUPERSET")
+                                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                                    .tracking(0.5)
+                                    .foregroundStyle(PlatonColor.accent)
+                                Image(systemName: "bolt.fill")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.accent)
+                            }
+                        }
+                        Text(row.name)
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .tracking(-0.16)
+                            .foregroundStyle(PlatonColor.text)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        sublineText(for: row, hideSets: isSupersetFirst)
+                            .monospacedDigit()
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            // The kebab is its own control: a Menu on plan
+            // rows, the decorative glyph on session rows.
+            if let planIndex = row.planIndex {
+                rowMenu(row: row, planIndex: planIndex)
+            } else {
                 previewKebab
             }
-            .padding(.vertical, PlatonLayout.rowPadV)
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .padding(.vertical, PlatonLayout.rowPadV)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
+    }
+
+    /// Patch 99.6: the row menu from the reference
+    /// workout-detail sheet — Swap, Remove, Edit Sets & Reps,
+    /// Superset with... — in the reference's order. The
+    /// superset item reads "Remove from superset" while the
+    /// exercise already sits in a group (the live view's
+    /// wording); grouping and ungrouping are exclusive, as
+    /// in the live menu. Remove confirms first, mirroring
+    /// the live view's remove alert.
+    private func rowMenu(row: PreviewRow, planIndex: Int) -> some View {
+        Menu {
+            Button("Swap") { swapPlanIndex = planIndex }
+            Button("Remove", role: .destructive) { removePlanIndex = planIndex }
+            Button("Edit Sets & Reps") { editPlanIndex = planIndex }
+            if isPlanInSupersetGroup(planIndex) {
+                Button("Remove from superset") { onUngroupPlanExercise?(planIndex) }
+            } else {
+                Button("Superset with...") { supersetSourcePlanIndex = planIndex }
+            }
+        } label: {
+            previewKebab
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
     }
 
     /// `.exs` subline, the editor's `Text`-concatenation form:
@@ -533,7 +662,10 @@ struct WorkoutPreviewView: View {
     }
 }
 
-/// One exercise row on the workout preview.
+/// One exercise row on the workout preview. `planIndex` is
+/// the index into the plan's exercises for plan rows, and nil
+/// for recorded-session rows (history — the kebab menu does
+/// not edit them).
 private struct PreviewRow: Identifiable {
     let id = UUID()
     let exerciseId: String
@@ -542,4 +674,188 @@ private struct PreviewRow: Identifiable {
     let repLower: Int?
     let repUpper: Int?
     let isSupersetWithNext: Bool
+    let planIndex: Int?
+}
+
+/// Patch 99.6: "Edit Sets & Reps" sheet for one plan
+/// exercise. Steppers mirror the day editor's rows exactly
+/// (Sets 1...8; rep From/To 1...30, clamped so From never
+/// passes To and To never drops below From), with immediate
+/// effect on Done — the editor's every-change-saves model,
+/// through the parent callback.
+private struct EditPlanSetsSheet: View {
+    var exerciseName: String
+    var onSave: (Int, Int, Int) -> Void
+    var onCancel: () -> Void
+
+    @State private var sets: Int
+    @State private var repLower: Int
+    @State private var repUpper: Int
+
+    init(exerciseName: String, sets: Int, repLower: Int, repUpper: Int, onSave: @escaping (Int, Int, Int) -> Void, onCancel: @escaping () -> Void) {
+        self.exerciseName = exerciseName
+        self.onSave = onSave
+        self.onCancel = onCancel
+        _sets = State(initialValue: sets)
+        _repLower = State(initialValue: repLower)
+        _repUpper = State(initialValue: repUpper)
+    }
+
+    var body: some View {
+        PlatonSheetScaffold(
+            title: "Edit Sets & Reps",
+            onDismiss: onCancel,
+            cancelLabel: "Cancel",
+            doneLabel: "Done",
+            onDone: { onSave(sets, repLower, repUpper) }
+        ) {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                Text(exerciseName)
+                    .font(.system(size: PlatonType.title2, weight: .bold))
+                    .tracking(-0.4)
+                    .foregroundStyle(PlatonColor.text)
+                    .padding(.top, 22)
+                VStack(alignment: .leading, spacing: 8) {
+                    Stepper("Sets: \(sets)", value: $sets, in: 1...8)
+                        .font(.system(size: PlatonType.sub))
+                    VStack(spacing: 4) {
+                        Stepper("From: \(repLower)", value: Binding(
+                            get: { repLower },
+                            set: { repLower = min($0, repUpper) }
+                        ), in: 1...30)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Stepper("To: \(repUpper)", value: Binding(
+                            get: { repUpper },
+                            set: { repUpper = max($0, repLower) }
+                        ), in: 1...30)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .font(.system(size: PlatonType.sub))
+                }
+                .padding(PlatonLayout.margin)
+                .background(PlatonColor.surface)
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
+                Spacer()
+            }
+            .padding(.horizontal, PlatonLayout.margin)
+        }
+    }
+}
+
+/// Patch 99.6: "Superset with..." partner picker for one plan
+/// exercise — the live view's `SupersetPickerSheet` over
+/// program exercises. Rows are the day's other exercises
+/// (any exercise id except the source's), excluding members
+/// of the source's own group (picking one would be a no-op);
+/// exercises already grouped with others stay pickable, and
+/// the merge handles them. Tapping a row groups the two
+/// (the parent's merge reorders non-adjacent groups, as the
+/// reference splice does) and closes the sheet.
+private struct PlanSupersetPickerSheet: View {
+    var sourceIndex: Int
+    var exercises: [ProgramExercise]
+    var onPick: (Int) -> Void
+    var onCancel: () -> Void
+
+    private var source: ProgramExercise { exercises[sourceIndex] }
+
+    /// Consecutive run-groups from the forward links — the
+    /// live view's `exerciseGroups`, over program flags.
+    private var groups: [[Int]] {
+        var groups: [[Int]] = []
+        var current: [Int] = []
+        for index in exercises.indices {
+            current.append(index)
+            if !exercises[index].isSupersetWithNext {
+                groups.append(current)
+                current = []
+            }
+        }
+        if !current.isEmpty { groups.append(current) }
+        return groups
+    }
+
+    private var otherIndices: [Int] {
+        let sourceGroup = groups.first { $0.contains(sourceIndex) } ?? [sourceIndex]
+        return exercises.indices.filter { index in
+            index != sourceIndex
+                && exercises[index].exerciseId != source.exerciseId
+                && !sourceGroup.contains(index)
+        }
+    }
+
+    var body: some View {
+        PlatonSheetScaffold(
+            title: "Create Superset",
+            onDismiss: onCancel,
+            cancelLabel: "Cancel"
+        ) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Group \(sourceName) with another exercise in this workout. They will share one card and one rest timer.")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.faint)
+                        .lineSpacing(3)
+                        .padding(.top, 8)
+                        .padding(.bottom, 6)
+                    if otherIndices.isEmpty {
+                        // `SheetNote` is private to
+                        // WorkoutView.swift; the empty copy
+                        // renders as plain muted note text.
+                        Text("There are no other exercises in this workout yet — add one first, then group them.")
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.faint)
+                            .lineSpacing(3)
+                    } else {
+                        LazyVStack(spacing: 8) {
+                            ForEach(otherIndices, id: \.self) { index in
+                                Button {
+                                    onPick(index)
+                                } label: {
+                                    supersetRow(index)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                .padding(PlatonLayout.margin)
+                .padding(.bottom, PlatonLayout.bottomClearance)
+            }
+        }
+    }
+
+    private var sourceName: String {
+        ExerciseLibrary.loadAll().first { $0.id == source.exerciseId }?.name ?? source.exerciseId
+    }
+
+    /// `.swap-row` geometry, mirroring the live picker's row:
+    /// gap 13, padding 9/16, r24, min-height 76, surface
+    /// fill; name 16/600, subline 14/500 muted tabular —
+    /// "muscle · N sets" with the prescribed set count.
+    private func supersetRow(_ index: Int) -> some View {
+        let exercise = exercises[index]
+        let entry = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }
+        let muscle = entry?.primaryMuscles.first ?? entry?.group
+        let subline = muscle.map { "\($0) · \(exercise.sets) sets" } ?? "\(exercise.sets) sets"
+        return HStack(spacing: 13) {
+            ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 60)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(entry?.name ?? exercise.exerciseId)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .tracking(-0.16)
+                Text(subline)
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(PlatonColor.muted)
+                    .padding(.top, 2)
+            }
+            Spacer()
+        }
+        .padding(.vertical, 9)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+    }
 }

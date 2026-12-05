@@ -850,13 +850,20 @@ struct ProgramExercise: Codable, Identifiable, Hashable {
     var repRangeLower: Int
     var repRangeUpper: Int
     var note: String?
+    /// Forward superset link (Patch 99.6): the same chain-link
+    /// model as `LoggedExercise.isSupersetWithNext` — this
+    /// exercise shares a card with the next one while true.
+    /// Declaration-level default so program days stored before
+    /// 99.6 decode with the link off.
+    var isSupersetWithNext: Bool = false
 
-    init(exerciseId: String, sets: Int, repRangeLower: Int, repRangeUpper: Int, note: String? = nil) {
+    init(exerciseId: String, sets: Int, repRangeLower: Int, repRangeUpper: Int, note: String? = nil, isSupersetWithNext: Bool = false) {
         self.exerciseId = exerciseId
         self.sets = sets
         self.repRangeLower = repRangeLower
         self.repRangeUpper = repRangeUpper
         self.note = note
+        self.isSupersetWithNext = isSupersetWithNext
     }
 }
 

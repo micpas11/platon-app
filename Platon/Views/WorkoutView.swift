@@ -481,7 +481,25 @@ struct WorkoutView: View {
                                 openDayEditor(for: dayPlan)
                             }
                         },
-                        onOpenLibrary: { showLibrary = true }
+                        onOpenLibrary: { showLibrary = true },
+                        // Patch 99.6: kebab-menu actions — mutate
+                        // the live week plan and persist, so the
+                        // preview re-derives from the new state.
+                        onRemovePlanExercise: { index in
+                            removePlanExercise(at: index, date: date)
+                        },
+                        onSwapPlanExercise: { index, replacement in
+                            swapPlanExercise(at: index, with: replacement, date: date)
+                        },
+                        onEditPlanSets: { index, sets, lower, upper in
+                            editPlanSets(at: index, sets: sets, lower: lower, upper: upper, date: date)
+                        },
+                        onGroupPlanSuperset: { source, partner in
+                            groupPlanSuperset(source: source, partner: partner, date: date)
+                        },
+                        onUngroupPlanExercise: { index in
+                            ungroupPlanExercise(at: index, date: date)
+                        }
                     )
                 }
             }
@@ -633,6 +651,119 @@ struct WorkoutView: View {
         weekdays.filter { addLibraryExercise(entry, toWeekday: $0) }
     }
 
+    /// Patch 99.6: the preview kebab menu's plan mutations.
+    /// Each resolves the day in the live `weekPlans` by date,
+    /// mutates the plan's exercises, and persists through
+    /// `savePlanEdits`, so the preview re-derives. The day
+    /// itself is never flipped to rest here: removing the
+    /// last exercise leaves an empty training day, exactly
+    /// as the day editor does.
+
+    /// Removes one plan exercise (menu Remove, after its
+    /// confirmation alert). The superset-link repair mirrors
+    /// the live view's remove alert: a previous exercise's
+    /// forward link must not silently re-point at the next
+    /// exercise once this one is gone.
+    private func removePlanExercise(at index: Int, date: Date) {
+        guard let planIndex = weekPlans.firstIndex(where: { $0.date.isSameDay(as: date) }),
+              weekPlans[planIndex].exercises.indices.contains(index) else { return }
+        weekPlans[planIndex].exercises.remove(at: index)
+        if index > 0 {
+            weekPlans[planIndex].exercises[index - 1].isSupersetWithNext = false
+        }
+        savePlanEdits()
+    }
+
+    /// Swaps one plan exercise for a library replacement
+    /// (menu Swap): same spot, same sets and rep range, link
+    /// kept — the swap sheet's own promise, and the live
+    /// view's rule that the superset link is positional. The
+    /// note is cleared, as in the live swap (it belonged to
+    /// the old exercise).
+    private func swapPlanExercise(at index: Int, with replacement: ExerciseEntry, date: Date) {
+        guard let planIndex = weekPlans.firstIndex(where: { $0.date.isSameDay(as: date) }),
+              weekPlans[planIndex].exercises.indices.contains(index) else { return }
+        weekPlans[planIndex].exercises[index].exerciseId = replacement.id
+        weekPlans[planIndex].exercises[index].note = nil
+        savePlanEdits()
+    }
+
+    /// Edits one plan exercise's sets + rep range (menu Edit
+    /// Sets & Reps): the day editor's clamping — From never
+    /// passes To, To never drops below From.
+    private func editPlanSets(at index: Int, sets: Int, lower: Int, upper: Int, date: Date) {
+        guard let planIndex = weekPlans.firstIndex(where: { $0.date.isSameDay(as: date) }),
+              weekPlans[planIndex].exercises.indices.contains(index) else { return }
+        weekPlans[planIndex].exercises[index].sets = sets
+        weekPlans[planIndex].exercises[index].repRangeLower = min(lower, upper)
+        weekPlans[planIndex].exercises[index].repRangeUpper = max(upper, lower)
+        savePlanEdits()
+    }
+
+    /// Removes one plan exercise from its superset group
+    /// (menu "Remove from superset"): the live view's
+    /// `removeFromSuperset` — its own forward link and the
+    /// previous exercise's link are cleared, so it becomes a
+    /// single and the rest of the group stays grouped.
+    private func ungroupPlanExercise(at index: Int, date: Date) {
+        guard let planIndex = weekPlans.firstIndex(where: { $0.date.isSameDay(as: date) }),
+              weekPlans[planIndex].exercises.indices.contains(index) else { return }
+        weekPlans[planIndex].exercises[index].isSupersetWithNext = false
+        if index > 0 {
+            weekPlans[planIndex].exercises[index - 1].isSupersetWithNext = false
+        }
+        savePlanEdits()
+    }
+
+    /// Merges the source exercise's group with the partner
+    /// exercise's group (menu "Superset with..."): the live
+    /// view's `groupSuperset` over program flags — the partner
+    /// group's items are appended to the source group's items,
+    /// the merged run is inserted at the source group's
+    /// position (non-adjacent groups reorder, as in the
+    /// reference splice), and the merged run is chain-linked.
+    /// Same-group picks are a no-op.
+    private func groupPlanSuperset(source sourceIndex: Int, partner partnerIndex: Int, date: Date) {
+        guard let planIndex = weekPlans.firstIndex(where: { $0.date.isSameDay(as: date) }),
+              weekPlans[planIndex].exercises.indices.contains(sourceIndex),
+              weekPlans[planIndex].exercises.indices.contains(partnerIndex),
+              sourceIndex != partnerIndex else { return }
+        var exercises = weekPlans[planIndex].exercises
+        var groups: [[Int]] = []
+        var current: [Int] = []
+        for index in exercises.indices {
+            current.append(index)
+            if !exercises[index].isSupersetWithNext {
+                groups.append(current)
+                current = []
+            }
+        }
+        if !current.isEmpty { groups.append(current) }
+        guard let srcGroup = groups.first(where: { $0.contains(sourceIndex) }),
+              let dstGroup = groups.first(where: { $0.contains(partnerIndex) }),
+              srcGroup != dstGroup else { return }
+        let srcStart = srcGroup.min() ?? sourceIndex
+        var merged: [ProgramExercise] = srcGroup.map { exercises[$0] } + dstGroup.map { exercises[$0] }
+        for i in merged.indices { merged[i].isSupersetWithNext = i < merged.count - 1 }
+        let removed = Set(srcGroup + dstGroup)
+        var result: [ProgramExercise] = []
+        var inserted = false
+        for (i, exercise) in exercises.enumerated() {
+            if removed.contains(i) {
+                if i == srcStart, !inserted {
+                    result.append(contentsOf: merged)
+                    inserted = true
+                }
+                continue
+            }
+            result.append(exercise)
+        }
+        if !inserted { result.append(contentsOf: merged) }
+        exercises = result
+        weekPlans[planIndex].exercises = exercises
+        savePlanEdits()
+    }
+
     /// Deletes one day's scheduled workout immediately — no
     /// confirmation (reference `wk-do-delete` deletes at once;
     /// zero `confirm()` calls in the whole reference file). The
@@ -735,7 +866,8 @@ struct WorkoutView: View {
             return LoggedExercise(
                 exerciseId: programExercise.exerciseId,
                 exerciseName: name,
-                sets: Array(repeating: LoggedSet(), count: setCount)
+                sets: Array(repeating: LoggedSet(), count: setCount),
+                isSupersetWithNext: programExercise.isSupersetWithNext
             )
         }
     }
@@ -5245,9 +5377,27 @@ private struct AddExerciseSheet: View {
 }
 
 private struct SwapExerciseSheet: View {
-    var current: LoggedExercise
+    /// The exercise being swapped out, as id + name only —
+    /// the sheet never reads anything else about it. The
+    /// `current:` init keeps the live view's call site
+    /// compiling; the preview menu uses the id/name init
+    /// (Patch 99.6).
+    var currentExerciseId: String
+    var currentExerciseName: String
     var onSwap: (ExerciseEntry) -> Void
     @Environment(\.dismiss) private var dismiss
+
+    init(current: LoggedExercise, onSwap: @escaping (ExerciseEntry) -> Void) {
+        self.currentExerciseId = current.exerciseId
+        self.currentExerciseName = current.exerciseName
+        self.onSwap = onSwap
+    }
+
+    init(exerciseId: String, exerciseName: String, onSwap: @escaping (ExerciseEntry) -> Void) {
+        self.currentExerciseId = exerciseId
+        self.currentExerciseName = exerciseName
+        self.onSwap = onSwap
+    }
 
     /// Candidates (W-23, `swapCandidatesFor` L38586–38600):
     /// same primary muscle `m` only, scored by shared
@@ -5261,11 +5411,11 @@ private struct SwapExerciseSheet: View {
     /// generally; no bans.
     private var candidates: [ExerciseEntry] {
         let all = ExerciseLibrary.loadAll()
-        guard let currentEntry = all.first(where: { $0.id == current.exerciseId }),
+        guard let currentEntry = all.first(where: { $0.id == currentExerciseId }),
               let primary = currentEntry.primaryMuscles.first else { return [] }
         let currentSecondaries = currentEntry.secondaryMuscles
         return all
-            .filter { $0.primaryMuscles.contains(primary) && $0.id != current.exerciseId }
+            .filter { $0.primaryMuscles.contains(primary) && $0.id != currentExerciseId }
             .sorted { a, b in
                 let scoreA = swapScore(for: a, currentPrimary: primary, currentSecondaries: currentSecondaries)
                 let scoreB = swapScore(for: b, currentPrimary: primary, currentSecondaries: currentSecondaries)
@@ -5293,7 +5443,7 @@ private struct SwapExerciseSheet: View {
     /// Falls back to the group code when the entry has no
     /// primary muscle listed (the `ExRowView` fallback).
     private var swapPrimaryMuscle: String? {
-        let entry = ExerciseLibrary.loadAll().first(where: { $0.id == current.exerciseId })
+        let entry = ExerciseLibrary.loadAll().first(where: { $0.id == currentExerciseId })
         return entry?.primaryMuscles.first ?? entry?.group
     }
 
@@ -5306,7 +5456,7 @@ private struct SwapExerciseSheet: View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             // `.set-note` subline (W-23, `openSwapSheet`
             // L38602): faint 14/500, line-height 1.45.
-            Text("Same primary muscle as \(current.exerciseName) — \(swapPrimaryMuscle ?? ""), closest match first. Tap one to swap it in: same spot, same number of sets and rest.")
+            Text("Same primary muscle as \(currentExerciseName) — \(swapPrimaryMuscle ?? ""), closest match first. Tap one to swap it in: same spot, same number of sets and rest.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.faint)
                 .lineSpacing(3)
