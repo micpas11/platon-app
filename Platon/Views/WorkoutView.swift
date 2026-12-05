@@ -591,8 +591,8 @@ struct WorkoutView: View {
     /// through `savePlanEdits`, so the next rebuild restores
     /// it. A week with no program yet gets one created, the
     /// same on-demand creation `openDayEditor` performs. A
-    /// rest day becomes a training day (name it in the day
-    /// editor). The live workout is deliberately NOT a
+    /// rest day becomes a training day, named "Workout" when
+    /// it has no name yet (Patch 99.5). The live workout is deliberately NOT a
     /// destination here: while a live session is open it
     /// covers the tab, and it already has its own add sheet.
     @discardableResult
@@ -612,6 +612,12 @@ struct WorkoutView: View {
         weekPlans[index].exercises.append(ProgramExercise(exerciseId: entry.id, sets: 3, repRangeLower: range.lowerBound, repRangeUpper: range.upperBound))
         if weekPlans[index].isRest {
             weekPlans[index].isRest = false
+            // Patch 99.5: a converted rest day is named
+            // "Workout" unless it already has a name — leaving
+            // it blank left the schedule row empty.
+            if weekPlans[index].workoutName.isEmpty {
+                weekPlans[index].workoutName = "Workout"
+            }
         }
         savePlanEdits()
         return true
@@ -1140,6 +1146,16 @@ struct WorkoutView: View {
                                             .lineLimit(2)
                                     } else if plan.isRest {
                                         Text("Rest day")
+                                            .font(.system(size: PlatonType.body, weight: .semibold))
+                                            .tracking(-0.16)
+                                            .foregroundStyle(isCompleted ? PlatonColor.muted : PlatonColor.text)
+                                    } else {
+                                        // Patch 99.5: the expanded view
+                                        // already falls back to "Workout"
+                                        // for an unnamed training day;
+                                        // the collapsed row showed
+                                        // nothing at all.
+                                        Text("Workout")
                                             .font(.system(size: PlatonType.body, weight: .semibold))
                                             .tracking(-0.16)
                                             .foregroundStyle(isCompleted ? PlatonColor.muted : PlatonColor.text)
