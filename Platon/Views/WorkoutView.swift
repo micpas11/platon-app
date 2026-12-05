@@ -5402,29 +5402,62 @@ struct SwapExerciseSheet: View {
         self.onSwap = onSwap
     }
 
-    /// Candidates (W-23, `swapCandidatesFor` L38586–38600):
-    /// same primary muscle `m` only, scored by shared
-    /// secondaries (+1 per candidate secondary equal to the
-    /// current primary or in the current secondaries — one
-    /// increment per secondary, OR condition; +2 if the
-    /// current secondaries contain the candidate's primary),
-    /// ties by name A–Z. No current entry or no primary means
-    /// no candidates (the reference returns [] when `cur` is
-    /// missing) — never the whole library. RDLs are allowed
+    /// Candidates (W-23, `swapCandidatesFor` L38586–38600,
+    /// tiered in Patch 99.9): the reference's same-primary
+    /// rule alone finds NOTHING for most exercises, because
+    /// the library's primary-muscle strings are inconsistent
+    /// ("pectoralis major (sternal/mid)" vs "pec major" vs
+    /// "pec major (mid)" — the flat bench press had zero
+    /// exact matches in the whole 359-entry library).
+    /// Tiers, best first: (0) the exact primary string;
+    /// (1) a shared NORMALIZED parent muscle — qualifiers
+    /// stripped, "pec major" folded into "pectoralis
+    /// major"; (2) the same muscle group. Within a tier,
+    /// scored by shared secondaries (+1 per candidate
+    /// secondary equal to the current primary or in the
+    /// current secondaries — one increment per secondary,
+    /// OR condition; +2 if the current secondaries contain
+    /// the candidate's primary), ties by name A–Z. No
+    /// current entry or no primary means no candidates
+    /// (the reference returns [] when `cur` is missing) —
+    /// never the whole library. RDLs are allowed
     /// generally; no bans.
-    private var candidates: [ExerciseEntry] {
+    private var candidates: [(entry: ExerciseEntry, tier: Int)] {
         let all = ExerciseLibrary.loadAll()
         guard let currentEntry = all.first(where: { $0.id == currentExerciseId }),
               let primary = currentEntry.primaryMuscles.first else { return [] }
         let currentSecondaries = currentEntry.secondaryMuscles
+        let parentMuscles = Set(currentEntry.primaryMuscles.map(normalizedParentMuscle))
         return all
-            .filter { $0.primaryMuscles.contains(primary) && $0.id != currentExerciseId }
-            .sorted { a, b in
-                let scoreA = swapScore(for: a, currentPrimary: primary, currentSecondaries: currentSecondaries)
-                let scoreB = swapScore(for: b, currentPrimary: primary, currentSecondaries: currentSecondaries)
-                if scoreA != scoreB { return scoreA > scoreB }
-                return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+            .filter { $0.id != currentExerciseId }
+            .compactMap { entry -> (entry: ExerciseEntry, tier: Int)? in
+                if entry.primaryMuscles.contains(primary) { return (entry, 0) }
+                if !Set(entry.primaryMuscles.map(normalizedParentMuscle)).isDisjoint(with: parentMuscles) { return (entry, 1) }
+                if entry.group == currentEntry.group { return (entry, 2) }
+                return nil
             }
+            .sorted { a, b in
+                if a.tier != b.tier { return a.tier < b.tier }
+                let scoreA = swapScore(for: a.entry, currentPrimary: primary, currentSecondaries: currentSecondaries)
+                let scoreB = swapScore(for: b.entry, currentPrimary: primary, currentSecondaries: currentSecondaries)
+                if scoreA != scoreB { return scoreA > scoreB }
+                return a.entry.name.localizedCaseInsensitiveCompare(b.entry.name) == .orderedAscending
+            }
+    }
+
+    /// Normalized parent muscle for tier-1 matching: the
+    /// string lowercased, parenthetical qualifiers stripped
+    /// ("pectoralis major (sternal/mid)" -> "pectoralis
+    /// major"), and the "pec major" spelling folded into
+    /// "pectoralis major". The library mixes all three
+    /// spellings for the same muscle; without this, exact
+    /// matching strands exercises with no suggestions.
+    private func normalizedParentMuscle(_ muscle: String) -> String {
+        var base = muscle.lowercased()
+        if let open = base.firstIndex(of: "(") { base = String(base[..<open]) }
+        base = base.trimmingCharacters(in: .whitespaces)
+        if base == "pec major" { return "pectoralis major" }
+        return base
     }
 
     private func swapScore(for candidate: ExerciseEntry, currentPrimary: String, currentSecondaries: [String]) -> Int {
@@ -5450,6 +5483,12 @@ struct SwapExerciseSheet: View {
         return entry?.primaryMuscles.first ?? entry?.group
     }
 
+    /// The current entry's muscle-group display name
+    /// ("Chest"), for the tiered subline/empty copy.
+    private var swapGroupName: String {
+        ExerciseLibrary.loadAll().first(where: { $0.id == currentExerciseId })?.group.capitalized ?? ""
+    }
+
     // Pushed page (Patch 28): no own NavigationStack — the live
     // workout pushes this onto its single NavigationStack. The
     // search field is the ONE shared pill field; rows use the
@@ -5459,7 +5498,7 @@ struct SwapExerciseSheet: View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             // `.set-note` subline (W-23, `openSwapSheet`
             // L38602): faint 14/500, line-height 1.45.
-            Text("Same primary muscle as \(currentExerciseName) — \(swapPrimaryMuscle ?? ""), closest match first. Tap one to swap it in: same spot, same number of sets and rest.")
+            Text("Alternatives to \(currentExerciseName) — same muscle (\(swapPrimaryMuscle ?? "")) first, then the rest of the \(swapGroupName) group, closest match first. Tap one to swap it in: same spot, same number of sets and rest.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.faint)
                 .lineSpacing(3)
@@ -5477,11 +5516,12 @@ struct SwapExerciseSheet: View {
             ScrollView {
                 if candidates.isEmpty {
                     // `.sheet-note` empty state (W-23).
-                    SheetNote(text: "No other exercise in the library targets \(swapPrimaryMuscle ?? "") as its primary muscle — nothing honest to recommend here.")
+                    SheetNote(text: "No other exercise in the library works the \(swapGroupName) group — nothing honest to recommend here.")
                         .padding(.bottom, PlatonLayout.bottomClearance)
                 } else {
                     LazyVStack(spacing: 8) {
-                        ForEach(candidates, id: \.id) { entry in
+                        ForEach(candidates, id: \.entry.id) { candidate in
+                            let entry = candidate.entry
                             Button {
                                 onSwap(entry)
                                 dismiss()
@@ -5489,7 +5529,9 @@ struct SwapExerciseSheet: View {
                                 ExercisePickerRowView(
                                     entry: entry,
                                     minHeight: 76,
-                                    swapReason: swapPrimaryMuscle.map { "Same primary muscle: \($0)" }
+                                    swapReason: candidate.tier < 2
+                                        ? swapPrimaryMuscle.map { "Same muscle: \($0)" }
+                                        : "Same group: \(swapGroupName)"
                                 )
                             }
                             .buttonStyle(.plain)

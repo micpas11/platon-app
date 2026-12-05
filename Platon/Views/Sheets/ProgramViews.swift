@@ -1584,8 +1584,11 @@ struct ProgramDayEditorView: View {
                     EdRestPill(isRest: isRest) { toggleRest() }
                 }
                 if !isRest {
-                    TextField("Workout name (e.g. Push)", text: $workoutName)
-                        .platonField()
+                    // Patch 99.9: the name field uses the
+                    // app's standard input (surface fill,
+                    // radius 14) — the system `.roundedBorder`
+                    // field painted a stark black box here.
+                    PlatonTextInput(placeholder: "Workout name (e.g. Push)", text: $workoutName)
                         .onSubmit { persist() }
                     if exercises.isEmpty {
                         Text("No exercises yet — add some below.")
@@ -1938,6 +1941,11 @@ struct ProgramExercisePickerList: View {
             // padding 11/2; name `.pk-n` 14/600 flex-1; meta
             // `.pk-m` muted 12/500 ("muscle · equipment"). The
             // quoted empty note renders when no entries match.
+            // Patch 99.9 REWORK (user: the plain rows were
+            // "horrible"): rows now use the app's exercise-row
+            // form — 60pt thumbnail + 16/600 name + muscle ·
+            // equipment on its own line — keeping the
+            // divider, the "Added" state, and the 40-cap.
             // `List` is replaced by a plain scroll stack: the
             // reference rows are not list rows, and `List`
             // chrome (insets, separators) would fight the quoted
@@ -1954,24 +1962,39 @@ struct ProgramExercisePickerList: View {
                     }
                     ForEach(entries, id: \.id) { entry in
                         let isAdded = addedIds.contains(entry.id)
+                        let meta = entry.equipment.isEmpty ? entry.group.capitalized : "\(entry.group.capitalized) · \(entry.equipment)"
                         Button {
                             onPick(entry)
                         } label: {
                             VStack(spacing: 0) {
-                                HStack(spacing: 10) {
-                                    Text(entry.name)
-                                        .font(.system(size: PlatonType.sub, weight: .semibold))
-                                        .foregroundStyle(PlatonColor.text)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                HStack(spacing: 13) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 12)
+                                            .fill(PlatonColor.surface2)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 12)
+                                                    .stroke(PlatonColor.line, lineWidth: 1)
+                                            )
+                                        ExerciseThumbnailView(exerciseId: entry.id, size: 60)
+                                    }
+                                    .frame(width: 60, height: 60)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(entry.name)
+                                            .font(.system(size: PlatonType.body, weight: .semibold))
+                                            .tracking(-0.16)
+                                            .foregroundStyle(PlatonColor.text)
+                                            .lineLimit(1)
+                                        Text(meta)
+                                            .font(.system(size: PlatonType.sub, weight: .medium))
+                                            .foregroundStyle(PlatonColor.muted)
+                                            .lineLimit(2)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                     if isAdded {
                                         Text("Added")
                                             .font(.system(size: PlatonType.footnote, weight: .semibold))
                                             .foregroundStyle(PlatonColor.muted)
                                     }
-                                    Text("\(entry.group.capitalized) · \(entry.equipment)")
-                                        .font(.system(size: PlatonType.footnote, weight: .medium))
-                                        .foregroundStyle(PlatonColor.muted)
-                                        .lineLimit(1)
                                 }
                                 .padding(.vertical, 11)
                                 .padding(.horizontal, 2)

@@ -1241,8 +1241,14 @@ private struct SearchResultRow: View {
         .padding(.trailing, 12)
         .padding(.bottom, 11)
         .padding(.leading, 8)
-        .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 18))
+        // Patch 99.9: the background shape alone carries the
+        // card — the old `.background(color).clipShape(...)`
+        // clipped the WHOLE row, slicing the star badge that
+        // hangs 9pt off the tile's top-left corner (the badge
+        // sits 1pt outside the card's left edge and under its
+        // rounded corner). Content now draws unclipped, so
+        // the badge circle renders whole.
+        .background(RoundedRectangle(cornerRadius: 18).fill(PlatonColor.surface))
     }
 }
 

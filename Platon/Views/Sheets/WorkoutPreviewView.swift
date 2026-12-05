@@ -47,10 +47,10 @@ struct WorkoutPreviewView: View {
     @State private var supersetSourcePlanIndex: Int?
     @State private var removePlanIndex: Int?
     /// Patch 99.8: the kebab menu's open row. The 99.6
-    /// SwiftUI `Menu` never presented on-device, so the menu
-    /// is the live view's bottom-anchored overlay instead
-    /// (see `previewMenuOverlay`) — the same Button + overlay
-    /// primitives the live workout already uses.
+    /// SwiftUI `Menu` never presented on-device; 99.8 used
+    /// the live view's bottom-anchored overlay, and 99.9
+    /// replaced it with the reference-style popover
+    /// (see `previewMenuOverlay`).
     @State private var menuPlanIndex: Int?
 
     // MARK: - Derived data
@@ -109,7 +109,20 @@ struct WorkoutPreviewView: View {
     private var rows: [PreviewRow] {
         let library = ExerciseLibrary.loadAll()
         if let session, !session.exercises.isEmpty {
+            // Patch 99.9: a recorded row maps to the plan
+            // exercise with the same id (first unclaimed match,
+            // in order), so the kebab menu works on finished
+            // workouts too — the menu edits the day's PLAN
+            // (the template for next time); the recorded rows
+            // stay as history. A recorded exercise with no
+            // plan match (added live, plan since changed)
+            // keeps planIndex nil and the decorative kebab.
+            var claimedPlanIndices: Set<Int> = []
             return session.exercises.map { logged in
+                let planIndex = plan.exercises.indices.first { index in
+                    !claimedPlanIndices.contains(index) && plan.exercises[index].exerciseId == logged.exerciseId
+                }
+                if let planIndex { claimedPlanIndices.insert(planIndex) }
                 let recorded = logged.sets.map(\.reps).filter { $0 > 0 }
                 return PreviewRow(
                     exerciseId: logged.exerciseId,
@@ -118,7 +131,7 @@ struct WorkoutPreviewView: View {
                     repLower: recorded.min(),
                     repUpper: recorded.max(),
                     isSupersetWithNext: logged.isSupersetWithNext,
-                    planIndex: nil
+                    planIndex: planIndex
                 )
             }
         }
@@ -235,7 +248,9 @@ struct WorkoutPreviewView: View {
         }
         .background(PlatonField())
         .background(PlatonField())
-        .overlay { previewMenuOverlay }
+        .overlayPreferenceValue(PreviewMenuAnchorKey.self) { anchors in
+            previewMenuOverlay(anchors: anchors)
+        }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
         .navigationDestination(isPresented: Binding(
@@ -271,6 +286,7 @@ struct WorkoutPreviewView: View {
                 let exercise = plan.exercises[index]
                 let name = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }?.name ?? exercise.exerciseId
                 EditPlanSetsSheet(
+                    exerciseId: exercise.exerciseId,
                     exerciseName: name,
                     sets: exercise.sets,
                     repLower: exercise.repRangeLower,
@@ -464,9 +480,10 @@ struct WorkoutPreviewView: View {
     /// muted 14/500 tabular; the sets run semibold in the
     /// text color). Tapping the row body opens the exercise
     /// detail (v.126 `data-ex` behavior); the kebab opens the
-    /// row menu (Patch 99.6) on plan rows, and stays
-    /// decorative on recorded-session rows, which are history
-    /// the menu does not edit. The first row of a superset
+    /// row menu (Patch 99.6) on rows mapped to a plan exercise
+    /// — plan rows and recorded rows alike (Patch 99.9) —
+    /// and stays decorative only on recorded rows with no
+    /// plan match. The first row of a superset
     /// group carries the screenshot's blue "N SETS • SUPERSET"
     /// label above its name (no v.126 value — flagged) and
     /// its subline drops the sets run, which the label
@@ -518,9 +535,15 @@ struct WorkoutPreviewView: View {
         .padding(.vertical, PlatonLayout.rowPadV)
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
+        // Patch 99.9: report the row's bounds for the kebab
+        // popover (keyed by plan index; nothing when the row
+        // has no plan mapping).
+        .anchorPreference(key: PreviewMenuAnchorKey.self, value: .bounds) { anchor in
+            row.planIndex.map { [$0: anchor] } ?? [:]
+        }
     }
 
-    /// Patch 99.6/99.8: the row menu from the reference
+    /// Patch 99.9: the row menu from the reference
     /// workout-detail sheet — Swap, Remove, Edit Sets & Reps,
     /// Superset with... — in the reference's order. The
     /// superset item reads "Remove from superset" while the
@@ -528,10 +551,10 @@ struct WorkoutPreviewView: View {
     /// wording); grouping and ungrouping are exclusive, as
     /// in the live menu. Remove confirms first, mirroring
     /// the live view's remove alert. The kebab is a plain
-    /// Button opening the bottom-anchored overlay
+    /// Button opening the reference-style popover
     /// (`previewMenuOverlay`): the 99.6 SwiftUI `Menu` never
-    /// presented on-device, and the overlay is the live
-    /// view's proven menu pattern.
+    /// presented on-device, and the 99.8 bottom card looked
+    /// nothing like the reference.
     private func rowMenu(row: PreviewRow, planIndex: Int) -> some View {
         Button {
             menuPlanIndex = planIndex
@@ -543,75 +566,87 @@ struct WorkoutPreviewView: View {
         .buttonStyle(.plain)
     }
 
-    /// Patch 99.8: the kebab menu overlay — the live view's
-    /// `liveMenuOverlay` (`WorkoutView.swift`), ported to
-    /// plan rows: backdrop scrim (tap dismisses) + the
-    /// bottom card, same geometry, same row styling
-    /// (`PreviewMenuButton` mirrors `LiveMenuButton`). Each
-    /// action clears the menu first, then triggers the
-    /// existing destination state — the live view's exact
-    /// sequencing, including Remove's alert.
+    /// Patch 99.9: the kebab menu as the reference's
+    /// floating popover — a compact card beside the tapped
+    /// row, no backdrop dim, no name header, all four items
+    /// in the text color, exactly as the reference
+    /// screenshot shows (the 99.8 bottom card looked
+    /// nothing like it). The card anchors to the row's
+    /// reported bounds: right edge at the row's right edge,
+    /// top at the row's top for rows in the upper half of
+    /// the page, bottom at the row's bottom for low rows
+    /// (so it never runs off the bottom edge). With no
+    /// reported anchor it falls back to the top-trailing
+    /// corner. A tap anywhere outside the card dismisses
+    /// it; each action clears the menu first, then triggers
+    /// the existing destination state — the live view's
+    /// exact sequencing, including Remove's alert.
     @ViewBuilder
-    private var previewMenuOverlay: some View {
+    private func previewMenuOverlay(anchors: [Int: Anchor<CGRect>]) -> some View {
         if let index = menuPlanIndex, plan.exercises.indices.contains(index) {
-            previewMenuContent(index: index)
+            GeometryReader { proxy in
+                let rect = anchors[index].map { proxy[$0] }
+                let lowRow = (rect?.minY ?? 0) > proxy.size.height * 0.5
+                ZStack(alignment: .topLeading) {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { menuPlanIndex = nil }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(spacing: 0) {
+                        if lowRow {
+                            Spacer()
+                        } else {
+                            Spacer().frame(height: max(rect?.minY ?? 120, 12))
+                        }
+                        HStack(spacing: 0) {
+                            Spacer()
+                            previewMenuCard(index: index)
+                        }
+                        .padding(.trailing, 16)
+                        if lowRow {
+                            Spacer().frame(height: max(proxy.size.height - (rect?.maxY ?? proxy.size.height), 8))
+                        } else {
+                            Spacer()
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
         }
     }
 
-    private func previewMenuContent(index: Int) -> some View {
-        let exercise = plan.exercises[index]
-        let name = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }?.name ?? exercise.exerciseId
-        return GeometryReader { proxy in
-            ZStack {
-                PlatonColor.backdrop
-                    .ignoresSafeArea()
-                    .onTapGesture { menuPlanIndex = nil }
-                VStack {
-                    Spacer()
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(name)
-                            .font(.system(size: PlatonType.sub, weight: .bold))
-                            .tracking(-0.14)
-                            .foregroundStyle(PlatonColor.muted)
-                            .padding(.top, 10)
-                            .padding(.horizontal, 14)
-                            .padding(.bottom, 6)
-                        PreviewMenuButton(title: "Swap") {
-                            menuPlanIndex = nil
-                            swapPlanIndex = index
-                        }
-                        PreviewMenuButton(title: "Remove", isDanger: true) {
-                            menuPlanIndex = nil
-                            removePlanIndex = index
-                        }
-                        PreviewMenuButton(title: "Edit Sets & Reps") {
-                            menuPlanIndex = nil
-                            editPlanIndex = index
-                        }
-                        if isPlanInSupersetGroup(index) {
-                            PreviewMenuButton(title: "Remove from superset") {
-                                menuPlanIndex = nil
-                                onUngroupPlanExercise?(index)
-                            }
-                        } else {
-                            PreviewMenuButton(title: "Superset with...") {
-                                menuPlanIndex = nil
-                                supersetSourcePlanIndex = index
-                            }
-                        }
-                    }
-                    .padding(8)
-                    .frame(maxWidth: 398)
-                    .background(PlatonColor.surfaceSolid)
-                    .clipShape(RoundedRectangle(cornerRadius: 20))
-                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(PlatonColor.glassLine, lineWidth: 1))
-                    .shadow(color: .black.opacity(0.5), radius: 54, x: 0, y: 24)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 14 + proxy.safeAreaInsets.bottom)
+    private func previewMenuCard(index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PreviewMenuButton(title: "Swap") {
+                menuPlanIndex = nil
+                swapPlanIndex = index
+            }
+            PreviewMenuButton(title: "Remove") {
+                menuPlanIndex = nil
+                removePlanIndex = index
+            }
+            PreviewMenuButton(title: "Edit Sets & Reps") {
+                menuPlanIndex = nil
+                editPlanIndex = index
+            }
+            if isPlanInSupersetGroup(index) {
+                PreviewMenuButton(title: "Remove from superset") {
+                    menuPlanIndex = nil
+                    onUngroupPlanExercise?(index)
+                }
+            } else {
+                PreviewMenuButton(title: "Superset with...") {
+                    menuPlanIndex = nil
+                    supersetSourcePlanIndex = index
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .padding(8)
+        .frame(width: 232)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(PlatonColor.glassLine, lineWidth: 1))
+        .shadow(color: .black.opacity(0.45), radius: 24, x: 0, y: 12)
     }
 
     /// `.exs` subline, the editor's `Text`-concatenation form:
@@ -739,9 +774,22 @@ struct WorkoutPreviewView: View {
 }
 
 /// One exercise row on the workout preview. `planIndex` is
-/// the index into the plan's exercises for plan rows, and nil
-/// for recorded-session rows (history — the kebab menu does
-/// not edit them).
+/// Row anchors for the kebab popover (Patch 99.9): each
+/// row reports its bounds keyed by its plan index, so the
+/// popover card can float beside the tapped row the way the
+/// reference menu does. Rows with no plan index report
+/// nothing.
+private struct PreviewMenuAnchorKey: PreferenceKey {
+    static var defaultValue: [Int: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+/// the index into the plan's exercises for plan rows and for
+/// recorded-session rows mapped to a plan exercise (Patch
+/// 99.9), and nil for recorded rows with no plan match —
+/// those keep the decorative kebab.
 private struct PreviewRow: Identifiable {
     let id = UUID()
     let exerciseId: String
@@ -754,12 +802,17 @@ private struct PreviewRow: Identifiable {
 }
 
 /// Patch 99.6: "Edit Sets & Reps" sheet for one plan
-/// exercise. Steppers mirror the day editor's rows exactly
-/// (Sets 1...8; rep From/To 1...30, clamped so From never
-/// passes To and To never drops below From), with immediate
-/// effect on Done — the editor's every-change-saves model,
-/// through the parent callback.
+/// exercise. Patch 99.9 REWORK: the sheet now presents the
+/// exercise as the day editor's exercise card (thumbnail +
+/// name + muscle · equipment + the Sets/From/To steppers
+/// inside the same card), instead of a bare title over a
+/// separate stepper card. Steppers mirror the editor's rows
+/// exactly (Sets 1...8; rep From/To 1...30, clamped so From
+/// never passes To and To never drops below From), with
+/// immediate effect on Done — the editor's
+/// every-change-saves model, through the parent callback.
 private struct EditPlanSetsSheet: View {
+    var exerciseId: String
     var exerciseName: String
     var onSave: (Int, Int, Int) -> Void
     var onCancel: () -> Void
@@ -768,13 +821,21 @@ private struct EditPlanSetsSheet: View {
     @State private var repLower: Int
     @State private var repUpper: Int
 
-    init(exerciseName: String, sets: Int, repLower: Int, repUpper: Int, onSave: @escaping (Int, Int, Int) -> Void, onCancel: @escaping () -> Void) {
+    init(exerciseId: String, exerciseName: String, sets: Int, repLower: Int, repUpper: Int, onSave: @escaping (Int, Int, Int) -> Void, onCancel: @escaping () -> Void) {
+        self.exerciseId = exerciseId
         self.exerciseName = exerciseName
         self.onSave = onSave
         self.onCancel = onCancel
         _sets = State(initialValue: sets)
         _repLower = State(initialValue: repLower)
         _repUpper = State(initialValue: repUpper)
+    }
+
+    /// "Muscle · equipment", the day editor's meta line.
+    private var meta: String {
+        guard let entry = ExerciseLibrary.loadAll().first(where: { $0.id == exerciseId }) else { return "" }
+        let muscle = entry.group.capitalized
+        return entry.equipment.isEmpty ? muscle : "\(muscle) · \(entry.equipment)"
     }
 
     var body: some View {
@@ -786,12 +847,31 @@ private struct EditPlanSetsSheet: View {
             onDone: { onSave(sets, repLower, repUpper) }
         ) {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                Text(exerciseName)
-                    .font(.system(size: PlatonType.title2, weight: .bold))
-                    .tracking(-0.4)
-                    .foregroundStyle(PlatonColor.text)
-                    .padding(.top, 22)
                 VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 13) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(PlatonColor.surface2)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .stroke(PlatonColor.line, lineWidth: 1)
+                                )
+                            ExerciseThumbnailView(exerciseId: exerciseId, size: 60)
+                        }
+                        .frame(width: 60, height: 60)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(exerciseName)
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .tracking(-0.16)
+                                .foregroundStyle(PlatonColor.text)
+                            if !meta.isEmpty {
+                                Text(meta)
+                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .foregroundStyle(PlatonColor.muted)
+                            }
+                        }
+                        Spacer()
+                    }
                     Stepper("Sets: \(sets)", value: $sets, in: 1...8)
                         .font(.system(size: PlatonType.sub))
                     VStack(spacing: 4) {
@@ -808,12 +888,15 @@ private struct EditPlanSetsSheet: View {
                     }
                     .font(.system(size: PlatonType.sub))
                 }
-                .padding(PlatonLayout.margin)
+                .padding(.vertical, 9)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
                 .background(PlatonColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
                 Spacer()
             }
             .padding(.horizontal, PlatonLayout.margin)
+            .padding(.top, 22)
         }
     }
 }
@@ -944,17 +1027,16 @@ private struct PlanSupersetPickerSheet: View {
 /// itself is private to WorkoutView.swift.)
 private struct PreviewMenuButton: View {
     var title: String
-    var isDanger: Bool = false
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: PlatonType.body, weight: .semibold))
-                .foregroundStyle(isDanger ? PlatonColor.danger : PlatonColor.text)
-                .padding(.vertical, 12)
+                .foregroundStyle(PlatonColor.text)
+                .padding(.vertical, 11)
                 .padding(.horizontal, 14)
-                .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
         }
         .buttonStyle(PreviewMenuButtonStyle())
     }
