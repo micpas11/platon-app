@@ -1547,23 +1547,12 @@ struct PlatonSheetTopBar<Trailing: View>: View {
                     .frame(minWidth: 36, minHeight: 36, alignment: .trailing)
             }
         }
-        // Patch 100 (beauty #4, "frosted chrome"): the shared
-        // sheet-top bar stays translucent-blurred over the field
-        // behind it, with a hairline bottom edge — depth from
-        // blur + hairline, not a solid fill. `.ultraThinMaterial`
-        // is the material already in use (`PlatonCard`); no new
-        // color. The bar itself is not sticky today, so this
-        // frosts the bar's own surface; making it float over
-        // scrolling content, and the floating tab bar (which
-        // lives in MainTabView.swift), belong to the owning
-        // agents. Section headers carry no surface and are
-        // untouched.
-        .background(.ultraThinMaterial)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(PlatonColor.glassLine)
-                .frame(height: 1)
-        }
+        // Patch 100.6: NO frosted background — the Patch 100
+        // beauty #4 `.ultraThinMaterial` fill + hairline read as
+        // a grey box at the top of Settings and every other
+        // pushed page, and the user hates it. The bar is
+        // transparent again: the field gradient shows through,
+        // as before Patch 100.
         .padding(.horizontal, PlatonLayout.margin)
         .padding(.top, PlatonLayout.margin)
     }
