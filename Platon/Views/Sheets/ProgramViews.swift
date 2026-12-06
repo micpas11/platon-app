@@ -1986,7 +1986,15 @@ struct ProgramWeekEditorView: View {
                         }
                     }
                     .padding(.top, 16)
-                    PlatonPInput(placeholder: "", text: $name, keyboardType: .default)
+                    // Patch 100.10.2: full-width field (was the 84pt
+                    // `PlatonPInput` — the same bug Patch 100 fixed
+                    // in the wizard summary: the field could never
+                    // show a program name). `PlatonTextInput` has no
+                    // fixed width, so it flexes to the full width
+                    // here, matching the wizard's field.
+                    PlatonTextInput(placeholder: "", text: $name)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 5)
                         .onAppear {
                             guard !nameLoaded else { return }
                             nameLoaded = true
@@ -4326,7 +4334,11 @@ struct AccessoryRoutineEditorView: View {
                         .foregroundStyle(PlatonColor.muted)
                         .lineSpacing(3)
                         .padding(.top, 16)
-                    PlatonPInput(placeholder: "e.g. Arms & core finisher", text: $name, keyboardType: .default)
+                    // Patch 100.10.2: full-width field, same 84pt
+                    // `PlatonPInput` fix as the program-name field
+                    // above — a routine name could never fit either.
+                    PlatonTextInput(placeholder: "e.g. Arms & core finisher", text: $name)
+                        .frame(maxWidth: .infinity)
                         .padding(.top, 4)
                     ForEach($items) { $item in
                         accessoryItemRow(item: $item)
