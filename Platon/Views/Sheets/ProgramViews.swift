@@ -1324,6 +1324,164 @@ private struct PgmCardButtonStyle: ButtonStyle {
     }
 }
 
+/// Patch 100.10: anchors for the program-card ⋯ popovers,
+/// keyed by the program's persistent id (mirrors the Workout
+/// tab's `DayMenuAnchorKey` pattern, which is private to its
+/// file). One key struct per menu surface: the three surfaces
+/// key their anchors differently (program id / weekday /
+/// exercise index), and the overlay helper below takes an
+/// already-resolved anchor, so the key types never mix.
+private struct PgmProgramMenuAnchorKey: PreferenceKey {
+    static var defaultValue: [PersistentIdentifier: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [PersistentIdentifier: Anchor<CGRect>], nextValue: () -> [PersistentIdentifier: Anchor<CGRect>]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+/// Patch 100.10: anchors for the week-editor day-row ⋯
+/// popovers, keyed by Calendar weekday.
+private struct PgmDayMenuAnchorKey: PreferenceKey {
+    static var defaultValue: [Int: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+/// Patch 100.10: anchors for the day-editor exercise-row ⋯
+/// popovers, keyed by the exercise's index in the day's list
+/// (mirrors the Workout tab's live-menu index keying). The
+/// menu closes on every action, so an index can never go
+/// stale while a menu is open.
+private struct PgmExerciseMenuAnchorKey: PreferenceKey {
+    static var defaultValue: [Int: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+/// Patch 100.10: vertical 3-dot kebab glyph, mirroring the
+/// Workout tab's `WkKebabGlyph` (private to its file): three
+/// filled dots in a column, 20x20, muted, in a 36x36 hit
+/// area, no border or background.
+private struct PgmKebabGlyph: View {
+    var body: some View {
+        VStack(spacing: 2.8) {
+            ForEach(0..<3, id: \.self) { _ in
+                Circle().frame(width: 3, height: 3)
+            }
+        }
+        .frame(width: 20, height: 20)
+        .foregroundStyle(PlatonColor.muted)
+        .frame(width: 36, height: 36)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Patch 100.10: one row of an anchored kebab popover —
+/// title + optional subtitle + trailing icon, mirroring the
+/// Workout tab's `WkMenuPopoverRow` (private to its file).
+/// Title-only rows (the program-card menu) use a 48pt floor;
+/// rows with a subtitle use the 56pt floor.
+private struct PgmMenuPopoverRow: View {
+    var title: String
+    var description: String? = nil
+    var icon: String
+    var isDanger: Bool = false
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .tracking(-0.16)
+                        .foregroundStyle(isDanger ? PlatonColor.danger : PlatonColor.text)
+                    if let description {
+                        Text(description)
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                            .lineSpacing(2)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: icon)
+                    .font(.system(size: 21))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+            .padding(.vertical, 12)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, minHeight: description == nil ? 48 : 56, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Patch 100.10: the popover card container — 280pt wide,
+/// surface-solid fill, radius 16, glass-line border, shadow —
+/// mirroring the Workout tab's menu cards.
+private struct PgmMenuCard<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            content()
+        }
+        .padding(8)
+        .frame(width: 280)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(PlatonColor.glassLine, lineWidth: 1))
+        .shadow(color: .black.opacity(0.45), radius: 24, x: 0, y: 12)
+    }
+}
+
+/// Patch 100.10: the anchored-popover overlay itself, mirroring
+/// the Workout tab's `dayMenuOverlay`: a full-size clear
+/// tap-catcher that dismisses, and the card trailing-aligned
+/// 16pt from the edge, opening below the anchor — or above it
+/// when the anchor sits in the lower half of the container.
+/// The caller resolves the anchor from its own preference key
+/// and supplies the already-built card as `content`.
+private struct PgmAnchoredMenu<Content: View>: View {
+    var anchor: Anchor<CGRect>?
+    var onDismiss: () -> Void
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        GeometryReader { proxy in
+            let rect = anchor.map { proxy[$0] }
+            let lowRow = (rect?.minY ?? 0) > proxy.size.height * 0.5
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        withAnimation(PlatonMotion.spring) { onDismiss() }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 0) {
+                    if lowRow {
+                        Spacer()
+                    } else {
+                        Spacer().frame(height: max(rect?.minY ?? 120, 12))
+                    }
+                    HStack(spacing: 0) {
+                        Spacer()
+                        content()
+                    }
+                    .padding(.trailing, 16)
+                    if lowRow {
+                        Spacer().frame(height: max(proxy.size.height - (rect?.maxY ?? proxy.size.height), 8))
+                    } else {
+                        Spacer()
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+}
+
 // MARK: - Programs list
 
 /// Active program + saved programs. Starting one deactivates the
@@ -1337,6 +1495,9 @@ struct ProgramsView: View {
     @State private var viewingProgram: TrainingProgram?
     @State private var programToDelete: TrainingProgram?
     @State private var showDeleteConfirm = false
+    /// Patch 100.10: the program whose ⋯ anchored popover is
+    /// open (Edit/Delete), keyed by persistent id.
+    @State private var menuProgramID: PersistentIdentifier?
 
     var body: some View {
         PlatonSheet {
@@ -1382,6 +1543,20 @@ struct ProgramsView: View {
                         .padding(.top, 18)
                         .padding(.bottom, 2)
                         .background(PlatonColor.sheetBg)
+                }
+                // Patch 100.10: the program-card ⋯ anchored
+                // popover (Edit/Delete), positioned from the
+                // tapped kebab's anchor. Tap-outside dismisses.
+                .overlayPreferenceValue(PgmProgramMenuAnchorKey.self) { anchors in
+                    if let id = menuProgramID,
+                       let anchor = anchors[id],
+                       let program = programs.first(where: { $0.persistentModelID == id }) {
+                        PgmAnchoredMenu(anchor: anchor, onDismiss: {
+                            withAnimation(PlatonMotion.spring) { menuProgramID = nil }
+                        }) {
+                            programMenuCard(program)
+                        }
+                    }
                 }
                 // Patch 24 single-stack rule: sub-screens PUSH onto
                 // this NavigationStack (no nested sheets). The
@@ -1439,12 +1614,16 @@ struct ProgramsView: View {
     /// Title `.pc-t` (700/16) with the badge inline after the
     /// name (no spacer — the reference puts the badge directly
     /// after the title); subtitle `.pc-s` (muted 14/500, top
-    /// margin 3) from `pgmMeta` (L43123–43128); button row
-    /// `.pgm-cardbtns` (gap 8, top margin 12) via
-    /// `PgmCardButtonStyle`. Button set and order: Activate
-    /// (non-active only, primary) / Edit / Delete. Only an
+    /// margin 3) from `pgmMeta` (L43123–43128). Only an
     /// "Active" badge renders — no "Custom" badge. Card geometry
     /// is verified and unchanged.
+    ///
+    /// Patch 100.10: the Edit/Delete buttons are gone — they
+    /// live in the card's top-right ⋯ anchored popover
+    /// (`programMenuCard`). Activate STAYS a card button
+    /// (full-width, primary, non-active programs only), and
+    /// tapping the title/subtitle opens the week editor (the
+    /// same destination as the kebab's Edit).
     ///
     /// FLAGGED: `pgmMeta` includes the split label (" · {label}")
     /// when the program has one, but the native model stores no
@@ -1455,33 +1634,35 @@ struct ProgramsView: View {
     /// guess). The date renders with NO year, per the reference.
     private func programCard(_ program: TrainingProgram) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text(program.name)
-                    .font(.system(size: PlatonType.body, weight: .bold))
-                    .foregroundStyle(PlatonColor.text)
-                if program.isActive {
-                    PgmBadge(text: "Active")
+            HStack(spacing: 8, alignment: .top) {
+                Button {
+                    viewingProgram = program
+                } label: {
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(spacing: 8) {
+                            Text(program.name)
+                                .font(.system(size: PlatonType.body, weight: .bold))
+                                .foregroundStyle(PlatonColor.text)
+                            if program.isActive {
+                                PgmBadge(text: "Active")
+                            }
+                        }
+                        let trainingDays = program.days.filter { !$0.isRest }
+                        Text("\(trainingDays.count) training day\(trainingDays.count == 1 ? "" : "s") · Created \(program.createdAt, format: .dateTime.month().day())")
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                            .padding(.top, 3)
+                    }
                 }
+                .buttonStyle(.plain)
+                Spacer()
+                programKebabButton(program)
             }
-            let trainingDays = program.days.filter { !$0.isRest }
-            Text("\(trainingDays.count) training day\(trainingDays.count == 1 ? "" : "s") · Created \(program.createdAt, format: .dateTime.month().day())")
-                .font(.system(size: PlatonType.sub, weight: .medium))
-                .foregroundStyle(PlatonColor.muted)
-                .padding(.top, 3)
-            HStack(spacing: 8) {
-                if !program.isActive {
-                    Button("Activate") { activate(program) }
-                        .buttonStyle(PgmCardButtonStyle(variant: .primary))
-                }
-                Button("Edit") { viewingProgram = program }
-                    .buttonStyle(PgmCardButtonStyle(variant: .normal))
-                Button("Delete", role: .destructive) {
-                    programToDelete = program
-                    showDeleteConfirm = true
-                }
-                .buttonStyle(PgmCardButtonStyle(variant: .danger))
+            if !program.isActive {
+                Button("Activate") { activate(program) }
+                    .buttonStyle(PgmCardButtonStyle(variant: .primary))
+                    .padding(.top, 12)
             }
-            .padding(.top, 12)
         }
         .padding(.vertical, 14)
         .padding(.horizontal, 16)
@@ -1492,6 +1673,37 @@ struct ProgramsView: View {
             RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
                 .stroke(PlatonColor.line, lineWidth: 1)
         )
+    }
+
+    /// Patch 100.10: the card's ⋯ button — reports its bounds
+    /// as the popover anchor and opens the menu for this
+    /// program. Tapping the kebab while its menu is open hits
+    /// the overlay's tap-catcher and closes it.
+    private func programKebabButton(_ program: TrainingProgram) -> some View {
+        Button {
+            withAnimation(PlatonMotion.spring) { menuProgramID = program.persistentModelID }
+        } label: {
+            PgmKebabGlyph()
+        }
+        .buttonStyle(.plain)
+        .anchorPreference(key: PgmProgramMenuAnchorKey.self, value: .bounds) { [program.persistentModelID: $0] }
+    }
+
+    /// Patch 100.10: the program-card ⋯ menu — Edit and Delete
+    /// only (Activate stays on the card). Delete keeps the
+    /// existing confirm alert; Edit opens the week editor.
+    private func programMenuCard(_ program: TrainingProgram) -> some View {
+        PgmMenuCard {
+            PgmMenuPopoverRow(title: "Edit", icon: "pencil") {
+                withAnimation(PlatonMotion.spring) { menuProgramID = nil }
+                viewingProgram = program
+            }
+            PgmMenuPopoverRow(title: "Delete", icon: "trash", isDanger: true) {
+                withAnimation(PlatonMotion.spring) { menuProgramID = nil }
+                programToDelete = program
+                showDeleteConfirm = true
+            }
+        }
     }
 
     private func activate(_ program: TrainingProgram) {
@@ -1514,6 +1726,16 @@ struct ProgramWeekEditorView: View {
     @State private var name: String = ""
     @State private var nameLoaded = false
     @State private var editingWeekday: Int?
+    /// Patch 100.10: the weekday whose day-row ⋯ anchored
+    /// popover is open.
+    @State private var menuWeekday: Int?
+    /// Patch 100.10: the weekday the template workout picker
+    /// is open for (Swap or Add); `pickerTitle` carries which
+    /// one, since the picker itself behaves the same either
+    /// way — pick a day from another program to copy in, or
+    /// + New for a blank day editor.
+    @State private var pickerWeekday: Int?
+    @State private var pickerTitle: String = "Add Workout"
 
     private var mondayFirstDays: [ProgramDay] {
         program.days.sorted { (($0.weekday + 5) % 7) < (($1.weekday + 5) % 7) }
@@ -1540,6 +1762,201 @@ struct ProgramWeekEditorView: View {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, trimmed != program.name else { return }
         program.name = trimmed
+        try? modelContext.save()
+    }
+
+    /// Patch 100.10: one day card — weekday label outside the
+    /// card, icon tile + name/count (or Rest + Add Workout link)
+    /// + ⋯ kebab inside. The name area opens the day editor;
+    /// the kebab opens the day menu. The icon tile is
+    /// decorative: it sits outside the name button so the
+    /// "+ Add Workout" link below it stays a separate,
+    /// unambiguous tap target (no nested buttons).
+    private func dayCard(_ day: ProgramDay) -> some View {
+        HStack(spacing: 10) {
+            Text(Calendar.current.shortWeekdaySymbols[day.weekday - 1].uppercased())
+                .font(.system(size: PlatonType.body, weight: .bold))
+                .foregroundStyle(PlatonColor.text)
+                .frame(width: 38, alignment: .leading)
+            HStack(spacing: 10) {
+                dayIconTile(isRest: day.isRest)
+                VStack(alignment: .leading, spacing: 2) {
+                    Button {
+                        editingWeekday = day.weekday
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            if day.isRest {
+                                Text("Rest")
+                                    .font(.system(size: PlatonType.body, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.muted)
+                            } else {
+                                Text(day.workoutName)
+                                    .font(.system(size: PlatonType.body, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.text)
+                                Text("\(day.exercises.count) exercise\(day.exercises.count == 1 ? "" : "s")")
+                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .foregroundStyle(PlatonColor.muted)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    if day.isRest {
+                        Button {
+                            pickerTitle = "Add Workout"
+                            pickerWeekday = day.weekday
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "plus.circle.fill")
+                                    .font(.system(size: 14, weight: .semibold))
+                                Text("Add Workout")
+                                    .font(.system(size: PlatonType.body, weight: .semibold))
+                            }
+                            .foregroundStyle(PlatonColor.accent)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                Spacer()
+                dayKebabButton(day)
+            }
+            .padding(.vertical, 12)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(PlatonColor.surface)
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .overlay(
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                    .stroke(PlatonColor.line, lineWidth: 1)
+            )
+        }
+    }
+
+    /// Patch 100.10: the day card's icon tile — dumbbell for a
+    /// training day, running figure for a rest day.
+    private func dayIconTile(isRest: Bool) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12)
+                .fill(PlatonColor.surface2)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(PlatonColor.line, lineWidth: 1)
+                )
+            Image(systemName: isRest ? "figure.run" : "dumbbell")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(isRest ? PlatonColor.muted : PlatonColor.accent)
+        }
+        .frame(width: 44, height: 44)
+    }
+
+    /// Patch 100.10: the day card's ⋯ button — reports its
+    /// bounds as the popover anchor and opens the menu for
+    /// this weekday.
+    private func dayKebabButton(_ day: ProgramDay) -> some View {
+        Button {
+            withAnimation(PlatonMotion.spring) { menuWeekday = day.weekday }
+        } label: {
+            PgmKebabGlyph()
+        }
+        .buttonStyle(.plain)
+        .anchorPreference(key: PgmDayMenuAnchorKey.self, value: .bounds) { [day.weekday: $0] }
+    }
+
+    /// Patch 100.10: the day-row ⋯ menu — Swap + Delete on a
+    /// training day (the reference's open menu, in Platón's
+    /// wording and styling), Add only on a rest day (the
+    /// reference shows kebabs on rest rows but never the open
+    /// menu; the link and the kebab do the same thing).
+    private func dayMenuCard(_ day: ProgramDay) -> some View {
+        PgmMenuCard {
+            if day.isRest {
+                PgmMenuPopoverRow(
+                    title: "Add Workout",
+                    description: "Copy a workout from another program, or create a new one.",
+                    icon: "plus"
+                ) {
+                    withAnimation(PlatonMotion.spring) { menuWeekday = nil }
+                    pickerTitle = "Add Workout"
+                    pickerWeekday = day.weekday
+                }
+            } else {
+                PgmMenuPopoverRow(
+                    title: "Swap Workout",
+                    description: "Replace this workout with one from your programs or saved workouts.",
+                    icon: "arrow.left.arrow.right"
+                ) {
+                    withAnimation(PlatonMotion.spring) { menuWeekday = nil }
+                    pickerTitle = "Swap Workout"
+                    pickerWeekday = day.weekday
+                }
+                PgmMenuPopoverRow(
+                    title: "Delete Workout",
+                    description: "Remove this workout and make it a rest day.",
+                    icon: "trash",
+                    isDanger: true
+                ) {
+                    withAnimation(PlatonMotion.spring) { menuWeekday = nil }
+                    deleteWorkout(weekday: day.weekday)
+                }
+            }
+        }
+    }
+
+    /// Patch 100.10: the day kebab's Delete Workout — clears
+    /// the day back to rest (name + exercises gone), keeping
+    /// the day's stored id. No confirm: the day rebuilds with
+    /// Add Workout. Template-only: date-scoped schedule
+    /// additions for this weekday are untouched.
+    private func deleteWorkout(weekday: Int) {
+        var days = program.days
+        let existing = days.first { $0.weekday == weekday }
+        var day = ProgramDay(weekday: weekday, workoutName: "", isRest: true, exercises: [])
+        if let existingId = existing?.id {
+            day.id = existingId
+        }
+        if let index = days.firstIndex(where: { $0.weekday == weekday }) {
+            days[index] = day
+        } else {
+            days.append(day)
+        }
+        program.days = days
+        try? modelContext.save()
+    }
+
+    /// Patch 100.10: copies a picked day from another program
+    /// INTO this program's day (Swap/Add): the source name +
+    /// exercises, as fresh `ProgramExercise` values (new ids;
+    /// `isDayOnly` stays false — this is a template write, not
+    /// a date-scoped addition). The target day's stored id is
+    /// kept; the source program is never written.
+    private func copyWorkout(from source: ProgramDay, toWeekday weekday: Int) {
+        var days = program.days
+        let existing = days.first { $0.weekday == weekday }
+        let name = source.workoutName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let copied = source.exercises.map { exercise in
+            ProgramExercise(
+                exerciseId: exercise.exerciseId,
+                sets: exercise.sets,
+                repRangeLower: exercise.repRangeLower,
+                repRangeUpper: exercise.repRangeUpper,
+                note: exercise.note,
+                isSupersetWithNext: exercise.isSupersetWithNext
+            )
+        }
+        var day = ProgramDay(
+            weekday: weekday,
+            workoutName: name.isEmpty ? "Workout" : name,
+            isRest: false,
+            exercises: copied
+        )
+        if let existingId = existing?.id {
+            day.id = existingId
+        }
+        if let index = days.firstIndex(where: { $0.weekday == weekday }) {
+            days[index] = day
+        } else {
+            days.append(day)
+        }
+        program.days = days
         try? modelContext.save()
     }
 
@@ -1576,49 +1993,34 @@ struct ProgramWeekEditorView: View {
                             name = program.name
                         }
                         .onSubmit { persistName() }
+                    // Patch 100.10: non-active programs get a
+                    // muted note under the name field (the
+                    // reference's "VIEWING ANOTHER PLAN" banner,
+                    // in Platón's own wording, no banner chrome):
+                    // edits here touch only this template.
+                    if !program.isActive {
+                        Text("This isn't your active program — edits won't change this week's schedule.")
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                            .padding(.top, 10)
+                    }
                     Text(metaText)
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                         .padding(.top, 10)
-                    // Bare `.pgm-edday` rows (v.126 L2987–L2991):
-                    // no card. Row gap 18 (`.pgm-edday`
-                    // margin-top 18). `.ed-dow`: short weekday
-                    // label, 700/16, 38 wide. Training detail:
-                    // name 600/16 + "N exercises" muted 14/500.
-                    // Rest rows show the display-only `.ed-rest`
-                    // pill in its on-state instead of detail
-                    // text (the interactive control lives in
-                    // the day editor). Chevron 17pt faint.
-                    // Navigation behavior is unchanged.
-                    VStack(spacing: 18) {
+                    // Patch 100.10: day CARDS (reference Weekly
+                    // Schedule): the weekday label sits outside
+                    // the card at the left; inside are an icon
+                    // tile, the workout name + count (or "Rest"
+                    // + an Add Workout link), and a ⋯ kebab at
+                    // the right. Tapping the name area opens the
+                    // day editor; the kebab holds Swap/Delete
+                    // (training days) or Add (rest days). No
+                    // chevron: the kebab is the row's action
+                    // affordance now.
+                    VStack(spacing: 12) {
                         ForEach(mondayFirstDays) { day in
-                            Button {
-                                editingWeekday = day.weekday
-                            } label: {
-                                HStack(spacing: 10) {
-                                    Text(Calendar.current.shortWeekdaySymbols[day.weekday - 1])
-                                        .font(.system(size: PlatonType.body, weight: .bold))
-                                        .foregroundStyle(PlatonColor.text)
-                                        .frame(width: 38, alignment: .leading)
-                                    if day.isRest {
-                                        EdRestPill(isRest: true)
-                                    } else {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(day.workoutName)
-                                                .font(.system(size: PlatonType.body, weight: .semibold))
-                                                .foregroundStyle(PlatonColor.text)
-                                            Text("\(day.exercises.count) exercises")
-                                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                                .foregroundStyle(PlatonColor.muted)
-                                        }
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 17))
-                                        .foregroundStyle(PlatonColor.faint)
-                                }
-                            }
-                            .buttonStyle(.plain)
+                            dayCard(day)
                         }
                     }
                     .padding(.top, 18)
@@ -1641,6 +2043,32 @@ struct ProgramWeekEditorView: View {
                     ProgramDayEditorView(program: program, weekday: weekday, isPushed: true) {}
                 }
             }
+            // Patch 100.10: the template workout picker (Swap /
+            // Add from a day kebab or a rest day's link). Picking
+            // copies the chosen day into this program's day.
+            .sheet(isPresented: Binding(
+                get: { pickerWeekday != nil },
+                set: { if !$0 { pickerWeekday = nil } }
+            )) {
+                if let weekday = pickerWeekday {
+                    TemplateWorkoutPickerView(program: program, weekday: weekday, title: pickerTitle) { picked in
+                        copyWorkout(from: picked, toWeekday: weekday)
+                    }
+                }
+            }
+            // Patch 100.10: the day-row ⋯ anchored popover,
+            // positioned from the tapped kebab's anchor.
+            .overlayPreferenceValue(PgmDayMenuAnchorKey.self) { anchors in
+                if let weekday = menuWeekday,
+                   let anchor = anchors[weekday],
+                   let day = mondayFirstDays.first(where: { $0.weekday == weekday }) {
+                    PgmAnchoredMenu(anchor: anchor, onDismiss: {
+                        withAnimation(PlatonMotion.spring) { menuWeekday = nil }
+                    }) {
+                        dayMenuCard(day)
+                    }
+                }
+            }
             // Patch 73 (SH-02): shared `.sheet-top` chrome.
             // `paintsField: true` preserves the field background
             // this page previously painted itself.
@@ -1648,6 +2076,216 @@ struct ProgramWeekEditorView: View {
         }
     }
 }
+
+// MARK: - Template workout picker (Patch 100.10)
+
+/// The Swap / Add workout picker for the week editor's day
+/// kebabs and rest-day links: the Add-workout menu's
+/// program/day listing (expandable cards, search) in a
+/// TEMPLATE pick mode. It lists the days of the user's OTHER
+/// saved programs only — the program being edited is excluded,
+/// and Platón has no "saved workouts" entity, so other
+/// programs' days are the honest source; built-in templates
+/// are not offered. Picking a day reports it via `onPick`
+/// (the caller copies its name + exercises into the target
+/// program day); the picker itself writes nothing. "+ New"
+/// pushes a blank day editor for the weekday (the day
+/// editor loads the day as stored — a rest day opens empty,
+/// ready to flip to training); returning from it dismisses
+/// the picker, mirroring the Add-workout menu's builder
+/// return. Rendered as its own sheet with its own
+/// NavigationStack, like `AddWorkoutMenuView`.
+struct TemplateWorkoutPickerView: View {
+    var program: TrainingProgram
+    var weekday: Int
+    var title: String
+    var onPick: (ProgramDay) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
+
+    @State private var query = ""
+    @State private var expandedProgramIds: Set<PersistentIdentifier> = []
+    @State private var showDayEditor = false
+    @State private var dayEditorReturned = false
+
+    /// The pickable source programs: every saved program
+    /// except the one being edited.
+    private var sourcePrograms: [TrainingProgram] {
+        programs.filter { $0.persistentModelID != program.persistentModelID }
+    }
+
+    /// Programs matching the search (program name or any
+    /// workout name); all source programs when the search is
+    /// empty. Mirrors the Add-workout menu's rule.
+    private var filteredPrograms: [TrainingProgram] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty else { return sourcePrograms }
+        return sourcePrograms.filter { source in
+            source.name.lowercased().contains(trimmed)
+                || source.days.contains { !$0.isRest && $0.workoutName.lowercased().contains(trimmed) }
+        }
+    }
+
+    var body: some View {
+        PlatonSheet {
+            NavigationStack {
+                VStack(spacing: 0) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("Choose from an existing program, or create a new one.")
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                                .lineSpacing(3)
+                                .padding(.top, 16)
+                            Text("For \(Calendar.current.weekdaySymbols[weekday - 1])")
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(PlatonColor.muted)
+                                .padding(.top, 4)
+                            PlatonSearchField(placeholder: "Search workouts...", text: $query)
+                                .padding(.top, 14)
+                            if sourcePrograms.isEmpty {
+                                PlatonEmptyState(icon: "philosopher", title: "No Other Programs", message: "No other saved programs have workouts to pick — create a new workout to get started.")
+                                .padding(.top, 16)
+                            } else if filteredPrograms.isEmpty {
+                                Text("No workouts match that search.")
+                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .foregroundStyle(PlatonColor.muted)
+                                    .padding(.top, 16)
+                            } else {
+                                VStack(spacing: 12) {
+                                    ForEach(filteredPrograms) { source in
+                                        programCard(source)
+                                    }
+                                }
+                                .padding(.top, 14)
+                            }
+                        }
+                        .padding(.horizontal, PlatonLayout.margin)
+                        .padding(.bottom, PlatonLayout.bottomClearance)
+                    }
+                }
+                .navigationDestination(isPresented: $showDayEditor) {
+                    ProgramDayEditorView(program: program, weekday: weekday, isPushed: true) {
+                        dayEditorReturned = true
+                    }
+                }
+                // Shared `.sheet-top` chrome, `paintsField:
+                // false`: sheet-presented, so the sheet's
+                // `sheetBg` governs. The "+ New" pill opens a
+                // blank day editor for the weekday.
+                .platonSheetTopChrome(title: title, paintsField: false) {
+                    Button("+ New") { showDayEditor = true }
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .background(PlatonColor.surface2)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(PlatonColor.line, lineWidth: 1))
+                }
+                .onAppear {
+                    // The day editor saved and popped back here:
+                    // close the picker sheet so the week editor
+                    // shows the new workout. (False on first
+                    // appear, and when the editor is left
+                    // without a save — the editor has no
+                    // explicit save, so returning always means
+                    // the draft was persisted.)
+                    if dayEditorReturned { dismiss() }
+                }
+            }
+        }
+    }
+
+    /// One expandable program card: chevron + name + "N
+    /// workouts" count; expanded, its non-rest days in
+    /// Monday-first order. Searching expands every shown
+    /// program so matches are visible without tapping.
+    /// Mirrors the Add-workout menu's card.
+    private func programCard(_ source: TrainingProgram) -> some View {
+        let workouts = menuWorkouts(for: source)
+        let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let isExpanded = searching || expandedProgramIds.contains(source.persistentModelID)
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                if expandedProgramIds.contains(source.persistentModelID) {
+                    expandedProgramIds.remove(source.persistentModelID)
+                } else {
+                    expandedProgramIds.insert(source.persistentModelID)
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(PlatonColor.faint)
+                        .frame(width: 20)
+                    Text(source.name)
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .foregroundStyle(PlatonColor.text)
+                    Spacer()
+                    Text("\(workouts.count) workout\(workouts.count == 1 ? "" : "s")")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(PlatonColor.muted)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if isExpanded {
+                ForEach(workouts) { day in
+                    Button {
+                        onPick(day)
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Text(day.workoutName)
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
+                            Spacer()
+                            Text("\(Calendar.current.shortWeekdaySymbols[day.weekday - 1]) · \(day.exercises.count) exercise\(day.exercises.count == 1 ? "" : "s")")
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(PlatonColor.muted)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(PlatonColor.faint)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    if day.id != workouts.last?.id {
+                        Rectangle()
+                            .fill(PlatonColor.line)
+                            .frame(height: 1)
+                    }
+                }
+                .padding(.top, 4)
+            }
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .overlay(
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                .stroke(PlatonColor.line, lineWidth: 1)
+        )
+    }
+
+    /// A program's pickable workouts: non-rest days, in
+    /// Monday-first order. Rest days are not listed.
+    private func menuWorkouts(for source: TrainingProgram) -> [ProgramDay] {
+        source.days
+            .filter { !$0.isRest }
+            .sorted { (($0.weekday + 5) % 7) < (($1.weekday + 5) % 7) }
+    }
+}
+
 // MARK: - Day editor
 
 /// Edits one program day: name, rest toggle, and the exercise list
@@ -1698,8 +2336,25 @@ struct ProgramDayEditorView: View {
     @State private var showPicker = false
     @State private var showWarmup = false
     @State private var loaded = false
+    /// Patch 100.10: the exercise whose ⋯ anchored popover is
+    /// open (Reorder/Swap/Delete), by index in `exercises`.
+    @State private var menuExerciseIndex: Int?
+    /// Patch 100.10: reorder mode — rows show up/down arrows
+    /// instead of their kebab until Done.
+    @State private var isReordering = false
+    /// Patch 100.10: the exercise being swapped (picker in
+    /// swap mode) + its sheet state.
+    @State private var swapExerciseIndex: Int?
+    @State private var showSwapPicker = false
 
     private var library: [ExerciseEntry] { ExerciseLibrary.loadAll() }
+
+    /// Patch 100.10: target-muscle shares over the draft's
+    /// current exercises — the EXISTING `dayTargetMuscleShares`
+    /// rule, the same card the +New builder renders.
+    private var targets: [(name: String, percent: Int, exerciseId: String)] {
+        dayTargetMuscleShares(exerciseIds: exercises.map(\.exerciseId))
+    }
 
     /// Patch 100 footer pills (spec, Dec 5 ~8:23 PM): "See
     /// Warmup" + "Start Workout" appear in the Edit-day view
@@ -1754,10 +2409,48 @@ struct ProgramDayEditorView: View {
                         // field painted a stark black box here.
                         PlatonTextInput(placeholder: "Workout name (e.g. Push)", text: $workoutName)
                             .onSubmit { persist() }
-                        if exercises.isEmpty {
-                            Text("No exercises yet — add some below.")
+                        // Patch 100.10: "Target Muscles" card —
+                        // the +New builder's block (same
+                        // `DayTargetMusclesRow` + placeholder
+                        // card at 0 exercises, so the empty
+                        // state needs no separate line).
+                        if targets.isEmpty {
+                            Text("Target Muscles")
+                                .font(.system(size: PlatonType.title3, weight: .bold))
+                                .tracking(-0.3)
+                                .foregroundStyle(PlatonColor.text)
+                                .padding(.top, 26)
+                            Text("Add an exercise to see the muscles this workout targets.")
                                 .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
+                                .padding(.vertical, 14)
+                                .padding(.horizontal, 16)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(PlatonColor.surface)
+                                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                                        .stroke(PlatonColor.line, lineWidth: 1)
+                                )
+                                .padding(.top, 14)
+                        } else {
+                            DayTargetMusclesRow(targets: targets)
+                        }
+                        // Patch 100.10: reorder mode header —
+                        // Done exits back to the kebabs.
+                        if isReordering, !exercises.isEmpty {
+                            HStack(spacing: 10) {
+                                Text("Use the arrows to reorder the exercises.")
+                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .foregroundStyle(PlatonColor.muted)
+                                Spacer()
+                                Button("Done") { isReordering = false }
+                                    .font(.system(size: PlatonType.sub, weight: .bold))
+                                    .foregroundStyle(PlatonColor.accent)
+                                    .frame(minHeight: 44)
+                                    .padding(.horizontal, 12)
+                                    .contentShape(Rectangle())
+                            }
                         }
                         VStack(spacing: 8) {
                             ForEach(exercises.indices, id: \.self) { index in
@@ -1773,9 +2466,13 @@ struct ProgramDayEditorView: View {
                         // exercise" and the picker dismisses itself
                         // on tap (W-51 single-tap add). Flagged
                         // asymmetry: the accessory editor DOES use
-                        // the inline picker (W-54).
-                        Button("Add exercise") { showPicker = true }
-                            .buttonStyle(PgmGhostButtonStyle(minHeight: 44))
+                        // the inline picker (W-54). Hidden in
+                        // reorder mode (Patch 100.10): the list
+                        // must not mutate while reordering.
+                        if !isReordering {
+                            Button("Add exercise") { showPicker = true }
+                                .buttonStyle(PgmGhostButtonStyle(minHeight: 44))
+                        }
                     }
                 }
                 .padding(PlatonLayout.margin)
@@ -1788,6 +2485,21 @@ struct ProgramDayEditorView: View {
                     workoutName = day.workoutName
                     isRest = day.isRest
                     exercises = day.exercises
+                }
+            }
+            // Patch 100.10: the exercise-row ⋯ anchored
+            // popover, positioned from the tapped kebab's
+            // anchor. The index is re-checked on every render,
+            // so a menu can never address a removed row.
+            .overlayPreferenceValue(PgmExerciseMenuAnchorKey.self) { anchors in
+                if let index = menuExerciseIndex,
+                   let anchor = anchors[index],
+                   exercises.indices.contains(index) {
+                    PgmAnchoredMenu(anchor: anchor, onDismiss: {
+                        withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
+                    }) {
+                        exerciseMenuCard(index: index)
+                    }
                 }
             }
             if showFooterPills {
@@ -1827,6 +2539,23 @@ struct ProgramDayEditorView: View {
                 persist(exercisesOverride: updated)
             }, addedIds: Set(exercises.map(\.exerciseId)))
         }
+        // Patch 100.10: the same picker in swap mode, from a
+        // row's ⋯ menu. The swap rule mirrors the schedule's
+        // `swapPlanExercise`: sets + rep range stay, the note
+        // is cleared (it belonged to the old exercise), the
+        // superset link stays positional. `addedIds` marks
+        // every exercise already on the day — including the
+        // one being swapped — so a swap can never duplicate.
+        .sheet(isPresented: $showSwapPicker) {
+            ProgramExercisePickerView(onAdd: { entry in
+                if let index = swapExerciseIndex, exercises.indices.contains(index) {
+                    exercises[index].exerciseId = entry.id
+                    exercises[index].note = nil
+                    persist()
+                }
+                swapExerciseIndex = nil
+            }, addedIds: Set(exercises.map(\.exerciseId)))
+        }
         // Patch 100: the warmup sheet for the footer pills (the
         // preview's warmup rows, shared via
         // `DayWarmupSheetView` — the preview's own sheet is
@@ -1845,6 +2574,10 @@ struct ProgramDayEditorView: View {
     /// "Rest Day" becomes "Workout"; native rest days store an
     /// empty name, so emptiness is the equivalent trigger).
     private func toggleRest() {
+        // Patch 100.10: leaving reorder mode with the rest
+        // toggle — the rows it reorders are hidden on a rest
+        // day, so the mode must not survive the flip.
+        isReordering = false
         isRest.toggle()
         if !isRest, workoutName.trimmingCharacters(in: .whitespaces).isEmpty {
             workoutName = "Workout"
@@ -1862,9 +2595,10 @@ struct ProgramDayEditorView: View {
     /// equipment" (`.er-m`, v.126 L2994 — the reference's
     /// display muscle; natively the entry's `group` is the
     /// display-level proxy, since no display-muscle field
-    /// exists — see the flag on the picker), delete as a 36×36
-    /// surface-2 muted circle with a 17pt "×" glyph
-    /// (`.er-x`, v.126 L2998), thumb-to-text gap 13. The
+    /// exists — see the flag on the picker), the ⋯ kebab
+    /// (Patch 100.10) holding Reorder / Swap / Delete in an
+    /// anchored popover — the × delete circle is gone, Delete
+    /// lives in the kebab — thumb-to-text gap 13. The
     /// steppers are RETAINED verbatim (labels, bindings,
     /// ranges 1...8 / 1...30, clamping, UM-26 vertical full-width
     /// layout): the editor must keep editing, and the
@@ -1903,18 +2637,15 @@ struct ProgramDayEditorView: View {
                     }
                 }
                 Spacer()
-                Button(role: .destructive) {
-                    exercises.remove(at: index)
-                    persist()
-                } label: {
-                    Text("×")
-                        .font(.system(size: 17))
-                        .foregroundStyle(PlatonColor.muted)
-                        .frame(width: 36, height: 36)
-                        .background(PlatonColor.surface2)
-                        .clipShape(Circle())
+                // Patch 100.10: the ⋯ kebab (Reorder / Swap /
+                // Delete) replaces the × delete circle; in
+                // reorder mode the kebab gives way to the
+                // up/down arrows.
+                if isReordering {
+                    reorderArrows(index: index)
+                } else {
+                    exerciseKebabButton(index: index)
                 }
-                .buttonStyle(.plain)
             }
             if let note = exercise.note, !note.isEmpty {
                 Text(note)
@@ -1957,6 +2688,106 @@ struct ProgramDayEditorView: View {
         .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
+    }
+
+    /// Patch 100.10: the exercise row's ⋯ button — reports
+    /// its bounds as the popover anchor and opens the menu
+    /// for this row's index.
+    private func exerciseKebabButton(index: Int) -> some View {
+        Button {
+            withAnimation(PlatonMotion.spring) { menuExerciseIndex = index }
+        } label: {
+            PgmKebabGlyph()
+        }
+        .buttonStyle(.plain)
+        .anchorPreference(key: PgmExerciseMenuAnchorKey.self, value: .bounds) { [index: $0] }
+    }
+
+    /// Patch 100.10: the exercise-row ⋯ menu — Reorder (enters
+    /// reorder mode), Swap (picker in swap mode), Delete
+    /// (removes the row, the old × behavior). Sets/rep-range
+    /// editing stays inline on the row and is not duplicated
+    /// here.
+    private func exerciseMenuCard(index: Int) -> some View {
+        PgmMenuCard {
+            PgmMenuPopoverRow(
+                title: "Reorder",
+                description: "Change the order of the exercises on this day.",
+                icon: "arrow.up.arrow.down"
+            ) {
+                withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
+                isReordering = true
+            }
+            PgmMenuPopoverRow(
+                title: "Swap",
+                description: "Replace this exercise with another from the library.",
+                icon: "arrow.left.arrow.right"
+            ) {
+                withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
+                swapExerciseIndex = index
+                showSwapPicker = true
+            }
+            PgmMenuPopoverRow(
+                title: "Delete",
+                description: "Remove this exercise from the workout.",
+                icon: "trash",
+                isDanger: true
+            ) {
+                withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
+                exercises.remove(at: index)
+                persist()
+            }
+        }
+    }
+
+    /// Patch 100.10: up/down steppers for reorder mode — 36pt
+    /// circles matching the old delete circle's geometry, one
+    /// step per tap, persisted immediately. Disabled (dimmed)
+    /// at the ends of the list.
+    private func reorderArrows(index: Int) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                moveExercise(at: index, by: -1)
+            } label: {
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 17))
+                    .foregroundStyle(PlatonColor.muted)
+                    .frame(width: 36, height: 36)
+                    .background(PlatonColor.surface2)
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(index == 0)
+            .opacity(index == 0 ? 0.45 : 1)
+            Button {
+                moveExercise(at: index, by: 1)
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 17))
+                    .foregroundStyle(PlatonColor.muted)
+                    .frame(width: 36, height: 36)
+                    .background(PlatonColor.surface2)
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(index == exercises.count - 1)
+            .opacity(index == exercises.count - 1 ? 0.45 : 1)
+        }
+    }
+
+    /// Patch 100.10: moves one exercise a single step earlier
+    /// (-1) or later (+1) and persists immediately. The
+    /// superset link travels with its exercise (it is
+    /// positional, as in the live view) — moving an exercise
+    /// out of a superset group re-links it to its new
+    /// neighbor; the day editor has no superset UI to repair
+    /// that, and the preview/live menus own superset edits.
+    private func moveExercise(at index: Int, by offset: Int) {
+        let target = index + offset
+        guard exercises.indices.contains(index), exercises.indices.contains(target) else { return }
+        let item = exercises.remove(at: index)
+        exercises.insert(item, at: target)
+        persist()
     }
 
     /// Immediate save (reference `renderPgmEditor`, L43214–43216:
