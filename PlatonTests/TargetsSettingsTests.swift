@@ -9,11 +9,12 @@ import XCTest
 // and ProfileSetupView are view-bound SwiftUI state logic:
 //
 // - The Settings "Recommendation" card now calls
-//   `PlatonTargets.recommendationCalorieCenter(profile:)` and
-//   `PlatonTargets.recommendationMacroTargets(profile:)`. Those
-//   helpers take a `Profile` (@Model / SwiftData) and are added by
-//   another Patch 20 worker in Design.swift; testing them here
-//   would require constructing @Model objects, which this file
+//   `PlatonTargets.recommendationCalorieCenter(profile:weightLbs:)` and
+//   `PlatonTargets.recommendationMacroTargets(profile:weightLbs:)`.
+//   Those helpers take a `Profile` (@Model / SwiftData) plus the
+//   weigh-in-derived weight, and are added by another Patch 20
+//   worker in Design.swift; testing them here would require
+//   constructing @Model objects, which this file
 //   deliberately does not do (pure-logic tests only, per the
 //   Patch 20 brief).
 // - The Nutrition override `canSave` / `save()` matrix, the

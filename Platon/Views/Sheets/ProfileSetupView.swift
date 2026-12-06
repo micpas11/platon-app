@@ -13,7 +13,11 @@ import UIKit
 /// (`isPushed: true`), which renders the same content directly in
 /// the host stack with no nested stack — a nested NavigationStack
 /// would hide the host back chevron and double the nav bar.
-/// Step 1: sex (Female/Male only, required), age, height, current weight.
+/// Step 1: sex (Female/Male only, required), age, height, and current
+/// weight — the weight field appears ONLY at first-run setup. In edit
+/// mode step 1 shows the 7-day rolling average weight read-only
+/// instead: weight is asked once at setup and afterwards comes from
+/// logged weigh-ins (Dec 6, 2026 decision).
 /// Step 2: goal + pace + activity level (the TDEE picker).
 /// Step 3: macro recommendation — confirm it, or pick your own.
 /// First run has NO skip: there is no "Set up later" / Cancel button
@@ -23,8 +27,11 @@ import UIKit
 /// (sheet mode) or the host back chevron (pushed mode).
 /// First-run setup never prefills from a stored profile: drafts start
 /// blank and the onAppear prefill runs in edit mode only. The step-3
-/// recommendation is computed from the entered drafts only, picker-only
-/// (Mifflin-St Jeor BMR x activity picker, no measured-activity blend).
+/// recommendation is computed from the entered drafts only at first
+/// run; in edit mode it uses the weigh-in-derived weight (see
+/// `tdeeWeight`), never the stored setup-time weight. Picker-only
+/// in both modes (Mifflin-St Jeor BMR x activity picker, no
+/// measured-activity blend).
 struct ProfileSetupView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -44,6 +51,52 @@ struct ProfileSetupView: View {
     /// onAppear (e.g. returning to a pushed page) must not reload
     /// stored values over in-progress drafts.
     @State private var didLoadFromProfile = false
+
+    /// Logged weigh-ins, for the edit-mode weight display and the
+    /// weigh-in-derived recommendation weight. First-run setup has
+    /// none yet; the query is simply empty there.
+    @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
+
+    /// The 7-day rolling average weight for DISPLAY in edit mode:
+    /// present once any weigh-in falls in the last 7 days, else nil.
+    private var displayAverageWeight: Double? {
+        Platon.rollingAverage(
+            weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
+            endDate: Date(),
+            days: 7
+        )
+    }
+
+    /// The edit-mode average weight as a display-units string, or nil
+    /// when there is no average yet.
+    private var displayAverageText: String? {
+        guard let average = displayAverageWeight else { return nil }
+        let display = profile.unitsWeight == .kilograms ? lbsToKg(average) : average
+        return display.cleanNumber
+    }
+
+    /// The weight the step-3 recommendation may use in edit mode:
+    /// the rolling average once at least 3 distinct days in the last
+    /// 7 carry a weigh-in, else nil (then the "few days" message
+    /// shows instead of a recommendation).
+    private var calculationWeight: Double? {
+        Platon.tdeeWeight(
+            weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
+            endDate: Date()
+        )
+    }
+
+    /// The weight text the step-3 recommendation resolves from: the
+    /// typed field at first-run setup; in edit mode the weigh-in
+    /// derived weight in display units (or blank when there is not
+    /// yet enough weigh-in data, so the recommendation is absent).
+    /// The stored setup-time weight is never reused here.
+    private var recommendationWeightText: String {
+        guard !isFirstRun else { return weightText }
+        guard let weight = calculationWeight else { return "" }
+        let display = profile.unitsWeight == .kilograms ? lbsToKg(weight) : weight
+        return String(format: "%.1f", display)
+    }
 
     /// First-run handoff flag (contract with the program wizard):
     /// set to true when first-run setup is confirmed on the macros
@@ -401,23 +454,56 @@ struct ProfileSetupView: View {
 
                     Divider()
 
-                    VStack(alignment: .leading, spacing: 4) {
+                    // Weight is asked ONLY at initial setup. In edit
+                    // mode this row shows the 7-day rolling average
+                    // read-only: weight changes only by logging
+                    // weigh-ins, never by typing here.
+                    if isFirstRun {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 7) {
+                                Text("Current weight")
+                                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                                Spacer()
+                                // Patch 59 (F-03/F-04): `.pinput`,
+                                // 84pt, + `.punit` pill.
+                                PlatonPInput(text: $weightText, keyboardType: .decimalPad)
+                                PlatonUnitPill(text: profile.unitsWeight.label)
+                            }
+                            if let weightError {
+                                Text(weightError)
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(PlatonColor.danger)
+                            }
+                        }
+                    } else {
                         HStack(spacing: 7) {
                             Text("Current weight")
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                             Spacer()
-                            // Patch 59 (F-03/F-04): `.pinput`,
-                            // 84pt, + `.punit` pill.
-                            PlatonPInput(text: $weightText, keyboardType: .decimalPad)
+                            if let text = displayAverageText {
+                                Text(text)
+                                    .font(.system(size: PlatonType.body, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.accent)
+                            } else {
+                                Text("—")
+                                    .font(.system(size: PlatonType.body, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.muted)
+                            }
                             PlatonUnitPill(text: profile.unitsWeight.label)
-                        }
-                        if let weightError {
-                            Text(weightError)
-                                .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(PlatonColor.danger)
                         }
                     }
                 }
+            }
+
+            // Edit mode only: the weight row above is read-only, so
+            // say where the number comes from (or why there is none
+            // yet) instead of leaving the row unexplained.
+            if !isFirstRun {
+                Text(displayAverageWeight == nil
+                     ? "Your weight comes from your logged weigh-ins. Log your weight for a few days to see your 7-day rolling average here."
+                     : "Your 7-day rolling average from your logged weigh-ins. Log weigh-ins to update it.")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(PlatonColor.muted)
             }
 
             Button("Continue") {
@@ -644,7 +730,7 @@ struct ProfileSetupView: View {
             feetText: feetText,
             inchesText: inchesText,
             heightCmText: heightCmText,
-            weightText: weightText,
+            weightText: recommendationWeightText,
             goal: goal,
             paceText: paceText,
             activityLevel: activityLevel,
@@ -652,6 +738,26 @@ struct ProfileSetupView: View {
             unitsWeight: profile.unitsWeight
         ) else { return nil }
         return SetupRecommendation.compute(from: inputs)
+    }
+
+    /// The empty-state text for step 3 when there is no
+    /// recommendation. At first run it names the missing drafts. In
+    /// edit mode the drafts are prefilled, so a missing
+    /// recommendation realistically means too little weigh-in data
+    /// yet — unless the user blanked another field, in which case
+    /// the text names that instead.
+    private var stepThreeEmptyText: String {
+        if isFirstRun {
+            return "Add your age, height, and weight to see a macro recommendation."
+        }
+        let otherDraftsPresent = sex != nil && parsedAgeValue != nil
+            && (!feetText.trimmingCharacters(in: .whitespaces).isEmpty
+                || !inchesText.trimmingCharacters(in: .whitespaces).isEmpty
+                || !heightCmText.trimmingCharacters(in: .whitespaces).isEmpty)
+        if otherDraftsPresent {
+            return "Your calorie and macro recommendations are calculated from your 7-day rolling average weight. Log your weight for a few days and they'll appear here."
+        }
+        return "Add your age and height to see a macro recommendation."
     }
 
     /// Step 3: the macro recommendation from the entered drafts.
@@ -750,7 +856,7 @@ struct ProfileSetupView: View {
                 }
             } else {
                 PlatonCard {
-                    Text("Add your age, height, and weight to see a macro recommendation.")
+                    Text(stepThreeEmptyText)
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(PlatonColor.muted)
                 }
@@ -828,7 +934,7 @@ struct ProfileSetupView: View {
             feetText: feetText,
             inchesText: inchesText,
             heightCmText: heightCmText,
-            weightText: weightText,
+            weightText: recommendationWeightText,
             goal: goal,
             paceText: paceText,
             activityLevel: activityLevel,
@@ -846,7 +952,11 @@ struct ProfileSetupView: View {
             || profile.sex != inputs.sex
             || profile.ageYears != inputs.ageYears
             || abs((profile.heightInches ?? 0) - inputs.heightInches) > 0.001
-            || abs((profile.weightLbs ?? 0) - inputs.weightLbs) > 0.001
+            // Weight is compared only at first-run setup: in edit
+            // mode the resolved weight is the weigh-in-derived one,
+            // which legitimately differs from the stored setup-time
+            // weight and must never read as an unsaved change.
+            || (isFirstRun && abs((profile.weightLbs ?? 0) - inputs.weightLbs) > 0.001)
             || profile.goal != inputs.goal
             || abs(profile.paceLbsPerWeek - inputs.paceLbsPerWeek) > 0.001
             || profile.activityLevel != inputs.activityLevel
@@ -963,13 +1073,12 @@ struct ProfileSetupView: View {
                 inchesText = String(format: "%.1f", height.truncatingRemainder(dividingBy: 12))
             }
         }
-        if let weight = profile.weightLbs {
-            // Display follows the units preference: a stored pound
-            // value shown in a kilogram field (and multiplied again
-            // on save) corrupted the weight on every round trip.
-            let display = profile.unitsWeight == .kilograms ? lbsToKg(weight) : weight
-            weightText = String(format: "%.1f", display)
-        }
+        // Weight is NEVER prefilled in edit mode: there is no weight
+        // field to fill (the rolling average shows read-only), and
+        // prefilling the draft from the stored setup-time weight
+        // would let the step-3 recommendation silently reuse it.
+        // The recommendation resolves from the weigh-in-derived
+        // weight instead (see `recommendationWeightText`).
         goal = profile.goal
         // Maintain has no pace and the Goal picker clears the
         // stored pace to a 0 sentinel: never prefill "0.0" from
@@ -989,13 +1098,16 @@ struct ProfileSetupView: View {
     //
     // Bounds: age 1–120; height 24–96 in as stored; weight 50–600 lb
     // as stored, reusing the Dashboard weigh-in range (50–600 lb)
-    // for consistency. Sex, age, height, and weight are REQUIRED in
-    // both modes: a blank field blocks Continue instead of silently
+    // for consistency. Sex, age, and height are REQUIRED in both
+    // modes: a blank field blocks Continue instead of silently
     // letting the step-3 recommendation reuse an old stored value
     // (Patch 24 — this supersedes the earlier blank-keeps-stored
     // validation rule; `saveProfileFields` still guards its
     // assignments as defence in depth, and edit mode exits without
-    // saving via Cancel). Activity level is likewise required on
+    // saving via Cancel). Weight is REQUIRED only at first-run
+    // setup: edit mode has no weight field (the rolling average
+    // shows read-only), so there is nothing to validate there.
+    // Activity level is likewise required on
     // step 2: no level is preselected in first-run setup. A field
     // that does not parse, is negative, or is out of range is an
     // error and blocks advancing. Pace: blank, non-numeric, zero,
@@ -1036,7 +1148,9 @@ struct ProfileSetupView: View {
             heightError = error
             valid = false
         }
-        if let error = weightValidationError() {
+        // Weight is asked only at initial setup: edit mode has no
+        // weight field, so nothing to validate there.
+        if isFirstRun, let error = weightValidationError() {
             weightError = error
             valid = false
         }
@@ -1153,7 +1267,10 @@ struct ProfileSetupView: View {
                 }
             }
         }
-        if let weight = Double(weightText.trimmingCharacters(in: .whitespaces)) {
+        // Weight is written ONLY at first-run setup: edit mode has no
+        // weight field, and the stored setup-time weight must never
+        // be overwritten by a draft (the draft is blank there).
+        if isFirstRun, let weight = Double(weightText.trimmingCharacters(in: .whitespaces)) {
             // Stored unit is pounds; convert with the shared Logic
             // factor (1 lb = 0.45359237 kg), not a rounded literal.
             let weightLbs = profile.unitsWeight == .kilograms ? kgToLbs(weight) : weight

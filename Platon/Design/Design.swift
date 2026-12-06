@@ -2982,16 +2982,21 @@ func cappedInt(_ value: Double) -> Int {
 /// (logged cardio calories + steps at 0.0004 kcal/step/kg), capped
 /// at +/-15%. When no measured data is passed, the picker value is
 /// used (the Logic blend falls back to picker-only).
+///
+/// `weightLbs` is supplied by the caller from logged weigh-ins (see
+/// `tdeeWeight`): the weight entered once at profile setup never
+/// feeds this math.
 enum PlatonTargets {
     static func tdee(
         profile: Profile,
+        weightLbs: Double?,
         cardioCaloriesByDay: [Date: Double] = [:],
         stepsByDay: [Date: Int] = [:]
     ) -> Double? {
         guard let sex = profile.sex,
               let age = profile.ageYears,
               let height = profile.heightInches,
-              let weight = profile.weightLbs else { return nil }
+              let weight = weightLbs else { return nil }
         let bmr = bmrMifflin(sex: sex, ageYears: age, heightInches: height, weightLbs: weight)
         let factor = activityFactor(profile.activityLevel)
         let measured = measuredActivityCalories(
@@ -3008,6 +3013,7 @@ enum PlatonTargets {
     /// own" path); otherwise the computed recommendation applies.
     static func calorieCenter(
         profile: Profile,
+        weightLbs: Double?,
         cardioCaloriesByDay: [Date: Double] = [:],
         stepsByDay: [Date: Int] = [:]
     ) -> Double? {
@@ -3017,7 +3023,7 @@ enum PlatonTargets {
            profile.customFatTop != nil {
             return custom
         }
-        guard let tdee = tdee(profile: profile, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay) else { return nil }
+        guard let tdee = tdee(profile: profile, weightLbs: weightLbs, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay) else { return nil }
         return Double(calorieTargetCenter(tdee: tdee, goal: profile.goal, paceLbsPerWeek: profile.paceLbsPerWeek))
     }
 
@@ -3026,6 +3032,7 @@ enum PlatonTargets {
     /// when all four custom values are set.
     static func macroTargets(
         profile: Profile,
+        weightLbs: Double?,
         cardioCaloriesByDay: [Date: Double] = [:],
         stepsByDay: [Date: Int] = [:]
     ) -> (protein: Double, carbs: Double, fat: Double)? {
@@ -3035,8 +3042,8 @@ enum PlatonTargets {
            profile.customCalorieCenter != nil {
             return (protein: protein, carbs: carbs, fat: fat)
         }
-        guard let center = calorieCenter(profile: profile, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay),
-              let weight = profile.weightLbs else { return nil }
+        guard let center = calorieCenter(profile: profile, weightLbs: weightLbs, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay),
+              let weight = weightLbs else { return nil }
         let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
         return (
             protein: Double(ranges.protein.upperBound),
@@ -3053,6 +3060,7 @@ enum PlatonTargets {
     /// `macroTargets` are untouched.
     static func macroRanges(
         profile: Profile,
+        weightLbs: Double?,
         cardioCaloriesByDay: [Date: Double] = [:],
         stepsByDay: [Date: Int] = [:]
     ) -> (protein: ClosedRange<Int>, carbs: ClosedRange<Int>, fat: ClosedRange<Int>)? {
@@ -3062,8 +3070,8 @@ enum PlatonTargets {
            profile.customCalorieCenter != nil {
             return nil
         }
-        guard let center = calorieCenter(profile: profile, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay),
-              let weight = profile.weightLbs else { return nil }
+        guard let center = calorieCenter(profile: profile, weightLbs: weightLbs, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay),
+              let weight = weightLbs else { return nil }
         return Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
     }
     /// Picker-only recommendation helpers: the computed values from
@@ -3076,14 +3084,14 @@ enum PlatonTargets {
     /// intentionally keep returning the user's customs first when
     /// all four are set; do not change that behaviour — callers
     /// that need the true recommendation use these helpers.
-    static func recommendationCalorieCenter(profile: Profile) -> Double? {
-        guard let tdee = tdee(profile: profile) else { return nil }
+    static func recommendationCalorieCenter(profile: Profile, weightLbs: Double?) -> Double? {
+        guard let tdee = tdee(profile: profile, weightLbs: weightLbs) else { return nil }
         return Double(calorieTargetCenter(tdee: tdee, goal: profile.goal, paceLbsPerWeek: profile.paceLbsPerWeek))
     }
 
-    static func recommendationMacroTargets(profile: Profile) -> (protein: Double, carbs: Double, fat: Double)? {
-        guard let center = recommendationCalorieCenter(profile: profile),
-              let weight = profile.weightLbs else { return nil }
+    static func recommendationMacroTargets(profile: Profile, weightLbs: Double?) -> (protein: Double, carbs: Double, fat: Double)? {
+        guard let center = recommendationCalorieCenter(profile: profile, weightLbs: weightLbs),
+              let weight = weightLbs else { return nil }
         let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
         return (
             protein: Double(ranges.protein.upperBound),

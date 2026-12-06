@@ -143,6 +143,17 @@ struct ProgressView: View {
         )
     }
 
+    /// The weight the TDEE and macro math may use: the rolling
+    /// average once at least 3 distinct days in the last 7 carry a
+    /// weigh-in, else nil. The weight entered once at profile setup
+    /// never feeds this math (Dec 6, 2026 decision).
+    private var calculationWeight: Double? {
+        Platon.tdeeWeight(
+            weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
+            endDate: Date()
+        )
+    }
+
     private var averageCalories: Double? {
         let days = Set(foodEntries.map(\.date.dayStart))
         guard !days.isEmpty else { return nil }
@@ -238,7 +249,7 @@ struct ProgressView: View {
 
     private var estimatedTDEE: Double? {
         guard let profile else { return nil }
-        return PlatonTargets.tdee(profile: profile, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
+        return PlatonTargets.tdee(profile: profile, weightLbs: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
     }
 
     /// Breakdown of the TDEE tile, computed from the same public
@@ -261,7 +272,7 @@ struct ProgressView: View {
               let sex = profile.sex,
               let age = profile.ageYears,
               let height = profile.heightInches,
-              let weight = profile.weightLbs else { return nil }
+              let weight = calculationWeight else { return nil }
         let bmr = bmrMifflin(sex: sex, ageYears: age, heightInches: height, weightLbs: weight)
         let factor = activityFactor(profile.activityLevel)
         let measured = measuredActivityCalories(
@@ -1135,7 +1146,7 @@ struct ProgressView: View {
             && profile.customProteinTop != nil
             && profile.customCarbsTop != nil
             && profile.customFatTop != nil
-        guard let center = PlatonTargets.calorieCenter(profile: profile, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:]) else { return nil }
+        guard let center = PlatonTargets.calorieCenter(profile: profile, weightLbs: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:]) else { return nil }
         switch metric {
         case .calories:
             return (center - 50, center + 50)
@@ -1146,7 +1157,7 @@ struct ProgressView: View {
                let fatTop = profile.customFatTop {
                 let top: Double
                 let low: Double
-                if let weight = profile.weightLbs {
+                if let weight = calculationWeight {
                     let pLo = (0.7 * weight).rounded()
                     let fLo = (0.3 * weight).rounded()
                     let pMid = (pLo + (1.0 * weight).rounded()) / 2
@@ -1168,7 +1179,7 @@ struct ProgressView: View {
                 }
                 return (low, top)
             }
-            guard let weight = profile.weightLbs else { return nil }
+            guard let weight = calculationWeight else { return nil }
             let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
             switch metric {
             case .protein: return (Double(ranges.protein.lowerBound), Double(ranges.protein.upperBound))

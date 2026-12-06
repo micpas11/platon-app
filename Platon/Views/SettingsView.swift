@@ -31,6 +31,29 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Query private var profiles: [Profile]
     @Query private var cycleStates: [CycleState]
+    @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
+
+    /// The 7-day rolling average weight for DISPLAY (profile row,
+    /// profile screen): present once any weigh-in falls in the last
+    /// 7 days, else nil. The weight entered once at profile setup
+    /// never shows as current weight (Dec 6, 2026 decision).
+    private var displayAverageWeight: Double? {
+        Platon.rollingAverage(
+            weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
+            endDate: Date(),
+            days: 7
+        )
+    }
+
+    /// The weight the TDEE and macro math may use: the rolling
+    /// average once at least 3 distinct days in the last 7 carry a
+    /// weigh-in, else nil.
+    private var calculationWeight: Double? {
+        Platon.tdeeWeight(
+            weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
+            endDate: Date()
+        )
+    }
 
     @AppStorage("platonAppearance") private var appearanceRaw: String = PlatonAppearance.light.rawValue
 
@@ -998,7 +1021,7 @@ struct SettingsView: View {
                 parts.append("\(height.cleanNumber) in")
             }
         }
-        if let weight = profile.weightLbs {
+        if let weight = displayAverageWeight {
             if profile.unitsWeight == .kilograms {
                 parts.append("\(lbsToKg(weight).cleanNumber) kg")
             } else {
@@ -1023,8 +1046,14 @@ struct SettingsView: View {
            profile.customFatTop != nil {
             return "Overridden · \(cappedInt(custom)) cal"
         }
-        if PlatonTargets.calorieCenter(profile: profile) != nil {
+        if PlatonTargets.calorieCenter(profile: profile, weightLbs: calculationWeight) != nil {
             return "Recommended from your profile"
+        }
+        // Profile inputs complete but too little weigh-in data for
+        // the rolling-average weight: say so, instead of sending
+        // the user back to a profile that is already complete.
+        if profile.sex != nil, profile.ageYears != nil, profile.heightInches != nil {
+            return "Log your weight for a few days for a recommendation"
         }
         return "Complete your profile for a recommendation"
     }
@@ -2675,6 +2704,19 @@ struct NutritionTargetsDetailView: View {
 
     @Environment(\.modelContext) private var modelContext
 
+    @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
+
+    /// The weight the TDEE and macro math may use: the rolling
+    /// average once at least 3 distinct days in the last 7 carry a
+    /// weigh-in, else nil. The weight entered once at profile setup
+    /// never feeds this math (Dec 6, 2026 decision).
+    private var calculationWeight: Double? {
+        Platon.tdeeWeight(
+            weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
+            endDate: Date()
+        )
+    }
+
     @State private var calorieText = ""
     @State private var proteinText = ""
     @State private var carbsText = ""
@@ -2706,11 +2748,11 @@ struct NutritionTargetsDetailView: View {
     }
 
     private var recommendationCenter: Double? {
-        PlatonTargets.recommendationCalorieCenter(profile: profile)
+        PlatonTargets.recommendationCalorieCenter(profile: profile, weightLbs: calculationWeight)
     }
 
     private var recommendationMacros: (protein: Double, carbs: Double, fat: Double)? {
-        PlatonTargets.recommendationMacroTargets(profile: profile)
+        PlatonTargets.recommendationMacroTargets(profile: profile, weightLbs: calculationWeight)
     }
 
     private func parsed(_ text: String) -> Double? {
@@ -2801,13 +2843,13 @@ struct NutritionTargetsDetailView: View {
     /// field holds a value, the override path applies (Patch 49):
     /// the goal percentage split at the entered calories, as
     /// degenerate ranges so the existing upper-bound save code
-    /// writes the split values; no stored weight is needed. When
-    /// the calorie field is blank, the previous behaviour is
+    /// writes the split values; no weigh-in-derived weight is needed.
+    /// When the calorie field is blank, the previous behaviour is
     /// unchanged: the TRUE picker-only recommendation centre with
     /// the weight-based engine ranges, so a blank calorie field
     /// never silently re-derives macros from the override. Nil
     /// when there is no calorie centre or (for the engine branch)
-    /// no stored weight to derive from.
+    /// no weigh-in-derived weight to derive from.
     private var derivedMacros: (protein: ClosedRange<Int>, fat: ClosedRange<Int>, carbs: ClosedRange<Int>)? {
         if let computed = splitComputedMacros {
             return (
@@ -2817,7 +2859,7 @@ struct NutritionTargetsDetailView: View {
             )
         }
         guard let center = recommendationCenter,
-              let weight = profile.weightLbs else { return nil }
+              let weight = calculationWeight else { return nil }
         return Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
     }
 
@@ -2835,8 +2877,8 @@ struct NutritionTargetsDetailView: View {
         if allBlank { return hasOverride }
         guard parsed(calorieText) ?? recommendationCenter != nil else { return false }
         // Saving can do nothing only when macros cannot be derived
-        // and were not all entered: with no stored weight, derived
-        // macros are unavailable, so at least one blank macro field
+        // and were not all entered: with no weigh-in-derived weight,
+        // derived macros are unavailable, so at least one blank macro field
         // leaves Save with nothing complete to write.
         return allFourEntered || derivedMacros != nil
     }
@@ -2846,11 +2888,11 @@ struct NutritionTargetsDetailView: View {
         if allBlank && !hasOverride {
             return "No override is set. Enter values above to set one, or complete your profile to see a recommendation."
         }
-        if !allBlank && derivedMacros == nil && profile.weightLbs == nil && !allFourEntered {
-            return "Enter all four values, or add your weight in Profile so the macros can be worked out from your calories."
+        if !allBlank && derivedMacros == nil && calculationWeight == nil && !allFourEntered {
+            return "Enter all four values, or log your weight for a few days so the macros can be worked out from your rolling average."
         }
         if !allBlank && parsed(calorieText) == nil && recommendationCenter == nil {
-            return "Complete your profile (sex, age, height, weight, goal) to get a recommendation to override from."
+            return "Log your weight for a few days to get a recommendation to override from."
         }
         return nil
     }
@@ -2911,7 +2953,15 @@ struct NutritionTargetsDetailView: View {
                 }
                 setNoteText("The calorie figure is the centre of your target range; protein, carbs and fat are the tops of theirs — the Nutrition bars fill to 100% at the top.")
             } else {
-                setNoteText("Complete your profile to see a recommendation.")
+                // No recommendation: profile inputs complete but too
+                // little weigh-in data yet, or the profile itself is
+                // incomplete — say which, so the note never sends
+                // the user to fix something that is already done.
+                if profile.sex != nil, profile.ageYears != nil, profile.heightInches != nil {
+                    setNoteText("Your recommendation is calculated from your 7-day rolling average weight. Log your weight for a few days and it'll appear here.")
+                } else {
+                    setNoteText("Complete your profile to see a recommendation.")
+                }
             }
 
             // Patch 59 (N-02/N-03): `.set-sec` heading + one
@@ -3040,7 +3090,7 @@ struct NutritionTargetsDetailView: View {
             return
         }
         // All four values entered explicitly: use them directly.
-        // No derived macros and no stored weight are needed, so
+        // No derived macros and no weigh-in-derived weight are needed, so
         // saving succeeds even with no profile/weight.
         if let center = parsed(calorieText),
            let protein = parsed(proteinText),
@@ -3064,7 +3114,7 @@ struct NutritionTargetsDetailView: View {
             // Never return silently: the button is disabled in this
             // state, but a save attempt must still say why it
             // could not save.
-            savedMessage = "Could not save — enter all four values, or add your weight in Profile so the macros can be worked out from your calories."
+            savedMessage = "Could not save — enter all four values, or log your weight for a few days so the macros can be worked out from your rolling average."
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             return
         }

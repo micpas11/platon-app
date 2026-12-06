@@ -487,16 +487,16 @@ final class RecommendationHelperTests: XCTestCase {
 
     func testRecommendationCalorieCenterIgnoresOverride() {
         let profile = profileWithOverride()
-        XCTAssertEqual(PlatonTargets.calorieCenter(profile: profile), 9999)
-        XCTAssertEqual(PlatonTargets.recommendationCalorieCenter(profile: profile), 2340)
+        XCTAssertEqual(PlatonTargets.calorieCenter(profile: profile, weightLbs: profile.weightLbs), 9999)
+        XCTAssertEqual(PlatonTargets.recommendationCalorieCenter(profile: profile, weightLbs: profile.weightLbs), 2340)
     }
 
     func testRecommendationMacroTargetsIgnoresOverride() throws {
         let profile = profileWithOverride()
-        let customs = try XCTUnwrap(PlatonTargets.macroTargets(profile: profile))
+        let customs = try XCTUnwrap(PlatonTargets.macroTargets(profile: profile, weightLbs: profile.weightLbs))
         XCTAssertEqual(customs.protein, 999)
-        let recommendation = try XCTUnwrap(PlatonTargets.recommendationMacroTargets(profile: profile))
-        let center = try XCTUnwrap(PlatonTargets.recommendationCalorieCenter(profile: profile))
+        let recommendation = try XCTUnwrap(PlatonTargets.recommendationMacroTargets(profile: profile, weightLbs: profile.weightLbs))
+        let center = try XCTUnwrap(PlatonTargets.recommendationCalorieCenter(profile: profile, weightLbs: profile.weightLbs))
         let ranges = Platon.macroTargets(calorieCenter: Int(center.rounded()), weightLbs: 180)
         XCTAssertEqual(recommendation.protein, Double(ranges.protein.upperBound))
         XCTAssertEqual(recommendation.carbs, Double(ranges.carbs.upperBound))
@@ -506,11 +506,11 @@ final class RecommendationHelperTests: XCTestCase {
 
     func testRecommendationHelpersReturnNilWhenProfileIncomplete() {
         let blank = Profile()
-        XCTAssertNil(PlatonTargets.recommendationCalorieCenter(profile: blank))
-        XCTAssertNil(PlatonTargets.recommendationMacroTargets(profile: blank))
+        XCTAssertNil(PlatonTargets.recommendationCalorieCenter(profile: blank, weightLbs: blank.weightLbs))
+        XCTAssertNil(PlatonTargets.recommendationMacroTargets(profile: blank, weightLbs: blank.weightLbs))
         // Sex present but no weight: TDEE cannot be computed.
         let noWeight = Profile(sex: .male, ageYears: 30, heightInches: 73)
-        XCTAssertNil(PlatonTargets.recommendationCalorieCenter(profile: noWeight))
-        XCTAssertNil(PlatonTargets.recommendationMacroTargets(profile: noWeight))
+        XCTAssertNil(PlatonTargets.recommendationCalorieCenter(profile: noWeight, weightLbs: noWeight.weightLbs))
+        XCTAssertNil(PlatonTargets.recommendationMacroTargets(profile: noWeight, weightLbs: noWeight.weightLbs))
     }
 }

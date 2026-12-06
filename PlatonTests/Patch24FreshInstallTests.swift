@@ -187,11 +187,11 @@ final class Patch24FreshInstallTests: XCTestCase {
         // computed 145-type recommendation. The custom-macro path
         // cannot fire either: all four custom fields are nil.
         let profile = Profile()
-        XCTAssertNil(PlatonTargets.tdee(profile: profile))
-        XCTAssertNil(PlatonTargets.calorieCenter(profile: profile))
-        XCTAssertNil(PlatonTargets.macroTargets(profile: profile))
-        XCTAssertNil(PlatonTargets.recommendationCalorieCenter(profile: profile))
-        XCTAssertNil(PlatonTargets.recommendationMacroTargets(profile: profile))
+        XCTAssertNil(PlatonTargets.tdee(profile: profile, weightLbs: profile.weightLbs))
+        XCTAssertNil(PlatonTargets.calorieCenter(profile: profile, weightLbs: profile.weightLbs))
+        XCTAssertNil(PlatonTargets.macroTargets(profile: profile, weightLbs: profile.weightLbs))
+        XCTAssertNil(PlatonTargets.recommendationCalorieCenter(profile: profile, weightLbs: profile.weightLbs))
+        XCTAssertNil(PlatonTargets.recommendationMacroTargets(profile: profile, weightLbs: profile.weightLbs))
     }
 
     func testBlankProfileSatisfiesNotSetUpYetAndFirstRunPredicates() {

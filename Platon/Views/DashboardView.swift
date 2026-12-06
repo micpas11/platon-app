@@ -271,7 +271,20 @@ struct DashboardView: View {
 
     private var calorieTarget: Double? {
         guard let profile else { return nil }
-        return PlatonTargets.calorieCenter(profile: profile, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
+        return PlatonTargets.calorieCenter(profile: profile, weightLbs: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
+    }
+
+    /// The weight the TDEE and macro math may use: the rolling
+    /// average once at least 3 distinct days in the last 7 carry a
+    /// weigh-in, else nil. The weight entered once at profile setup
+    /// never feeds this math (Dec 6, 2026 decision). The weigh-in
+    /// prefill below is the one place the stored setup weight still
+    /// appears, as the last fallback for a first-ever weigh-in.
+    private var calculationWeight: Double? {
+        Platon.tdeeWeight(
+            weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
+            endDate: Date()
+        )
     }
 
     /// Logged cardio calories by day, built locally from the app's

@@ -69,6 +69,39 @@ public func rollingAverage(
     return sum / Double(count)
 }
 
+/// The weight the TDEE and macro math may use: the rolling average,
+/// but only once at least `minimumDays` distinct days in the last
+/// `days` calendar days carry a reading. With fewer days of data the
+/// result is nil, and callers show the "log a few days" message
+/// instead of computing from a single reading or from the weight
+/// entered once at profile setup (Dec 6, 2026 decision: weight is
+/// asked only at initial setup; afterwards the rolling average is
+/// the source, and TDEE is calculated from a few days of logged
+/// weigh-ins).
+///
+/// `minimumDays` defaults to 3: the standing reading of "a few
+/// days". Change the default here — one place — to change the rule
+/// everywhere.
+public func tdeeWeight(
+    weighIns: [(date: Date, weightLbs: Double)],
+    endDate: Date,
+    days: Int = 7,
+    minimumDays: Int = 3
+) -> Double? {
+    guard days >= 1, minimumDays >= 1 else { return nil }
+    let endStart = weightCalendar.startOfDay(for: endDate)
+    guard let windowStart = weightCalendar.date(byAdding: .day, value: -(days - 1), to: endStart) else { return nil }
+    var distinctDays: Set<Date> = []
+    for weighIn in weighIns {
+        let day = weightCalendar.startOfDay(for: weighIn.date)
+        if day >= windowStart, day <= endStart {
+            distinctDays.insert(day)
+        }
+    }
+    guard distinctDays.count >= minimumDays else { return nil }
+    return rollingAverage(weighIns: weighIns, endDate: endDate, days: days)
+}
+
 private func weightWeekStart(for date: Date, weekStart: WeekStart) -> Date {
     let start = weightCalendar.startOfDay(for: date)
     let weekday = weightCalendar.component(.weekday, from: start) // 1 = Sunday ... 7 = Saturday

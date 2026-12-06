@@ -333,7 +333,7 @@ final class Patch24MacroTests: XCTestCase {
             sex: .male, ageYears: 35, heightInches: 73, weightLbs: 142,
             goal: .loseFat, paceLbsPerWeek: 1.0, activityLevel: .active)
         let pickerOnly = pickerOnlyTDEE(sex: .male, ageYears: 35, heightInches: 73, weightLbs: 142, activityLevel: .active)
-        let noData = try XCTUnwrap(PlatonTargets.tdee(profile: profile))
+        let noData = try XCTUnwrap(PlatonTargets.tdee(profile: profile, weightLbs: profile.weightLbs))
         XCTAssertEqual(noData, pickerOnly, accuracy: 0.001)
         XCTAssertEqual(noData, 2816.9, accuracy: 0.1)
 
@@ -346,7 +346,7 @@ final class Patch24MacroTests: XCTestCase {
                 cardio[day] = 300
             }
         }
-        let blended = try XCTUnwrap(PlatonTargets.tdee(profile: profile, cardioCaloriesByDay: cardio, stepsByDay: [:]))
+        let blended = try XCTUnwrap(PlatonTargets.tdee(profile: profile, weightLbs: profile.weightLbs, cardioCaloriesByDay: cardio, stepsByDay: [:]))
         XCTAssertEqual(blended, 2394.35, accuracy: 1.0)
         XCTAssertGreaterThan(pickerOnly - blended, 100)
     }
@@ -365,9 +365,9 @@ final class Patch24MacroTests: XCTestCase {
         profile.customProteinTop = 999
         profile.customCarbsTop = 999
         profile.customFatTop = 999
-        XCTAssertEqual(PlatonTargets.calorieCenter(profile: profile), 9999)
-        XCTAssertEqual(PlatonTargets.recommendationCalorieCenter(profile: profile), 2320)
-        let recommendation = try XCTUnwrap(PlatonTargets.recommendationMacroTargets(profile: profile))
+        XCTAssertEqual(PlatonTargets.calorieCenter(profile: profile, weightLbs: profile.weightLbs), 9999)
+        XCTAssertEqual(PlatonTargets.recommendationCalorieCenter(profile: profile, weightLbs: profile.weightLbs), 2320)
+        let recommendation = try XCTUnwrap(PlatonTargets.recommendationMacroTargets(profile: profile, weightLbs: profile.weightLbs))
         XCTAssertEqual(recommendation.protein, 142)
         XCTAssertEqual(recommendation.carbs, 384)
         XCTAssertEqual(recommendation.fat, 64)

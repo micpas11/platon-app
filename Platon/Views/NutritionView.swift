@@ -27,6 +27,7 @@ struct NutritionView: View {
     @Query private var favorites: [FavoriteFood]
     @Query private var savedMeals: [SavedMeal]
     @Query(sort: \ActivityLog.date) private var activities: [ActivityLog]
+    @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
 
     @State private var selectedDate = Date()
     /// Consumed/Remaining hero view, persisted like the Display
@@ -89,9 +90,20 @@ struct NutritionView: View {
         })
     }
 
+    /// The weight the TDEE and macro math may use: the rolling
+    /// average once at least 3 distinct days in the last 7 carry a
+    /// weigh-in, else nil. The weight entered once at profile setup
+    /// never feeds this math (Dec 6, 2026 decision).
+    private var calculationWeight: Double? {
+        Platon.tdeeWeight(
+            weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
+            endDate: Date()
+        )
+    }
+
     private var calorieTop: Double? {
         profile.flatMap {
-            PlatonTargets.calorieCenter(profile: $0, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
+            PlatonTargets.calorieCenter(profile: $0, weightLbs: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
         }
     }
 
@@ -109,7 +121,7 @@ struct NutritionView: View {
     private var heroCalorieTop: Double? { positiveTargetTop(calorieRangeTop) }
     private var macroTop: (protein: Double, carbs: Double, fat: Double)? {
         profile.flatMap {
-            PlatonTargets.macroTargets(profile: $0, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
+            PlatonTargets.macroTargets(profile: $0, weightLbs: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
         }
     }
 
@@ -118,12 +130,12 @@ struct NutritionView: View {
     /// fiber target — same inputs as `calorieTop`/`macroTop`.
     private var macroRanges: (protein: ClosedRange<Int>, carbs: ClosedRange<Int>, fat: ClosedRange<Int>)? {
         profile.flatMap {
-            PlatonTargets.macroRanges(profile: $0, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
+            PlatonTargets.macroRanges(profile: $0, weightLbs: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
         }
     }
     private var effectiveCalorieCenter: Double? {
         profile.flatMap {
-            PlatonTargets.calorieCenter(profile: $0, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
+            PlatonTargets.calorieCenter(profile: $0, weightLbs: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
         }
     }
 
