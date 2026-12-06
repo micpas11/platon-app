@@ -33,6 +33,7 @@ struct PlatonApp: App {
             ProgressPhotoSet.self,
             CheckInRecord.self,
             TrainingProgram.self,
+            DayPlanAddition.self,
         ])
         let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
         do {

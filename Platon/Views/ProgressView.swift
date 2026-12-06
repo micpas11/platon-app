@@ -116,7 +116,10 @@ struct ProgressView: View {
     private var loggedDays: Set<Date> {
         taskCompletedDayStarts(
             weighInDates: weighIns.map(\.date),
-            sessionDates: sessions.map(\.date),
+            // Patch 99.11: only sessions with recorded
+            // exercises count — an empty session is not a
+            // completed workout.
+            sessionDates: sessions.filter { !$0.exercises.isEmpty }.map(\.date),
             fullWorkoutActivityDates: activities.filter { $0.kind == .fullWorkout }.map(\.date),
             foodEntries: foodEntries.map { (date: $0.date, calories: $0.calories) }
         )

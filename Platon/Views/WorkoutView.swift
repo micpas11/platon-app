@@ -24,6 +24,9 @@ struct WorkoutView: View {
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
     @Query(sort: \ActivityLog.date, order: .reverse) private var activities: [ActivityLog]
     @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
+    /// Patch 99.11: day-only exercise additions, merged into
+    /// each date's plan at build (see `buildWeekIfNeeded`).
+    @Query private var dayAdditions: [DayPlanAddition]
 
     @State private var weekPlans: [WeekDayPlan] = []
     @State private var builtWeekStart: Date?
@@ -256,7 +259,7 @@ struct WorkoutView: View {
                                         .foregroundStyle(PlatonColor.accent)
                                 }
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text("Exercise Database")
+                                    Text("Exercise Library")
                                         .font(.system(size: PlatonType.body, weight: .bold))
                                         .tracking(-0.16)
                                         .foregroundStyle(PlatonColor.text)
@@ -517,6 +520,11 @@ struct WorkoutView: View {
                         },
                         onUngroupSessionExercise: { index in
                             ungroupSessionExercise(at: index, date: date)
+                        },
+                        // Patch 99.11: the `+` picker — adds to
+                        // this day only, never the template.
+                        onAddDayExercise: { entry in
+                            addDayExercise(entry, date: date)
                         }
                     )
                 }
@@ -533,7 +541,7 @@ struct WorkoutView: View {
                 // Persist reorder edits into the program when the
                 // sheet closes, and collapse the day on return
                 // (P-05).
-                if !isShowing { savePlanEdits(); expandedDay = nil }
+                if !isShowing { savePlanEdits(); syncDayOnlyAdditions(); expandedDay = nil }
             }
             .onChange(of: swapDay?.id) { _, newId in
                 // Collapsed by default on return from Swap (P-05).
@@ -578,16 +586,72 @@ struct WorkoutView: View {
             guard let date = calendar.date(byAdding: .day, value: offset, to: weekStart) else { return nil }
             let weekday = calendar.component(.weekday, from: date)
             let session = sessions.first { $0.date.isSameDay(as: date) }
+            // Patch 99.11: day-only additions for this date,
+            // appended after the template exercises in
+            // insertion order, flagged so `savePlanEdits`
+            // never writes them into the program. The row id
+            // survives rebuilds (it is the store record's id),
+            // so menu actions keep addressing the same row.
+            let dayOnly = dayAdditions
+                .filter { calendar.startOfDay(for: $0.date).isSameDay(as: date) }
+                .sorted { $0.orderIndex < $1.orderIndex }
+                .map { addition in
+                    var row = ProgramExercise(
+                        exerciseId: addition.exerciseId,
+                        sets: addition.sets,
+                        repRangeLower: addition.repRangeLower,
+                        repRangeUpper: addition.repRangeUpper,
+                        note: addition.note,
+                        isSupersetWithNext: addition.isSupersetWithNext,
+                        isDayOnly: true
+                    )
+                    row.id = addition.rowId
+                    return row
+                }
             if let day = activeProgram?.day(forWeekday: weekday) {
                 return WeekDayPlan(
                     date: date,
                     workoutName: day.isRest ? "" : day.workoutName,
                     isRest: day.isRest,
-                    exercises: day.exercises
+                    exercises: day.exercises + dayOnly
                 )
             }
-            return WeekDayPlan(date: date, workoutName: session?.workoutName ?? "", isRest: session == nil && weekday == 1)
+            return WeekDayPlan(date: date, workoutName: session?.workoutName ?? "", isRest: session == nil && weekday == 1, exercises: dayOnly)
         }
+    }
+
+    /// Rewrites the day-only addition store from the live
+    /// `weekPlans` (Patch 99.11): every plan mutation ends
+    /// here alongside `savePlanEdits`, so the store always
+    /// matches what the schedule shows. Replace-all per date
+    /// (delete the date's records, re-insert the day's
+    /// day-only rows) — mutations are atomic per handler,
+    /// so no merge is needed. Guarded on a built week: an
+    /// empty `weekPlans` means "not built yet", never "no
+    /// additions", and must not wipe the store.
+    private func syncDayOnlyAdditions() {
+        guard !weekPlans.isEmpty else { return }
+        let calendar = Calendar.current
+        for plan in weekPlans {
+            let dayStart = calendar.startOfDay(for: plan.date)
+            for record in dayAdditions where calendar.startOfDay(for: record.date) == dayStart {
+                modelContext.delete(record)
+            }
+            for (offset, row) in plan.exercises.enumerated() where row.isDayOnly {
+                modelContext.insert(DayPlanAddition(
+                    date: dayStart,
+                    rowId: row.id,
+                    exerciseId: row.exerciseId,
+                    sets: row.sets,
+                    repRangeLower: row.repRangeLower,
+                    repRangeUpper: row.repRangeUpper,
+                    note: row.note,
+                    isSupersetWithNext: row.isSupersetWithNext,
+                    orderIndex: offset
+                ))
+            }
+        }
+        try? modelContext.save()
     }
 
     /// Persists the current week plans back into the active program,
@@ -609,12 +673,25 @@ struct WorkoutView: View {
         var days = program.days
         for plan in weekPlans {
             let weekday = Calendar.current.component(.weekday, from: plan.date)
+            // Patch 99.11: day-only rows never reach the
+            // template — only the repeating rows are written
+            // back. A template row whose forward superset link
+            // pointed at a day-only row has its link cleared,
+            // or the template would carry a dangling link to
+            // a row it does not contain.
+            var templateRows = plan.exercises.filter { !$0.isDayOnly }
+            if let lastTemplateIndex = plan.exercises.lastIndex(where: { !$0.isDayOnly }),
+               lastTemplateIndex + 1 < plan.exercises.count,
+               plan.exercises[lastTemplateIndex + 1].isDayOnly,
+               !templateRows.isEmpty {
+                templateRows[templateRows.count - 1].isSupersetWithNext = false
+            }
             if let index = days.firstIndex(where: { $0.weekday == weekday }) {
                 days[index].workoutName = plan.workoutName
                 days[index].isRest = plan.isRest
-                days[index].exercises = plan.exercises
+                days[index].exercises = templateRows
             } else {
-                days.append(ProgramDay(weekday: weekday, workoutName: plan.workoutName, isRest: plan.isRest, exercises: plan.exercises))
+                days.append(ProgramDay(weekday: weekday, workoutName: plan.workoutName, isRest: plan.isRest, exercises: templateRows))
             }
         }
         program.days = days
@@ -656,6 +733,7 @@ struct WorkoutView: View {
             }
         }
         savePlanEdits()
+        syncDayOnlyAdditions()
         return true
     }
 
@@ -667,6 +745,47 @@ struct WorkoutView: View {
     /// "already there".
     private func addLibraryExercise(_ entry: ExerciseEntry, toWeekdays weekdays: [Int]) -> [Int] {
         weekdays.filter { addLibraryExercise(entry, toWeekday: $0) }
+    }
+
+    /// Adds one exercise to a single DATE from the preview `+`
+    /// (Patch 99.11): the day being viewed only, never the
+    /// repeating template. A finished day grows its recorded
+    /// session — the row shows at once with unperformed sets,
+    /// editable from the menu; a planned day grows a day-only
+    /// plan row, persisted in the additions store (the
+    /// template is untouched). A rest day becomes a training
+    /// day named "Workout" when it has no name (the Patch
+    /// 99.5 rule). Duplicates are refused, mirroring the
+    /// picker dedupe.
+    private func addDayExercise(_ entry: ExerciseEntry, date: Date) {
+        if let session = sessions.first(where: { $0.date.isSameDay(as: date) }) {
+            guard !session.exercises.contains(where: { $0.exerciseId == entry.id }) else { return }
+            var exercises = session.exercises
+            exercises.append(LoggedExercise(
+                exerciseId: entry.id,
+                exerciseName: entry.name,
+                sets: Array(repeating: LoggedSet(), count: 3)
+            ))
+            session.exercises = exercises
+            try? modelContext.save()
+            return
+        }
+        guard let index = weekPlans.firstIndex(where: { $0.date.isSameDay(as: date) }) else { return }
+        guard !weekPlans[index].exercises.contains(where: { $0.exerciseId == entry.id }) else { return }
+        let range = defaultRepRange(for: entry) ?? 8...12
+        weekPlans[index].exercises.append(ProgramExercise(
+            exerciseId: entry.id, sets: 3,
+            repRangeLower: range.lowerBound, repRangeUpper: range.upperBound,
+            isDayOnly: true
+        ))
+        if weekPlans[index].isRest {
+            weekPlans[index].isRest = false
+            if weekPlans[index].workoutName.isEmpty {
+                weekPlans[index].workoutName = "Workout"
+            }
+        }
+        savePlanEdits()
+        syncDayOnlyAdditions()
     }
 
     /// Patch 99.6: the preview kebab menu's plan mutations.
@@ -690,6 +809,7 @@ struct WorkoutView: View {
             weekPlans[planIndex].exercises[index - 1].isSupersetWithNext = false
         }
         savePlanEdits()
+        syncDayOnlyAdditions()
     }
 
     /// Swaps one plan exercise for a library replacement
@@ -704,6 +824,7 @@ struct WorkoutView: View {
         weekPlans[planIndex].exercises[index].exerciseId = replacement.id
         weekPlans[planIndex].exercises[index].note = nil
         savePlanEdits()
+        syncDayOnlyAdditions()
     }
 
     /// Edits one plan exercise's sets + rep range (menu Edit
@@ -716,6 +837,7 @@ struct WorkoutView: View {
         weekPlans[planIndex].exercises[index].repRangeLower = min(lower, upper)
         weekPlans[planIndex].exercises[index].repRangeUpper = max(upper, lower)
         savePlanEdits()
+        syncDayOnlyAdditions()
     }
 
     /// Removes one plan exercise from its superset group
@@ -731,6 +853,7 @@ struct WorkoutView: View {
             weekPlans[planIndex].exercises[index - 1].isSupersetWithNext = false
         }
         savePlanEdits()
+        syncDayOnlyAdditions()
     }
 
     /// Merges the source exercise's group with the partner
@@ -780,6 +903,7 @@ struct WorkoutView: View {
         exercises = result
         weekPlans[planIndex].exercises = exercises
         savePlanEdits()
+        syncDayOnlyAdditions()
     }
 
     // MARK: - Recorded-session menu actions (Patch 99.10)
@@ -917,10 +1041,14 @@ struct WorkoutView: View {
     }
 
     /// Opens the live workout from the workout preview (Patch 68):
-    /// the recorded session when one exists for the day (Review),
-    /// else a fresh session from the program day's template
-    /// (the same resolution the old Open-workout / Review
-    /// actions used). The preview itself stays pushed under
+    /// the recorded session when one exists for the day with
+    /// recorded exercises (Review), else a fresh session from
+    /// the program day's template (the same resolution the old
+    /// Open-workout / Review actions used). An empty session —
+    /// a finished record with nothing in it — falls through to
+    /// the template (Patch 99.11): opening it as a review
+    /// showed a blank live screen instead of the day's
+    /// exercises. The preview itself stays pushed under
     /// the live cover and pops when the workout is dismissed
     /// (see the `showLiveWorkout` / review-cover handlers) —
     /// no pop-then-present sequencing race. When neither a
@@ -928,7 +1056,7 @@ struct WorkoutView: View {
     /// the week always builds 7 plans), a blank fresh workout
     /// opens rather than a dead button.
     private func startWorkoutFromPreview(date: Date) {
-        if let session = sessions.first(where: { $0.date.isSameDay(as: date) }) {
+        if let session = sessions.first(where: { $0.date.isSameDay(as: date) }), !session.exercises.isEmpty {
             liveSessionToReview = session
             return
         }
@@ -1057,7 +1185,12 @@ struct WorkoutView: View {
         let outsideFullActivity = activities.first {
             $0.date.isSameDay(as: plan.date) && $0.kind == .fullWorkout
         }
-        let isCompleted = session != nil || outsideFullActivity != nil
+        // Patch 99.11: a day counts as completed only with at
+        // least one recorded exercise (or a Full outside
+        // workout, which has no exercise count). An empty
+        // session — a finished record with nothing in it —
+        // is not a completed workout.
+        let isCompleted = (session.map { !$0.exercises.isEmpty } ?? false) || outsideFullActivity != nil
         let dayActivities = activities.filter { $0.date.isSameDay(as: plan.date) }
         let exerciseCount = session?.exercises.count ?? 0
         let isToday = Calendar.current.isDateInToday(plan.date)
@@ -1308,7 +1441,13 @@ struct WorkoutView: View {
                                 // → Review; the Review gate is session
                                 // presence, so an outside-Full-only
                                 // day gets the open/rest pair.
-                                if session != nil {
+                                // Patch 99.11: Review only when the
+                                // session holds recorded exercises —
+                                // an empty session takes the rest-day
+                                // pair, so a 0-exercise day offers
+                                // Add workout instead of reviewing
+                                // nothing.
+                                if let session, !session.exercises.isEmpty {
                                     WkActionButton(label: "Review", systemImage: "checkmark") {
                                         // Patch 68: Review opens the
                                         // workout preview; the
@@ -1320,7 +1459,7 @@ struct WorkoutView: View {
                                         addActivityDay = plan.date
                                         showAddActivity = true
                                     }
-                                } else if plan.isRest {
+                                } else if plan.isRest || session != nil {
                                     WkActionButton(label: "Add activity", systemImage: "plus") {
                                         addActivityDay = plan.date
                                         showAddActivity = true
@@ -3146,11 +3285,23 @@ struct LiveWorkoutView: View {
             )) {
                 notesHistoryDestination
             }
-            .navigationDestination(isPresented: Binding(
+            // Patch 99.11: Swap is a partial sheet (the
+            // reference "Select Exercise" sheet), not a push.
+            .sheet(isPresented: Binding(
                 get: { swapExerciseIndex != nil },
                 set: { if !$0 { swapExerciseIndex = nil } }
             )) {
-                swapExerciseDestination
+                if let index = swapExerciseIndex, exercises.indices.contains(index) {
+                    PlatonSheet {
+                        SwapExerciseSheet(current: exercises[index]) { replacement in
+                            handleSwapExercise(replacement, at: index)
+                            swapExerciseIndex = nil
+                        }
+                    }
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+                    .presentationBackgroundInteraction(.enabled)
+                }
             }
             .navigationDestination(isPresented: Binding(
                 get: { supersetSourceIndex != nil },
@@ -3226,7 +3377,7 @@ struct LiveWorkoutView: View {
                 // padding (32pt from the card's top edge).
                 PlatonCard {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("No exercises in this workout yet. Add the first one from the exercise database.")
+                        Text("No exercises in this workout yet. Add the first one from the Exercise Library.")
                             .font(.system(size: PlatonType.body))
                             .foregroundStyle(PlatonColor.muted)
                             .lineSpacing(3)
@@ -3387,15 +3538,6 @@ struct LiveWorkoutView: View {
                     let existing = exercises[index].note
                     exercises[index].note = existing.map { "\(text)\n\($0)" } ?? text
                 }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var swapExerciseDestination: some View {
-        if let index = swapExerciseIndex {
-            SwapExerciseSheet(current: exercises[index]) { replacement in
-                handleSwapExercise(replacement, at: index)
             }
         }
     }
@@ -5504,7 +5646,6 @@ struct SwapExerciseSheet: View {
     var currentExerciseId: String
     var currentExerciseName: String
     var onSwap: (ExerciseEntry) -> Void
-    @Environment(\.dismiss) private var dismiss
 
     init(current: LoggedExercise, onSwap: @escaping (ExerciseEntry) -> Void) {
         self.currentExerciseId = current.exerciseId
@@ -5518,148 +5659,26 @@ struct SwapExerciseSheet: View {
         self.onSwap = onSwap
     }
 
-    /// Candidates (W-23, `swapCandidatesFor` L38586–38600,
-    /// tiered in Patch 99.9): the reference's same-primary
-    /// rule alone finds NOTHING for most exercises, because
-    /// the library's primary-muscle strings are inconsistent
-    /// ("pectoralis major (sternal/mid)" vs "pec major" vs
-    /// "pec major (mid)" — the flat bench press had zero
-    /// exact matches in the whole 359-entry library).
-    /// Tiers, best first: (0) the exact primary string;
-    /// (1) a shared NORMALIZED parent muscle — qualifiers
-    /// stripped, "pec major" folded into "pectoralis
-    /// major"; (2) the same muscle group. Within a tier,
-    /// scored by shared secondaries (+1 per candidate
-    /// secondary equal to the current primary or in the
-    /// current secondaries — one increment per secondary,
-    /// OR condition; +2 if the current secondaries contain
-    /// the candidate's primary), ties by name A–Z. No
-    /// current entry or no primary means no candidates
-    /// (the reference returns [] when `cur` is missing) —
-    /// never the whole library. RDLs are allowed
-    /// generally; no bans.
-    private var candidates: [(entry: ExerciseEntry, tier: Int)] {
-        let all = ExerciseLibrary.loadAll()
-        guard let currentEntry = all.first(where: { $0.id == currentExerciseId }),
-              let primary = currentEntry.primaryMuscles.first else { return [] }
-        let currentSecondaries = currentEntry.secondaryMuscles
-        let parentMuscles = Set(currentEntry.primaryMuscles.map(normalizedParentMuscle))
-        return all
-            .filter { $0.id != currentExerciseId }
-            .compactMap { entry -> (entry: ExerciseEntry, tier: Int)? in
-                if entry.primaryMuscles.contains(primary) { return (entry, 0) }
-                if !Set(entry.primaryMuscles.map(normalizedParentMuscle)).isDisjoint(with: parentMuscles) { return (entry, 1) }
-                if entry.group == currentEntry.group { return (entry, 2) }
-                return nil
-            }
-            .sorted { a, b in
-                if a.tier != b.tier { return a.tier < b.tier }
-                let scoreA = swapScore(for: a.entry, currentPrimary: primary, currentSecondaries: currentSecondaries)
-                let scoreB = swapScore(for: b.entry, currentPrimary: primary, currentSecondaries: currentSecondaries)
-                if scoreA != scoreB { return scoreA > scoreB }
-                return a.entry.name.localizedCaseInsensitiveCompare(b.entry.name) == .orderedAscending
-            }
-    }
+    // The tiered candidates, the tier scoring, and the
+    // normalized-parent matching live in the shared browser
+    // (Patch 99.11) — the tiers are unchanged; only their
+    // presentation changed (sections, search, drill-down).
+    // `normalizedParentMuscle` is a file-scope helper now,
+    // shared by the tiers and the bucket mapping.
 
-    /// Normalized parent muscle for tier-1 matching: the
-    /// string lowercased, parenthetical qualifiers stripped
-    /// ("pectoralis major (sternal/mid)" -> "pectoralis
-    /// major"), and the "pec major" spelling folded into
-    /// "pectoralis major". The library mixes all three
-    /// spellings for the same muscle; without this, exact
-    /// matching strands exercises with no suggestions.
-    private func normalizedParentMuscle(_ muscle: String) -> String {
-        var base = muscle.lowercased()
-        if let open = base.firstIndex(of: "(") { base = String(base[..<open]) }
-        base = base.trimmingCharacters(in: .whitespaces)
-        if base == "pec major" { return "pectoralis major" }
-        return base
-    }
-
-    private func swapScore(for candidate: ExerciseEntry, currentPrimary: String, currentSecondaries: [String]) -> Int {
-        var score = 0
-        for secondary in candidate.secondaryMuscles {
-            if secondary == currentPrimary || currentSecondaries.contains(secondary) {
-                score += 1
-            }
-        }
-        if let candidatePrimary = candidate.primaryMuscles.first,
-           currentSecondaries.contains(candidatePrimary) {
-            score += 2
-        }
-        return score
-    }
-
-    /// The current exercise's first primary muscle, for the
-    /// `.swap-reason` line (W-26) and the subline/empty copy.
-    /// Falls back to the group code when the entry has no
-    /// primary muscle listed (the `ExRowView` fallback).
-    private var swapPrimaryMuscle: String? {
-        let entry = ExerciseLibrary.loadAll().first(where: { $0.id == currentExerciseId })
-        return entry?.primaryMuscles.first ?? entry?.group
-    }
-
-    /// The current entry's muscle-group display name
-    /// ("Chest"), for the tiered subline/empty copy.
-    private var swapGroupName: String {
-        ExerciseLibrary.loadAll().first(where: { $0.id == currentExerciseId })?.group.capitalized ?? ""
-    }
-
-    // Pushed page (Patch 28): no own NavigationStack — the live
-    // workout pushes this onto its single NavigationStack. The
-    // search field is the ONE shared pill field; rows use the
-    // `.exrow` geometry at the 76pt swap minimum with the
-    // `.swap-reason` line (W-26).
+    // Sheet content (Patch 99.11): the shared browser in swap
+    // mode — the reference "Select Exercise" sheet. Presented
+    // as a partial sheet by every call site (preview menus,
+    // live menu); the sheet chrome lives at the call site, so
+    // this view carries no pushed-page chrome. Tapping a row
+    // swaps it in and the call site dismisses.
     var body: some View {
-        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            // `.set-note` subline (W-23, `openSwapSheet`
-            // L38602): faint 14/500, line-height 1.45.
-            Text("Alternatives to \(currentExerciseName) — same muscle (\(swapPrimaryMuscle ?? "")) first, then the rest of the \(swapGroupName) group, closest match first. Tap one to swap it in: same spot, same number of sets and rest.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
-                .foregroundStyle(PlatonColor.faint)
-                .lineSpacing(3)
-                .padding(.top, 8)
-            // Patch 97: same always-ScrollView structure as the
-            // library (see there): the page always fills the
-            // full height so the field background paints the
-            // whole screen, and the 96pt bottom clearance lives
-            // inside the scroll content. This page has no search
-            // field, so no keyboard change.
-            // Patch 98: the list runs to the bottom edge of the
-            // screen — the container safe area (home-indicator
-            // strip) is ignored, so no bare band sits below the
-            // last row.
-            ScrollView {
-                if candidates.isEmpty {
-                    // `.sheet-note` empty state (W-23).
-                    SheetNote(text: "No other exercise in the library works the \(swapGroupName) group — nothing honest to recommend here.")
-                        .padding(.bottom, PlatonLayout.bottomClearance)
-                } else {
-                    LazyVStack(spacing: 8) {
-                        ForEach(candidates, id: \.entry.id) { candidate in
-                            let entry = candidate.entry
-                            Button {
-                                onSwap(entry)
-                                dismiss()
-                            } label: {
-                                ExercisePickerRowView(
-                                    entry: entry,
-                                    minHeight: 76,
-                                    swapReason: candidate.tier < 2
-                                        ? swapPrimaryMuscle.map { "Same muscle: \($0)" }
-                                        : "Same group: \(swapGroupName)"
-                                )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.bottom, PlatonLayout.bottomClearance)
-                }
-            }
-            .ignoresSafeArea(.container, edges: .bottom)
-        }
-        .padding([.top, .leading, .trailing], PlatonLayout.margin)
-        .platonSheetTopChrome(title: "Swap Exercise")
+        ExerciseBrowserView(
+            mode: .swap(currentExerciseId: currentExerciseId, currentExerciseName: currentExerciseName),
+            onSelect: { entry in onSwap(entry) },
+            bottomPadding: 24,
+            searchPlaceholder: "Search Exercises (e.g. Squats)"
+        )
     }
 }
 
@@ -6543,6 +6562,665 @@ private struct LibraryDayChooserView: View {
     }
 }
 
+// MARK: - Exercise browser (Patch 99.11)
+
+/// The three surfaces that browse the exercise library share
+/// one component (the reference "Select Exercise" sheet): the
+/// standalone Exercise Library (browse), the add-exercise
+/// picker (pick), and the Swap sheet (swap). One search field,
+/// one All / Muscle / Health segment control, one set of
+/// drill-down buckets — the modes differ only in which rows
+/// are offered and what tapping one does.
+enum ExerciseBrowserMode: Equatable {
+    case browse
+    case pick
+    case swap(currentExerciseId: String, currentExerciseName: String)
+}
+
+private enum ExerciseBrowserSegment: String, CaseIterable {
+    case all = "All"
+    case muscle = "Muscle"
+    case health = "Health"
+}
+
+/// One drill-down bucket: a muscle label, or a Health label
+/// (Cardio / Mobility / Rehab).
+private enum ExerciseBucket: Hashable {
+    case muscle(String)
+    case health(String)
+}
+
+/// The drill-down muscle order — the reference sheet's order
+/// (Chest … Adductors), with Neck appended: the data supports
+/// a Neck bucket (3 entries) and nowhere else sensible to put
+/// them. No Abductors row: the one abductor entry lands in
+/// Glutes via its gluteus primaries.
+private let exerciseMuscleBucketOrder = [
+    "Chest", "Shoulders", "Biceps", "Triceps", "Forearms", "Back",
+    "Glutes", "Quadriceps", "Hamstrings", "Calves", "Core", "Abs",
+    "Traps", "Adductors", "Neck",
+]
+
+/// Normalized parent muscle (hoisted from SwapExerciseSheet,
+/// Patch 99.11 — same behavior): the string lowercased,
+/// parenthetical qualifiers stripped ("pectoralis major
+/// (sternal/mid)" -> "pectoralis major"), and the "pec major"
+/// spelling folded into "pectoralis major". The library mixes
+/// spellings for the same muscle; without this, matching
+/// strands exercises with no suggestions. It does NOT fold
+/// the other spelling pairs (glutes / gluteus maximus, quads /
+/// quadriceps, rear / posterior deltoids) — the bucket table
+/// below enumerates those explicitly, and the swap tiers keep
+/// their verified behavior.
+private func normalizedParentMuscle(_ muscle: String) -> String {
+    var base = muscle.lowercased()
+    if let open = base.firstIndex(of: "(") { base = String(base[..<open]) }
+    base = base.trimmingCharacters(in: .whitespaces)
+    if base == "pec major" { return "pectoralis major" }
+    return base
+}
+
+/// Muscle-bucket labels for one entry (Patch 99.11): every
+/// label whose normalized primary strings the entry lists —
+/// an entry with two primaries appears under both buckets (83
+/// of 359 sit in 2–3). CARDIO and RECOVERY entries never enter
+/// Muscle buckets (their primaries would scatter them); they
+/// are reachable under Health. A group fallback keeps an entry
+/// with no mappable primary in its group bucket, so nothing is
+/// stranded. Labels return in bucket order. The table is the
+/// verified inventory of the 359-entry library's primary
+/// strings (see the fix-log companion); a future entry with a
+/// new spelling falls back to its group, or to All only.
+private func muscleBucketLabels(for entry: ExerciseEntry) -> [String] {
+    guard entry.group != "CARDIO", entry.group != "RECOVERY" else { return [] }
+    var found: [String] = []
+    func add(_ label: String) {
+        if !found.contains(label) { found.append(label) }
+    }
+    for raw in entry.primaryMuscles {
+        let muscle = normalizedParentMuscle(raw)
+        // Slash-strings that span two buckets, by design:
+        if muscle == "rhomboids/mid traps" || muscle == "mid traps/rhomboids" || muscle == "upper back/traps" {
+            add("Back")
+            add("Traps")
+            continue
+        }
+        switch muscle {
+        case "pectoralis major", "clavicular head", "chest", "clavicular", "lower pecs", "lower/sternal fibres", "sternal/lower fibres":
+            add("Chest")
+        case "lateral deltoids", "posterior deltoids", "anterior deltoid", "anterior/lateral deltoids", "anterior deltoids", "rear deltoids", "shoulders":
+            add("Shoulders")
+        case "biceps brachii", "brachioradialis", "brachialis", "biceps":
+            add("Biceps")
+        case "triceps", "triceps long head":
+            add("Triceps")
+        case "wrist/finger flexors", "wrist/finger extensors", "forearm flexors/grip", "finger flexors", "finger/thumb flexors", "forearm flexors", "wrist flexors/extensors":
+            add("Forearms")
+        case "lats", "rhomboids", "spinal erectors", "upper back", "mid/upper back", "teres major", "upper/mid back", "back":
+            add("Back")
+        case "gluteus maximus", "glutes", "gluteus maximus/medius", "gluteus medius/minimus", "upper gluteus maximus":
+            add("Glutes")
+        case "quadriceps", "quads":
+            add("Quadriceps")
+        case "hamstrings", "biceps femoris", "semitendinosus", "semimembranosus":
+            add("Hamstrings")
+        case "calves", "gastrocnemius", "soleus":
+            add("Calves")
+        case "obliques", "transverse abdominis", "core":
+            add("Core")
+        case "rectus abdominis":
+            add("Abs")
+        case "mid traps", "mid/lower traps", "upper traps", "upper trapezius", "middle/lower trapezius":
+            add("Traps")
+        case "hip adductors", "adductor magnus", "pectineus":
+            add("Adductors")
+        case "neck flexors", "neck extensors", "lateral neck flexors":
+            add("Neck")
+        default:
+            break
+        }
+    }
+    if found.isEmpty {
+        switch entry.group {
+        case "CHEST": add("Chest")
+        case "SHOULDERS": add("Shoulders")
+        case "BICEPS": add("Biceps")
+        case "TRICEPS": add("Triceps")
+        case "FOREARMS": add("Forearms")
+        case "BACK": add("Back")
+        case "GLUTES": add("Glutes")
+        case "QUADRICEPS": add("Quadriceps")
+        case "HAMSTRINGS": add("Hamstrings")
+        case "CALVES": add("Calves")
+        case "ABS / CORE": add("Abs")
+        case "NECK": add("Neck")
+        default: break
+        }
+    }
+    return exerciseMuscleBucketOrder.filter { found.contains($0) }
+}
+
+/// Health-bucket entries (Patch 99.11): Cardio = the CARDIO
+/// group; Mobility and Rehab = the RECOVERY group — the data
+/// cannot split mobility from rehab (all three entries share
+/// one sentinel primary), so the same three entries show
+/// under both rows until the data says otherwise.
+private func healthBucketEntries(label: String, all: [ExerciseEntry]) -> [ExerciseEntry] {
+    switch label {
+    case "Cardio": return all.filter { $0.group == "CARDIO" }
+    case "Mobility", "Rehab": return all.filter { $0.group == "RECOVERY" }
+    default: return []
+    }
+}
+
+/// `.exseg` segment control (Patch 99.11): the ExSegControl
+/// geometry (r99 container, 5 padding, 16/600 buttons, 48pt
+/// min-height, selected = surface-solid + shadow) with three
+/// options — All / Muscle / Health, the reference sheet's
+/// segments. DISTINCT from `PlatonSegmentControl` (the 36pt
+/// `.seg` variant) and from `ExSegControl` (two-option Bool
+/// binding), so neither is reused here.
+private struct ExerciseBrowserSegControl: View {
+    @Binding var segment: ExerciseBrowserSegment
+
+    var body: some View {
+        HStack(spacing: 2) {
+            segButton(icon: "person.fill", option: .all)
+            segButton(icon: "dumbbell.fill", option: .muscle)
+            segButton(icon: "heart.fill", option: .health)
+        }
+        .padding(5)
+        .background(PlatonColor.surfaceSecondary)
+        .clipShape(RoundedRectangle(cornerRadius: 99))
+    }
+
+    private func segButton(icon: String, option: ExerciseBrowserSegment) -> some View {
+        let isSelected = segment == option
+        return Button { segment = option } label: {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 17))
+                Text(option.rawValue)
+            }
+            .font(.system(size: PlatonType.body, weight: .semibold))
+            .foregroundStyle(isSelected ? PlatonColor.text : PlatonColor.muted)
+            .padding(.vertical, 11)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(isSelected ? PlatonColor.surfaceSolid : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: 99))
+            .shadow(color: isSelected ? .black.opacity(0.35) : .clear, radius: 14, x: 0, y: 4)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// The shared exercise browser (Patch 99.11) — see
+/// `ExerciseBrowserMode`. Search wins over browsing: while a
+/// query is typed, the content is the flat ranked search list
+/// (segments stay visible; clearing the query restores the
+/// browse). Drill-down is in-place, never a pushed page:
+/// tapping a bucket swaps the list, with a back row on top —
+/// the same behavior in a pushed page, a sheet, or an inline
+/// embed, and the detail destination stays in one hierarchy.
+/// Rows are the one `ExRowView` card in every mode: browse
+/// rows open the detail, pick rows show "Added" once listed,
+/// swap rows show the name only (the section carries the
+/// meaning — the 99.9 reason lines are retired).
+struct ExerciseBrowserView: View {
+    var mode: ExerciseBrowserMode
+    var onSelect: ((ExerciseEntry) -> Void)?
+    var addedIds: Set<String>
+    var excludeCardio: Bool
+    var dayOptions: [LibraryDayOption]
+    var onAddToDays: (([Int], ExerciseEntry) -> [Int])?
+    var horizontalPadding: CGFloat
+    var bottomPadding: CGFloat
+    var showHeader: Bool
+    var searchPlaceholder: String
+
+    @State private var query = ""
+    @State private var segment: ExerciseBrowserSegment = .all
+    @State private var drillBucket: ExerciseBucket? = nil
+    @State private var recommendedExpanded = true
+    @State private var otherExpanded = true
+    @State private var selectedEntry: ExerciseEntry? = nil
+
+    /// Declaration order is the call-site label order (see the
+    /// init-order skill): mode, onSelect, addedIds,
+    /// excludeCardio, dayOptions, onAddToDays,
+    /// horizontalPadding, bottomPadding, showHeader,
+    /// searchPlaceholder.
+    init(
+        mode: ExerciseBrowserMode,
+        onSelect: ((ExerciseEntry) -> Void)? = nil,
+        addedIds: Set<String> = [],
+        excludeCardio: Bool = false,
+        dayOptions: [LibraryDayOption] = [],
+        onAddToDays: (([Int], ExerciseEntry) -> [Int])? = nil,
+        horizontalPadding: CGFloat = PlatonLayout.margin,
+        bottomPadding: CGFloat = PlatonLayout.bottomClearance,
+        showHeader: Bool = true,
+        searchPlaceholder: String = "Search exercises"
+    ) {
+        self.mode = mode
+        self.onSelect = onSelect
+        self.addedIds = addedIds
+        self.excludeCardio = excludeCardio
+        self.dayOptions = dayOptions
+        self.onAddToDays = onAddToDays
+        self.horizontalPadding = horizontalPadding
+        self.bottomPadding = bottomPadding
+        self.showHeader = showHeader
+        self.searchPlaceholder = searchPlaceholder
+    }
+
+    // MARK: - Data
+
+    private var allEntries: [ExerciseEntry] { ExerciseLibrary.loadAll() }
+
+    /// Entries this mode may offer: the picker excludes the
+    /// Cardio group (reference L43174); the swap additionally
+    /// excludes the exercise being swapped out (it cannot
+    /// swap to itself).
+    private var modeEntries: [ExerciseEntry] {
+        var entries = allEntries
+        if excludeCardio { entries = entries.filter { $0.group != "CARDIO" } }
+        if case .swap(let currentId, _) = mode { entries = entries.filter { $0.id != currentId } }
+        return entries
+    }
+
+    private var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// Token-ranked search (the shared `searchMatchRank`):
+    /// browse/swap rank over name/equipment/muscles with no
+    /// cap; pick ranks over name/group/primaries with the
+    /// 40-cap. Best rank first, alphabetical within a rank.
+    private var searchResults: [ExerciseEntry] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let tokens = descriptionTokens(trimmed)
+        switch mode {
+        case .pick:
+            return rankedSearch(modeEntries, query: trimmed, tokens: tokens, includeEquipmentAndSecondaries: false, cap: 40)
+        case .browse, .swap:
+            return rankedSearch(modeEntries, query: trimmed, tokens: tokens, includeEquipmentAndSecondaries: true, cap: nil)
+        }
+    }
+
+    private func rankedSearch(_ entries: [ExerciseEntry], query: String, tokens: [String], includeEquipmentAndSecondaries: Bool, cap: Int?) -> [ExerciseEntry] {
+        var ranked: [(entry: ExerciseEntry, rank: Int)] = []
+        for entry in entries {
+            let haystack: String
+            if includeEquipmentAndSecondaries {
+                haystack = ([entry.name, entry.equipment] + entry.primaryMuscles + entry.secondaryMuscles).joined(separator: " ")
+            } else {
+                haystack = ([entry.name, entry.group] + entry.primaryMuscles).joined(separator: " ")
+            }
+            if let rank = searchMatchRank(name: entry.name, haystack: haystack, query: query, tokens: tokens) {
+                ranked.append((entry: entry, rank: rank))
+            }
+        }
+        ranked.sort {
+            if $0.rank != $1.rank { return $0.rank < $1.rank }
+            return $0.entry.name.localizedCaseInsensitiveCompare($1.entry.name) == .orderedAscending
+        }
+        let ordered = ranked.map(\.entry)
+        if let cap { return Array(ordered.prefix(cap)) }
+        return ordered
+    }
+
+    /// Swap candidates (W-23, tiered in Patch 99.9): the
+    /// reference's same-primary rule alone finds NOTHING for
+    /// most exercises, because the library's primary-muscle
+    /// strings are inconsistent. Tiers, best first: (0) the
+    /// exact primary string; (1) a shared NORMALIZED parent
+    /// muscle; (2) the same muscle group. Within a tier,
+    /// scored by shared secondaries, ties by name A–Z. No
+    /// current entry or no primary means no candidates —
+    /// never the whole library. RDLs are allowed generally;
+    /// no bans. The tiers are UNCHANGED by this patch; only
+    /// their presentation changes (sections, below).
+    private var swapCandidates: [(entry: ExerciseEntry, tier: Int)] {
+        guard case .swap(let currentId, _) = mode else { return [] }
+        let all = allEntries
+        guard let currentEntry = all.first(where: { $0.id == currentId }),
+              let primary = currentEntry.primaryMuscles.first else { return [] }
+        let currentSecondaries = currentEntry.secondaryMuscles
+        let parentMuscles = Set(currentEntry.primaryMuscles.map(normalizedParentMuscle))
+        return all
+            .filter { $0.id != currentId }
+            .compactMap { entry -> (entry: ExerciseEntry, tier: Int)? in
+                if entry.primaryMuscles.contains(primary) { return (entry, 0) }
+                if !Set(entry.primaryMuscles.map(normalizedParentMuscle)).isDisjoint(with: parentMuscles) { return (entry, 1) }
+                if entry.group == currentEntry.group { return (entry, 2) }
+                return nil
+            }
+            .sorted { a, b in
+                if a.tier != b.tier { return a.tier < b.tier }
+                let scoreA = swapScore(for: a.entry, currentPrimary: primary, currentSecondaries: currentSecondaries)
+                let scoreB = swapScore(for: b.entry, currentPrimary: primary, currentSecondaries: currentSecondaries)
+                if scoreA != scoreB { return scoreA > scoreB }
+                return a.entry.name.localizedCaseInsensitiveCompare(b.entry.name) == .orderedAscending
+            }
+    }
+
+    private func swapScore(for candidate: ExerciseEntry, currentPrimary: String, currentSecondaries: [String]) -> Int {
+        var score = 0
+        for secondary in candidate.secondaryMuscles {
+            if secondary == currentPrimary || currentSecondaries.contains(secondary) {
+                score += 1
+            }
+        }
+        if let candidatePrimary = candidate.primaryMuscles.first,
+           currentSecondaries.contains(candidatePrimary) {
+            score += 2
+        }
+        return score
+    }
+
+    /// The current entry's muscle-group display name
+    /// ("Chest"), for the empty copy.
+    private var swapGroupName: String {
+        guard case .swap(let currentId, _) = mode else { return "" }
+        return allEntries.first(where: { $0.id == currentId })?.group.capitalized ?? ""
+    }
+
+    private var recommendedCandidates: [ExerciseEntry] {
+        swapCandidates.filter { $0.tier < 2 }.map(\.entry)
+    }
+
+    private var otherCandidates: [ExerciseEntry] {
+        swapCandidates.filter { $0.tier == 2 }.map(\.entry)
+    }
+
+    /// Muscle buckets with entries, in bucket order, for this
+    /// mode — alphabetical within a bucket.
+    private var muscleBuckets: [(label: String, entries: [ExerciseEntry])] {
+        var byLabel: [String: [ExerciseEntry]] = [:]
+        for entry in modeEntries {
+            for label in muscleBucketLabels(for: entry) {
+                byLabel[label, default: []].append(entry)
+            }
+        }
+        return exerciseMuscleBucketOrder.compactMap { label in
+            guard let entries = byLabel[label], !entries.isEmpty else { return nil }
+            return (label, entries.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending })
+        }
+    }
+
+    /// Health buckets, in reference order. The picker hides
+    /// the Cardio row (Cardio exclusion); Mobility and Rehab
+    /// share the RECOVERY entries.
+    private var healthBuckets: [(label: String, entries: [ExerciseEntry])] {
+        ["Cardio", "Mobility", "Rehab"].compactMap { label in
+            if excludeCardio && label == "Cardio" { return nil }
+            let entries = healthBucketEntries(label: label, all: modeEntries)
+                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            return (label, entries)
+        }
+    }
+
+    private func bucketEntries(_ bucket: ExerciseBucket) -> [ExerciseEntry] {
+        switch bucket {
+        case .muscle(let label):
+            return muscleBuckets.first { $0.label == label }?.entries ?? []
+        case .health(let label):
+            return healthBuckets.first { $0.label == label }?.entries ?? []
+        }
+    }
+
+    // MARK: - Body
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if drillBucket == nil, showHeader, mode != .browse {
+                headerView
+            }
+            if drillBucket != nil {
+                backRow
+            }
+            PlatonSearchField(placeholder: searchPlaceholder, text: $query)
+                .padding(.horizontal, horizontalPadding)
+            if drillBucket == nil {
+                ExerciseBrowserSegControl(segment: $segment)
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.top, 12)
+            }
+            ScrollView {
+                contentView
+                    .padding(.bottom, bottomPadding)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .navigationDestination(isPresented: Binding(
+            get: { selectedEntry != nil },
+            set: { if !$0 { selectedEntry = nil } }
+        )) {
+            if let entry = selectedEntry {
+                ExerciseDetailView(entry: entry, dayOptions: dayOptions, onAddToDays: onAddToDays)
+            }
+        }
+    }
+
+    /// The reference sheet header: "Select Exercise" + "Choose
+    /// the exercise you'd like to add." Pick and swap surfaces
+    /// only — the Library has the pushed-page chrome title.
+    private var headerView: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("Select Exercise")
+                .font(.system(size: PlatonType.title, weight: .bold))
+                .foregroundStyle(PlatonColor.text)
+            Text("Choose the exercise you'd like to add.")
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.faint)
+                .lineSpacing(3)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, horizontalPadding)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+    }
+
+    /// Drill-down back row: returns to the bucket list, with a
+    /// fresh query. Label names the list it returns to.
+    private var backRow: some View {
+        Button {
+            drillBucket = nil
+            query = ""
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 14, weight: .semibold))
+                Text(backLabel)
+                Spacer()
+            }
+            .font(.system(size: PlatonType.body, weight: .semibold))
+            .foregroundStyle(PlatonColor.accent)
+            .padding(.horizontal, horizontalPadding)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var backLabel: String {
+        guard let bucket = drillBucket else { return "Back" }
+        switch bucket {
+        case .muscle: return "Muscle"
+        case .health: return "Health"
+        }
+    }
+
+    @ViewBuilder
+    private var contentView: some View {
+        if let bucket = drillBucket {
+            cardList(bucketEntries(bucket), emptyText: "No exercises in this group yet.")
+        } else if isSearching {
+            cardList(searchResults, emptyText: "No exercises match that search.")
+        } else {
+            switch segment {
+            case .all:
+                allContent
+            case .muscle:
+                bucketRows(muscleBuckets, makeBucket: ExerciseBucket.muscle)
+            case .health:
+                bucketRows(healthBuckets, makeBucket: ExerciseBucket.health)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var allContent: some View {
+        switch mode {
+        case .browse:
+            // The library search with an empty query: the whole
+            // library, alphabetical, no cap.
+            cardList(ExerciseLibrary.search("").filter { entry in modeEntries.contains(entry) })
+        case .pick:
+            // The picker list: file order, 40-cap.
+            cardList(Array(modeEntries.prefix(40)))
+        case .swap:
+            swapSections
+        }
+    }
+
+    /// The swap All view: "Recommended Alternatives" (tiers
+    /// 0–1) and "Other Alternatives" (tier 2) as collapsible
+    /// sections, both expanded by default — the reference
+    /// sheet's composition. An empty section is omitted
+    /// entirely; both empty is the honest empty note.
+    private var swapSections: some View {
+        let recommended = recommendedCandidates
+        let other = otherCandidates
+        return Group {
+            if recommended.isEmpty && other.isEmpty {
+                SheetNote(text: "No other exercise in the library works the \(swapGroupName) group — nothing honest to recommend here.")
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.top, 12)
+            } else {
+                VStack(spacing: 12) {
+                    if !recommended.isEmpty {
+                        sectionBlock(title: "Recommended Alternatives", expanded: $recommendedExpanded, entries: recommended)
+                    }
+                    if !other.isEmpty {
+                        sectionBlock(title: "Other Alternatives", expanded: $otherExpanded, entries: other)
+                    }
+                }
+                .padding(.horizontal, horizontalPadding)
+                .padding(.top, 12)
+            }
+        }
+    }
+
+    private func sectionBlock(title: String, expanded: Binding<Bool>, entries: [ExerciseEntry]) -> some View {
+        VStack(spacing: 8) {
+            Button { expanded.wrappedValue.toggle() } label: {
+                HStack {
+                    Text(title)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                    Spacer()
+                    Image(systemName: expanded.wrappedValue ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+                .contentShape(Rectangle())
+                .padding(.vertical, 4)
+            }
+            .buttonStyle(.plain)
+            if expanded.wrappedValue {
+                ForEach(entries, id: \.id) { entry in
+                    entryRow(entry)
+                }
+            }
+        }
+    }
+
+    private func bucketRows(_ buckets: [(label: String, entries: [ExerciseEntry])], makeBucket: @escaping (String) -> ExerciseBucket) -> some View {
+        LazyVStack(spacing: 8) {
+            ForEach(buckets, id: \.label) { bucket in
+                Button {
+                    query = ""
+                    drillBucket = makeBucket(bucket.label)
+                } label: {
+                    bucketRow(label: bucket.label)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, horizontalPadding)
+        .padding(.top, 12)
+    }
+
+    /// A drill-down row: the bucket name + chevron, in the
+    /// card geometry — no artwork. The reference rows carry
+    /// anatomy thumbnails; Platón's tokens carry none for
+    /// muscle groups, and none is invented here.
+    private func bucketRow(label: String) -> some View {
+        HStack(spacing: 13) {
+            Text(label)
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .tracking(-0.16)
+                .foregroundStyle(PlatonColor.text)
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(PlatonColor.faint)
+        }
+        .padding(.vertical, 9)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+    }
+
+    private func cardList(_ entries: [ExerciseEntry], emptyText: String = "No exercises match that search.") -> some View {
+        Group {
+            if entries.isEmpty {
+                SheetNote(text: emptyText)
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.top, 12)
+            } else {
+                LazyVStack(spacing: 8) {
+                    ForEach(entries, id: \.id) { entry in
+                        entryRow(entry)
+                    }
+                }
+                .padding(.horizontal, horizontalPadding)
+                .padding(.top, 12)
+            }
+        }
+    }
+
+    /// One row, per mode — the one `ExRowView` card. Browse
+    /// rows open the detail; pick rows select (disabled + 
+    /// "Added" once listed); swap rows show the name only.
+    @ViewBuilder
+    private func entryRow(_ entry: ExerciseEntry) -> some View {
+        switch mode {
+        case .browse:
+            Button { selectedEntry = entry } label: {
+                ExRowView(entry: entry, isSelected: selectedEntry?.id == entry.id, showChevron: true)
+            }
+            .buttonStyle(.plain)
+        case .pick:
+            let isAdded = addedIds.contains(entry.id)
+            Button { onSelect?(entry) } label: {
+                ExRowView(entry: entry, showAdded: isAdded)
+            }
+            .buttonStyle(.plain)
+            .disabled(isAdded)
+        case .swap:
+            Button { onSelect?(entry) } label: {
+                ExRowView(entry: entry, hideSubline: true)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
 struct ExerciseLibraryView: View {
     /// Patch 99: program days the detail's "Add to workout"
     /// flow can target, and the add callback (weekdays +
@@ -6552,134 +7230,33 @@ struct ExerciseLibraryView: View {
     var dayOptions: [LibraryDayOption] = []
     var onAddToDays: (([Int], ExerciseEntry) -> [Int])? = nil
 
-    @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
-    @State private var selectedEntry: ExerciseEntry?
-    @State private var selectedGroup = "All"
-
-    private var results: [ExerciseEntry] {
-        ExerciseLibrary.search(query)
-    }
-
-    /// `LIB_GROUPS` (W-20), verbatim chip labels, mapped onto
-    /// the native uppercase group codes in `exercises.json`.
-    /// Three native codes have no reference chip — FUNCTIONAL,
-    /// LEGS, RECOVERY (13 entries) — and appear only under
-    /// "All"; no chip is invented for them. Flagged in the fix
-    /// log.
-    private var libGroups: [(label: String, code: String?)] {
-        [
-            ("All", nil),
-            ("Chest", "CHEST"),
-            ("Back", "BACK"),
-            ("Shoulders", "SHOULDERS"),
-            ("Biceps", "BICEPS"),
-            ("Triceps", "TRICEPS"),
-            ("Forearms", "FOREARMS"),
-            ("Quadriceps", "QUADRICEPS"),
-            ("Hamstrings", "HAMSTRINGS"),
-            ("Glutes & Hips", "GLUTES"),
-            ("Calves", "CALVES"),
-            ("Core", "ABS / CORE"),
-            ("Neck & Traps", "NECK"),
-            ("Cardio", "CARDIO"),
-        ]
-    }
-
-    private var filteredResults: [ExerciseEntry] {
-        guard let code = libGroups.first(where: { $0.label == selectedGroup })?.code else { return results }
-        return results.filter { $0.group == code }
-    }
-
     // Pushed page (Patch 28): no own NavigationStack — the
     // Workout tab pushes this onto its single NavigationStack,
-    // and the detail pushes on top of it (no nested sheet). The
-    // search field is the ONE shared pill field; rows stay a
-    // List because they carry thumbnails, which the shared
-    // card row cannot render (see the Patch 28 report). Back
-    // chevron is the exit (UM-22: no Done on pushed pages).
+    // and the detail pushes on top of it (no nested sheet).
+    // Patch 99.11: the search, the segments, the drill-down
+    // lists, and the detail destination all live in the shared
+    // `ExerciseBrowserView`; this view is the chrome + the
+    // bottom-edge treatment (Patches 97/98: the list runs to
+    // the bottom edge — the container safe area is ignored, so
+    // no bare band sits below the last row; the keyboard inset
+    // is still respected). The chip row is retired — the
+    // segments + drill-down buckets replace it. FUNCTIONAL,
+    // LEGS and RECOVERY entries reach the Muscle buckets
+    // through their primaries (and RECOVERY through Health);
+    // nothing is All-only any more. The "Add to day" flow
+    // lives in the detail, unchanged. Back chevron is the exit
+    // (UM-22: no Done on pushed pages).
     var body: some View {
-        VStack(spacing: PlatonLayout.gap) {
-            // Search placeholder (W-39): "Search exercises"
-            // (HTML L5046) — the reference library search has
-            // no by-name/equipment/muscle qualifier.
-            PlatonSearchField(placeholder: "Search exercises", text: $query)
-            // W-40: the "N of M exercises" count line is
-            // removed — the reference library has no count.
-            // `.lib-chip` row (W-20): 14/600, 9/15 padding,
-            // r99, 40pt min-height, line border, surface fill,
-            // muted text; selected = link-soft + glass-line +
-            // link-light. The reference wraps chips; SwiftUI
-            // has no wrapping stack, so the row scrolls
-            // horizontally instead (flagged in the fix log).
-            // No `.lib-add` button: it exists only in the
-            // builder "add" mode, which has no native
-            // counterpart — the standalone library never had
-            // one. Patch 99 adds one: the detail's "Add to
-            // day" flow (day chooser + the root's add), which
-            // the detail shows only when the caller supplies
-            // destinations (the tab root does; the preview /
-            // live / picker details do not).
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(libGroups.indices, id: \.self) { groupIndex in
-                        let group = libGroups[groupIndex]
-                        LibChip(title: group.label, isSelected: selectedGroup == group.label) {
-                            selectedGroup = group.label
-                        }
-                    }
-                }
-            }
-            // Patch 97: the ScrollView is ALWAYS rendered, with
-            // the results or the no-match note inside it — so the
-            // page always fills the full height and the field
-            // background paints the whole screen. (Patch 96's
-            // stretch-the-note frame did not take effect on the
-            // phone.) The 96pt bottom clearance lives INSIDE the
-            // scroll content as bottom padding, not as padding
-            // under the ScrollView: padding under it shortened
-            // the visible list window by that much while the
-            // keyboard was up, slicing rows mid-card well above
-            // the keyboard.
-            // Patch 98: the list runs to the bottom edge of the
-            // screen — the container safe area (home-indicator
-            // strip) is ignored, so no bare band sits below the
-            // last row. The keyboard inset is still respected,
-            // so with the keyboard up the list ends at the
-            // keyboard as before.
-            ScrollView {
-                if filteredResults.isEmpty {
-                    // W-41: plain `.sheet-note` (HTML L5051) — no
-                    // empty-state container, no quoted query.
-                    SheetNote(text: "No exercises match that search.")
-                        .padding(.bottom, PlatonLayout.bottomClearance)
-                } else {
-                    LazyVStack(spacing: 8) {
-                        ForEach(filteredResults, id: \.id) { entry in
-                            Button {
-                                selectedEntry = entry
-                            } label: {
-                                ExRowView(entry: entry, isSelected: selectedEntry?.id == entry.id, showChevron: true)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.bottom, PlatonLayout.bottomClearance)
-                }
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .ignoresSafeArea(.container, edges: .bottom)
-        }
+        ExerciseBrowserView(
+            mode: .browse,
+            dayOptions: dayOptions,
+            onAddToDays: onAddToDays,
+            horizontalPadding: 0,
+            showHeader: false
+        )
         .padding([.top, .leading, .trailing], PlatonLayout.margin)
         .platonSheetTopChrome(title: "Exercise Library")
-        .navigationDestination(isPresented: Binding(
-            get: { selectedEntry != nil },
-            set: { if !$0 { selectedEntry = nil } }
-        )) {
-            if let entry = selectedEntry {
-                ExerciseDetailView(entry: entry, dayOptions: dayOptions, onAddToDays: onAddToDays)
-            }
-        }
+        .ignoresSafeArea(.container, edges: .bottom)
     }
 }
 
@@ -8188,32 +8765,6 @@ private struct EffOptRow: View {
 
 // MARK: - Library / detail / Add Activity local views (Patch 59, W-20–W-26, W-45)
 
-/// `.lib-chip` (W-20): 14/600, 9/15 padding, r99, 40pt
-/// min-height, line border, surface fill, muted text;
-/// selected = link-soft + glass-line + link-light. Local —
-/// `PlatonChip` is the 11/700 uppercase badge form and does
-/// not match.
-private struct LibChip: View {
-    var title: String
-    var isSelected: Bool
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: PlatonType.sub, weight: .semibold))
-                .padding(.vertical, 9)
-                .padding(.horizontal, 15)
-                .frame(minHeight: 40)
-                .background(isSelected ? PlatonColor.linkSoft : PlatonColor.surface)
-                .foregroundStyle(isSelected ? PlatonColor.linkLight : PlatonColor.muted)
-                .clipShape(Capsule())
-                .overlay(Capsule().stroke(isSelected ? PlatonColor.glassLine : PlatonColor.line, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 /// `.exrow` (W-20/W-26): surface fill, transparent border,
 /// r24, 9/16 padding, 80pt min-height (76pt for swap rows);
 /// 60×60 thumbnail; `.exn` 600/16; `.exs` muted 14/500
@@ -8233,6 +8784,15 @@ private struct ExRowView: View {
     /// chevron; `onLibAdd` fires on pill taps only.
     var libAddIsAdded: Bool? = nil
     var onLibAdd: (() -> Void)? = nil
+    /// Patch 99.11: `showAdded` renders the muted "Added"
+    /// label at the trailing edge (picker rows, in place of
+    /// the chevron); `hideSubline` drops the muscle ·
+    /// equipment line (swap rows show the name only — the
+    /// section carries the meaning). Both default off, so
+    /// existing call sites are unchanged. Last parameters,
+    /// so construction-site label order is preserved.
+    var showAdded: Bool = false
+    var hideSubline: Bool = false
 
     var body: some View {
         HStack(spacing: 13) {
@@ -8241,11 +8801,13 @@ private struct ExRowView: View {
                 Text(entry.name)
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .tracking(-0.16)
-                Text("\(entry.primaryMuscles.first ?? entry.group) · \(entry.equipment)")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(PlatonColor.muted)
-                    .padding(.top, 2)
+                if !hideSubline {
+                    Text("\(entry.primaryMuscles.first ?? entry.group) · \(entry.equipment)")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(PlatonColor.muted)
+                        .padding(.top, 2)
+                }
                 if let swapReason {
                     Text(swapReason)
                         .font(.system(size: PlatonType.footnote, weight: .bold))
@@ -8254,7 +8816,11 @@ private struct ExRowView: View {
                 }
             }
             Spacer()
-            if let isAdded = libAddIsAdded {
+            if showAdded {
+                Text("Added")
+                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+            } else if let isAdded = libAddIsAdded {
                 LibAddPill(isAdded: isAdded) { onLibAdd?() }
             } else if showChevron {
                 Image(systemName: "chevron.right")

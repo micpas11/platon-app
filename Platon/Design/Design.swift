@@ -1281,26 +1281,38 @@ struct PlatonSheetTopBar<Trailing: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            Button(action: onBack) {
-                Image(systemName: "arrow.left")
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(PlatonColor.muted)
-                    .frame(width: 36, height: 36)
-                    .background(PlatonColor.surfaceSecondary)
-                    .clipShape(Circle())
-                    .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(backLabel)
+        // Patch 99.11: the title is TRULY centered — a ZStack
+        // with the title centered in the full row width and the
+        // back circle + trailing slot overlaid at the edges.
+        // The old HStack gave the title the space between the
+        // back button and the trailing slot, so its center sat
+        // right of true center. The title carries 48pt side
+        // insets (button + spacing) so long titles never run
+        // under the side slots.
+        ZStack {
             Text(title)
                 .font(.system(size: PlatonType.body, weight: .bold))
                 .tracking(-0.16)
                 .foregroundStyle(PlatonColor.text)
-                .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
-            trailing
-                .frame(minWidth: 36, minHeight: 36, alignment: .trailing)
+                .padding(.horizontal, 48)
+                .frame(maxWidth: .infinity)
+            HStack(spacing: 12) {
+                Button(action: onBack) {
+                    Image(systemName: "arrow.left")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(width: 36, height: 36)
+                        .background(PlatonColor.surfaceSecondary)
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(backLabel)
+                Spacer()
+                trailing
+                    .frame(minWidth: 36, minHeight: 36, alignment: .trailing)
+            }
         }
         .padding(.horizontal, PlatonLayout.margin)
         .padding(.top, PlatonLayout.margin)

@@ -287,7 +287,7 @@ struct ProgramSetupWizardView: View {
         case .gym: return "This sets the equipment checklist — you can fine-tune it on the next step."
         case .equip: return "Only exercises using this equipment (plus bodyweight) go into your program."
         case .injuries: return "Exercises that load an injured area are left out of your program entirely — never swapped back in as a fallback."
-        case .summary: return "Built from your answers, the exercise database, your equipment and your injury limits."
+        case .summary: return "Built from your answers, the Exercise Library, your equipment and your injury limits."
         }
     }
 
@@ -790,7 +790,7 @@ struct ProgramSetupWizardView: View {
             VStack(spacing: 8) {
                 optionRow(
                     label: "No injuries",
-                    description: "Nothing is excluded — the full database is in play.",
+                    description: "Nothing is excluded — the full Exercise Library is in play.",
                     value: "no",
                     selection: Binding(
                         get: { injuriesYN ?? "" },
@@ -1636,9 +1636,11 @@ struct ProgramDayEditorView: View {
             persist()
             onSaved()
         }
-        // Patch 24: the exercise picker PUSHES (no nested sheet);
-        // the picker has no NavigationStack of its own.
-        .navigationDestination(isPresented: $showPicker) {
+        // Patch 99.11: the exercise picker is a partial
+        // sheet (the reference "Select Exercise" sheet),
+        // reversing the Patch 24 push for this surface only —
+        // the day editor itself stays a pushed page.
+        .sheet(isPresented: $showPicker) {
             ProgramExercisePickerView(onAdd: { entry in
                 // Reference dedupe (L43296–43301): an exercise
                 // already on the day is not added twice.
@@ -1832,55 +1834,42 @@ struct ProgramExercisePickerView: View {
 
     @Environment(\.dismiss) private var dismiss
 
+    // Sheet content (Patch 99.11): the picker list in a
+    // partial sheet — the reference "Select Exercise" sheet.
+    // The detents live here, on the sheet content, so the one
+    // presentation site (the day editor) needs none. The
+    // pushed-page chrome is gone with the push: the browser's
+    // header is the title now.
     var body: some View {
         PlatonSheet {
             ProgramExercisePickerList(onPick: { entry in
                 onAdd(entry)
                 dismiss()
-            }, addedIds: addedIds, emptyHorizontalPadding: PlatonLayout.margin)
-            .padding(.top, PlatonLayout.margin)
-            // Patch 73 (SH-02): shared `.sheet-top` chrome.
-            // `paintsField: true` preserves the field background
-            // this page previously painted itself.
-            .platonSheetTopChrome(title: "Add exercise", paintsField: true)
-            // Pushed page (UM-22): the chrome back circle is the
-            // exit; no Cancel toolbar item.
+            }, addedIds: addedIds)
         }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackgroundInteraction(.enabled)
     }
 }
 
-/// The shared picker list (reference `pgmPickerHTML` +
-/// `wirePgmPicker`, L43195–43197 + L43180–43193): a search
-/// field (placeholder "Search exercises") over `.pgm-pickrow`
-/// rows. `onPick` fires on a single tap. The list itself carries
-/// no chrome, so the accessory editor can embed it inline while
-/// the pushed page wraps it in the shared chrome.
-///
-/// Matching (`pgmPickerRows`, L43171–43179): results capped at
-/// 40, the Cardio group excluded and NOTHING else, search
-/// matches name + muscle + group, NO equipment. The reference
-/// search concatenates "name muscle group" into one string and
-/// substring-matches it; natively the three fields are matched
-/// separately (OR) — a query spanning two fields (e.g. a name
-/// fragment + a muscle) matches natively but not in the
-/// reference, and vice versa for a query spanning a field
-/// boundary in the concatenated string. Flagged as an
-/// unresolvable-without-rewrite nuance; the field set and the
-/// cap are exact.
-///
-/// "Muscle" (FLAGGED, ambiguous): the reference meta/search use
-/// the display muscle `ex.m` (e.g. "Hamstrings", L43187, and
-/// `EXERCISES` entries carry display-level `m` + `s`). The
-/// native library has NO display-muscle field — only the
-/// display-level `group` code (e.g. "CHEST") and granular
-/// `primaryMuscles` free text (e.g. "pectoralis major
-/// (sternal/mid)"). This picker therefore uses `group`
-/// (capitalized) as the display-muscle proxy in the meta, and
-/// matches search against name + `primaryMuscles` + `group`
-/// (the current picker's recall, kept so granular muscle terms
-/// still find exercises). A true display-muscle field needs a
-/// data change in ExerciseLibrary/exercises.json, outside this
-/// file — see also W-46 (owned elsewhere).
+/// The shared picker list (Patch 99.11): the shared
+/// `ExerciseBrowserView` in pick mode — the reference "Select
+/// Exercise" sheet's search + All / Muscle / Health segments +
+/// drill-down buckets, with the picker's rules (40-cap, Cardio
+/// excluded, "Added" rows). The list itself carries no chrome,
+/// so the accessory editor can embed it inline while the
+/// picker page wraps it in the sheet. The 99.9 flat-row form
+/// is retired: rows are the one `ExRowView` card, as in the
+/// Library — so the row meta is now the card's subline
+/// (granular primary · equipment), not the group proxy; W-46
+/// stands. The matching rules (cap, exclusion, ranking field
+/// set) are unchanged — they live in the browser now.
+/// `searchHorizontalPadding` distinguishes the hosts: the page
+/// needs the page margin, the inline list sits inside the page
+/// margin and needs none. `showHeader` hides the "Select
+/// Exercise" header inline; `bottomPadding` is 0 inline (the
+/// list ends the page) and 24 in the sheet.
 struct ProgramExercisePickerList: View {
     var onPick: (ExerciseEntry) -> Void
     /// Ids already on the day/routine (Patch 93.4): those rows
@@ -1888,127 +1877,29 @@ struct ProgramExercisePickerList: View {
     /// exercise previously closed the picker with no add and
     /// no feedback (the callers' dedupe guards swallowed it).
     var addedIds: Set<String> = []
-    /// Horizontal padding for the search field. The pushed page
-    /// needs the page margin; the inline (accessory) list already
-    /// sits inside the page margin, so it needs none.
+    /// Horizontal padding for the search field, segments, and
+    /// bucket rows. The page needs the page margin; the inline
+    /// (accessory) list already sits inside the page margin,
+    /// so it needs none.
     var searchHorizontalPadding: CGFloat = PlatonLayout.margin
-    /// Horizontal padding for the empty note only. The pushed
-    /// page's list is edge-to-edge (rows carry their own 2pt),
-    /// so its empty note needs the page margin; the inline
-    /// (accessory) list already sits inside the page margin, so
-    /// it needs none.
-    var emptyHorizontalPadding: CGFloat = 0
-
-    @State private var query = ""
-
-    private var entries: [ExerciseEntry] {
-        // Excludes ONLY the Cardio group (reference L43174).
-        // RECOVERY and FUNCTIONAL entries are now included:
-        // FUNCTIONAL entries carry no rep range
-        // (`defaultRepRange` returns nil), so callers assign the
-        // 8...12 fallback to a timed/skill movement — the same
-        // pre-existing fallback limitation, now reachable from
-        // this picker too. Flagged, not re-litigated here.
-        let all = ExerciseLibrary.loadAll().filter { $0.group != "CARDIO" }
-        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return Array(all.prefix(40)) }
-        // Patch 99: same token ranking as the Library
-        // (`searchMatchRank`) over this list's own field set
-        // (name/group/primary muscles) — word order does not
-        // matter. Ranked best-first, alphabetical within a
-        // rank; the 40-cap and CARDIO exclusion are unchanged.
-        let trimmed = query.trimmingCharacters(in: .whitespaces)
-        let tokens = descriptionTokens(trimmed)
-        var ranked: [(entry: ExerciseEntry, rank: Int)] = []
-        for entry in all {
-            let haystack = ([entry.name, entry.group] + entry.primaryMuscles).joined(separator: " ")
-            if let rank = searchMatchRank(name: entry.name, haystack: haystack, query: trimmed, tokens: tokens) {
-                ranked.append((entry: entry, rank: rank))
-            }
-        }
-        ranked.sort {
-            if $0.rank != $1.rank { return $0.rank < $1.rank }
-            return $0.entry.name.localizedCaseInsensitiveCompare($1.entry.name) == .orderedAscending
-        }
-        return Array(ranked.prefix(40).map(\.entry))
-    }
+    /// Whether the "Select Exercise" header shows. The page
+    /// shows it; the inline list hides it (the editor page
+    /// already has its title).
+    var showHeader: Bool = true
+    /// Bottom padding inside the scroll content. The sheet
+    /// needs 24; the inline list ends the page and needs none.
+    var bottomPadding: CGFloat = 24
 
     var body: some View {
-        VStack(spacing: 0) {
-            PlatonSearchField(placeholder: "Search exercises", text: $query)
-                .padding(.horizontal, searchHorizontalPadding)
-            // `.pgm-pickrow` rows (v.126 L3000–L3002, L43187):
-            // gap 10, no bg/border, bottom divider on every row,
-            // padding 11/2; name `.pk-n` 14/600 flex-1; meta
-            // `.pk-m` muted 12/500 ("muscle · equipment"). The
-            // quoted empty note renders when no entries match.
-            // Patch 99.9 REWORK (user: the plain rows were
-            // "horrible"): rows now use the app's exercise-row
-            // form — 60pt thumbnail + 16/600 name + muscle ·
-            // equipment on its own line — keeping the
-            // divider, the "Added" state, and the 40-cap.
-            // `List` is replaced by a plain scroll stack: the
-            // reference rows are not list rows, and `List`
-            // chrome (insets, separators) would fight the quoted
-            // geometry. Pickrow geometry is verified and kept.
-            ScrollView {
-                VStack(spacing: 0) {
-                    if entries.isEmpty {
-                        Text("No exercises match that search.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.faint)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, emptyHorizontalPadding)
-                            .padding(.top, 12)
-                    }
-                    ForEach(entries, id: \.id) { entry in
-                        let isAdded = addedIds.contains(entry.id)
-                        let meta = entry.equipment.isEmpty ? entry.group.capitalized : "\(entry.group.capitalized) · \(entry.equipment)"
-                        Button {
-                            onPick(entry)
-                        } label: {
-                            VStack(spacing: 0) {
-                                HStack(spacing: 13) {
-                                    ZStack {
-                                        RoundedRectangle(cornerRadius: 12)
-                                            .fill(PlatonColor.surface2)
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 12)
-                                                    .stroke(PlatonColor.line, lineWidth: 1)
-                                            )
-                                        ExerciseThumbnailView(exerciseId: entry.id, size: 60)
-                                    }
-                                    .frame(width: 60, height: 60)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(entry.name)
-                                            .font(.system(size: PlatonType.body, weight: .semibold))
-                                            .tracking(-0.16)
-                                            .foregroundStyle(PlatonColor.text)
-                                            .lineLimit(1)
-                                        Text(meta)
-                                            .font(.system(size: PlatonType.sub, weight: .medium))
-                                            .foregroundStyle(PlatonColor.muted)
-                                            .lineLimit(2)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    if isAdded {
-                                        Text("Added")
-                                            .font(.system(size: PlatonType.footnote, weight: .semibold))
-                                            .foregroundStyle(PlatonColor.muted)
-                                    }
-                                }
-                                .padding(.vertical, 11)
-                                .padding(.horizontal, 2)
-                                Rectangle()
-                                    .fill(PlatonColor.line)
-                                    .frame(height: 1)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(isAdded)
-                    }
-                }
-            }
-        }
+        ExerciseBrowserView(
+            mode: .pick,
+            onSelect: onPick,
+            addedIds: addedIds,
+            excludeCardio: true,
+            horizontalPadding: searchHorizontalPadding,
+            bottomPadding: bottomPadding,
+            showHeader: showHeader
+        )
     }
 }
 
@@ -2730,7 +2621,8 @@ struct AccessoryRoutineEditorView: View {
                             },
                             addedIds: Set(items.map(\.exerciseId)),
                             searchHorizontalPadding: 0,
-                            emptyHorizontalPadding: 0
+                            showHeader: false,
+                            bottomPadding: 0
                         )
                         .padding(.top, 16)
                     }

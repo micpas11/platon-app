@@ -184,7 +184,10 @@ struct DashboardView: View {
     private var taskCompletedDays: Set<Date> {
         taskCompletedDayStarts(
             weighInDates: weighIns.map(\.date),
-            sessionDates: sessions.map(\.date),
+            // Patch 99.11: only sessions with recorded
+            // exercises count — an empty session is not a
+            // completed workout.
+            sessionDates: sessions.filter { !$0.exercises.isEmpty }.map(\.date),
             fullWorkoutActivityDates: activities.filter { $0.kind == .fullWorkout }.map(\.date),
             foodEntries: foodEntries.map { (date: $0.date, calories: $0.calories) }
         )
@@ -217,8 +220,10 @@ struct DashboardView: View {
     /// OR a Full-kind outside activity — any other activity kind
     /// (bike, treadmill, soccer, other cardio, accessory) never
     /// completes the row. Matches reference `wkDayDone`.
+    /// Patch 99.11: the session must hold recorded exercises —
+    /// an empty session does not complete the row.
     private var workoutDoneSelectedDay: Bool {
-        sessions.contains { $0.date.isSameDay(as: selectedDay) }
+        sessions.contains { $0.date.isSameDay(as: selectedDay) && !$0.exercises.isEmpty }
             || activities.contains { $0.date.isSameDay(as: selectedDay) && $0.kind == .fullWorkout }
     }
 

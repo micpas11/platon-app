@@ -46,10 +46,20 @@ struct WorkoutPreviewView: View {
     var onEditSessionSets: ((Int, Int, Int) -> Void)? = nil
     var onGroupSessionSuperset: ((Int, Int) -> Void)? = nil
     var onUngroupSessionExercise: ((Int) -> Void)? = nil
+    /// Patch 99.11: the `+` add-to-day action. Takes the
+    /// picked library entry; the parent appends it to the
+    /// day only (the recorded session, or a day-only plan
+    /// row) — never the repeating template. Nil everywhere
+    /// except the tab root.
+    var onAddDayExercise: ((ExerciseEntry) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var detailEntry: ExerciseEntry?
     @State private var showWarmup = false
+    /// Patch 99.11: the `+` picker sheet — the exercise
+    /// list directly, skipping the day editor (and its
+    /// name field) entirely.
+    @State private var showDayPicker = false
     /// Patch 99.6: kebab-menu destinations, holding the index
     /// into `plan.exercises` (never a row id — rows are
     /// re-derived every evaluation).
@@ -73,7 +83,10 @@ struct WorkoutPreviewView: View {
 
     // MARK: - Derived data
 
-    private var isCompleted: Bool { session != nil }
+    /// Patch 99.11: completed means a recorded session with
+    /// at least one exercise — an empty session is not a
+    /// completed workout (same rule as the schedule row).
+    private var isCompleted: Bool { session.map { !$0.exercises.isEmpty } ?? false }
 
     private var displayName: String {
         let name = session?.workoutName ?? plan.workoutName
@@ -292,37 +305,68 @@ struct WorkoutPreviewView: View {
                 ExerciseDetailView(entry: entry)
             }
         }
+        // Patch 99.11: the `+` picker — a partial sheet with
+        // the exercise list directly. Picks go to the day
+        // only (parent handler); already-listed exercises
+        // show "Added".
+        .sheet(isPresented: $showDayPicker) {
+            PlatonSheet {
+                ExerciseBrowserView(
+                    mode: .pick,
+                    onSelect: { entry in
+                        onAddDayExercise?(entry)
+                        showDayPicker = false
+                    },
+                    addedIds: Set(plan.exercises.map(\.exerciseId))
+                        .union(session?.exercises.map(\.exerciseId) ?? []),
+                    excludeCardio: true
+                )
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .presentationBackgroundInteraction(.enabled)
+        }
         // Patch 99.6: kebab-menu destinations. The swap sheet
-        // is the live view's pushed SwapExerciseSheet, fed the
-        // plan exercise's id + name.
-        .navigationDestination(isPresented: Binding(
+        // is a partial sheet (Patch 99.11), fed the plan
+        // exercise's id + name.
+        .sheet(isPresented: Binding(
             get: { swapPlanIndex != nil },
             set: { if !$0 { swapPlanIndex = nil } }
         )) {
             if let index = swapPlanIndex,
                plan.exercises.indices.contains(index),
                let entry = ExerciseLibrary.loadAll().first(where: { $0.id == plan.exercises[index].exerciseId }) {
-                SwapExerciseSheet(exerciseId: entry.id, exerciseName: entry.name) { replacement in
-                    onSwapPlanExercise?(index, replacement)
-                    swapPlanIndex = nil
+                PlatonSheet {
+                    SwapExerciseSheet(exerciseId: entry.id, exerciseName: entry.name) { replacement in
+                        onSwapPlanExercise?(index, replacement)
+                        swapPlanIndex = nil
+                    }
                 }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .presentationBackgroundInteraction(.enabled)
             }
         }
         // Patch 99.10: the session-row swap — the same
-        // pushed sheet, fed the recorded exercise's id +
+        // partial sheet, fed the recorded exercise's id +
         // name, so it suggests alternatives to what was
         // actually done.
-        .navigationDestination(isPresented: Binding(
+        .sheet(isPresented: Binding(
             get: { swapSessionIndex != nil },
             set: { if !$0 { swapSessionIndex = nil } }
         )) {
             if let index = swapSessionIndex,
                let session, session.exercises.indices.contains(index),
                let entry = ExerciseLibrary.loadAll().first(where: { $0.id == session.exercises[index].exerciseId }) {
-                SwapExerciseSheet(exerciseId: entry.id, exerciseName: entry.name) { replacement in
-                    onSwapSessionExercise?(index, replacement)
-                    swapSessionIndex = nil
+                PlatonSheet {
+                    SwapExerciseSheet(exerciseId: entry.id, exerciseName: entry.name) { replacement in
+                        onSwapSessionExercise?(index, replacement)
+                        swapSessionIndex = nil
+                    }
                 }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .presentationBackgroundInteraction(.enabled)
             }
         }
         .sheet(isPresented: Binding(
@@ -500,7 +544,7 @@ struct WorkoutPreviewView: View {
                     )
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Open the exercise database")
+            .accessibilityLabel("Open the Exercise Library")
         }
     }
 
@@ -509,12 +553,11 @@ struct WorkoutPreviewView: View {
     /// `.wo-count-row`: flex, gap 10, margin 26/0/6. The
     /// heading is `.wo-sec` with its margin zeroed by the
     /// row. The `+` button (`.wo-add`: 34pt circle, 21pt
-    /// plus) opens the day editor — the native surface where
-    /// exercises are added from the database (no standalone
-    /// add-to-program flow exists — flagged). The screenshot's
-    /// history/clock affordance is OMITTED: no v.126
-    /// counterpart and no per-workout history destination
-    /// exists — flagged.
+    /// plus) opens the exercise picker directly (Patch
+    /// 99.11) — the day editor, and its name field, are no
+    /// longer in this flow. The screenshot's history/clock
+    /// affordance is OMITTED: no v.126 counterpart and no
+    /// per-workout history destination exists — flagged.
     private var countRow: some View {
         HStack(spacing: 10) {
             Text(countText)
@@ -522,7 +565,7 @@ struct WorkoutPreviewView: View {
                 .tracking(-0.27)
                 .foregroundStyle(PlatonColor.text)
             Spacer()
-            Button(action: onEdit) {
+            Button { showDayPicker = true } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 21, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
@@ -530,17 +573,17 @@ struct WorkoutPreviewView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Add an exercise from the database")
+            .accessibilityLabel("Add an exercise from the Exercise Library")
         }
         .padding(.top, 26)
         .padding(.bottom, 6)
     }
 
     /// `.wo-rest-note` (verbatim copy): muted, body, margin-top
-    /// 16. The `+` it names opens the day editor, not the
-    /// database directly — flagged.
+    /// 16. The `+` it names opens the exercise picker, not the
+    /// day editor — flagged.
     private var emptyNote: some View {
-        Text("No exercises recorded for this workout yet. Tap + to build it from the exercise database.")
+        Text("No exercises recorded for this workout yet. Tap + to build it from the Exercise Library.")
             .font(.system(size: PlatonType.body))
             .foregroundStyle(PlatonColor.muted)
             .padding(.top, 16)

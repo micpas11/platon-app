@@ -856,14 +856,57 @@ struct ProgramExercise: Codable, Identifiable, Hashable {
     /// Declaration-level default so program days stored before
     /// 99.6 decode with the link off.
     var isSupersetWithNext: Bool = false
+    /// Day-only addition (Patch 99.11): true when this row was
+    /// added to one DATE via the preview `+` (never the
+    /// repeating template). Day-only rows live in the
+    /// `DayPlanAddition` store, are merged into the day's plan
+    /// at build, and are filtered OUT by `savePlanEdits`, so
+    /// they never leak into the program template. Declaration
+    /// default so program days stored before 99.11 decode
+    /// with the flag off. Last init parameter, so existing
+    /// construction sites keep their label order.
+    var isDayOnly: Bool = false
 
-    init(exerciseId: String, sets: Int, repRangeLower: Int, repRangeUpper: Int, note: String? = nil, isSupersetWithNext: Bool = false) {
+    init(exerciseId: String, sets: Int, repRangeLower: Int, repRangeUpper: Int, note: String? = nil, isSupersetWithNext: Bool = false, isDayOnly: Bool = false) {
         self.exerciseId = exerciseId
         self.sets = sets
         self.repRangeLower = repRangeLower
         self.repRangeUpper = repRangeUpper
         self.note = note
         self.isSupersetWithNext = isSupersetWithNext
+        self.isDayOnly = isDayOnly
+    }
+}
+
+/// One exercise added to a single DATE (Patch 99.11): the
+/// preview `+` adds to the day being viewed only, never the
+/// repeating weekday template. The row is keyed by date (day
+/// start) + `rowId`, and carries the same set/range/link
+/// fields as a `ProgramExercise`, so the day's plan rebuilds
+/// identically from the store. `orderIndex` keeps the
+/// insertion order within the day.
+@Model
+final class DayPlanAddition {
+    var date: Date
+    var rowId: UUID
+    var exerciseId: String
+    var sets: Int
+    var repRangeLower: Int
+    var repRangeUpper: Int
+    var note: String?
+    var isSupersetWithNext: Bool
+    var orderIndex: Int
+
+    init(date: Date, rowId: UUID = UUID(), exerciseId: String, sets: Int, repRangeLower: Int, repRangeUpper: Int, note: String? = nil, isSupersetWithNext: Bool = false, orderIndex: Int = 0) {
+        self.date = date
+        self.rowId = rowId
+        self.exerciseId = exerciseId
+        self.sets = sets
+        self.repRangeLower = repRangeLower
+        self.repRangeUpper = repRangeUpper
+        self.note = note
+        self.isSupersetWithNext = isSupersetWithNext
+        self.orderIndex = orderIndex
     }
 }
 
