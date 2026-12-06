@@ -140,6 +140,14 @@ struct ProfileSetupView: View {
     /// not hand-edited.
     @State private var seededFingerprint: String?
     @State private var customEditedAfterSeed = false
+    /// Patch 100.11 (Patch 49 mirror): per-field hand-edit flags for
+    /// the custom-macro rows. A macro field the user has typed in is
+    /// never overwritten by the calorie-driven split recompute;
+    /// fields never typed in follow the split live, exactly like
+    /// the Settings nutrition-targets editor.
+    @State private var customProteinEdited = false
+    @State private var customCarbsEdited = false
+    @State private var customFatEdited = false
     /// Patch 31 (UM-18/UH-5): step-3 discard guard state.
     @State private var showStepThreeDiscardAlert = false
 
@@ -814,10 +822,10 @@ struct ProfileSetupView: View {
                         .foregroundStyle(PlatonColor.muted)
 
                     if useCustomMacros {
-                        customMacroRow(label: "Calories", text: $customCaloriesText, unit: "cal")
-                        customMacroRow(label: "Protein", text: $customProteinText, unit: "g")
-                        customMacroRow(label: "Carbs", text: $customCarbsText, unit: "g")
-                        customMacroRow(label: "Fat", text: $customFatText, unit: "g")
+                        customMacroRow(field: .calories, label: "Calories", text: $customCaloriesText, unit: "cal")
+                        customMacroRow(field: .protein, label: "Protein", text: $customProteinText, unit: "g")
+                        customMacroRow(field: .carbs, label: "Carbs", text: $customCarbsText, unit: "g")
+                        customMacroRow(field: .fat, label: "Fat", text: $customFatText, unit: "g")
                     }
                 }
                 .onAppear {
@@ -868,6 +876,13 @@ struct ProfileSetupView: View {
         }
     }
 
+    /// Which custom-macro row a binding edit came from, so the row
+    /// builder can recompute from the split (calories) or mark the
+    /// field hand-edited (macros). Patch 100.11.
+    private enum CustomMacroField {
+        case calories, protein, carbs, fat
+    }
+
     /// One custom-macro field row, on the shared labeled row
     /// (Patch 31, UM-32). Patch 59 (F-03/F-05): `.pinput` field
     /// (84pt) + `.punit` pill. The shared `PlatonPInput` carries
@@ -879,16 +894,30 @@ struct ProfileSetupView: View {
     /// the flag. Typing — not focus — is now the trigger; a
     /// focus without typing leaves nothing to protect, so the
     /// outcome is unchanged.
-    private func customMacroRow(label: String, text: Binding<String>, unit: String) -> some View {
+    /// Patch 100.11: the binding also carries the Patch 49 split
+    /// behavior from the Settings targets editor — editing Calories
+    /// recomputes every macro field the user has not typed in, and
+    /// typing in a macro field marks that field hand-edited so later
+    /// calorie edits never overwrite it.
+    private func customMacroRow(field: CustomMacroField, label: String, text: Binding<String>, unit: String) -> some View {
         PlatonLabeledRow(label: label) {
             HStack(spacing: 7) {
                 PlatonPInput(text: Binding(
                     get: { text.wrappedValue },
                     set: { newValue in
-                        if newValue != text.wrappedValue {
-                            customEditedAfterSeed = true
-                        }
+                        guard newValue != text.wrappedValue else { return }
+                        customEditedAfterSeed = true
                         text.wrappedValue = newValue
+                        switch field {
+                        case .calories:
+                            applySplitComputedMacros()
+                        case .protein:
+                            customProteinEdited = true
+                        case .carbs:
+                            customCarbsEdited = true
+                        case .fat:
+                            customFatEdited = true
+                        }
                     }
                 ))
                 PlatonUnitPill(text: unit)
@@ -982,6 +1011,32 @@ struct ProfileSetupView: View {
             macroDiffers = storedHasCustoms
         }
         return profileDiffers || macroDiffers
+    }
+
+    /// Split-computed macros for the calorie value currently in the
+    /// custom Calories field (Patch 100.11, mirroring Patch 49 in
+    /// the Settings nutrition-targets editor): the goal percentage
+    /// split applied to the entered target, using the DRAFT goal.
+    /// Nil when the calorie field holds no valid positive number.
+    /// The recommendation engine is not involved.
+    private var splitComputedMacros: (protein: Int, carbs: Int, fat: Int)? {
+        let trimmed = customCaloriesText.trimmingCharacters(in: .whitespaces)
+        guard let calories = Double(trimmed), calories.isFinite, calories > 0 else { return nil }
+        return GoalMacroSplit.split(for: goal).macros(calories: cappedInt(calories))
+    }
+
+    /// Recomputes every custom macro field the user has not typed in
+    /// from the current calorie field, via the goal split. Called
+    /// only from the Calories row's binding (a user edit), never
+    /// from seeding, which writes the @State directly. Writes the
+    /// @State directly so the per-field manual flags stay untouched.
+    /// No-op when the calorie field holds no valid number: stale
+    /// computed text is left alone rather than wiped.
+    private func applySplitComputedMacros() {
+        guard let computed = splitComputedMacros else { return }
+        if !customProteinEdited { customProteinText = "\(computed.protein)" }
+        if !customCarbsEdited { customCarbsText = "\(computed.carbs)" }
+        if !customFatEdited { customFatText = "\(computed.fat)" }
     }
 
     /// Prefills the custom fields from the recommendation (or from
@@ -1092,6 +1147,9 @@ struct ProfileSetupView: View {
             && profile.customFatTop != nil
         seededFingerprint = nil
         customEditedAfterSeed = false
+        customProteinEdited = false
+        customCarbsEdited = false
+        customFatEdited = false
     }
 
     // MARK: - Validation (assistant-chosen bounds)
