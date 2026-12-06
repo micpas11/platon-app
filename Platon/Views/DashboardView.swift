@@ -925,19 +925,31 @@ struct DashboardView: View {
         // state (Patch 74 slot, unchanged) → checklist → cycle
         // pill. The reference puts the cycle pill BELOW the
         // checklist card, never above the week strip.
+        //
+        // Patch 100.8: every section is type-erased with AnyView.
+        // The device crash (Dec 6 `bt`: EXC_BAD_ACCESS in
+        // swift::SubstGenericParametersFromMetadata::getMetadata,
+        // called from SystemScrollViewContainer.adjustedContent)
+        // is the Swift runtime recursing through the mangled
+        // generic type of this ScrollView's whole content tree
+        // until the phone's 1MB main-thread stack is gone — the
+        // Simulator's 8MB stack absorbs it, which is why only
+        // the phone crashes. Erasing each section bounds every
+        // metadata decode to that section alone; rendering and
+        // behavior are unchanged.
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            headerRow
-            streakAndDexaRow
-            weekViewCard
+            AnyView(headerRow)
+            AnyView(streakAndDexaRow)
+            AnyView(weekViewCard)
             if weighIns.isEmpty && foodEntries.isEmpty && sessions.isEmpty && activities.isEmpty && hydrationEntries.isEmpty {
                 // Patch 100 Delta 3 (beauty #11): avatar form,
                 // compact geometry preserved (Dashboard must
                 // still fit one screen). Message reworded so the
                 // title carries the "no activity" line.
-                PlatonEmptyState(message: "Start with a weigh-in, a meal, or a workout.", systemImage: "philosopher", compact: true, title: "No Activity Yet")
+                AnyView(PlatonEmptyState(message: "Start with a weigh-in, a meal, or a workout.", systemImage: "philosopher", compact: true, title: "No Activity Yet"))
             }
-            checklistCard
-            cycleSection
+            AnyView(checklistCard)
+            AnyView(cycleSection)
         }
     }
 

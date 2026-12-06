@@ -54,9 +54,15 @@ struct SettingsView: View {
     private var appearance: PlatonAppearance { PlatonAppearance(rawValue: appearanceRaw) ?? .light }
 
     var body: some View {
+        // Patch 100.8: the row groups below are type-erased with
+        // AnyView (see dashboardContent in DashboardView for the
+        // full note). Same device crash, same cause: resolving
+        // the mangled generic type of this ScrollView's whole
+        // content tree overflows the phone's 1MB stack.
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 if let profile {
+                    AnyView(Group {
                     // Patch 59 (S-09): the row title is always
                     // "Profile"; the name lives in the subtitle.
                     settingsRow(
@@ -207,6 +213,7 @@ struct SettingsView: View {
                         title: "Export your data",
                         subtitle: "Share your logged data as CSV files"
                     , detail: .export)
+                    })
                 }
 
                 // Patch 59 (S-10) / Patch 67 (V-91): `.set-sec` —
@@ -227,12 +234,14 @@ struct SettingsView: View {
                 // heart outline + "!", which the shared row's
                 // single-glyph API cannot render; the "!" overlay
                 // is not invented here (device-only to confirm).
+                AnyView(Group {
                 settingsRow(icon: "shield", title: "Privacy Policy", subtitle: "Draft", detail: .legal(.privacy))
                 settingsRow(icon: "doc.text", title: "Terms of Service", subtitle: "Draft", detail: .legal(.terms))
                 // Patch 59 (S-11): row renamed; the detail page
                 // title (LegalView.Document.title) is unchanged —
                 // its wording has no quoted reference value.
                 settingsRow(icon: "heart", title: "Health & Fitness Disclaimer", subtitle: "Draft", detail: .legal(.health))
+                })
                 // Patch 59 (S-13): both footer lines removed —
                 // "All three documents are drafts." and the
                 // version line. FLAGGED for one-word veto: if the
