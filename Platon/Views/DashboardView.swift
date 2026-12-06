@@ -1044,8 +1044,23 @@ struct DashboardView: View {
             .navigationDestination(for: DashboardPage.self) { page in
                 dashboardDestination(for: page)
             }
-            .onChange(of: dashboardPath) { _, _ in tabBarHidden.wrappedValue = !dashboardPath.isEmpty }
-            .onAppear { tabBarHidden.wrappedValue = !dashboardPath.isEmpty }
+            // Patch 100.7: the tab-bar hide/show write is deferred
+            // one runloop turn. Writing `tabBarHidden` synchronously
+            // inside the push transition's own update cycle nests
+            // a whole MainTabView re-evaluation inside the
+            // transition's layout pass; in Release builds that
+            // nesting (together with the incoming page's body
+            // evaluation) overflows the main-thread stack when
+            // opening Settings. The deferred write lands after
+            // the transition's update completes, so the bar
+            // still hides while a page is pushed and returns at
+            // the root — one frame later at most, invisible.
+            .onChange(of: dashboardPath) { _, _ in
+                DispatchQueue.main.async { tabBarHidden.wrappedValue = !dashboardPath.isEmpty }
+            }
+            .onAppear {
+                DispatchQueue.main.async { tabBarHidden.wrappedValue = !dashboardPath.isEmpty }
+            }
         }
     }
 
@@ -1059,12 +1074,42 @@ struct DashboardView: View {
         case .dexaDetail:
             if let profile { DexaDetailView(profile: profile) }
         case .settings:
-            SettingsView()
+            // Patch 100.7: deferred (see DeferredSettingsDestination).
+            DeferredSettingsDestination()
         case .philosopher:
             PhilosopherStubView()
         case .cycle:
             CycleTrackingView()
         }
+    }
+}
+
+/// Patch 100.7: the Settings destination, deferred one update
+/// cycle. `navigationDestination` evaluates the destination's body
+/// inside the push transition's own layout pass; in Release builds
+/// evaluating the full Settings body nested inside that pass (with
+/// the transition's preference reads and the tab-bar state write)
+/// overflows the main-thread stack — the crash that started with
+/// Patch 100, phone-only, Simulator-clean. Rendering a trivial
+/// placeholder for the transition and swapping in the real page
+/// once it has appeared moves the heavy body evaluation into its
+/// own update cycle, after the transition completes. No behavior
+/// change: the placeholder is never visible in practice (the swap
+/// happens in the same appearance pass), the page, back button,
+/// and chrome are exactly SettingsView's, and popping/re-pushing
+/// builds a fresh destination each time.
+private struct DeferredSettingsDestination: View {
+    @State private var appeared = false
+
+    var body: some View {
+        Group {
+            if appeared {
+                SettingsView()
+            } else {
+                Color.clear
+            }
+        }
+        .onAppear { appeared = true }
     }
 }
 
