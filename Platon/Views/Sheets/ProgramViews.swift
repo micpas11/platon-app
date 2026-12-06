@@ -180,13 +180,11 @@ struct ProgramSetupWizardView: View {
     /// ScrollView, on every step — content scrolls above it and
     /// the footer never floats up/down between steps. The
     /// progress bar stays at the top (with the title/subtitle,
-    /// above the scroll area), and the step content block is
-    /// vertically centered in the space above the footer: the
-    /// middle GeometryReader hands the ScrollView exactly the
-    /// space between header and footer, the content carries a
-    /// min-height of that space, and top/bottom spacers center
-    /// short steps while collapsing to nothing on long ones
-    /// (the summary). The footer is hidden on the summary step,
+    /// above the scroll area), and the step content sits at the
+    /// TOP directly under the header (Patch 100.5 reverts the
+    /// Patch 100 vertical centering: the user reports the pills
+    /// belong at the top, and the centering was meant for a menu
+    /// that no longer exists). The footer is hidden on the summary step,
     /// where the reference hides the whole foot, L43046+ and
     /// `wizFoot.hidden = s === "summary"`, L43099). The chrome
     /// bar above is the only top chrome; there is no Cancel
@@ -220,17 +218,14 @@ struct ProgramSetupWizardView: View {
             .padding(.horizontal, PlatonLayout.margin)
             .padding(.bottom, 14)
 
-            GeometryReader { geometry in
-                ScrollView {
-                    VStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        stepContent
-                        Spacer(minLength: 0)
-                    }
-                    .frame(minHeight: geometry.size.height)
+            // Patch 100.5: top-anchored, no centering — the step
+            // content (e.g. the day pills) sits directly under
+            // the header. The ScrollView takes the remaining
+            // space; long steps scroll as before.
+            ScrollView {
+                stepContent
                     .padding(.horizontal, PlatonLayout.margin)
                     .padding(.bottom, PlatonLayout.margin)
-                }
             }
 
             // `.pgm-foot` (v.126 L2969–2972): gap 10, Back ghost
