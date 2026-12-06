@@ -1634,7 +1634,7 @@ struct ProgramsView: View {
     /// guess). The date renders with NO year, per the reference.
     private func programCard(_ program: TrainingProgram) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8, alignment: .top) {
+            HStack(alignment: .top, spacing: 8) {
                 Button {
                     viewingProgram = program
                 } label: {
