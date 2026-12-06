@@ -976,3 +976,170 @@ final class TrainingProgram {
         days.first { $0.weekday == weekday }
     }
 }
+
+/// One DEXA scan result (Patch 100): the core, regional,
+/// indices, fat-distribution, and bone markers from a single
+/// scan, stored as reported — never computed in-app. Every
+/// marker except `date` and `weightLbs` is optional: nil means
+/// "not entered", never zero and never invented. No date of
+/// birth or location is ever stored on this model. All-new
+/// stored properties are optional except `date`/`weightLbs`,
+/// so existing on-device stores migrate without a custom
+/// migration plan.
+@Model
+final class DEXAResult {
+    var date: Date
+    var weightLbs: Double
+    var bodyFatPct: Double?
+    var fatMassLbs: Double?
+    var leanMassLbs: Double?
+    var visceralFatLbs: Double?
+    var armsFatPct: Double?
+    var armsFatLbs: Double?
+    var armsFatLeftLbs: Double?
+    var armsFatRightLbs: Double?
+    var armsLeanPct: Double?
+    var armsLeanLbs: Double?
+    var armsLeanLeftLbs: Double?
+    var armsLeanRightLbs: Double?
+    var trunkFatPct: Double?
+    var trunkFatLbs: Double?
+    var trunkFatLeftLbs: Double?
+    var trunkFatRightLbs: Double?
+    var trunkLeanPct: Double?
+    var trunkLeanLbs: Double?
+    var trunkLeanLeftLbs: Double?
+    var trunkLeanRightLbs: Double?
+    var legsFatPct: Double?
+    var legsFatLbs: Double?
+    var legsFatLeftLbs: Double?
+    var legsFatRightLbs: Double?
+    var legsLeanPct: Double?
+    var legsLeanLbs: Double?
+    var legsLeanLeftLbs: Double?
+    var legsLeanRightLbs: Double?
+    var almi: Double?
+    var ffmi: Double?
+    var agRatio: Double?
+    var androidFatPct: Double?
+    var gynoidFatPct: Double?
+    var boneMineralLbs: Double?
+    var tScore: Double?
+    var zScore: Double?
+    var totalBMD: Double?
+    var totalBMDPercentile: Double?
+    var trunkBMD: Double?
+    var trunkBMDPercentile: Double?
+    var headBMD: Double?
+    var headBMDPercentile: Double?
+    var armsBMD: Double?
+    var armsBMDPercentile: Double?
+    var legsBMD: Double?
+    var legsBMDPercentile: Double?
+    var ribsBMD: Double?
+    var ribsBMDPercentile: Double?
+    var spineBMD: Double?
+    var spineBMDPercentile: Double?
+    var pelvisBMD: Double?
+    var pelvisBMDPercentile: Double?
+
+    init(date: Date = Date(), weightLbs: Double, bodyFatPct: Double? = nil,
+         fatMassLbs: Double? = nil, leanMassLbs: Double? = nil,
+         visceralFatLbs: Double? = nil, armsFatPct: Double? = nil,
+         armsFatLbs: Double? = nil, armsFatLeftLbs: Double? = nil,
+         armsFatRightLbs: Double? = nil, armsLeanPct: Double? = nil,
+         armsLeanLbs: Double? = nil, armsLeanLeftLbs: Double? = nil,
+         armsLeanRightLbs: Double? = nil, trunkFatPct: Double? = nil,
+         trunkFatLbs: Double? = nil, trunkFatLeftLbs: Double? = nil,
+         trunkFatRightLbs: Double? = nil, trunkLeanPct: Double? = nil,
+         trunkLeanLbs: Double? = nil, trunkLeanLeftLbs: Double? = nil,
+         trunkLeanRightLbs: Double? = nil, legsFatPct: Double? = nil,
+         legsFatLbs: Double? = nil, legsFatLeftLbs: Double? = nil,
+         legsFatRightLbs: Double? = nil, legsLeanPct: Double? = nil,
+         legsLeanLbs: Double? = nil, legsLeanLeftLbs: Double? = nil,
+         legsLeanRightLbs: Double? = nil, almi: Double? = nil,
+         ffmi: Double? = nil, agRatio: Double? = nil,
+         androidFatPct: Double? = nil, gynoidFatPct: Double? = nil,
+         boneMineralLbs: Double? = nil, tScore: Double? = nil,
+         zScore: Double? = nil, totalBMD: Double? = nil,
+         totalBMDPercentile: Double? = nil, trunkBMD: Double? = nil,
+         trunkBMDPercentile: Double? = nil, headBMD: Double? = nil,
+         headBMDPercentile: Double? = nil, armsBMD: Double? = nil,
+         armsBMDPercentile: Double? = nil, legsBMD: Double? = nil,
+         legsBMDPercentile: Double? = nil, ribsBMD: Double? = nil,
+         ribsBMDPercentile: Double? = nil, spineBMD: Double? = nil,
+         spineBMDPercentile: Double? = nil, pelvisBMD: Double? = nil,
+         pelvisBMDPercentile: Double? = nil) {
+        self.date = date
+        self.weightLbs = weightLbs
+        self.bodyFatPct = bodyFatPct
+        self.fatMassLbs = fatMassLbs
+        self.leanMassLbs = leanMassLbs
+        self.visceralFatLbs = visceralFatLbs
+        self.armsFatPct = armsFatPct
+        self.armsFatLbs = armsFatLbs
+        self.armsFatLeftLbs = armsFatLeftLbs
+        self.armsFatRightLbs = armsFatRightLbs
+        self.armsLeanPct = armsLeanPct
+        self.armsLeanLbs = armsLeanLbs
+        self.armsLeanLeftLbs = armsLeanLeftLbs
+        self.armsLeanRightLbs = armsLeanRightLbs
+        self.trunkFatPct = trunkFatPct
+        self.trunkFatLbs = trunkFatLbs
+        self.trunkFatLeftLbs = trunkFatLeftLbs
+        self.trunkFatRightLbs = trunkFatRightLbs
+        self.trunkLeanPct = trunkLeanPct
+        self.trunkLeanLbs = trunkLeanLbs
+        self.trunkLeanLeftLbs = trunkLeanLeftLbs
+        self.trunkLeanRightLbs = trunkLeanRightLbs
+        self.legsFatPct = legsFatPct
+        self.legsFatLbs = legsFatLbs
+        self.legsFatLeftLbs = legsFatLeftLbs
+        self.legsFatRightLbs = legsFatRightLbs
+        self.legsLeanPct = legsLeanPct
+        self.legsLeanLbs = legsLeanLbs
+        self.legsLeanLeftLbs = legsLeanLeftLbs
+        self.legsLeanRightLbs = legsLeanRightLbs
+        self.almi = almi
+        self.ffmi = ffmi
+        self.agRatio = agRatio
+        self.androidFatPct = androidFatPct
+        self.gynoidFatPct = gynoidFatPct
+        self.boneMineralLbs = boneMineralLbs
+        self.tScore = tScore
+        self.zScore = zScore
+        self.totalBMD = totalBMD
+        self.totalBMDPercentile = totalBMDPercentile
+        self.trunkBMD = trunkBMD
+        self.trunkBMDPercentile = trunkBMDPercentile
+        self.headBMD = headBMD
+        self.headBMDPercentile = headBMDPercentile
+        self.armsBMD = armsBMD
+        self.armsBMDPercentile = armsBMDPercentile
+        self.legsBMD = legsBMD
+        self.legsBMDPercentile = legsBMDPercentile
+        self.ribsBMD = ribsBMD
+        self.ribsBMDPercentile = ribsBMDPercentile
+        self.spineBMD = spineBMD
+        self.spineBMDPercentile = spineBMDPercentile
+        self.pelvisBMD = pelvisBMD
+        self.pelvisBMDPercentile = pelvisBMDPercentile
+    }
+}
+
+/// One workout name for a single DATE (Patch 100): the
+/// date-keyed name store for day-only schedule adds. Adding a
+/// workout from the schedule lands on that date only and never
+/// touches the repeating template, which owns the weekday
+/// name; this store carries the day's name instead, following
+/// the `DayPlanAddition` pattern.
+@Model
+final class DayPlanName {
+    var date: Date
+    var name: String
+
+    init(date: Date, name: String) {
+        self.date = date
+        self.name = name
+    }
+}

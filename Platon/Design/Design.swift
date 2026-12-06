@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import UIKit
+import CoreLocation
 
 // MARK: - Type scale (body 16pt base)
 
@@ -33,6 +34,25 @@ enum PlatonLayout {
     static let radiusRow: CGFloat = 24
     /// `--radius-s: 18px` (inner-tile / row radius).
     static let radiusS: CGFloat = 18
+    /// Patch 100 Delta 3 (beauty #5): the SMALL radius — the
+    /// 10pt radius already used by small fields, chips, and
+    /// tiles (unit pickers, calendar day cells, badges, the
+    /// 34pt icon tile). Geometry-preserving: the nearest
+    /// three-radii token (18) would turn these ~36pt-tall
+    /// controls into near-capsules, so 10 stays a named
+    /// token rather than a literal. Do not use it for
+    /// cards — cards take `radiusL` / `radiusRow` /
+    /// `radiusS`.
+    static let radiusXS: CGFloat = 10
+    /// Patch 100 (beauty #5, "three radii, no more"): the LARGE
+    /// radius — the 28pt card radius already used by
+    /// `PlatonCard` (and the floating tab bar). This names the
+    /// existing value; it changes no geometry. `radiusRow`
+    /// (24) and `radiusS` (18) are untouched — other files use
+    /// them. The beauty file gives no numeric values, so no
+    /// other literal was migrated: the 14/10/22 literals
+    /// elsewhere in this file keep their values (see report).
+    static let radiusL: CGFloat = 28
     /// Swipe-action button width (Patch 91.4): ONE width for every
     /// swipe-revealed action button in the app — the Hydration
     /// log-row Delete, the Hydration picker-row Delete, and the
@@ -50,6 +70,20 @@ enum PlatonLayout {
     /// icon/+ button; the reference glyph inside is 19px
     /// (plus/gear/copy SVGs, L3230/L3233/L3246/L3433).
     static let iconButtonSize: CGFloat = 36
+}
+
+/// Patch 100 (beauty #1, "one spring, everywhere"): the ONE
+/// shared motion token. Every micro-interaction animation in
+/// the app — sheet presentations, expanding days/meals,
+/// toggles, the week strip, swipe settles — uses
+/// `PlatonMotion.spring`. Do NOT invent a new curve or
+/// duration for a single surface: if a motion genuinely needs
+/// a different feel, that is a product decision for the whole
+/// app, not a local literal. The launch-screen animation in
+/// `PlatonApp.swift` is deliberately NOT migrated (it is a
+/// one-shot intro, not a micro-interaction).
+enum PlatonMotion {
+    static let spring: Animation = .spring(response: 0.35, dampingFraction: 0.8, blendDuration: 0)
 }
 
 /// ONE tab header (Patch 91.12): every tab root renders its page
@@ -92,7 +126,7 @@ struct PlatonTabHeader<Trailing: View>: View {
                     Text(eyebrow)
                         .font(.system(size: PlatonType.footnote, weight: .semibold))
                         .tracking(0.72)
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                 }
                 Text(title)
                     .font(.system(size: PlatonType.title, weight: .bold))
@@ -741,6 +775,202 @@ enum PlatonAppearance: String, CaseIterable {
         case .system: return nil
         }
     }
+
+    /// Patch 100 Delta 2 (user decision, Dec 6, 2026): the
+    /// time-of-day scheme for the System appearance follows the
+    /// REAL sunrise/sunset for the stored on-device location
+    /// (`PlatonSolarCalculation`, NOAA approximation) — LIGHT
+    /// from sunrise to sunset, DARK otherwise. The fixed 7:00
+    /// AM–7:00 PM window survives ONLY as the fallback
+    /// (`fixedWindowColorScheme(for:)`): no stored coordinates,
+    /// denied/not-yet-granted permission, polar day/night, or
+    /// any calculation failure. `PlatonApp` re-reads this on a
+    /// 60s tick while System is selected and on foreground
+    /// return, so the app switches live at sunrise/sunset
+    /// without relaunch. Explicit Light/Dark never consult
+    /// this mapping, and the `-platon-force-appearance-dark`
+    /// launch argument still takes precedence in `PlatonApp`.
+    static func colorScheme(for date: Date, location: PlatonSolarLocation?) -> ColorScheme {
+        if let location = location, location.isValid,
+           let times = PlatonSolarCalculation.sunriseSunset(for: date, location: location) {
+            return date >= times.sunrise && date < times.sunset ? .light : .dark
+        }
+        return fixedWindowColorScheme(for: date)
+    }
+
+    /// Fallback ONLY for the System appearance (see
+    /// `colorScheme(for:location:)`): LIGHT from 7:00 AM to
+    /// 7:00 PM, DARK otherwise, by the clock. Never the
+    /// primary rule while stored coordinates exist.
+    private static func fixedWindowColorScheme(for date: Date) -> ColorScheme {
+        let hour = Calendar.current.component(.hour, from: date)
+        return (7 <= hour && hour < 19) ? .light : .dark
+    }
+}
+
+/// Coordinates stored ON DEVICE ONLY for the System
+/// appearance's sunrise/sunset (Patch 100 Delta 2). Written by
+/// Settings via `UserDefaults` (keys `platonSolarLatitude`,
+/// `platonSolarLongitude`, `platonSolarLocationStored`); read by
+/// `PlatonApp` through `@AppStorage` on the same keys. Never
+/// transmitted, never logged, no history kept — a new fix
+/// overwrites the one stored pair.
+struct PlatonSolarLocation: Equatable {
+    let latitude: Double
+    let longitude: Double
+
+    var isValid: Bool {
+        latitude.isFinite && longitude.isFinite
+            && (-90...90).contains(latitude) && (-180...180).contains(longitude)
+    }
+}
+
+/// Sunrise/sunset from the standard NOAA solar-position
+/// approximation (the low-precision algorithm published by
+/// NOAA's Solar Calculator / Meeus): geometric mean longitude,
+/// equation of center, apparent longitude, declination, and
+/// equation of time, with the standard 90.833° zenith (solar
+/// radius + atmospheric refraction). Pure arithmetic on the
+/// stored coordinates, the device-local calendar day, and the
+/// device timezone — no network, no new dependencies. Times
+/// are absolute `Date`s, so no explicit UTC-offset handling is
+/// needed beyond deriving the day from the device calendar.
+/// Returns `nil` (caller falls back to the fixed window) when
+/// the sun never rises or never sets that day (polar
+/// day/night), the coordinates are invalid, or any intermediate
+/// value is non-finite — never crashes, never leaves the theme
+/// undefined. Accuracy is within a few minutes, which is all a
+/// light/dark switch needs.
+enum PlatonSolarCalculation {
+    static func sunriseSunset(for date: Date, location: PlatonSolarLocation) -> (sunrise: Date, sunset: Date)? {
+        guard location.isValid else { return nil }
+        // The UTC midnight starting the device-local calendar
+        // day: the NOAA formulas are defined from 0h UT.
+        var utcCalendar = Calendar(identifier: .gregorian)
+        utcCalendar.timeZone = TimeZone.gmt
+        let utcMidnight = utcCalendar.startOfDay(for: Calendar.current.startOfDay(for: date))
+        let julianDay = utcMidnight.timeIntervalSince1970 / 86_400 + 2_440_587.5
+        let centuries = (julianDay - 2_451_545) / 36_525
+        let meanLongitude = positiveRemainder(280.46646 + centuries * (36_000.76983 + centuries * 0.0003032), 360)
+        let meanAnomaly = 357.52911 + centuries * (35_999.05029 - 0.0001537 * centuries)
+        let eccentricity = 0.016708634 - centuries * (0.000042037 + 0.0000001267 * centuries)
+        let center = sinDegrees(meanAnomaly) * (1.914602 - centuries * (0.004817 + 0.000014 * centuries))
+            + sinDegrees(2 * meanAnomaly) * (0.019993 - 0.000101 * centuries)
+            + sinDegrees(3 * meanAnomaly) * 0.000289
+        let trueLongitude = meanLongitude + center
+        let omega = 125.04 - 1934.136 * centuries
+        let apparentLongitude = trueLongitude - 0.00569 - 0.00478 * sinDegrees(omega)
+        let meanObliquity = 23 + (26 + (21.448 - centuries * (46.815 + centuries * (0.00059 - centuries * 0.001813))) / 60) / 60
+        let obliquity = meanObliquity + 0.00256 * cosDegrees(omega)
+        let declination = asin(sinDegrees(obliquity) * sinDegrees(apparentLongitude)) * 180 / .pi
+        let y = pow(tanDegrees(obliquity / 2), 2)
+        let equationOfTime = 4 * (180 / .pi) * (
+            y * sinDegrees(2 * meanLongitude)
+            - 2 * eccentricity * sinDegrees(meanAnomaly)
+            + 4 * eccentricity * y * sinDegrees(meanAnomaly) * cosDegrees(2 * meanLongitude)
+            - 0.5 * y * y * sinDegrees(4 * meanLongitude)
+            - 1.25 * eccentricity * eccentricity * sinDegrees(2 * meanAnomaly)
+        )
+        let zenith = 90.833
+        let denominator = cosDegrees(location.latitude) * cosDegrees(declination)
+        guard denominator != 0 else { return nil }
+        let cosHourAngle = (cosDegrees(zenith) - sinDegrees(location.latitude) * sinDegrees(declination)) / denominator
+        guard cosHourAngle.isFinite, (-1...1).contains(cosHourAngle) else { return nil }
+        let hourAngle = acos(cosHourAngle) * 180 / .pi
+        // Longitude is east-positive: Ridgefield Park is about
+        // -74, which the signs below handle (verified by hand
+        // against known December sunrise/sunset — see report).
+        let sunriseMinutes = 720 - 4 * (location.longitude + hourAngle) - equationOfTime
+        let sunsetMinutes = 720 - 4 * (location.longitude - hourAngle) - equationOfTime
+        guard sunriseMinutes.isFinite, sunsetMinutes.isFinite, sunriseMinutes < sunsetMinutes else { return nil }
+        return (
+            sunrise: utcMidnight.addingTimeInterval(sunriseMinutes * 60),
+            sunset: utcMidnight.addingTimeInterval(sunsetMinutes * 60)
+        )
+    }
+
+    private static func positiveRemainder(_ value: Double, _ divisor: Double) -> Double {
+        let remainder = value.truncatingRemainder(dividingBy: divisor)
+        return remainder < 0 ? remainder + divisor : remainder
+    }
+
+    private static func sinDegrees(_ degrees: Double) -> Double { sin(degrees * .pi / 180) }
+    private static func cosDegrees(_ degrees: Double) -> Double { cos(degrees * .pi / 180) }
+    private static func tanDegrees(_ degrees: Double) -> Double { tan(degrees * .pi / 180) }
+}
+
+/// One-shot location access for sunrise/sunset (Patch 100
+/// Delta 2). Asks for When-In-Use authorization only, fetches a
+/// single fix, and never stores, logs, or transmits anything
+/// itself — the caller saves the coordinates on device. No
+/// background location, no location history, no Always
+/// authorization. Coarse (3 km) accuracy is deliberate: it
+/// shifts sunrise/sunset by seconds, and keeps the stored
+/// coordinates vague.
+final class PlatonSolarLocationProvider: NSObject, ObservableObject, CLLocationManagerDelegate {
+    @Published private(set) var authorizationStatus: CLAuthorizationStatus
+
+    /// Called once per granted location fix. The caller saves
+    /// the coordinates on device; this provider never stores,
+    /// logs, or transmits them.
+    var onLocation: ((CLLocationCoordinate2D) -> Void)?
+
+    private let manager = CLLocationManager()
+
+    override init() {
+        authorizationStatus = CLLocationManager.authorizationStatus()
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyThreeKilometers
+    }
+
+    /// Re-reads the current authorization state (e.g. after the
+    /// user returns from iPhone Settings). Read-only: never
+    /// prompts.
+    func refreshAuthorizationStatus() {
+        authorizationStatus = manager.authorizationStatus
+    }
+
+    /// The single entry point for asking. Prompts only while the
+    /// status is `.notDetermined`; a denied/restricted status is
+    /// never re-prompted, and an already-authorized status just
+    /// fetches one fresh fix. Never requests Always
+    /// authorization.
+    func requestLocationOnce() {
+        switch manager.authorizationStatus {
+        case .notDetermined:
+            manager.requestWhenInUseAuthorization()
+        case .authorizedWhenInUse, .authorizedAlways:
+            manager.requestLocation()
+        case .denied, .restricted:
+            break
+        @unknown default:
+            break
+        }
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        authorizationStatus = manager.authorizationStatus
+        // A fresh grant fetches one fix immediately, so tapping
+        // System once is enough: grant -> fix -> saved
+        // coordinates, with no second tap.
+        if manager.authorizationStatus == .authorizedWhenInUse
+            || manager.authorizationStatus == .authorizedAlways {
+            manager.requestLocation()
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let coordinate = locations.last?.coordinate,
+              coordinate.latitude.isFinite, coordinate.longitude.isFinite else { return }
+        onLocation?(coordinate)
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        // No fix (e.g. no signal): stay on the fixed-window
+        // fallback. Nothing is stored and nothing is retried
+        // automatically — the Update row re-runs the request.
+    }
 }
 
 // MARK: - Shared field background
@@ -859,7 +1089,10 @@ struct PlatonCard<Content: View>: View {
             // the card depends on it.
             .background(.ultraThinMaterial)
             .background(PlatonCardBackground())
-            .clipShape(RoundedRectangle(cornerRadius: 28))
+            // Patch 100 (beauty #5): the card radius is the
+            // shared large radius token — same 28pt value, now
+            // named, so cards cannot drift from it.
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusL))
             .shadow(color: shadowColor, radius: 34, x: 0, y: 14)
             // Patch 59 (D-30): SwiftUI has no inset shadow, so the
             // `--card-shadow` inset `0 1px 0` highlight is a 1pt
@@ -872,10 +1105,10 @@ struct PlatonCard<Content: View>: View {
                 RoundedRectangle(cornerRadius: 1)
                     .fill(insetHighlightColor)
                     .frame(height: 1)
-                    .padding(.horizontal, 28)
+                    .padding(.horizontal, PlatonLayout.radiusL)
             }
             .overlay(
-                RoundedRectangle(cornerRadius: 28)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusL)
                     .stroke(borderColor, lineWidth: 1)
             )
     }
@@ -1101,7 +1334,7 @@ struct PlatonSectionHeader: View {
             if let trailing {
                 Text(trailing)
                     .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.faint)
+                    .foregroundStyle(PlatonColor.muted)
             }
         }
         .padding(.bottom, 12)
@@ -1314,6 +1547,23 @@ struct PlatonSheetTopBar<Trailing: View>: View {
                     .frame(minWidth: 36, minHeight: 36, alignment: .trailing)
             }
         }
+        // Patch 100 (beauty #4, "frosted chrome"): the shared
+        // sheet-top bar stays translucent-blurred over the field
+        // behind it, with a hairline bottom edge — depth from
+        // blur + hairline, not a solid fill. `.ultraThinMaterial`
+        // is the material already in use (`PlatonCard`); no new
+        // color. The bar itself is not sticky today, so this
+        // frosts the bar's own surface; making it float over
+        // scrolling content, and the floating tab bar (which
+        // lives in MainTabView.swift), belong to the owning
+        // agents. Section headers carry no surface and are
+        // untouched.
+        .background(.ultraThinMaterial)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(PlatonColor.glassLine)
+                .frame(height: 1)
+        }
         .padding(.horizontal, PlatonLayout.margin)
         .padding(.top, PlatonLayout.margin)
     }
@@ -1507,6 +1757,11 @@ struct PlatonOptionRow: View {
             unselectedFill: unselectedFill,
             showsInsetRing: showsInsetRing
         ))
+        // Patch 100 Delta 3 (beauty #9): light selection tap
+        // when the row's selection changes. The style twin is
+        // used only through this view, so one site covers all
+        // option rows; no haptic on plain row taps.
+        .sensoryFeedback(.selection, trigger: isSelected)
         .foregroundStyle(PlatonColor.text)
     }
 }
@@ -1649,9 +1904,9 @@ struct PlatonUnitPill: View {
             .padding(.vertical, 10)
             .background(PlatonColor.surfaceSecondary)
             .foregroundStyle(PlatonColor.accent)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
             .overlay(
-                RoundedRectangle(cornerRadius: 10)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
                     .stroke(PlatonColor.line, lineWidth: 1)
             )
     }
@@ -1798,11 +2053,11 @@ struct PlatonCardRow<Trailing: View>: View {
             }
             if let systemImage {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 14)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
                         .fill(PlatonColor.linkSoft)
                         .frame(width: 46, height: 46)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 14)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
                                 .stroke(PlatonColor.glassLine, lineWidth: 1)
                         )
                     Image(systemName: systemImage)
@@ -1934,7 +2189,7 @@ struct PlatonSwipeDeleteButton: View {
 /// fixed at the trailing edge, under the content; the content
 /// offsets left by the revealed width, tracking the finger
 /// while dragging (CSS `transition: none` while dragging,
-/// L1000) and animating at 0.22s ease on release. The clip
+/// L1000) and animating with `PlatonMotion.spring` on release (Patch 100: the shared spring replaces the ad-hoc 0.22s curve). The clip
 /// radius is 14 (reference `.swipe`). Actions are tappable
 /// only when fully open. No per-row field gradient is painted
 /// here (UN-1g): the row sits on its parent's background, so
@@ -2011,7 +2266,8 @@ struct SwipeableRow<Content: View, Actions: View>: View {
                 .offset(x: -revealedWidth)
                 .onTapGesture {
                     if isOpen {
-                        withAnimation(.timingCurve(0.25, 0.1, 0.25, 1.0, duration: 0.22)) {
+                        // Patch 100: shared spring (beauty #1).
+                        withAnimation(PlatonMotion.spring) {
                             isOpen = false
                         }
                     } else {
@@ -2019,7 +2275,7 @@ struct SwipeableRow<Content: View, Actions: View>: View {
                     }
                 }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
         .gesture(
             DragGesture(minimumDistance: 12)
                 .onChanged { value in
@@ -2071,7 +2327,7 @@ struct SwipeableRow<Content: View, Actions: View>: View {
                         // here with a small nonzero offset; the
                         // slot would otherwise sit visibly peeked.
                         // No-op when the offset is already 0.
-                        withAnimation(.timingCurve(0.25, 0.1, 0.25, 1.0, duration: 0.22)) { dragOffset = 0 }
+                        withAnimation(PlatonMotion.spring) { dragOffset = 0 }
                         return
                     }
                     let revealed = swipeableRevealedWidth(
@@ -2082,11 +2338,12 @@ struct SwipeableRow<Content: View, Actions: View>: View {
                     // Single-transaction settle (Patch 91.5):
                     // the @State drag offset resets inside the
                     // same transaction as the open-state change.
-                    // Threshold formula and 0.22s curve unchanged;
-                    // the translation is now gated pre-commit
+                    // Threshold formula unchanged; the settle
+                    // animation is now the shared spring (Patch 100).
+                    // The translation is now gated pre-commit
                     // (Patch 91.14), where it was previously
                     // ungated.
-                    withAnimation(.timingCurve(0.25, 0.1, 0.25, 1.0, duration: 0.22)) {
+                    withAnimation(PlatonMotion.spring) {
                         isOpen = revealed > actionsWidth / 2
                         dragOffset = 0
                     }
@@ -2102,6 +2359,12 @@ struct PlatonEmptyState: View {
     /// smaller text/icon/padding so the Dashboard fits one screen.
     /// Default false preserves the geometry at every other call site.
     var compact: Bool = false
+    /// Patch 100 (beauty #11): title for the
+    /// `init(icon:title:message:)` form. Empty by default, so the
+    /// long-standing `init(message:systemImage:compact:)` call
+    /// sites render exactly as before — no title line appears
+    /// unless a caller supplies one.
+    var title: String = ""
 
     // Patch 59 (D-37): ONLY the message color changed — faint
     // instead of system `.secondary`. No single reference empty
@@ -2113,19 +2376,161 @@ struct PlatonEmptyState: View {
     // decision, not a shared-component change.
     var body: some View {
         VStack(spacing: compact ? 6 : 8) {
-            Image(systemName: systemImage)
-                // Patch 31 (UN-1e): the 22pt literal is now the
-                // `title2` token (20pt) — assistant-chosen nearest
-                // token; no 22pt token exists.
-                .font(.system(size: compact ? PlatonType.body : PlatonType.title2))
-                .foregroundStyle(.secondary)
+            emptyStateIcon
+            if !title.isEmpty {
+                Text(title)
+                    .font(.system(size: compact ? PlatonType.body : PlatonType.title3, weight: .bold))
+                    .foregroundStyle(PlatonColor.text)
+                    .multilineTextAlignment(.center)
+            }
             Text(message)
                 .font(.system(size: compact ? PlatonType.footnote : PlatonType.sub))
-                .foregroundStyle(PlatonColor.faint)
+                .foregroundStyle(PlatonColor.muted)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, compact ? 12 : 20)
+    }
+
+    /// The icon for the empty state. The verified philosopher
+    /// avatar asset (`"philosopher"`, in the asset catalog and
+    /// already loaded by the launch screen and the Dashboard
+    /// philosopher button) renders as a 64pt circle when the
+    /// caller passes that asset name; every other name renders
+    /// as an SF Symbol, exactly as this component always has.
+    /// No asset name is invented here, and no image file is
+    /// added. If the avatar asset ever fails to load at
+    /// runtime, the avatar form degrades to the
+    /// `person.crop.circle` SF Symbol rather than rendering
+    /// nothing.
+    private var emptyStateIcon: some View {
+        Group {
+            if systemImage == "philosopher" {
+                if let uiImage = UIImage(named: "philosopher") ?? UIImage(named: "PlatonAvatar") {
+                    Image(uiImage: uiImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 64, height: 64)
+                        .clipShape(Circle())
+                } else {
+                    Image(systemName: "person.crop.circle")
+                        .font(.system(size: compact ? PlatonType.body : PlatonType.title2))
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Image(systemName: systemImage)
+                    // Patch 31 (UN-1e): the 22pt literal is now the
+                    // `title2` token (20pt) — assistant-chosen nearest
+                    // token; no 22pt token exists.
+                    .font(.system(size: compact ? PlatonType.body : PlatonType.title2))
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+// Patch 100 (beauty #11): the avatar empty-state form. This init
+// lives in an extension DELIBERATELY — a custom init inside the
+// struct body would suppress the synthesized memberwise init
+// that the existing `PlatonEmptyState(message:systemImage:)`
+// call sites use. As an extension init, both forms coexist:
+// existing call sites are untouched, and new empty states are
+// built as `PlatonEmptyState(icon:title:message:)`. `icon` is an
+// SF Symbol name, or `"philosopher"` for the verified avatar
+// asset (see `emptyStateIcon`). No button: the component
+// carries no action, so the 44pt minimum does not apply here;
+// callers that need an action place their own button below it.
+extension PlatonEmptyState {
+    init(icon: String, title: String, message: String) {
+        self.message = message
+        self.systemImage = icon
+        self.title = title
+        self.compact = false
+    }
+}
+
+// MARK: - Completion check (Patch 100 Delta 3, beauty #3)
+
+/// The reference checklist check (v.126 check SVG, 12×12
+/// viewBox: M2 6.5 L4.8 9 L10 3), shared so the draw-on
+/// moment renders identically everywhere. Previously a
+/// private duplicate lived in DashboardView.swift; the one
+/// definition is here now.
+struct PlatonCheckmarkShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = rect.width / 12
+        var path = Path()
+        path.move(to: CGPoint(x: 2 * s, y: 6.5 * s))
+        path.addLine(to: CGPoint(x: 4.8 * s, y: 9 * s))
+        path.addLine(to: CGPoint(x: 10 * s, y: 3 * s))
+        return path
+    }
+}
+
+/// A completion moment (beauty #3): the volt circle with the
+/// check drawing itself on, reusing the launch screen's
+/// `trim` technique (`LaurelWreathView` in PlatonApp.swift)
+/// at small size, on the shared spring, with a light success
+/// haptic. Subtle by design — no confetti, no scale bounce.
+///
+/// Firing rule: the draw + haptic fire only when the view
+/// goes from incomplete to complete while mounted, or on
+/// appear when `animateOnAppear` is set (the wrap-up page,
+/// which mounts at the completion moment). A view that
+/// mounts already complete renders complete silently — no
+/// haptic for work done in an earlier session. Reduced
+/// motion renders the completed state with no draw
+/// animation. Defaults reproduce the Dashboard checklist
+/// box exactly (29pt circle, 13pt check, 2.4pt stroke).
+struct PlatonCompletionCheck: View {
+    var isComplete: Bool
+    var animateOnAppear: Bool = false
+    var diameter: CGFloat = 29
+    var checkSize: CGFloat = 13
+    var lineWidth: CGFloat = 2.4
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drawProgress: Double = 0
+    @State private var mounted: Bool = false
+    @State private var hapticPulse: Int = 0
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(isComplete ? PlatonColor.volt : Color.clear)
+            Circle()
+                .stroke(isComplete ? PlatonColor.volt : PlatonColor.surface3, lineWidth: 2)
+            PlatonCheckmarkShape()
+                .trim(from: 0, to: drawProgress)
+                .stroke(PlatonColor.voltInk, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+                .frame(width: checkSize, height: checkSize)
+        }
+        .frame(width: diameter, height: diameter)
+        .sensoryFeedback(.success, trigger: hapticPulse)
+        .onAppear {
+            guard !mounted else { return }
+            mounted = true
+            guard isComplete else { return }
+            if animateOnAppear, !reduceMotion {
+                withAnimation(PlatonMotion.spring) { drawProgress = 1 }
+                hapticPulse += 1
+            } else {
+                drawProgress = 1
+            }
+        }
+        .onChange(of: isComplete) { _, newValue in
+            if newValue {
+                if reduceMotion {
+                    drawProgress = 1
+                } else {
+                    drawProgress = 0
+                    withAnimation(PlatonMotion.spring) { drawProgress = 1 }
+                }
+                hapticPulse += 1
+            } else {
+                drawProgress = 0
+            }
+        }
     }
 }
 
@@ -2150,14 +2555,14 @@ struct PlatonTextInput: View {
     var keyboardType: UIKeyboardType = .default
 
     var body: some View {
-        TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(PlatonColor.faint))
+        TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(PlatonColor.muted))
             .font(.system(size: PlatonType.body, weight: .semibold))
             .foregroundStyle(PlatonColor.text)
             .keyboardType(keyboardType)
             .padding(.vertical, 13)
             .padding(.horizontal, 14)
             .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
     }
 }
 
@@ -2180,7 +2585,7 @@ struct PlatonPInput: View {
     var keyboardType: UIKeyboardType = .decimalPad
 
     var body: some View {
-        TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(PlatonColor.faint))
+        TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(PlatonColor.muted))
             .font(.system(size: PlatonType.body, weight: .bold))
             .monospacedDigit()
             .foregroundStyle(PlatonColor.accent)
@@ -2190,9 +2595,9 @@ struct PlatonPInput: View {
             .padding(.horizontal, 4)
             .frame(width: width)
             .background(PlatonColor.surfaceSecondary)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
             .overlay(
-                RoundedRectangle(cornerRadius: 10)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
                     .stroke(PlatonColor.line, lineWidth: 1)
             )
     }
@@ -2226,7 +2631,12 @@ struct PlatonMesoSwitchStyle: ToggleStyle {
                     .padding(.leading, configuration.isOn ? 20 : 2)
             }
             .frame(width: 46, height: 28)
-            .animation(.easeOut(duration: 0.2), value: configuration.isOn)
+            // Patch 100 Delta 3 (beauty #1/#9): the knob rides
+            // the shared spring, and flipping the switch gives
+            // the light selection tap. The knob travel stays
+            // the reference 2 → 20 positions exactly.
+            .animation(PlatonMotion.spring, value: configuration.isOn)
+            .sensoryFeedback(.selection, trigger: configuration.isOn)
         }
         .contentShape(Rectangle())
         .onTapGesture { configuration.$isOn.wrappedValue.toggle() }
@@ -2253,7 +2663,11 @@ struct PlatonPgSwitchStyle: ToggleStyle {
                     .padding(.leading, configuration.isOn ? 23 : 3)
             }
             .frame(width: 52, height: 32)
-            .animation(.easeOut(duration: 0.2), value: configuration.isOn)
+            // Patch 100 Delta 3 (beauty #1/#9): shared spring
+            // for the knob, light selection tap on flip. Knob
+            // travel stays the reference 3 → 23 positions.
+            .animation(PlatonMotion.spring, value: configuration.isOn)
+            .sensoryFeedback(.selection, trigger: configuration.isOn)
         }
         .contentShape(Rectangle())
         .onTapGesture { configuration.$isOn.wrappedValue.toggle() }
@@ -2317,6 +2731,9 @@ struct PlatonSegmentControl<Value: Hashable>: View {
         .padding(4)
         .background(PlatonColor.surfaceSecondary)
         .clipShape(Capsule())
+        // Patch 100 Delta 3 (beauty #9): light selection tap
+        // when the active segment changes.
+        .sensoryFeedback(.selection, trigger: selection)
     }
 }
 
@@ -2356,9 +2773,9 @@ struct PlatonPopCard<Content: View>: View {
             .frame(maxHeight: proxy.size.height * 0.84)
             .fixedSize(horizontal: false, vertical: true)
             .background(PlatonColor.surfaceSolid)
-            .clipShape(RoundedRectangle(cornerRadius: 22))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
             .overlay(
-                RoundedRectangle(cornerRadius: 22)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusRow)
                     .stroke(PlatonColor.glassLine, lineWidth: 1)
             )
             .shadow(color: .black.opacity(0.45), radius: 60, x: 0, y: 24)

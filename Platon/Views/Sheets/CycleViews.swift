@@ -152,8 +152,9 @@ struct CycleTrackingView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     PlatonEmptyState(
-                        message: "Cycle tracking is available when the profile sex is Female.",
-                        systemImage: "calendar"
+                        icon: "philosopher",
+                        title: "Cycle Tracking",
+                        message: "Cycle tracking is available when the profile sex is Female."
                     )
                 }
                 .padding(PlatonLayout.margin)
@@ -404,7 +405,7 @@ struct CycleTrackingView: View {
     private func cycleSetNote(_ text: String) -> some View {
         Text(text)
             .font(.system(size: PlatonType.sub, weight: .medium))
-            .foregroundStyle(PlatonColor.faint)
+            .foregroundStyle(PlatonColor.muted)
     }
 
     /// `.cy-sec` section with its `.cy-research-btn` /
@@ -526,7 +527,7 @@ struct CycleTrackingView: View {
                 ForEach(cycleWeekdayHeaders, id: \.self) { header in
                     Text(header)
                         .font(.system(size: PlatonType.caption, weight: .bold))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                         .padding(.vertical, 4)
                         .frame(maxWidth: .infinity)
                 }
@@ -585,16 +586,16 @@ struct CycleTrackingView: View {
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity)
                 .background(logged ? PlatonColor.cycle : Color.clear)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
                         .strokeBorder(
                             predicted ? PlatonColor.cycle : Color.clear,
                             style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])
                         )
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
                         .strokeBorder(isToday ? PlatonColor.accent : Color.clear, lineWidth: 2)
                 )
         }
@@ -676,7 +677,7 @@ struct CycleTrackingView: View {
             .padding(.top, 14)
             Text("Delete a wrong date, then log the correct one, to fix a mistyped start.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
-                .foregroundStyle(PlatonColor.faint)
+                .foregroundStyle(PlatonColor.muted)
                 .padding(.top, 12)
         }
     }
@@ -881,6 +882,11 @@ private struct CycleLogSheet: View {
 
     @State private var startDate = Date()
     @State private var futureError: String?
+    /// Patch 100 Delta 3 (beauty #9): fires the soft error
+    /// tick once per invalid Save tap (a future date). A
+    /// counter, not `futureError` itself, so clearing the
+    /// message never fires a second tick.
+    @State private var invalidInputPulse: Int = 0
 
     var body: some View {
         PlatonSheetScaffold(
@@ -903,6 +909,7 @@ private struct CycleLogSheet: View {
                     Button("Save") {
                         guard startDate.dayStart <= Date().dayStart else {
                             futureError = "A period start cannot be in the future. Pick today or an earlier date."
+                            invalidInputPulse += 1
                             return
                         }
                         let state: CycleState
@@ -924,6 +931,7 @@ private struct CycleLogSheet: View {
                         dismiss()
                     }
                     .platonPrimary()
+                    .sensoryFeedback(.error, trigger: invalidInputPulse)
                     Spacer()
                 }
                 .onAppear { startDate = initialDate }

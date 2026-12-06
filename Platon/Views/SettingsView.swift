@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import UIKit
+import CoreLocation
 
 /// Settings is a list of rows. Each row summarizes its current state;
 /// tapping it PUSHES its detail page in the single NavigationStack
@@ -32,6 +33,19 @@ struct SettingsView: View {
     @Query private var cycleStates: [CycleState]
 
     @AppStorage("platonAppearance") private var appearanceRaw: String = PlatonAppearance.light.rawValue
+
+    /// Patch 100 Delta 2: whether sunrise/sunset coordinates
+    /// are stored on device (same key `PlatonApp` reads; the
+    /// coordinates themselves are written/read only through
+    /// `UserDefaults` / `PlatonApp`'s `@AppStorage`, so no view
+    /// value is captured by the provider's escaping closure).
+    /// Read here only for the Appearance location-status note.
+    @AppStorage("platonSolarLocationStored") private var solarLocationStored: Bool = false
+
+    /// Patch 100 Delta 2: the one-shot location provider. Owned
+    /// here (not in the Appearance detail) because the detail
+    /// is a function, not a view; creating it prompts nothing.
+    @StateObject private var solarLocationProvider = PlatonSolarLocationProvider()
 
     @State private var healthStatus: HealthSyncStatus = .notConnected
     @State private var showHealthNote = false
@@ -306,6 +320,12 @@ struct SettingsView: View {
                         // label at all.
                         Toggle("", isOn: toggle)
                             .labelsHidden()
+                            // Patch 100 Delta 3 (beauty #9):
+                            // light tap on flip (the meso-switch
+                            // rows get theirs from the shared
+                            // style; this stock Toggle needs its
+                            // own).
+                            .sensoryFeedback(.selection, trigger: toggle.wrappedValue)
                             .accessibilityLabel(title)
                     }
                 }
@@ -387,9 +407,9 @@ struct SettingsView: View {
     private func themeSwatch(_ gradient: LinearGradient) -> some View {
         gradient
             .frame(width: 46, height: 46)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
             .overlay(
-                RoundedRectangle(cornerRadius: 14)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
                     .stroke(PlatonColor.glassLine, lineWidth: 1)
             )
             .overlay(alignment: .top) {
@@ -398,6 +418,23 @@ struct SettingsView: View {
                     .frame(height: 1)
                     .padding(.horizontal, 14)
             }
+    }
+
+    /// Patch 100 Delta 2: runs the one-time location request
+    /// for sunrise/sunset. The provider prompts only while
+    /// permission is undecided, never re-prompts a denial, and
+    /// fetches one fresh fix when already authorized.
+    private func requestSolarLocation() {
+        solarLocationProvider.requestLocationOnce()
+    }
+
+    /// Patch 100 Delta 2: opens the app's page in iPhone
+    /// Settings, where location can be allowed. Mirrors the
+    /// Patch 100 (M38) notification-denied pattern in
+    /// `DashboardView` (`openNotificationSettings`).
+    private func openLocationSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        _ = UIApplication.shared.open(url)
     }
 
     /// One `.theme-opt` check-in day row (Patch 67, V-71): surface
@@ -552,7 +589,7 @@ struct SettingsView: View {
             // the shared `.set-sec` rule is applied and flagged.
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 setSectionHeading("Appearance", isFirst: true)
-                setNoteText("Liquid Glass, in two versions. Light and Dark pin one version; System switches with your phone — light by day, dark at night.")
+                setNoteText("Liquid Glass, in two versions. Light and Dark pin one version; System follows sunrise and sunset where you live — light by day, dark at night.")
                 VStack(spacing: 8) {
                     themeOption(
                         title: "Light",
@@ -591,8 +628,8 @@ struct SettingsView: View {
                         appearanceRaw = PlatonAppearance.dark.rawValue
                     }
                     themeOption(
-                        title: "System (follows your phone)",
-                        subtitle: "Switches between Light and Dark with your phone's setting",
+                        title: "System (sunrise to sunset)",
+                        subtitle: "Light from sunrise to sunset, dark at night",
                         isSelected: appearance == .system,
                         swatch: {
                             themeSwatch(LinearGradient(
@@ -608,8 +645,74 @@ struct SettingsView: View {
                         }
                     ) {
                         appearanceRaw = PlatonAppearance.system.rawValue
+                        // Patch 100 Delta 2: selecting System is
+                        // the one-time location trigger — the
+                        // provider prompts only if undecided.
+                        requestSolarLocation()
                     }
                 }
+                // Patch 100 Delta 2: location for sunrise/sunset.
+                // Shown only while System is selected, so Light
+                // and Dark users are never asked. The Update row
+                // re-runs the one-time request (e.g. after a
+                // move); a denial is never re-prompted — the
+                // note below points to iPhone Settings instead.
+                if appearance == .system {
+                    VStack(alignment: .leading, spacing: 8) {
+                        prowRow {
+                            Button {
+                                requestSolarLocation()
+                            } label: {
+                                HStack(spacing: PlatonLayout.gap) {
+                                    Text("Update location for sunrise/sunset")
+                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                        .foregroundStyle(PlatonColor.text)
+                                    Spacer()
+                                    Image(systemName: "location.fill")
+                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                        .foregroundStyle(PlatonColor.accent)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Update location for sunrise and sunset")
+                        }
+                        if solarLocationProvider.authorizationStatus == .denied
+                            || solarLocationProvider.authorizationStatus == .restricted {
+                            setNoteText("Location is turned off for Platón, so System uses 7:00 AM to 7:00 PM. To use sunrise and sunset instead, allow location in iPhone Settings. Your location is only used on this device to work out sunrise and sunset.")
+                            Button("Open iPhone Settings") { openLocationSettings() }
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .foregroundStyle(PlatonColor.accent)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .accessibilityLabel("Open iPhone Settings to allow location for Platón")
+                        } else if solarLocationStored {
+                            setNoteText("Location saved. System follows sunrise and sunset where you live.")
+                        } else {
+                            setNoteText("System asks for your location once, to work out sunrise and sunset. Your location stays on this device and is never sent anywhere.")
+                        }
+                    }
+                }
+            }
+            .onAppear {
+                // Patch 100 Delta 2: wire the one-shot fix into
+                // on-device storage. The closure captures no view
+                // value: coordinates go straight to UserDefaults
+                // (the keys `PlatonApp`'s `@AppStorage` values
+                // observe), and the status is refreshed in case
+                // it changed in iPhone Settings.
+                solarLocationProvider.onLocation = { coordinate in
+                    UserDefaults.standard.set(coordinate.latitude, forKey: "platonSolarLatitude")
+                    UserDefaults.standard.set(coordinate.longitude, forKey: "platonSolarLongitude")
+                    UserDefaults.standard.set(true, forKey: "platonSolarLocationStored")
+                }
+                solarLocationProvider.refreshAuthorizationStatus()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                // Patch 100 Delta 2: refresh the authorization
+                // state on foreground return, so a change made
+                // in iPhone Settings shows without reopening
+                // this page. Read-only — never prompts.
+                solarLocationProvider.refreshAuthorizationStatus()
             }
         case .dexa:
             DexaDetailContent(profile: profile)
@@ -1063,7 +1166,29 @@ struct SettingsView: View {
 private struct DexaDetailContent: View {
     @Environment(\.modelContext) private var modelContext
     let profile: Profile
+    // Patch 100: past DEXA results, newest first. No results are
+    // pre-seeded here beyond the one-time seed in
+    // `seedDexaResultsIfNeeded()` (guarded by
+    // `platon.dexaSeededV1`): an empty store with the flag set
+    // stays empty, so deleting every result is permanent.
+    @Query(sort: \DEXAResult.date, order: .reverse) private var dexaResults: [DEXAResult]
+    @AppStorage("platon.dexaSeededV1") private var dexaSeeded = false
     @State private var showDexaDatePicker = false
+    // Patch 100 (calendar Done-stick fix): the picker edits this
+    // draft only — nothing writes to the profile until Done.
+    // `dexaDatePickerDidPick` stays false until the user taps a
+    // calendar date, so opening the picker with no date set and
+    // hitting Done cannot silently save today (Patch 93.4).
+    @State private var draftDexaDate = Date()
+    @State private var dexaDatePickerDidPick = false
+    @State private var showDexaResultEntry = false
+    // Patch 100.1: ObjectIdentifier, not persistentIdentifier —
+    // the compiler rejects direct persistentIdentifier member access
+    // on DEXAResult in this file (100 build log), and expansion is
+    // transient UI state only, so object identity is enough.
+    @State private var expandedResultID: ObjectIdentifier?
+    @State private var deleteTarget: DEXAResult?
+    @State private var showDeleteConfirm = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
@@ -1087,10 +1212,11 @@ private struct DexaDetailContent: View {
                             // weigh-in reminder time sheet. No
                             // system label is rendered anywhere,
                             // so there is nothing to flash or
-                            // shift; the binding and immediate
-                            // save are unchanged.
+                            // shift. Patch 100 changed the save
+                            // to a draft committed by Done — see
+                            // `dexaDatePickerSheet`.
                             Button {
-                                showDexaDatePicker = true
+                                openDexaDatePicker()
                             } label: {
                                 Text((profile.dexaDate ?? Date()).formatted(date: .abbreviated, time: .omitted))
                                     .font(.system(size: PlatonType.body))
@@ -1105,11 +1231,12 @@ private struct DexaDetailContent: View {
                             // it. The box now reads "Set date" so
                             // the tap target is not a blank mystery;
                             // the picker only writes when a date is
-                            // tapped on its calendar (its existing
-                            // write-through binding), and Done
-                            // merely dismisses.
+                            // tapped on its calendar (Patch 100:
+                            // a draft, committed by Done only if
+                            // a date was picked), and opening it
+                            // alone never saves.
                             Button {
-                                showDexaDatePicker = true
+                                openDexaDatePicker()
                             } label: {
                                 // `.meso-date`-styled empty field:
                                 // surface-2 fill, line border,
@@ -1117,11 +1244,11 @@ private struct DexaDetailContent: View {
                                 // is the old box's, kept so the tap
                                 // target and layout do not move; no
                                 // date text is invented.
-                                RoundedRectangle(cornerRadius: 10)
+                                RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
                                     .fill(PlatonColor.surface2)
                                     .frame(width: 148, height: 36)
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 10)
+                                        RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
                                             .stroke(PlatonColor.line, lineWidth: 1)
                                     )
                                     .overlay(
@@ -1149,28 +1276,78 @@ private struct DexaDetailContent: View {
                 setNoteText("Turn the countdown on to set your next DEXA date. It will appear beside your streak on the Dashboard.")
                     .padding(.top, 4)
             }
+            // Patch 100: past results live alongside the countdown,
+            // not instead of it, and stay visible whether the
+            // countdown toggle is on or off — the history is its
+            // own series, separate from weigh-ins and tape.
+            // No editing affordance: the approved mockup shows
+            // none, so editing is an open follow-up (a wrong
+            // entry is deleted and re-logged).
+            setSectionHeading("Past results")
+            if dexaResults.isEmpty {
+                PlatonEmptyState(message: "No past results logged yet.", systemImage: "calendar")
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(dexaResults) { result in
+                        dexaResultRow(result)
+                    }
+                }
+            }
+            Button("+ Log a past result") { showDexaResultEntry = true }
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(PlatonGradient.primaryButton)
+                .foregroundStyle(PlatonColor.buttonInk)
+                .clipShape(Capsule())
         }
         .sheet(isPresented: $showDexaDatePicker) {
             dexaDatePickerSheet
         }
+        .sheet(isPresented: $showDexaResultEntry) {
+            DexaResultEntryView()
+        }
+        .confirmationDialog(
+            "Delete this DEXA result?",
+            isPresented: $showDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let target = deleteTarget {
+                    modelContext.delete(target)
+                    try? modelContext.save()
+                    expandedResultID = nil
+                }
+                deleteTarget = nil
+            }
+            Button("Cancel", role: .cancel) { deleteTarget = nil }
+        } message: {
+            Text("This cannot be undone. Log the scan again to restore it.")
+        }
+        .onAppear { seedDexaResultsIfNeeded() }
     }
 
     /// Date picker sheet (Patch 82; title removed in Patch 83 —
     /// the calendar + Done make the purpose obvious, per the user):
-    /// picker + full-width Done capsule. The graphical picker
-    /// writes through the same binding (immediate save, as the
-    /// compact picker did); Done only dismisses.
+    /// picker + full-width Done capsule.
+    /// Patch 100 (calendar Done-stick fix, M46): the picker used
+    /// to write through to the profile on every calendar tap —
+    /// each tap saved, re-rendered the sheet host, and raced the
+    /// dismissal, so Done had to be hit several times before the
+    /// date stuck. The picker now edits a local draft only, and
+    /// ONE tap on Done saves the picked date AND dismisses,
+    /// atomically. Done without picking a date saves nothing,
+    /// preserving the Patch 93.4 no-silent-today rule.
     /// `.medium` detent: the graphical calendar needs more height
     /// than the wheel time picker's fraction(0.4) — flagged.
     private var dexaDatePickerSheet: some View {
         VStack(spacing: 16) {
             DatePicker("", selection: Binding(
-                get: { profile.dexaDate ?? Date() },
-                set: { profile.dexaDate = $0; try? modelContext.save() }
+                get: { draftDexaDate },
+                set: { draftDexaDate = $0; dexaDatePickerDidPick = true }
             ), displayedComponents: .date)
             .datePickerStyle(.graphical)
             .labelsHidden()
-            Button("Done") { showDexaDatePicker = false }
+            Button("Done") { commitDexaDatePicker() }
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .background(PlatonGradient.primaryButton)
@@ -1180,6 +1357,367 @@ private struct DexaDetailContent: View {
         .padding(PlatonLayout.margin)
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
+    }
+
+    /// Patch 100: seed the draft from the stored date (or today
+    /// as a display-only starting point, never saved until Done)
+    /// and open the picker.
+    private func openDexaDatePicker() {
+        draftDexaDate = profile.dexaDate ?? Date()
+        dexaDatePickerDidPick = false
+        showDexaDatePicker = true
+    }
+
+    /// Patch 100: one Done tap commits the picked date and
+    /// dismisses. When no date was picked and none was set,
+    /// nothing is saved.
+    private func commitDexaDatePicker() {
+        if dexaDatePickerDidPick {
+            profile.dexaDate = draftDexaDate
+            try? modelContext.save()
+        }
+        showDexaDatePicker = false
+    }
+
+    // MARK: - Patch 100: past DEXA results
+
+    /// One-time seed of the two scans already on record (June 27
+    /// and Sept 26, 2026, transcribed from the DexaFit report in
+    /// files/dexa-markers-2026-12-06.md — stored as reported,
+    /// never computed). Runs only when the store is empty AND
+    /// `platon.dexaSeededV1` is unset; the flag is set only
+    /// after a successful save, so if the user later deletes
+    /// both scans they never reappear. Sept 26 keeps ONLY its
+    /// four recorded values — regional, indices, and bone
+    /// values were never recorded for it and stay nil.
+    private func seedDexaResultsIfNeeded() {
+        guard !dexaSeeded, dexaResults.isEmpty else { return }
+        let june = DEXAResult(date: dexaSeedDate(year: 2026, month: 6, day: 27), weightLbs: 160.5)
+        june.bodyFatPct = 20.8
+        june.fatMassLbs = 33.3
+        june.leanMassLbs = 119.6
+        june.visceralFatLbs = 0.68
+        june.armsFatPct = 16.9
+        june.armsFatLbs = 3.70
+        june.armsFatLeftLbs = 1.9
+        june.armsFatRightLbs = 1.8
+        june.armsLeanPct = 78.5
+        june.armsLeanLbs = 17.2
+        june.armsLeanLeftLbs = 8.3
+        june.armsLeanRightLbs = 8.9
+        june.trunkFatPct = 22.6
+        june.trunkFatLbs = 16.9
+        june.trunkFatLeftLbs = 8.7
+        june.trunkFatRightLbs = 8.3
+        june.trunkLeanPct = 74.4
+        june.trunkLeanLbs = 56.0
+        june.trunkLeanLeftLbs = 28.6
+        june.trunkLeanRightLbs = 27.1
+        june.legsFatPct = 20.3
+        june.legsFatLbs = 10.8
+        june.legsFatLeftLbs = 5.3
+        june.legsFatRightLbs = 5.4
+        june.legsLeanPct = 74.1
+        june.legsLeanLbs = 39.0
+        june.legsLeanLeftLbs = 19.1
+        june.legsLeanRightLbs = 20.3
+        june.almi = 7.50
+        june.ffmi = 16.9
+        june.agRatio = 1.06
+        june.androidFatPct = 23.8
+        june.gynoidFatPct = 22.5
+        june.boneMineralLbs = 7.6
+        june.tScore = 2.50
+        june.zScore = 2.70
+        june.totalBMD = 1.448
+        june.totalBMDPercentile = 76
+        june.trunkBMD = 1.202
+        june.trunkBMDPercentile = 71
+        june.headBMD = 2.460
+        june.headBMDPercentile = 64
+        june.armsBMD = 1.174
+        june.armsBMDPercentile = 66
+        june.legsBMD = 1.537
+        june.legsBMDPercentile = 77
+        june.ribsBMD = 0.954
+        june.ribsBMDPercentile = 55
+        june.spineBMD = 1.267
+        june.spineBMDPercentile = 50
+        june.pelvisBMD = 1.387
+        june.pelvisBMDPercentile = 82
+        let september = DEXAResult(date: dexaSeedDate(year: 2026, month: 9, day: 26), weightLbs: 149.2)
+        september.bodyFatPct = 10.8
+        september.leanMassLbs = 125.5
+        september.visceralFatLbs = 0.0
+        modelContext.insert(june)
+        modelContext.insert(september)
+        do {
+            try modelContext.save()
+            dexaSeeded = true
+        } catch {
+            // Flag stays unset so the seed retries next time
+            // this page appears; nothing partial is trusted.
+        }
+    }
+
+    /// Noon on the given day (Gregorian), so the stored date
+    /// never lands on a timezone edge.
+    private func dexaSeedDate(year: Int, month: Int, day: Int) -> Date {
+        var components = DateComponents()
+        components.year = year
+        components.month = month
+        components.day = day
+        components.hour = 12
+        return Calendar(identifier: .gregorian).date(from: components) ?? Date()
+    }
+
+    /// The scan immediately before `result` (`previous`, the
+    /// next-older scan in newest-first order) and the earliest
+    /// scan (`baseline` / first scan) for delta comparisons.
+    private func dexaNeighbors(for result: DEXAResult) -> (previous: DEXAResult?, baseline: DEXAResult?) {
+        guard let index = dexaResults.firstIndex(where: { $0 === result }) else {
+            return (nil, dexaResults.last)
+        }
+        let previous = index + 1 < dexaResults.count ? dexaResults[index + 1] : nil
+        return (previous, dexaResults.last)
+    }
+
+    /// A stored marker as display text, or "not entered" — never
+    /// a zero, never a guess. `%` attaches with no space.
+    private func dexaFormattedValue(_ value: Double?, decimals: Int, unit: String) -> String {
+        guard let value, value.isFinite else { return "not entered" }
+        let number = String(format: "%.\(decimals)f", value)
+        if unit == "%" { return "\(number)%" }
+        if unit.isEmpty { return number }
+        return "\(number) \(unit)"
+    }
+
+    /// Signed delta, e.g. "−11.3 lbs", "+0.5 lbs", "−10.0 pts".
+    private func dexaSignedDelta(_ delta: Double, decimals: Int, unit: String) -> String {
+        let sign = delta < 0 ? "−" : "+"
+        let number = String(format: "%.\(decimals)f", abs(delta))
+        if unit.isEmpty { return "\(sign)\(number)" }
+        return "\(sign)\(number) \(unit)"
+    }
+
+    /// Delta line for an expanded core row: change vs the
+    /// previous scan and vs the first scan, e.g.
+    /// "−11.3 lbs vs previous · −11.3 lbs vs first scan".
+    /// Nil when the current value is missing (never a delta
+    /// for a missing value); "—" for the baseline scan, which
+    /// has nothing to compare against; "—" per part when that
+    /// comparison value is missing.
+    private func dexaDeltaText(current: Double?, previous: Double?, baseline: Double?, decimals: Int, unit: String, isBaseline: Bool) -> String? {
+        guard let current else { return nil }
+        guard !isBaseline else { return "—" }
+        let previousPart: String
+        if let previous {
+            previousPart = "\(dexaSignedDelta(current - previous, decimals: decimals, unit: unit)) vs previous"
+        } else {
+            previousPart = "—"
+        }
+        let baselinePart: String
+        if let baseline {
+            baselinePart = "\(dexaSignedDelta(current - baseline, decimals: decimals, unit: unit)) vs first scan"
+        } else {
+            baselinePart = "—"
+        }
+        return "\(previousPart) · \(baselinePart)"
+    }
+
+    /// Scan-row subline, exactly the marker file's labeled form:
+    /// "160.5 lbs · BF 20.8% · LM 119.6 lbs", with "not entered"
+    /// standing in for any missing slot.
+    private func dexaScanSummary(_ result: DEXAResult) -> String {
+        let weight = dexaFormattedValue(result.weightLbs, decimals: 1, unit: "lbs")
+        let bodyFatPart = result.bodyFatPct == nil
+            ? "not entered"
+            : "BF \(dexaFormattedValue(result.bodyFatPct, decimals: 1, unit: "%"))"
+        let leanPart = result.leanMassLbs == nil
+            ? "not entered"
+            : "LM \(dexaFormattedValue(result.leanMassLbs, decimals: 1, unit: "lbs"))"
+        return "\(weight) · \(bodyFatPart) · \(leanPart)"
+    }
+
+    /// One past-result row: date + Weight · BF · LM subline;
+    /// tapping expands the full detail inline. The whole row is
+    /// the 44pt+ tap target; expansion animates on the shared
+    /// spring.
+    private func dexaResultRow(_ result: DEXAResult) -> some View {
+        let isExpanded = expandedResultID == ObjectIdentifier(result)
+        return prowRow {
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    withAnimation(PlatonMotion.spring) {
+                        expandedResultID = isExpanded ? nil : ObjectIdentifier(result)
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(result.date.formatted(date: .abbreviated, time: .omitted))
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
+                                .monospacedDigit()
+                            Spacer()
+                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                        Text(dexaScanSummary(result))
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(PlatonColor.muted)
+                            .monospacedDigit()
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .frame(minHeight: 44)
+                .accessibilityLabel("DEXA result, \(result.date.formatted(date: .abbreviated, time: .omitted))")
+                if isExpanded {
+                    Divider()
+                    dexaResultDetail(result)
+                    Button("Delete this result", role: .destructive) {
+                        deleteTarget = result
+                        showDeleteConfirm = true
+                    }
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.danger)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    /// Expanded detail: all entered fields, grouped
+    /// Core / Arms / Trunk / Legs / Indices / Android–Gynoid /
+    /// Bone, with unentered fields shown as "not entered". Core
+    /// rows carry the vs-previous / vs-first-scan deltas. No
+    /// trend/chart view: the approved mockup shows none.
+    private func dexaResultDetail(_ result: DEXAResult) -> some View {
+        let neighbors = dexaNeighbors(for: result)
+        let isBaseline = neighbors.previous == nil
+        return VStack(alignment: .leading, spacing: 8) {
+            dexaDetailGroup(title: "Core") {
+                dexaDetailRow(
+                    label: "Weight", value: result.weightLbs, decimals: 1, unit: "lbs",
+                    delta: dexaDeltaText(current: result.weightLbs, previous: neighbors.previous?.weightLbs, baseline: neighbors.baseline?.weightLbs, decimals: 1, unit: "lbs", isBaseline: isBaseline)
+                )
+                dexaDetailRow(
+                    label: "Body fat", value: result.bodyFatPct, decimals: 1, unit: "%",
+                    delta: dexaDeltaText(current: result.bodyFatPct, previous: neighbors.previous?.bodyFatPct, baseline: neighbors.baseline?.bodyFatPct, decimals: 1, unit: "pts", isBaseline: isBaseline)
+                )
+                dexaDetailRow(
+                    label: "Fat mass", value: result.fatMassLbs, decimals: 1, unit: "lbs",
+                    delta: dexaDeltaText(current: result.fatMassLbs, previous: neighbors.previous?.fatMassLbs, baseline: neighbors.baseline?.fatMassLbs, decimals: 1, unit: "lbs", isBaseline: isBaseline)
+                )
+                dexaDetailRow(
+                    label: "Lean mass", value: result.leanMassLbs, decimals: 1, unit: "lbs",
+                    delta: dexaDeltaText(current: result.leanMassLbs, previous: neighbors.previous?.leanMassLbs, baseline: neighbors.baseline?.leanMassLbs, decimals: 1, unit: "lbs", isBaseline: isBaseline)
+                )
+                dexaDetailRow(label: "Visceral fat", value: result.visceralFatLbs, decimals: 2, unit: "lbs")
+            }
+            dexaRegionGroup(
+                title: "Arms",
+                fatPct: result.armsFatPct, fatLbs: result.armsFatLbs,
+                fatLeftLbs: result.armsFatLeftLbs, fatRightLbs: result.armsFatRightLbs,
+                leanPct: result.armsLeanPct, leanLbs: result.armsLeanLbs,
+                leanLeftLbs: result.armsLeanLeftLbs, leanRightLbs: result.armsLeanRightLbs
+            )
+            dexaRegionGroup(
+                title: "Trunk",
+                fatPct: result.trunkFatPct, fatLbs: result.trunkFatLbs,
+                fatLeftLbs: result.trunkFatLeftLbs, fatRightLbs: result.trunkFatRightLbs,
+                leanPct: result.trunkLeanPct, leanLbs: result.trunkLeanLbs,
+                leanLeftLbs: result.trunkLeanLeftLbs, leanRightLbs: result.trunkLeanRightLbs
+            )
+            dexaRegionGroup(
+                title: "Legs",
+                fatPct: result.legsFatPct, fatLbs: result.legsFatLbs,
+                fatLeftLbs: result.legsFatLeftLbs, fatRightLbs: result.legsFatRightLbs,
+                leanPct: result.legsLeanPct, leanLbs: result.legsLeanLbs,
+                leanLeftLbs: result.legsLeanLeftLbs, leanRightLbs: result.legsLeanRightLbs
+            )
+            dexaDetailGroup(title: "Indices") {
+                dexaDetailRow(label: "ALMI", value: result.almi, decimals: 2, unit: "kg/m²")
+                dexaDetailRow(label: "FFMI", value: result.ffmi, decimals: 1, unit: "kg/m²")
+            }
+            dexaDetailGroup(title: "Android–Gynoid") {
+                dexaDetailRow(label: "A/G ratio", value: result.agRatio, decimals: 2, unit: "")
+                dexaDetailRow(label: "Android fat", value: result.androidFatPct, decimals: 1, unit: "%")
+                dexaDetailRow(label: "Gynoid fat", value: result.gynoidFatPct, decimals: 1, unit: "%")
+            }
+            dexaDetailGroup(title: "Bone") {
+                dexaDetailRow(label: "Bone mineral content", value: result.boneMineralLbs, decimals: 1, unit: "lbs")
+                dexaDetailRow(label: "T-Score", value: result.tScore, decimals: 2, unit: "")
+                dexaDetailRow(label: "Z-Score", value: result.zScore, decimals: 2, unit: "")
+                dexaDetailRow(label: "Total BMD", value: result.totalBMD, decimals: 3, unit: "g/cm²")
+                dexaDetailRow(label: "Total BMD percentile", value: result.totalBMDPercentile, decimals: 0, unit: "%")
+                dexaDetailRow(label: "Trunk BMD", value: result.trunkBMD, decimals: 3, unit: "g/cm²")
+                dexaDetailRow(label: "Trunk BMD percentile", value: result.trunkBMDPercentile, decimals: 0, unit: "%")
+                dexaDetailRow(label: "Head BMD", value: result.headBMD, decimals: 3, unit: "g/cm²")
+                dexaDetailRow(label: "Head BMD percentile", value: result.headBMDPercentile, decimals: 0, unit: "%")
+                dexaDetailRow(label: "Arms BMD", value: result.armsBMD, decimals: 3, unit: "g/cm²")
+                dexaDetailRow(label: "Arms BMD percentile", value: result.armsBMDPercentile, decimals: 0, unit: "%")
+                dexaDetailRow(label: "Legs BMD", value: result.legsBMD, decimals: 3, unit: "g/cm²")
+                dexaDetailRow(label: "Legs BMD percentile", value: result.legsBMDPercentile, decimals: 0, unit: "%")
+                dexaDetailRow(label: "Ribs BMD", value: result.ribsBMD, decimals: 3, unit: "g/cm²")
+                dexaDetailRow(label: "Ribs BMD percentile", value: result.ribsBMDPercentile, decimals: 0, unit: "%")
+                dexaDetailRow(label: "Spine BMD", value: result.spineBMD, decimals: 3, unit: "g/cm²")
+                dexaDetailRow(label: "Spine BMD percentile", value: result.spineBMDPercentile, decimals: 0, unit: "%")
+                dexaDetailRow(label: "Pelvis BMD", value: result.pelvisBMD, decimals: 3, unit: "g/cm²")
+                dexaDetailRow(label: "Pelvis BMD percentile", value: result.pelvisBMDPercentile, decimals: 0, unit: "%")
+            }
+        }
+    }
+
+    private func dexaDetailGroup<Content: View>(title: String, @ViewBuilder rows: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: PlatonType.sub, weight: .bold))
+                .foregroundStyle(PlatonColor.muted)
+                .padding(.top, 10)
+            rows()
+        }
+    }
+
+    /// One region (arms/trunk/legs): fat + lean, each with
+    /// left/right splits.
+    private func dexaRegionGroup(title: String, fatPct: Double?, fatLbs: Double?, fatLeftLbs: Double?, fatRightLbs: Double?, leanPct: Double?, leanLbs: Double?, leanLeftLbs: Double?, leanRightLbs: Double?) -> some View {
+        dexaDetailGroup(title: title) {
+            dexaDetailRow(label: "Fat %", value: fatPct, decimals: 1, unit: "%")
+            dexaDetailRow(label: "Fat mass", value: fatLbs, decimals: 1, unit: "lbs")
+            dexaDetailRow(label: "Fat mass · left", value: fatLeftLbs, decimals: 1, unit: "lbs")
+            dexaDetailRow(label: "Fat mass · right", value: fatRightLbs, decimals: 1, unit: "lbs")
+            dexaDetailRow(label: "Lean %", value: leanPct, decimals: 1, unit: "%")
+            dexaDetailRow(label: "Lean mass", value: leanLbs, decimals: 1, unit: "lbs")
+            dexaDetailRow(label: "Lean mass · left", value: leanLeftLbs, decimals: 1, unit: "lbs")
+            dexaDetailRow(label: "Lean mass · right", value: leanRightLbs, decimals: 1, unit: "lbs")
+        }
+    }
+
+    /// One detail row: label + value, with the delta line under
+    /// the value when one applies. Values use tabular digits.
+    private func dexaDetailRow(label: String, value: Double?, decimals: Int, unit: String, delta: String? = nil) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(label)
+                .font(.system(size: PlatonType.sub))
+                .foregroundStyle(PlatonColor.text)
+            Spacer()
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(dexaFormattedValue(value, decimals: decimals, unit: unit))
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(value == nil ? PlatonColor.muted : PlatonColor.text)
+                    .monospacedDigit()
+                if let delta {
+                    Text(delta)
+                        .font(.system(size: PlatonType.footnote))
+                        .foregroundStyle(PlatonColor.muted)
+                        .monospacedDigit()
+                        .multilineTextAlignment(.trailing)
+                }
+            }
+        }
     }
 }
 
@@ -1197,6 +1735,277 @@ struct DexaDetailView: View {
                 .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: SettingsDetail.dexa.title)
+    }
+}
+
+/// Patch 100: the DEXA entry window — its OWN sheet with ALL
+/// fields, opened by "+ Log a past result" (the approved
+/// mockup's inline form, moved into a dedicated window per the
+/// Dec 6 change). Date + weight are required (Save stays
+/// disabled until a weight is entered); every other field is
+/// optional, and blank means "not entered". No editing path:
+/// the approved mockup shows none, so editing is an open
+/// follow-up — a wrong entry is deleted and re-logged.
+/// The sheet is plain (like the date-picker sheet in this
+/// file), not `platonSheetTopChrome`: that chrome is for
+/// pushed pages, and this window is a sheet.
+private struct DexaResultEntryView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var entryDate = Date()
+    @State private var weightText = ""
+    @State private var fieldTexts: [String: String] = [:]
+
+    /// One optional decimal field. `key` is the matching
+    /// `DEXAResult` property name, so the save mapping below
+    /// stays greppable.
+    private struct DexaEntryField: Hashable {
+        let key: String
+        let label: String
+    }
+
+    private var coreFields: [DexaEntryField] {
+        [
+            DexaEntryField(key: "bodyFatPct", label: "Body fat (%)"),
+            DexaEntryField(key: "fatMassLbs", label: "Fat mass (lbs)"),
+            DexaEntryField(key: "leanMassLbs", label: "Lean mass (lbs)"),
+            DexaEntryField(key: "visceralFatLbs", label: "Visceral fat (lbs)"),
+        ]
+    }
+
+    private var armsFields: [DexaEntryField] {
+        [
+            DexaEntryField(key: "armsFatPct", label: "Fat %"),
+            DexaEntryField(key: "armsFatLbs", label: "Fat mass (lbs)"),
+            DexaEntryField(key: "armsFatLeftLbs", label: "Fat mass · left (lbs)"),
+            DexaEntryField(key: "armsFatRightLbs", label: "Fat mass · right (lbs)"),
+            DexaEntryField(key: "armsLeanPct", label: "Lean %"),
+            DexaEntryField(key: "armsLeanLbs", label: "Lean mass (lbs)"),
+            DexaEntryField(key: "armsLeanLeftLbs", label: "Lean mass · left (lbs)"),
+            DexaEntryField(key: "armsLeanRightLbs", label: "Lean mass · right (lbs)"),
+        ]
+    }
+
+    private var trunkFields: [DexaEntryField] {
+        [
+            DexaEntryField(key: "trunkFatPct", label: "Fat %"),
+            DexaEntryField(key: "trunkFatLbs", label: "Fat mass (lbs)"),
+            DexaEntryField(key: "trunkFatLeftLbs", label: "Fat mass · left (lbs)"),
+            DexaEntryField(key: "trunkFatRightLbs", label: "Fat mass · right (lbs)"),
+            DexaEntryField(key: "trunkLeanPct", label: "Lean %"),
+            DexaEntryField(key: "trunkLeanLbs", label: "Lean mass (lbs)"),
+            DexaEntryField(key: "trunkLeanLeftLbs", label: "Lean mass · left (lbs)"),
+            DexaEntryField(key: "trunkLeanRightLbs", label: "Lean mass · right (lbs)"),
+        ]
+    }
+
+    private var legsFields: [DexaEntryField] {
+        [
+            DexaEntryField(key: "legsFatPct", label: "Fat %"),
+            DexaEntryField(key: "legsFatLbs", label: "Fat mass (lbs)"),
+            DexaEntryField(key: "legsFatLeftLbs", label: "Fat mass · left (lbs)"),
+            DexaEntryField(key: "legsFatRightLbs", label: "Fat mass · right (lbs)"),
+            DexaEntryField(key: "legsLeanPct", label: "Lean %"),
+            DexaEntryField(key: "legsLeanLbs", label: "Lean mass (lbs)"),
+            DexaEntryField(key: "legsLeanLeftLbs", label: "Lean mass · left (lbs)"),
+            DexaEntryField(key: "legsLeanRightLbs", label: "Lean mass · right (lbs)"),
+        ]
+    }
+
+    private var indicesFields: [DexaEntryField] {
+        [
+            DexaEntryField(key: "almi", label: "ALMI (kg/m²)"),
+            DexaEntryField(key: "ffmi", label: "FFMI (kg/m²)"),
+        ]
+    }
+
+    private var distributionFields: [DexaEntryField] {
+        [
+            DexaEntryField(key: "agRatio", label: "A/G ratio"),
+            DexaEntryField(key: "androidFatPct", label: "Android fat (%)"),
+            DexaEntryField(key: "gynoidFatPct", label: "Gynoid fat (%)"),
+        ]
+    }
+
+    private var boneFields: [DexaEntryField] {
+        [
+            DexaEntryField(key: "boneMineralLbs", label: "Bone mineral content (lbs)"),
+            DexaEntryField(key: "tScore", label: "T-Score"),
+            DexaEntryField(key: "zScore", label: "Z-Score"),
+            DexaEntryField(key: "totalBMD", label: "Total BMD (g/cm²)"),
+            DexaEntryField(key: "totalBMDPercentile", label: "Total BMD percentile (%)"),
+            DexaEntryField(key: "trunkBMD", label: "Trunk BMD (g/cm²)"),
+            DexaEntryField(key: "trunkBMDPercentile", label: "Trunk BMD percentile (%)"),
+            DexaEntryField(key: "headBMD", label: "Head BMD (g/cm²)"),
+            DexaEntryField(key: "headBMDPercentile", label: "Head BMD percentile (%)"),
+            DexaEntryField(key: "armsBMD", label: "Arms BMD (g/cm²)"),
+            DexaEntryField(key: "armsBMDPercentile", label: "Arms BMD percentile (%)"),
+            DexaEntryField(key: "legsBMD", label: "Legs BMD (g/cm²)"),
+            DexaEntryField(key: "legsBMDPercentile", label: "Legs BMD percentile (%)"),
+            DexaEntryField(key: "ribsBMD", label: "Ribs BMD (g/cm²)"),
+            DexaEntryField(key: "ribsBMDPercentile", label: "Ribs BMD percentile (%)"),
+            DexaEntryField(key: "spineBMD", label: "Spine BMD (g/cm²)"),
+            DexaEntryField(key: "spineBMDPercentile", label: "Spine BMD percentile (%)"),
+            DexaEntryField(key: "pelvisBMD", label: "Pelvis BMD (g/cm²)"),
+            DexaEntryField(key: "pelvisBMDPercentile", label: "Pelvis BMD percentile (%)"),
+        ]
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                HStack {
+                    Text("Log a past result")
+                        .font(.system(size: PlatonType.title3, weight: .bold))
+                        .foregroundStyle(PlatonColor.text)
+                    Spacer()
+                    Button("Cancel") { dismiss() }
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .frame(minHeight: 44)
+                }
+                setNoteText("Date and weight are required. Leave any other field blank if it was not recorded — it will show as “not entered”.")
+                DatePicker("Scan date", selection: $entryDate, displayedComponents: .date)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                entryFieldRow(label: "Weight (lbs)", placeholder: "Required", text: $weightText)
+                entrySection(title: "Core", fields: coreFields)
+                entrySection(title: "Arms", fields: armsFields)
+                entrySection(title: "Trunk", fields: trunkFields)
+                entrySection(title: "Legs", fields: legsFields)
+                entrySection(title: "Indices", fields: indicesFields)
+                entrySection(title: "Android–Gynoid", fields: distributionFields)
+                entrySection(title: "Bone", fields: boneFields)
+                Button("Save result") { saveResult() }
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(PlatonGradient.primaryButton)
+                    .foregroundStyle(PlatonColor.buttonInk)
+                    .clipShape(Capsule())
+                    .disabled(parsedWeight == nil)
+                    .opacity(parsedWeight == nil ? 0.5 : 1)
+            }
+            .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+    }
+
+    private func entrySection(title: String, fields: [DexaEntryField]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: PlatonType.sub, weight: .bold))
+                .foregroundStyle(PlatonColor.muted)
+                .padding(.top, 8)
+            ForEach(fields, id: \.key) { field in
+                entryFieldRow(label: field.label, placeholder: "Optional", text: binding(for: field.key))
+            }
+        }
+    }
+
+    private func entryFieldRow(label: String, placeholder: String, text: Binding<String>) -> some View {
+        HStack(spacing: 12) {
+            Text(label)
+                .font(.system(size: PlatonType.body))
+                .foregroundStyle(PlatonColor.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            PlatonTextInput(placeholder: placeholder, text: text, keyboardType: .decimalPad)
+                .frame(width: 132)
+                .monospacedDigit()
+        }
+        .frame(minHeight: 44)
+    }
+
+    private func binding(for key: String) -> Binding<String> {
+        Binding(
+            get: { fieldTexts[key] ?? "" },
+            set: { fieldTexts[key] = $0 }
+        )
+    }
+
+    /// Blank or unparseable text is nil ("not entered"); a comma
+    /// decimal separator is accepted. Non-finite input is nil.
+    private func dexaParsedDouble(_ text: String) -> Double? {
+        let cleaned = text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+        guard !cleaned.isEmpty, let value = Double(cleaned), value.isFinite else { return nil }
+        return value
+    }
+
+    /// Weight is required and must be positive; zero or blank
+    /// keeps Save disabled.
+    private var parsedWeight: Double? {
+        guard let value = dexaParsedDouble(weightText), value > 0 else { return nil }
+        return value
+    }
+
+    private func parsedValue(for key: String) -> Double? {
+        dexaParsedDouble(fieldTexts[key] ?? "")
+    }
+
+    /// Constructed only via `DEXAResult(date:weightLbs:)` plus
+    /// direct property assignment, in declaration order. Values
+    /// are stored as entered — never computed in-app.
+    private func saveResult() {
+        guard let weight = parsedWeight else { return }
+        let result = DEXAResult(date: entryDate, weightLbs: weight)
+        result.bodyFatPct = parsedValue(for: "bodyFatPct")
+        result.fatMassLbs = parsedValue(for: "fatMassLbs")
+        result.leanMassLbs = parsedValue(for: "leanMassLbs")
+        result.visceralFatLbs = parsedValue(for: "visceralFatLbs")
+        result.armsFatPct = parsedValue(for: "armsFatPct")
+        result.armsFatLbs = parsedValue(for: "armsFatLbs")
+        result.armsFatLeftLbs = parsedValue(for: "armsFatLeftLbs")
+        result.armsFatRightLbs = parsedValue(for: "armsFatRightLbs")
+        result.armsLeanPct = parsedValue(for: "armsLeanPct")
+        result.armsLeanLbs = parsedValue(for: "armsLeanLbs")
+        result.armsLeanLeftLbs = parsedValue(for: "armsLeanLeftLbs")
+        result.armsLeanRightLbs = parsedValue(for: "armsLeanRightLbs")
+        result.trunkFatPct = parsedValue(for: "trunkFatPct")
+        result.trunkFatLbs = parsedValue(for: "trunkFatLbs")
+        result.trunkFatLeftLbs = parsedValue(for: "trunkFatLeftLbs")
+        result.trunkFatRightLbs = parsedValue(for: "trunkFatRightLbs")
+        result.trunkLeanPct = parsedValue(for: "trunkLeanPct")
+        result.trunkLeanLbs = parsedValue(for: "trunkLeanLbs")
+        result.trunkLeanLeftLbs = parsedValue(for: "trunkLeanLeftLbs")
+        result.trunkLeanRightLbs = parsedValue(for: "trunkLeanRightLbs")
+        result.legsFatPct = parsedValue(for: "legsFatPct")
+        result.legsFatLbs = parsedValue(for: "legsFatLbs")
+        result.legsFatLeftLbs = parsedValue(for: "legsFatLeftLbs")
+        result.legsFatRightLbs = parsedValue(for: "legsFatRightLbs")
+        result.legsLeanPct = parsedValue(for: "legsLeanPct")
+        result.legsLeanLbs = parsedValue(for: "legsLeanLbs")
+        result.legsLeanLeftLbs = parsedValue(for: "legsLeanLeftLbs")
+        result.legsLeanRightLbs = parsedValue(for: "legsLeanRightLbs")
+        result.almi = parsedValue(for: "almi")
+        result.ffmi = parsedValue(for: "ffmi")
+        result.agRatio = parsedValue(for: "agRatio")
+        result.androidFatPct = parsedValue(for: "androidFatPct")
+        result.gynoidFatPct = parsedValue(for: "gynoidFatPct")
+        result.boneMineralLbs = parsedValue(for: "boneMineralLbs")
+        result.tScore = parsedValue(for: "tScore")
+        result.zScore = parsedValue(for: "zScore")
+        result.totalBMD = parsedValue(for: "totalBMD")
+        result.totalBMDPercentile = parsedValue(for: "totalBMDPercentile")
+        result.trunkBMD = parsedValue(for: "trunkBMD")
+        result.trunkBMDPercentile = parsedValue(for: "trunkBMDPercentile")
+        result.headBMD = parsedValue(for: "headBMD")
+        result.headBMDPercentile = parsedValue(for: "headBMDPercentile")
+        result.armsBMD = parsedValue(for: "armsBMD")
+        result.armsBMDPercentile = parsedValue(for: "armsBMDPercentile")
+        result.legsBMD = parsedValue(for: "legsBMD")
+        result.legsBMDPercentile = parsedValue(for: "legsBMDPercentile")
+        result.ribsBMD = parsedValue(for: "ribsBMD")
+        result.ribsBMDPercentile = parsedValue(for: "ribsBMDPercentile")
+        result.spineBMD = parsedValue(for: "spineBMD")
+        result.spineBMDPercentile = parsedValue(for: "spineBMDPercentile")
+        result.pelvisBMD = parsedValue(for: "pelvisBMD")
+        result.pelvisBMDPercentile = parsedValue(for: "pelvisBMDPercentile")
+        modelContext.insert(result)
+        try? modelContext.save()
+        dismiss()
     }
 }
 
@@ -1219,7 +2028,7 @@ private func setSectionHeading(_ title: String, isFirst: Bool = false) -> some V
 private func setNoteText(_ text: String) -> some View {
     Text(text)
         .font(.system(size: PlatonType.sub, weight: .medium))
-        .foregroundStyle(PlatonColor.faint)
+        .foregroundStyle(PlatonColor.muted)
         .lineSpacing(3)
         .padding(.bottom, 14)
 }
@@ -1261,9 +2070,9 @@ private func mesoDateField(_ text: String) -> some View {
         .padding(.vertical, 10)
         .padding(.horizontal, 12)
         .background(PlatonColor.surface2)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
         .overlay(
-            RoundedRectangle(cornerRadius: 10)
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
                 .stroke(PlatonColor.line, lineWidth: 1)
         )
 }

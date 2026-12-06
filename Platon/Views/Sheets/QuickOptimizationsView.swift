@@ -139,7 +139,7 @@ struct QuickOptimizationsView: View {
                         .font(.system(size: PlatonType.footnote, weight: .bold))
                         .tracking(0.72)
                         .textCase(.uppercase)
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                         .padding(.top, 18)
                     // `.dname` (L900–901): 20/700, −0.02em,
                     // line-height 1.2; inline margin-top 8 in
@@ -156,7 +156,7 @@ struct QuickOptimizationsView: View {
                         Text("Every exercise in this workout beat or matched its benchmark over the last 4 workouts, so your plan stays exactly as it is.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .lineSpacing(3)
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                     } else {
                         (Text("\(rows.count) \(rows.count == 1 ? "exercise" : "exercises")")
                             .foregroundStyle(PlatonColor.accent)
@@ -167,7 +167,7 @@ struct QuickOptimizationsView: View {
                         Text("A few small tweaks should get them moving again. Review each one — nothing changes unless you confirm it.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .lineSpacing(3)
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                     }
                     if !rows.isEmpty {
                         // `.qo-row` margin-top 12 (L2867),
@@ -268,7 +268,7 @@ struct QuickOptimizationsView: View {
                         Text("\(buildingCount)\(buildingCount == 1 ? " newer exercise is" : " newer exercises are") still building data — they'll be part of your next check-in.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .lineSpacing(3)
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                             .padding(.top, 14)
                     }
                 }

@@ -27,6 +27,11 @@ struct WorkoutView: View {
     /// Patch 99.11: day-only exercise additions, merged into
     /// each date's plan at build (see `buildWeekIfNeeded`).
     @Query private var dayAdditions: [DayPlanAddition]
+    /// Patch 100: day-only workout names, keyed by date (the
+    /// Add Workout pick / +New builder name store). The
+    /// `DayPlanName` model and its Schema entry are added by
+    /// another agent (see the Patch 100 report).
+    @Query private var dayNames: [DayPlanName]
 
     @State private var weekPlans: [WeekDayPlan] = []
     @State private var builtWeekStart: Date?
@@ -54,10 +59,24 @@ struct WorkoutView: View {
     @State private var showLibrary = false
     @State private var showReorder = false
     @State private var swapDay: WeekDayPlan?
-    /// Day whose per-day ⋯ menu sheet (`.wk-opt` rows, W-07) is
-    /// open. Nil = closed. Separate from `swapDay`: the sheet
-    /// only chooses an action; Swap itself still pushes.
+    /// Day whose per-day ⋯ anchored popover (Patch 100) is
+    /// open. Nil = closed. Separate from `swapDay`: the
+    /// popover only chooses an action; Swap itself still
+    /// pushes. The old `DayMenuSheet` sheet is gone.
     @State private var menuDayPlan: WeekDayPlan?
+    /// Whether the "This Week's Schedule" header ⋯ popover
+    /// (Patch 100, five actions) is open.
+    @State private var showHeaderMenu = false
+    /// Date the Add Workout menu sheet (Patch 100) is open
+    /// for: the menu/builder reads this date and never picks
+    /// one silently. Set by the rest-day "Add workout"
+    /// action; the sheet below presents
+    /// `AddWorkoutMenuView` from it.
+    @State private var addWorkoutMenuDate: Date?
+    /// Date to start after the Add Workout sheet dismisses
+    /// (builder Start): deferred so the sheet is gone before
+    /// the live cover presents (see the sheet's onDismiss).
+    @State private var pendingMenuStartDate: Date?
     @State private var showPrograms = false
     @State private var showProgramWizard = false
     /// Reports pushed-ness to MainTabView (Patch 93.3): the
@@ -81,6 +100,15 @@ struct WorkoutView: View {
     @State private var showAccessory = false
     @State private var editingProgram: TrainingProgram?
     @State private var editingWeekday: Int = 2
+    /// Originating date the day editor was opened from on
+    /// the schedule (Patch 100), passed through as
+    /// `originatingDate` so the footer pills can appear.
+    /// Nil in template contexts (no editor open).
+    @State private var editingDate: Date?
+    /// Date to start after the day editor pops (its Start
+    /// pill): deferred so the pop finishes before the live
+    /// cover presents (see the `editingProgram` onChange).
+    @State private var pendingEditorStartDate: Date?
     /// Which program the current week plans were built from
     /// (SwiftData identity, nil = no program). `savePlanEdits`
     /// must never write assignments built from one program into
@@ -205,25 +233,37 @@ struct WorkoutView: View {
                     }
 
                     // Tab header (Patch 91.12): the shared
-                    // `PlatonTabHeader` — the kebab Menu keeps the
-                    // same four actions; the inline "Workout"
+                    // `PlatonTabHeader` — the kebab opens the
+                    // Patch 100 anchored popover; the inline "Workout"
                     // navigation title is gone (it duplicated the
                     // header). Title-row gap 12 (`.wk-title-row`,
                     // L1165). No extra top padding: the parent
                     // stack's 12pt gap already exceeds the
                     // reference 5px top margin.
                     PlatonTabHeader(title: "This Week's Schedule") {
-                        Menu {
-                            Button("Programs") { showPrograms = true }
-                            Button("Progress reviews") { showReviews = true }
-                            Button("How your plan evolves") { showEvolves = true }
-                            Button("Accessory workouts") { showAccessory = true }
+                        // Patch 100: no SwiftUI Menu (it never
+                        // presented on-device from pushed pages) —
+                        // the anchored popover (`headerMenuOverlay`)
+                        // carries the five reference rows.
+                        Button {
+                            withAnimation(PlatonMotion.spring) {
+                                menuDayPlan = nil
+                                showHeaderMenu.toggle()
+                            }
                         } label: {
                             WkKebabGlyph()
+                                .frame(width: 44, height: 44)
                         }
+                        .buttonStyle(.plain)
+                        .anchorPreference(key: HeaderMenuAnchorKey.self, value: .bounds) { [0: $0] }
+                        .accessibilityLabel("Schedule options")
                     }
                     if weekPlans.isEmpty {
-                        PlatonEmptyState(message: "No workouts scheduled this week.", systemImage: "calendar")
+                        // Patch 100 Delta 3 (beauty #11): avatar
+                        // form. The program-setup card below is
+                        // the existing action for the no-program
+                        // case — no destination invented here.
+                        PlatonEmptyState(icon: "philosopher", title: "No Workouts This Week", message: "No workouts scheduled this week.")
                     } else {
                         ForEach(weekPlans) { plan in
                             dayRow(plan)
@@ -295,25 +335,9 @@ struct WorkoutView: View {
             // the flow's one sheet each until that file gains the
             // `isPushed` dual mode the wizard/day editor already
             // have; see the Patch 28 report.
-            .sheet(item: $menuDayPlan) { plan in
-                // W-07c predicates for the untouched-rest-day Delete
-                // hide rule, computed here where the @Query data
-                // lives (see DayMenuSheet).
-                let hasSession = sessions.first { $0.date.isSameDay(as: plan.date) } != nil
-                let hasOutsideFull = activities.contains { $0.date.isSameDay(as: plan.date) && $0.kind == .fullWorkout }
-                DayMenuSheet(
-                    plan: plan,
-                    hasSession: hasSession,
-                    hasOutsideFull: hasOutsideFull,
-                    onReorder: { reorderDay = plan; showReorder = true },
-                    onSwap: { swapDay = plan },
-                    onDelete: { deleteWorkout(for: plan) },
-                    onReviews: { showReviews = true },
-                    onEvolves: { showEvolves = true },
-                    onAccessory: { showAccessory = true },
-                    onPrograms: { showPrograms = true }
-                )
-            }
+            // Patch 100: the day ⋯ menu is the anchored
+            // popover (`dayMenuOverlay`), not a sheet — the
+            // `DayMenuSheet` sheet is deleted below.
             // SHEET (W-29/W-30): the fatigue check-in opens
             // ONLY from the mesocycle card's button. Save runs
             // `handleFatigueSave` and closes the sheet; closing
@@ -368,6 +392,47 @@ struct WorkoutView: View {
             .sheet(isPresented: $showAccessory, onDismiss: { expandedDay = nil }) {
                 AccessoryWorkoutsView()
             }
+            // Patch 100: Add Workout menu as a partial sheet
+            // (the reference partial-sheet height: the same
+            // [.fraction(0.8), .large] detents as the
+            // exercise-browser sheets). `onSaved` rebuilds the
+            // week for the pick path; `onDismiss` rebuilds too,
+            // covering the +New builder path (whose save flows
+            // through the menu, not this callback) and plain
+            // dismissal. A builder Start defers through
+            // `pendingMenuStartDate` so the sheet dismisses
+            // before the live cover presents.
+            .sheet(
+                isPresented: Binding(
+                    get: { addWorkoutMenuDate != nil },
+                    set: { if !$0 { addWorkoutMenuDate = nil } }
+                ),
+                onDismiss: {
+                    builtWeekStart = nil
+                    buildWeekIfNeeded()
+                    expandedDay = nil
+                    if let pending = pendingMenuStartDate {
+                        pendingMenuStartDate = nil
+                        startWorkoutFromPreview(date: pending)
+                    }
+                }
+            ) {
+                if let date = addWorkoutMenuDate {
+                    AddWorkoutMenuView(
+                        date: date,
+                        onSaved: {
+                            builtWeekStart = nil
+                            buildWeekIfNeeded()
+                        },
+                        onStartWorkout: {
+                            pendingMenuStartDate = date
+                            addWorkoutMenuDate = nil
+                        }
+                    )
+                    .presentationDetents([.fraction(0.8), .large])
+                    .presentationDragIndicator(.visible)
+                }
+            }
             // PUSHED (Patch 28): the day editor renders without its
             // own stack when `isPushed`, so it pushes onto this
             // tab's single NavigationStack. Its Cancel/Save
@@ -378,9 +443,34 @@ struct WorkoutView: View {
                 set: { if !$0 { editingProgram = nil } }
             )) {
                 if let program = editingProgram {
-                    ProgramDayEditorView(program: program, weekday: editingWeekday, isPushed: true) {
-                        // The editor saved into the program: rebuild
-                        // the week from it.
+                    ProgramDayEditorView(
+                        program: program,
+                        weekday: editingWeekday,
+                        isPushed: true,
+                        originatingDate: editingDate,
+                        onStartWorkout: {
+                            // Patch 100: the editor persists the
+                            // draft and forwards the tap; this
+                            // caller pops the editor and starts
+                            // deferred (see the `editingProgram`
+                            // onChange below) so the pop finishes
+                            // before the live cover presents and
+                            // the QO gate in
+                            // `startWorkoutFromPreview` runs.
+                            if let date = editingDate {
+                                pendingEditorStartDate = date
+                            }
+                            editingProgram = nil
+                        }
+                    ) {
+                        // Patch 100 (day-update bug): the editor
+                        // saved into the program — rebuild the
+                        // week from it. This runs in `onDisappear`,
+                        // which can precede the @Query refresh, so
+                        // the `onChange(of: activeProgram?.days)`
+                        // handler below is the backstop: when the
+                        // refreshed program lands, the week
+                        // rebuilds again from the saved days.
                         builtWeekStart = nil
                         buildWeekIfNeeded()
                     }
@@ -477,7 +567,7 @@ struct WorkoutView: View {
                    let plan = weekPlans.first(where: { $0.date.isSameDay(as: date) }) {
                     WorkoutPreviewView(
                         plan: plan,
-                        session: sessions.first(where: { $0.date.isSameDay(as: date) }),
+                        session: session(for: date),
                         onStart: { startWorkoutFromPreview(date: date) },
                         onEdit: {
                             if let dayPlan = weekPlans.first(where: { $0.date.isSameDay(as: date) }) {
@@ -550,7 +640,31 @@ struct WorkoutView: View {
             .onChange(of: editingProgram == nil) { _, isNil in
                 // Collapsed by default on return from the day
                 // editor (P-05).
-                if isNil { expandedDay = nil }
+                if isNil {
+                    expandedDay = nil
+                    editingDate = nil
+                    // Patch 100: deferred editor Start (see the
+                    // destination's `onStartWorkout`): the pop
+                    // has finished, so starting now presents
+                    // the live cover cleanly, QO gate included.
+                    if let pending = pendingEditorStartDate {
+                        pendingEditorStartDate = nil
+                        startWorkoutFromPreview(date: pending)
+                    }
+                }
+            }
+            .onChange(of: activeProgram?.days) { _, _ in
+                // Patch 100 (day-update bug backstop): the
+                // program's days changed (day-editor save,
+                // Library add, review apply) — rebuild the
+                // week from the saved days, even if an
+                // earlier rebuild ran before the @Query
+                // refresh landed. Rebuilding never writes
+                // back to the program, so this cannot loop;
+                // every mutation persists before the days
+                // value changes, so the rebuild restores it.
+                builtWeekStart = nil
+                buildWeekIfNeeded()
             }
             .onChange(of: showLiveWorkout) { _, isShowing in
                 // Collapsed by default on return from a workout.
@@ -568,7 +682,24 @@ struct WorkoutView: View {
             // a stale one.
             .onChange(of: isPushed) { _, pushed in tabBarHidden.wrappedValue = pushed }
             .onAppear { tabBarHidden.wrappedValue = isPushed }
+            // Patch 100: the anchored kebab popovers consume
+            // their anchor preferences here (same pattern as
+            // the 99.9 preview kebab).
+            .overlayPreferenceValue(DayMenuAnchorKey.self) { anchors in dayMenuOverlay(anchors: anchors) }
+            .overlayPreferenceValue(HeaderMenuAnchorKey.self) { anchors in headerMenuOverlay(anchors: anchors) }
         }
+    }
+
+    /// Patch 100 (M28): the session for a date, preferring
+    /// the record that actually holds exercises. Two
+    /// sessions can share a day (the M28 duplicate); every
+    /// first-match lookup must prefer the non-empty one, so
+    /// an empty record never masks the finished workout or
+    /// the plan count. Falls back to the only record when
+    /// every same-day session is empty.
+    private func session(for date: Date) -> WorkoutSession? {
+        let sameDay = sessions.filter { $0.date.isSameDay(as: date) }
+        return sameDay.first(where: { !$0.exercises.isEmpty }) ?? sameDay.first
     }
 
     private func buildWeekIfNeeded() {
@@ -585,7 +716,7 @@ struct WorkoutView: View {
         weekPlans = (0..<7).compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: offset, to: weekStart) else { return nil }
             let weekday = calendar.component(.weekday, from: date)
-            let session = sessions.first { $0.date.isSameDay(as: date) }
+            let session = session(for: date)
             // Patch 99.11: day-only additions for this date,
             // appended after the template exercises in
             // insertion order, flagged so `savePlanEdits`
@@ -608,15 +739,21 @@ struct WorkoutView: View {
                     row.id = addition.rowId
                     return row
                 }
+            // Patch 100: a day-only name (Add Workout pick /
+            // +New builder) wins over the template name for
+            // this date only, and turns a rest day into a
+            // training day for this date only. The repeating
+            // template is untouched.
+            let dayOnlyName = dayNames.first { $0.date.isSameDay(as: date) }?.name
             if let day = activeProgram?.day(forWeekday: weekday) {
                 return WeekDayPlan(
                     date: date,
-                    workoutName: day.isRest ? "" : day.workoutName,
-                    isRest: day.isRest,
+                    workoutName: dayOnlyName ?? (day.isRest ? "" : day.workoutName),
+                    isRest: dayOnlyName == nil && day.isRest,
                     exercises: day.exercises + dayOnly
                 )
             }
-            return WeekDayPlan(date: date, workoutName: session?.workoutName ?? "", isRest: session == nil && weekday == 1, exercises: dayOnly)
+            return WeekDayPlan(date: date, workoutName: dayOnlyName ?? session?.workoutName ?? "", isRest: dayOnlyName == nil && session == nil && weekday == 1, exercises: dayOnly)
         }
     }
 
@@ -732,6 +869,12 @@ struct WorkoutView: View {
                 weekPlans[index].workoutName = "Workout"
             }
         }
+        // Patch 100 (Library-add correction): this add shows
+        // the exercise as a plain row on the day — it opens
+        // no edit-sets-and-reps card/menu. Editing stays via
+        // the row's kebab menu. The `onChange(days)` rebuild
+        // backstop re-derives the schedule from the saved
+        // template once the @Query refresh lands.
         savePlanEdits()
         syncDayOnlyAdditions()
         return true
@@ -758,7 +901,7 @@ struct WorkoutView: View {
     /// 99.5 rule). Duplicates are refused, mirroring the
     /// picker dedupe.
     private func addDayExercise(_ entry: ExerciseEntry, date: Date) {
-        if let session = sessions.first(where: { $0.date.isSameDay(as: date) }) {
+        if let session = session(for: date) {
             guard !session.exercises.contains(where: { $0.exerciseId == entry.id }) else { return }
             var exercises = session.exercises
             exercises.append(LoggedExercise(
@@ -917,7 +1060,7 @@ struct WorkoutView: View {
     /// computed accessor), so the array is read once,
     /// mutated, and written back, then saved.
     private func removeSessionExercise(at index: Int, date: Date) {
-        guard let session = sessions.first(where: { $0.date.isSameDay(as: date) }),
+        guard let session = session(for: date),
               session.exercises.indices.contains(index) else { return }
         var exercises = session.exercises
         exercises.remove(at: index)
@@ -935,7 +1078,7 @@ struct WorkoutView: View {
     /// session. Both the id and the stored name change:
     /// session rows carry the name directly.
     private func swapSessionExercise(at index: Int, with replacement: ExerciseEntry, date: Date) {
-        guard let session = sessions.first(where: { $0.date.isSameDay(as: date) }),
+        guard let session = session(for: date),
               session.exercises.indices.contains(index) else { return }
         var exercises = session.exercises
         exercises[index].exerciseId = replacement.id
@@ -952,7 +1095,7 @@ struct WorkoutView: View {
     /// applies uniformly. Each set's weight, type, and
     /// notes are kept; new sets start uncompleted at 0 lb.
     private func editSessionSets(at index: Int, sets: Int, reps: Int, date: Date) {
-        guard let session = sessions.first(where: { $0.date.isSameDay(as: date) }),
+        guard let session = session(for: date),
               session.exercises.indices.contains(index) else { return }
         var exercises = session.exercises
         var recorded = exercises[index].sets
@@ -975,7 +1118,7 @@ struct WorkoutView: View {
     /// becomes a single and the rest of the group stays
     /// grouped. Recorded order never moves.
     private func ungroupSessionExercise(at index: Int, date: Date) {
-        guard let session = sessions.first(where: { $0.date.isSameDay(as: date) }),
+        guard let session = session(for: date),
               session.exercises.indices.contains(index) else { return }
         var exercises = session.exercises
         exercises[index].isSupersetWithNext = false
@@ -994,7 +1137,7 @@ struct WorkoutView: View {
     /// pick would swallow everything between. The picker
     /// only offers neighbors, and this guard enforces it.
     private func groupSessionSuperset(source sourceIndex: Int, partner partnerIndex: Int, date: Date) {
-        guard let session = sessions.first(where: { $0.date.isSameDay(as: date) }),
+        guard let session = session(for: date),
               session.exercises.indices.contains(sourceIndex),
               session.exercises.indices.contains(partnerIndex),
               abs(sourceIndex - partnerIndex) == 1 else { return }
@@ -1016,13 +1159,24 @@ struct WorkoutView: View {
     /// `savePlanEdits`); `ActivityLog` rows are untouched.
     private func deleteWorkout(for plan: WeekDayPlan) {
         guard let index = weekPlans.firstIndex(where: { $0.id == plan.id }) else { return }
-        if let recorded = sessions.first(where: { $0.date.isSameDay(as: plan.date) }) {
+        if let recorded = session(for: plan.date) {
             modelContext.delete(recorded)
         }
         weekPlans[index].workoutName = ""
         weekPlans[index].isRest = true
         weekPlans[index].exercises = []
+        // Patch 100: a day-only name/additions for this date
+        // must go too, or the next rebuild resurrects the
+        // workout from the date-keyed stores.
+        let dayStart = Calendar.current.startOfDay(for: plan.date)
+        for record in dayAdditions where Calendar.current.startOfDay(for: record.date) == dayStart {
+            modelContext.delete(record)
+        }
+        for record in dayNames where Calendar.current.startOfDay(for: record.date) == dayStart {
+            modelContext.delete(record)
+        }
         savePlanEdits()
+        try? modelContext.save()
     }
 
     /// Opens the day editor for a plan's day, creating a blank
@@ -1038,6 +1192,20 @@ struct WorkoutView: View {
         }
         editingProgram = program
         editingWeekday = Calendar.current.component(.weekday, from: plan.date)
+        editingDate = plan.date
+    }
+
+    /// Patch 100: Add Workout entry point. Records the
+    /// originating DATE in `addWorkoutMenuDate` for the Add
+    /// Workout menu sheet below (ProgramViews'
+    /// `AddWorkoutMenuView`) and never picks a date
+    /// silently. The menu's pick writes the day-only stores
+    /// itself; its +New builder saves through the same
+    /// stores; the sheet's `onSaved`/`onDismiss` rebuild the
+    /// week. This function opens no editor itself (the old
+    /// direct day-editor open is replaced by the menu).
+    private func openAddWorkoutMenu(for plan: WeekDayPlan) {
+        addWorkoutMenuDate = plan.date
     }
 
     /// Opens the live workout from the workout preview (Patch 68):
@@ -1056,7 +1224,7 @@ struct WorkoutView: View {
     /// the week always builds 7 plans), a blank fresh workout
     /// opens rather than a dead button.
     private func startWorkoutFromPreview(date: Date) {
-        if let session = sessions.first(where: { $0.date.isSameDay(as: date) }), !session.exercises.isEmpty {
+        if let session = session(for: date), !session.exercises.isEmpty {
             liveSessionToReview = session
             return
         }
@@ -1171,11 +1339,12 @@ struct WorkoutView: View {
 
     private func dayRow(_ plan: WeekDayPlan) -> some View {
         let isExpanded = expandedDay?.isSameDay(as: plan.date) ?? false
-        // Two sessions can share a day: the @Query is
-        // date-descending, so `first` is the NEWEST session, and
-        // the newest is the one shown and counted. (M-30 rule,
-        // kept deliberately.)
-        let session = sessions.first { $0.date.isSameDay(as: plan.date) }
+        // Patch 100 (M28): two sessions can share a day; the
+        // preferred session is the one holding exercises
+        // (`session(for:)`), not merely the newest (the old
+        // M-30 newest-first rule is superseded for this
+        // lookup by the non-empty preference).
+        let session = session(for: plan.date)
         // W-06: reference `wkDayDone` returns true for `_outsideDone`
         // (a Full workout logged as an outside activity) as well as
         // `_finished`. A Full outside activity is an `ActivityLog`
@@ -1185,13 +1354,15 @@ struct WorkoutView: View {
         let outsideFullActivity = activities.first {
             $0.date.isSameDay(as: plan.date) && $0.kind == .fullWorkout
         }
-        // Patch 99.11: a day counts as completed only with at
-        // least one recorded exercise (or a Full outside
-        // workout, which has no exercise count). An empty
-        // session — a finished record with nothing in it —
-        // is not a completed workout.
-        let isCompleted = (session.map { !$0.exercises.isEmpty } ?? false) || outsideFullActivity != nil
+        // Patch 99.11: an empty session — a finished record
+        // with nothing in it — is not a completed workout.
+        // Patch 100: ANY `ActivityLog` date counts toward
+        // COMPLETE (not only `.fullWorkout`): a bike-only
+        // day counts, per the Dec 6 rule change. The
+        // Dashboard row follows the same rule (DashboardView,
+        // other agent).
         let dayActivities = activities.filter { $0.date.isSameDay(as: plan.date) }
+        let isCompleted = (session.map { !$0.exercises.isEmpty } ?? false) || !dayActivities.isEmpty
         let exerciseCount = session?.exercises.count ?? 0
         let isToday = Calendar.current.isDateInToday(plan.date)
         // Expanded-day name (`.wk-today-name`): the scheduled
@@ -1228,8 +1399,13 @@ struct WorkoutView: View {
         // workout" when unnamed, JS L34820+); else the program
         // day's real item count (v.102). No meta line when there
         // is nothing to count.
+        // Patch 100 (day-update bug, display fault): an
+        // empty-only session must not mask the plan count
+        // with "0 exercises". Only a session WITH exercises
+        // supplies the recorded count; otherwise the plan
+        // (or outside) count shows.
         let metaText: String? = {
-            if session != nil {
+            if let session, !session.exercises.isEmpty {
                 return exerciseCount == 1 ? "1 exercise" : "\(exerciseCount) exercises"
             }
             if let outside = outsideFullActivity {
@@ -1238,6 +1414,16 @@ struct WorkoutView: View {
             }
             guard !plan.exercises.isEmpty else { return nil }
             return plan.exercises.count == 1 ? "1 exercise" : "\(plan.exercises.count) exercises"
+        }()
+        // Patch 100 (N14): the completed-day subline's count
+        // + duration. Duration comes only from the recorded
+        // session's stored `durationMinutes` — nil means the
+        // count stands alone; minutes are never invented.
+        let completedMeta: String? = {
+            guard isCompleted, let session, !session.exercises.isEmpty else { return nil }
+            let countPart = exerciseCount == 1 ? "1 exercise" : "\(exerciseCount) exercises"
+            if let mins = session.durationMinutes { return "\(countPart), \(mins) min" }
+            return countPart
         }()
         // (Patch 68: the `.tm-row` Target Muscles block that
         // lived here was REMOVED — the percentage rows show
@@ -1255,7 +1441,7 @@ struct WorkoutView: View {
                     .lineLimit(1)
                     .font(.system(size: PlatonType.footnote, weight: .bold))
                     .tracking(0.72)
-                    .foregroundStyle(isToday ? PlatonColor.text : PlatonColor.faint)
+                    .foregroundStyle(isToday ? PlatonColor.text : PlatonColor.muted)
                 if isToday {
                     RoundedRectangle(cornerRadius: 99)
                         .fill(PlatonColor.accent)
@@ -1297,7 +1483,28 @@ struct WorkoutView: View {
                                         .tracking(-0.4)
                                         .foregroundStyle(PlatonColor.text)
                                         .lineLimit(2)
-                                    if let metaText {
+                                    if isCompleted, let completedLine = completedMeta ?? metaText {
+                                        // Patch 100 (N14): "{N} exercises,
+                                        // {duration} • Review" — Review is
+                                        // an inline link; no full-width
+                                        // Review pill (see the actions
+                                        // below). Outside-only days use
+                                        // the outside meta line.
+                                        HStack(spacing: 4) {
+                                            Text(completedLine)
+                                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                                .foregroundStyle(PlatonColor.muted)
+                                                .monospacedDigit()
+                                            Text("•")
+                                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                                .foregroundStyle(PlatonColor.muted)
+                                            Button("Review") { previewDate = plan.date }
+                                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                                .foregroundStyle(PlatonColor.accent)
+                                                .frame(minHeight: 44)
+                                                .buttonStyle(.plain)
+                                        }
+                                    } else if let metaText {
                                         Text(metaText)
                                             .font(.system(size: PlatonType.sub, weight: .medium))
                                             .foregroundStyle(PlatonColor.muted)
@@ -1316,9 +1523,16 @@ struct WorkoutView: View {
                                     .frame(width: 36, height: 36)
                             }
                             .buttonStyle(.plain)
-                            Button { menuDayPlan = plan } label: {
+                            Button {
+                                withAnimation(PlatonMotion.spring) {
+                                    showHeaderMenu = false
+                                    menuDayPlan = plan
+                                }
+                            } label: {
                                 WkKebabGlyph()
+                                    .frame(width: 44, height: 44)
                             }
+                            .anchorPreference(key: DayMenuAnchorKey.self, value: .bounds) { [plan.id: $0] }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Options for \(expandedName)")
                         }
@@ -1380,7 +1594,7 @@ struct WorkoutView: View {
                                             if !subline.isEmpty {
                                                 Text(subline)
                                                     .font(.system(size: PlatonType.sub, weight: .medium))
-                                                    .foregroundStyle(PlatonColor.faint)
+                                                    .foregroundStyle(PlatonColor.muted)
                                                     .lineLimit(1)
                                             }
                                             if let note = activity.note, !note.isEmpty {
@@ -1448,13 +1662,10 @@ struct WorkoutView: View {
                                 // Add workout instead of reviewing
                                 // nothing.
                                 if let session, !session.exercises.isEmpty {
-                                    WkActionButton(label: "Review", systemImage: "checkmark") {
-                                        // Patch 68: Review opens the
-                                        // workout preview; the
-                                        // preview's button opens the
-                                        // live view for the session.
-                                        previewDate = plan.date
-                                    }
+                                    // Patch 100 (N14): no full-width
+                                    // Review pill on a completed day —
+                                    // Review is the inline link in the
+                                    // subline above. Add activity stays.
                                     WkActionButton(label: "Add activity", systemImage: "plus") {
                                         addActivityDay = plan.date
                                         showAddActivity = true
@@ -1465,7 +1676,7 @@ struct WorkoutView: View {
                                         showAddActivity = true
                                     }
                                     WkActionButton(label: "Add workout", systemImage: "plus") {
-                                        openDayEditor(for: plan)
+                                        openAddWorkoutMenu(for: plan)
                                     }
                                 } else {
                                     WkActionButton(label: "Add activity", systemImage: "plus") {
@@ -1582,9 +1793,16 @@ struct WorkoutView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            Button { menuDayPlan = plan } label: {
+                            Button {
+                                withAnimation(PlatonMotion.spring) {
+                                    showHeaderMenu = false
+                                    menuDayPlan = plan
+                                }
+                            } label: {
                                 WkKebabGlyph()
+                                    .frame(width: 44, height: 44)
                             }
+                            .anchorPreference(key: DayMenuAnchorKey.self, value: .bounds) { [plan.id: $0] }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Options for \(expandedName)")
                         }
@@ -1617,7 +1835,13 @@ struct WorkoutView: View {
                     // Logged activities stay. `savePlanEdits`
                     // persists the replacement.
                     if let targetDay = activeProgram?.days.first(where: { $0.workoutName == newName }) {
-                        if let recorded = sessions.first(where: { $0.date.isSameDay(as: plan.date) }) {
+                        // Patch 100.3: `session` here is dayRow's
+                        // local `let session = session(for:)` — it
+                        // shadows the `session(for:)` method, so
+                        // calling the method again does not
+                        // compile. The local IS that lookup's
+                        // result for this same date.
+                        if let recorded = session {
                             modelContext.delete(recorded)
                         }
                         weekPlans[index].workoutName = newName
@@ -1629,6 +1853,184 @@ struct WorkoutView: View {
                 swapDay = nil
             }
         }
+    }
+
+    // MARK: - Patch 100 kebab popovers
+
+    /// Patch 100: the day-row ⋯ menu as the 99.9 preview-style
+    /// anchored popover — a compact card anchored to the
+    /// tapped row, no backdrop dim, no name header. Tap-outside
+    /// dismisses. With no reported anchor it falls back to
+    /// the top-trailing corner, as the preview overlay does.
+    @ViewBuilder
+    private func dayMenuOverlay(anchors: [UUID: Anchor<CGRect>]) -> some View {
+        if let plan = menuDayPlan {
+            GeometryReader { proxy in
+                let rect = anchors[plan.id].map { proxy[$0] }
+                let lowRow = (rect?.minY ?? 0) > proxy.size.height * 0.5
+                ZStack(alignment: .topLeading) {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            withAnimation(PlatonMotion.spring) { menuDayPlan = nil }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(spacing: 0) {
+                        if lowRow {
+                            Spacer()
+                        } else {
+                            Spacer().frame(height: max(rect?.minY ?? 120, 12))
+                        }
+                        HStack(spacing: 0) {
+                            Spacer()
+                            dayMenuCard(plan: plan)
+                        }
+                        .padding(.trailing, 16)
+                        if lowRow {
+                            Spacer().frame(height: max(proxy.size.height - (rect?.maxY ?? proxy.size.height), 8))
+                        } else {
+                            Spacer()
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        }
+    }
+
+    /// Patch 100: the day menu's three reference rows only.
+    /// The four former middle rows moved to the header menu
+    /// (`headerMenuCard`); their destinations are unchanged.
+    /// Delete keeps its danger styling and its hide rule
+    /// (hidden on an untouched rest day).
+    private func dayMenuCard(plan: WeekDayPlan) -> some View {
+        let hasSession = session(for: plan.date) != nil
+        let hasOutsideFull = activities.contains { $0.date.isSameDay(as: plan.date) && $0.kind == .fullWorkout }
+        return VStack(alignment: .leading, spacing: 0) {
+            WkMenuPopoverRow(
+                title: "Reorder Workouts",
+                description: "Move workouts to different days.",
+                icon: "arrow.up.arrow.down"
+            ) {
+                menuDayPlan = nil
+                reorderDay = plan
+                showReorder = true
+            }
+            WkMenuPopoverRow(
+                title: "Swap Workout",
+                description: "Replace this workout with one from your programs or saved workouts.",
+                icon: "arrow.left.arrow.right"
+            ) {
+                menuDayPlan = nil
+                swapDay = plan
+            }
+            if !(plan.isRest && plan.exercises.isEmpty && !hasSession && !hasOutsideFull) {
+                WkMenuPopoverRow(
+                    title: "Delete Workout",
+                    description: "Remove this workout and make it a rest day.",
+                    icon: "trash",
+                    isDanger: true
+                ) {
+                    menuDayPlan = nil
+                    deleteWorkout(for: plan)
+                }
+            }
+        }
+        .padding(8)
+        .frame(width: 280)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(PlatonColor.glassLine, lineWidth: 1))
+        .shadow(color: .black.opacity(0.45), radius: 24, x: 0, y: 12)
+    }
+
+    /// Patch 100: the "This Week's Schedule" header ⋯ menu as
+    /// the same anchored popover, opening below the header
+    /// kebab. Five reference rows, in reference order; the
+    /// four rows that left the day menu live here now, with
+    /// their destinations unchanged.
+    @ViewBuilder
+    private func headerMenuOverlay(anchors: [Int: Anchor<CGRect>]) -> some View {
+        if showHeaderMenu {
+            GeometryReader { proxy in
+                let rect = anchors[0].map { proxy[$0] }
+                ZStack(alignment: .topLeading) {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            withAnimation(PlatonMotion.spring) { showHeaderMenu = false }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(spacing: 0) {
+                        Spacer().frame(height: max((rect?.maxY ?? 120) + 8, 12))
+                        HStack(spacing: 0) {
+                            Spacer()
+                            headerMenuCard()
+                        }
+                        .padding(.trailing, 16)
+                        Spacer()
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        }
+    }
+
+    private func headerMenuCard() -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            WkMenuPopoverRow(
+                title: "Reorder Workouts",
+                description: "Move workouts to different days.",
+                icon: "arrow.up.arrow.down"
+            ) {
+                showHeaderMenu = false
+                // No day context from the header: reorder from
+                // today's day (else the first day), the same
+                // ReorderSheet flow the day menu uses.
+                if let source = weekPlans.first(where: { Calendar.current.isDateInToday($0.date) }) ?? weekPlans.first {
+                    reorderDay = source
+                    showReorder = true
+                }
+            }
+            WkMenuPopoverRow(
+                title: "Progress reviews",
+                description: "See when each workout's next progress review is due.",
+                icon: "list.clipboard"
+            ) {
+                showHeaderMenu = false
+                showReviews = true
+            }
+            WkMenuPopoverRow(
+                title: "How your plan evolves",
+                description: "How progress reviews keep what works and change what has stalled.",
+                icon: "chart.line.uptrend.xyaxis"
+            ) {
+                showHeaderMenu = false
+                showEvolves = true
+            }
+            WkMenuPopoverRow(
+                title: "Accessory Workouts",
+                description: "Optional supplementary routines to enhance your training.",
+                icon: "plus"
+            ) {
+                showHeaderMenu = false
+                showAccessory = true
+            }
+            WkMenuPopoverRow(
+                title: "See All Programs",
+                description: "View your list of previous programs or create a new one.",
+                icon: "list.bullet"
+            ) {
+                showHeaderMenu = false
+                showPrograms = true
+            }
+        }
+        .padding(8)
+        .frame(width: 280)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(PlatonColor.glassLine, lineWidth: 1))
+        .shadow(color: .black.opacity(0.45), radius: 24, x: 0, y: 12)
     }
 
     // MARK: - Mesocycle status block (`.card` section, N-07)
@@ -1686,7 +2088,7 @@ struct WorkoutView: View {
                     if let guidance = state.guidance {
                         Text(guidance)
                             .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                             .lineSpacing(3)
                             .padding(.top, 12)
                     }
@@ -1757,9 +2159,9 @@ struct WorkoutView: View {
                         .padding(.horizontal, 15)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(PlatonColor.amber.opacity(0.14))
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 14)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
                                 .stroke(PlatonColor.amber.opacity(0.5), lineWidth: 1)
                         )
                         .padding(.top, 12)
@@ -1769,7 +2171,7 @@ struct WorkoutView: View {
                         // faint 14/500, line-height 1.5).
                         Text(confirm)
                             .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                             .lineSpacing(3)
                             .padding(.top, 12)
                     }
@@ -2049,7 +2451,7 @@ struct WorkoutView: View {
 
         var pillForeground: Color {
             switch pillKind {
-            case .open: return PlatonColor.faint
+            case .open: return PlatonColor.muted
             case .good: return PlatonColor.volt
             case .warn: return PlatonColor.amber
             }
@@ -2145,7 +2547,7 @@ func fatigueConditionKey(suggestion: FatigueSuggestion, soreness: Int, sleep: St
 
 /// Short day label (reference `wkDayLabel`, L34935): "Mon, Nov 30"
 /// — abbreviated weekday + ", " + abbreviated month + day. Used
-/// by the DayMenuSheet subline (W-03) and the reorder panel rows
+/// by the day-menu subline (W-03) and the reorder panel rows
 /// (W-08).
 func wkDayLabelString(for date: Date) -> String {
     let dow = date.formatted(.dateTime.weekday(.abbreviated))
@@ -2162,7 +2564,7 @@ private struct SheetNote: View {
     var body: some View {
         Text(text)
             .font(.system(size: PlatonType.sub, weight: .medium))
-            .foregroundStyle(PlatonColor.faint)
+            .foregroundStyle(PlatonColor.muted)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.top, 14)
@@ -2218,7 +2620,7 @@ private struct ReorderSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Pick a day — this workout swaps places with the one scheduled there.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.faint)
+                    .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)
                     .padding(.top, 8)
                     .padding(.bottom, 6)
@@ -2287,7 +2689,7 @@ private struct SwapDaySheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Workouts from the exercise library. Pick one to take this day's slot.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.faint)
+                    .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)
                     .padding(.top, 8)
                     .padding(.bottom, 6)
@@ -2359,7 +2761,7 @@ private struct FatigueCheckInSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                // Sheet header (DayMenuSheet pattern): back
+                // Sheet header (menu pattern): back
                 // circle + centered title + 40pt spacer.
                 HStack(spacing: 12) {
                     Button { dismiss() } label: {
@@ -2387,7 +2789,7 @@ private struct FatigueCheckInSheet: View {
                 // margin-top 16 (stack 8 + 8 here).
                 Text("Thirty seconds, honestly answered. Anything left blank stays blank — nothing is guessed for you.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.faint)
+                    .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)
                     .padding(.top, 8)
                     .padding(.bottom, 6)
@@ -2692,7 +3094,7 @@ struct AddActivityView: View {
                         // 14 — the 12pt stack spacing + 2pt here.
                         Text("Duration is required. A Full workout or Accessory workout also asks for a name; Other cardio asks what the activity was. Every other field is optional, and anything you fill in shows on the logged activity.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                             .lineSpacing(3)
                             .padding(.top, 2)
 
@@ -2809,10 +3211,10 @@ struct AddActivityView: View {
             Spacer()
             Group {
                 if let focus {
-                    TextField("", text: text, prompt: Text(placeholder).foregroundStyle(PlatonColor.faint))
+                    TextField("", text: text, prompt: Text(placeholder).foregroundStyle(PlatonColor.muted))
                         .focused($focusedField, equals: focus)
                 } else {
-                    TextField("", text: text, prompt: Text(placeholder).foregroundStyle(PlatonColor.faint))
+                    TextField("", text: text, prompt: Text(placeholder).foregroundStyle(PlatonColor.muted))
                 }
             }
                 .font(.system(size: PlatonType.body, weight: .bold))
@@ -2822,7 +3224,7 @@ struct AddActivityView: View {
                 .padding(.horizontal, 12)
                 .frame(maxWidth: .infinity)
                 .background(PlatonColor.surfaceSecondary)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
                 .onChange(of: text.wrappedValue) { _, newValue in
                     // Typing hides the save-time error (reference
                     // hides its error element on input).
@@ -2863,7 +3265,7 @@ struct AddActivityView: View {
                     .foregroundStyle(PlatonColor.muted)
                 Text("(optional)")
                     .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.faint)
+                    .foregroundStyle(PlatonColor.muted)
             }
             BadgeFlow(spacing: 8, rowSpacing: 8) {
                 ForEach(accMuscles, id: \.self) { muscle in
@@ -3298,7 +3700,8 @@ struct LiveWorkoutView: View {
                             swapExerciseIndex = nil
                         }
                     }
-                    .presentationDetents([.medium, .large])
+                    // Patch 100 (N15): the browser opens ~80% tall.
+                    .presentationDetents([.fraction(0.8), .large])
                     .presentationDragIndicator(.visible)
                     .presentationBackgroundInteraction(.enabled)
                 }
@@ -3327,7 +3730,7 @@ struct LiveWorkoutView: View {
             // inside their builders.
             .overlay(alignment: .top) { restBannerOverlay }
             .overlay(alignment: .bottom) { restBarOverlay }
-            .overlay { liveMenuOverlay }
+            .overlayPreferenceValue(LiveMenuAnchorKey.self) { anchors in liveMenuOverlay(anchors: anchors) }
             .overlay { setTypePopOverlay }
             .overlay { effortPopOverlay }
             .overlay { restPickerOverlay }
@@ -3682,10 +4085,13 @@ struct LiveWorkoutView: View {
         return .normal
     }
 
+    /// Patch 100 (N13): the per-card Rest button never
+    /// shows the running time (or "Rest done") — the small
+    /// bottom card (`restBarOverlay`) is the ONLY running-rest
+    /// display. The button's running/finished state is still
+    /// carried by its `LiveFootButtonStyle` state.
     private var restFootLabel: String {
-        if let remaining = restRemaining { return "Rest: \(fmtRest(remaining))" }
-        if restDone { return "Rest done" }
-        return "Rest"
+        "Rest"
     }
 
     private var header: some View {
@@ -3863,10 +4269,12 @@ struct LiveWorkoutView: View {
     /// identical to the values the old inline wheel used.
     private var restSteps: [Int] { Array(stride(from: 30, through: 300, by: 15)) }
 
-    /// `fmtRest` from the reference: `m:ss`, no zero-padded
-    /// minutes, seconds always two digits.
+    /// Patch 100 (N13): zero-padded `mm:ss` — "01:29",
+    /// never "1:28". Used by the bottom rest card and the
+    /// rest wheel; the running rest shows ONLY in the
+    /// bottom card (see `restFootLabel`).
     private func fmtRest(_ seconds: Int) -> String {
-        "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
+        "\(String(format: "%02d", seconds / 60)):\(String(format: "%02d", seconds % 60))"
     }
 
     private func closeLiveOverlays() {
@@ -3931,7 +4339,7 @@ struct LiveWorkoutView: View {
                         .labelsHidden()
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                         .frame(height: 200)
                         .mask(
                             LinearGradient(
@@ -4366,7 +4774,7 @@ struct LiveWorkoutView: View {
                 Text(noteText ?? "Add notes…")
                     .font(.system(size: PlatonType.body))
                     .italic()
-                    .foregroundStyle(noteText != nil ? PlatonColor.muted : PlatonColor.faint)
+                    .foregroundStyle(noteText != nil ? PlatonColor.muted : PlatonColor.muted)
                     .padding(EdgeInsets(top: 8, leading: 2, bottom: 2, trailing: 2))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -4523,7 +4931,7 @@ struct LiveWorkoutView: View {
             .padding(.top, 2)
             Button {
                 closeLiveOverlays()
-                liveMenuIndex = index
+                withAnimation(PlatonMotion.spring) { liveMenuIndex = index }
             } label: {
                 ZStack {
                     Circle()
@@ -4533,6 +4941,7 @@ struct LiveWorkoutView: View {
                 }
                 .frame(width: 36, height: 36)
             }
+            .anchorPreference(key: LiveMenuAnchorKey.self, value: .bounds) { [index: $0] }
             .buttonStyle(.plain)
             .accessibilityLabel("Exercise options")
             collapseChevronButton(isCollapsed: collapsedExerciseIDs.contains(exercise.id)) {
@@ -4828,81 +5237,87 @@ struct LiveWorkoutView: View {
 
     // MARK: - Live overlays (W-32/W-35/W-36)
 
-    /// `.live-menu` (W-32): width min(398, 100%−32),
-    /// surface-solid, glass-line border, r20, padding 8,
-    /// backdrop scrim; title 14/700 muted; buttons 16/600,
-    /// 12/14 padding, r11, 46pt min-height, danger variant.
-    /// Built locally per the quoted values — the shared
-    /// `.pop` dialog does not fit this bottom-anchored menu.
+    /// Patch 100 (M16/M16a): the live menu as the
+    /// preview-style anchored popover at the preview
+    /// popover's size (232pt card, no backdrop dim, no
+    /// exercise-name header), anchored to the tapped row's
+    /// kebab via `LiveMenuAnchorKey`. The action set is
+    /// unchanged apart from the "Form Guide" rename — Edit
+    /// Sets & Reps is NOT added here (M16 open point: keep
+    /// the live actions). Tap-outside dismisses.
     @ViewBuilder
-    private var liveMenuOverlay: some View {
+    private func liveMenuOverlay(anchors: [Int: Anchor<CGRect>]) -> some View {
         if let index = liveMenuIndex, index < exercises.count {
-            liveMenuContent(index: index)
+            GeometryReader { proxy in
+                let rect = anchors[index].map { proxy[$0] }
+                let lowRow = (rect?.minY ?? 0) > proxy.size.height * 0.5
+                ZStack(alignment: .topLeading) {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            withAnimation(PlatonMotion.spring) { liveMenuIndex = nil }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(spacing: 0) {
+                        if lowRow {
+                            Spacer()
+                        } else {
+                            Spacer().frame(height: max(rect?.minY ?? 120, 12))
+                        }
+                        HStack(spacing: 0) {
+                            Spacer()
+                            liveMenuCard(index: index)
+                        }
+                        .padding(.trailing, 16)
+                        if lowRow {
+                            Spacer().frame(height: max(proxy.size.height - (rect?.maxY ?? proxy.size.height), 8))
+                        } else {
+                            Spacer()
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
         }
     }
 
-    /// Bottom-anchored live menu (W-19): the 14pt bottom
-    /// padding gains the bottom safe area
-    /// (`.live-menu`: `bottom: calc(14px +
-    /// env(safe-area-inset-bottom))`, L1590), via
-    /// `GeometryReader`/`safeAreaInsets`.
-    private func liveMenuContent(index: Int) -> some View {
+    private func liveMenuCard(index: Int) -> some View {
         let exercise = exercises[index]
-        return GeometryReader { proxy in
-            ZStack {
-                PlatonColor.backdrop
-                    .ignoresSafeArea()
-                    .onTapGesture { liveMenuIndex = nil }
-                VStack {
-                    Spacer()
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(exercise.exerciseName)
-                            .font(.system(size: PlatonType.sub, weight: .bold))
-                            .tracking(-0.14)
-                            .foregroundStyle(PlatonColor.muted)
-                            .padding(.top, 10)
-                            .padding(.horizontal, 14)
-                            .padding(.bottom, 6)
-                        LiveMenuButton(title: "Form guide & video") {
-                            liveMenuIndex = nil
-                            if let entry = ExerciseLibrary.loadAll().first(where: { $0.id == exercise.exerciseId }) {
-                                detailEntry = entry
-                            }
-                        }
-                        LiveMenuButton(title: "Add a set") {
-                            liveMenuIndex = nil
-                            exercises[index].sets.append(LoggedSet())
-                        }
-                        LiveMenuButton(title: "Swap exercise") {
-                            liveMenuIndex = nil
-                            swapExerciseIndex = index
-                        }
-                        LiveMenuButton(title: isInSupersetGroup(index) ? "Remove from superset" : "Create superset") {
-                            liveMenuIndex = nil
-                            if isInSupersetGroup(index) {
-                                removeFromSuperset(at: index)
-                            } else {
-                                supersetSourceIndex = index
-                            }
-                        }
-                        LiveMenuButton(title: "Remove exercise", isDanger: true) {
-                            liveMenuIndex = nil
-                            removeExerciseIndex = index
-                            showRemoveExerciseAlert = true
-                        }
-                    }
-                    .padding(8)
-                    .frame(maxWidth: 398)
-                    .background(PlatonColor.surfaceSolid)
-                    .clipShape(RoundedRectangle(cornerRadius: 20))
-                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(PlatonColor.glassLine, lineWidth: 1))
-                    .shadow(color: .black.opacity(0.5), radius: 54, x: 0, y: 24)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 14 + proxy.safeAreaInsets.bottom)
+        return VStack(alignment: .leading, spacing: 0) {
+            LiveMenuButton(title: "Form Guide") {
+                liveMenuIndex = nil
+                if let entry = ExerciseLibrary.loadAll().first(where: { $0.id == exercise.exerciseId }) {
+                    detailEntry = entry
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            LiveMenuButton(title: "Add a set") {
+                liveMenuIndex = nil
+                exercises[index].sets.append(LoggedSet())
+            }
+            LiveMenuButton(title: "Swap exercise") {
+                liveMenuIndex = nil
+                swapExerciseIndex = index
+            }
+            LiveMenuButton(title: isInSupersetGroup(index) ? "Remove from superset" : "Create superset") {
+                liveMenuIndex = nil
+                if isInSupersetGroup(index) {
+                    removeFromSuperset(at: index)
+                } else {
+                    supersetSourceIndex = index
+                }
+            }
+            LiveMenuButton(title: "Remove exercise", isDanger: true) {
+                liveMenuIndex = nil
+                removeExerciseIndex = index
+                showRemoveExerciseAlert = true
+            }
         }
+        .padding(8)
+        .frame(width: 232)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(PlatonColor.glassLine, lineWidth: 1))
+        .shadow(color: .black.opacity(0.45), radius: 24, x: 0, y: 12)
     }
 
     /// `.stpop` bottom sheet (W-35): scrim, card max-width
@@ -5183,6 +5598,11 @@ struct LiveWorkoutView: View {
         // the minutes since this view opened.
         let duration = existingSession?.durationMinutes ?? Int(Date().timeIntervalSince(startTime) / 60)
         let priorSameName = dedupedPriorSessions()
+        // Patch 100 (M28): set when finish() reuses a
+        // pre-existing same-day record (see below), so the
+        // count/trend below do not double-count it as both
+        // a prior session and the just-finished one.
+        var reusedSession: WorkoutSession?
 
         // PRs and comparisons pair BEST working sets (best 1RM),
         // never last sets: a back-off last set must not read as a
@@ -5286,16 +5706,41 @@ struct LiveWorkoutView: View {
             existingSession.durationMinutes = duration
             justFinishedSession = existingSession
         } else {
-            let session = WorkoutSession(
-                date: date, workoutName: workoutName,
-                durationMinutes: duration, exercises: exercises
-            )
-            modelContext.insert(session)
-            justFinishedSession = session
+            // Patch 100 (M28): one session per day — a fresh
+            // workout started over an existing (even empty)
+            // same-day record UPDATES that record instead of
+            // inserting a duplicate, and every other same-day
+            // record is deleted. Only the finished date is
+            // deduped; pre-existing duplicate pairs on other
+            // dates persist until that date is finished.
+            let sameDay = sessions.filter { $0.date.isSameDay(as: date) }
+            if let existing = sameDay.first(where: { !$0.exercises.isEmpty }) ?? sameDay.first {
+                existing.exercises = exercises
+                existing.durationMinutes = duration
+                justFinishedSession = existing
+                reusedSession = existing
+                for duplicate in sameDay where duplicate !== existing {
+                    modelContext.delete(duplicate)
+                }
+            } else {
+                let session = WorkoutSession(
+                    date: date, workoutName: workoutName,
+                    durationMinutes: duration, exercises: exercises
+                )
+                modelContext.insert(session)
+                justFinishedSession = session
+            }
         }
         try? modelContext.save()
 
-        let count = priorSameName.count + 1
+        // Patch 100 (M28): a reused record was already in
+        // `priorSameName` (same workout name, same day) —
+        // exclude it, or the finish counts twice.
+        let priorExcludingReused = priorSameName.filter { prior in
+            guard let reusedSession else { return true }
+            return prior !== reusedSession
+        }
+        let count = priorExcludingReused.count + 1
         // The trend includes the session just finished. The
         // @Query snapshot used for `priorSameName` was captured
         // before this save and is deduped by identity, so the
@@ -5304,7 +5749,7 @@ struct LiveWorkoutView: View {
         // fresh volume here). Prior volumes come from
         // WorkoutSession.workingVolume, which filters to completed
         // working/drop sets.
-        let trend = (priorSameName.map { (date: $0.date, volume: $0.workingVolume) }
+        let trend = (priorExcludingReused.map { (date: $0.date, volume: $0.workingVolume) }
             + [(date: date, volume: workingVolume)])
             .sorted { $0.date < $1.date }
         wrapUpData = WrapUpData(
@@ -5346,7 +5791,7 @@ private struct SetTypeBadgeButton: View {
                         .font(.system(size: 17))
                         .foregroundStyle(PlatonColor.amber)
                 } else {
-                    RoundedRectangle(cornerRadius: 10)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
                         .fill(badgeFill)
                     Text(badgeText)
                         .font(.system(size: PlatonType.body, weight: badgeWeight))
@@ -5447,7 +5892,7 @@ private struct SupersetPickerSheet: View {
                 // parent stack's 8 + 8 here).
                 Text("Group \(source.exerciseName) with another exercise in this workout. They will share one card and one rest timer — no logged sets are lost.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.faint)
+                    .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)
                     .padding(.top, 8)
                     .padding(.bottom, 6)
@@ -5582,7 +6027,7 @@ private struct AddExerciseSheet: View {
             // + the note's 14pt top padding.
             Text("Adding to \(workoutName) — tap Add to put an exercise in the workout; tap Added ✓ again to take it back out. Tap a row to view the exercise.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
-                .foregroundStyle(PlatonColor.faint)
+                .foregroundStyle(PlatonColor.muted)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 14)
@@ -5776,7 +6221,10 @@ private struct NotesHistoryView: View {
                         .opacity(newNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.55 : 1)
                 }
                 if notes.isEmpty, visibleLocalNotes.isEmpty {
-                    PlatonEmptyState(message: "No notes recorded for this exercise yet.", systemImage: "note.text")
+                    // Patch 100 Delta 3 (beauty #11): avatar
+                    // form; the note composer above is the
+                    // existing action.
+                    PlatonEmptyState(icon: "philosopher", title: "No Notes Yet", message: "No notes recorded for this exercise yet.")
                 } else {
                     VStack(spacing: 8) {
                         ForEach(visibleLocalNotes.indices, id: \.self) { localIndex in
@@ -5842,7 +6290,7 @@ private struct NotesHistoryView: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(note.date, style: .date)
                 .font(.system(size: PlatonType.footnote, weight: .semibold))
-                .foregroundStyle(PlatonColor.faint)
+                .foregroundStyle(PlatonColor.muted)
                 .lineLimit(1)
             Text(note.note)
                 .font(.system(size: PlatonType.body))
@@ -5867,7 +6315,7 @@ private struct NotesHistoryView: View {
             HStack {
                 Text(item.date, style: .date)
                     .font(.system(size: PlatonType.footnote, weight: .semibold))
-                    .foregroundStyle(PlatonColor.faint)
+                    .foregroundStyle(PlatonColor.muted)
                     .lineLimit(1)
                 Spacer()
                 if !item.session.workoutName.isEmpty {
@@ -7013,7 +7461,7 @@ struct ExerciseBrowserView: View {
                 .foregroundStyle(PlatonColor.text)
             Text("Choose the exercise you'd like to add.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
-                .foregroundStyle(PlatonColor.faint)
+                .foregroundStyle(PlatonColor.muted)
                 .lineSpacing(3)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -7041,16 +7489,15 @@ struct ExerciseBrowserView: View {
             .padding(.top, 8)
             .padding(.bottom, 4)
             .contentShape(Rectangle())
+            .frame(minHeight: 44)
         }
         .buttonStyle(.plain)
     }
 
+    /// Patch 100 (M4): the drill-down back row always reads
+    /// "Back" — never the bucket name ("Muscle"/"Health").
     private var backLabel: String {
-        guard let bucket = drillBucket else { return "Back" }
-        switch bucket {
-        case .muscle: return "Muscle"
-        case .health: return "Health"
-        }
+        "Back"
     }
 
     @ViewBuilder
@@ -7561,7 +8008,7 @@ struct ExerciseDetailView: View {
                             sectionHeading("Exercise History")
                             Text("No sessions logged for this exercise yet.\nYour history and personal records will appear here once you've trained it.")
                                 .font(.system(size: PlatonType.body, weight: .medium))
-                                .foregroundStyle(PlatonColor.faint)
+                                .foregroundStyle(PlatonColor.muted)
                                 .lineSpacing(3)
                                 .multilineTextAlignment(.center)
                                 .frame(maxWidth: .infinity)
@@ -7587,7 +8034,7 @@ struct ExerciseDetailView: View {
                                 // below still render.
                                 Text("No working sets logged yet — warmup and light / deload sets stay in your history below, but they don't set records.")
                                     .font(.system(size: PlatonType.body, weight: .medium))
-                                    .foregroundStyle(PlatonColor.faint)
+                                    .foregroundStyle(PlatonColor.muted)
                                     .multilineTextAlignment(.center)
                                     .padding(.vertical, 30)
                                     .padding(.horizontal, 12)
@@ -7702,6 +8149,10 @@ struct ExerciseDetailView: View {
                     }
                     // Patch 99: add from the Library — only the
                     // standalone Library supplies destinations.
+                    // Patch 100: adding here just shows the
+                    // exercise as a plain row (see
+                    // `addLibraryExercise`); no edit-sets card
+                    // opens, and Back returns to the list.
                     // The button confirms in place with the day
                     // name or count; Back returns to the Library list.
                     if onAddToDays != nil, !dayOptions.isEmpty {
@@ -7859,7 +8310,7 @@ struct ExerciseDetailView: View {
         return VStack(alignment: .leading, spacing: 0) {
             Text(item.date, style: .date)
                 .font(.system(size: PlatonType.sub, weight: .medium))
-                .foregroundStyle(PlatonColor.faint)
+                .foregroundStyle(PlatonColor.muted)
             Text(item.workoutName)
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .padding(.top, 2)
@@ -7941,7 +8392,7 @@ struct ExerciseDetailView: View {
                                     Text(typeLabel)
                                         .font(.system(size: PlatonType.micro, weight: .bold))
                                         .tracking(0.5)
-                                        .foregroundStyle(PlatonColor.faint)
+                                        .foregroundStyle(PlatonColor.muted)
                                         .padding(.top, 3)
                                 }
                             }
@@ -8034,6 +8485,60 @@ private struct WkCard<Content: View>: View {
         colorScheme == .dark
             ? Color.black.opacity(0.35)
             : Color(red: 0.122, green: 0.306, blue: 0.549).opacity(0.13)
+    }
+}
+
+/// Patch 100: anchors for the day-row ⋯ popovers, keyed by
+/// the row plan's id (mirrors the 99.9 preview pattern).
+private struct DayMenuAnchorKey: PreferenceKey {
+    static var defaultValue: [UUID: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [UUID: Anchor<CGRect>], nextValue: () -> [UUID: Anchor<CGRect>]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+/// Patch 100: anchor for the header ⋯ popover (single key 0).
+private struct HeaderMenuAnchorKey: PreferenceKey {
+    static var defaultValue: [Int: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+/// One row of a Patch 100 anchored kebab popover: title +
+/// subtitle + trailing icon, in the `WkOptRow` row form but
+/// without the per-row card background (the popover card
+/// itself carries the surface). 56pt minimum height.
+private struct WkMenuPopoverRow: View {
+    var title: String
+    var description: String
+    var icon: String
+    var isDanger: Bool = false
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .tracking(-0.16)
+                        .foregroundStyle(isDanger ? PlatonColor.danger : PlatonColor.text)
+                    Text(description)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .lineSpacing(2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: icon)
+                    .font(.system(size: 21))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+            .padding(.vertical, 12)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -8170,156 +8675,6 @@ private struct WkOptRow: View {
             .clipShape(RoundedRectangle(cornerRadius: 18))
         }
         .buttonStyle(.plain)
-    }
-}
-
-/// Per-day ⋯ menu as a sheet of `.wk-opt` rows (W-07). The
-/// shared centered `.pop` dialog does not fit: the reference
-/// is a full sheet (`#wk-menu-sheet`) with sheet-top chrome,
-/// so the sheet is built per the quoted values and flagged.
-/// Descriptions are the reference sheet's own copy. No
-/// subtitle line: the reference `#wk-menu-sub` copy is set by
-/// JS and no value was quoted — none invented. The back
-/// button uses a surface-2 circle (the shared sheet scaffold
-/// is decision-gated and out of this worker's scope).
-/// The per-day ⋯ menu sheet (`.wk-opt` rows, W-07):
-/// Reorder / Swap / Progress Reviews / How Your Plan
-/// Evolves / Accessory Workouts / See All Programs /
-/// Delete, with the `.set-note` subline ("{Weekday},
-/// {Mon} {day} · {workout name}") under the header. The
-/// four middle rows wire to the destination sheets owned
-/// by `WorkoutView` through callbacks — the destinations
-/// live in the schedule view's state, above this struct,
-/// so the call site must pass `onReviews` /
-/// `onEvolves` / `onAccessory` / `onPrograms` (each
-/// defaults to a no-op so the existing call site still
-/// compiles; until wired, those rows dismiss and do
-/// nothing — see the Patch 67 report for the snippet).
-private struct DayMenuSheet: View {
-    var plan: WeekDayPlan
-    /// W-07c: whether the day has a recorded session (`_session`)
-    /// and whether a Full outside activity completed it
-    /// (`_outsideDone` ⇒ `_finished`). The Delete row hides only
-    /// on an untouched rest day: `d.rest && !d._prog && !d._session
-    /// && !d._finished`, mapped honestly as `plan.isRest &&
-    /// plan.exercises.isEmpty && !hasSession && !hasOutsideFull`
-    /// (exercises stand in for the template `_prog`; there is no
-    /// distinct native `_finished` flag — a session implies
-    /// finished, and an outside Full is the other finished path).
-    var hasSession: Bool = false
-    var hasOutsideFull: Bool = false
-    var onReorder: () -> Void
-    var onSwap: () -> Void
-    var onDelete: () -> Void
-    var onReviews: () -> Void = {}
-    var onEvolves: () -> Void = {}
-    var onAccessory: () -> Void = {}
-    var onPrograms: () -> Void = {}
-
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 12) {
-                    Button { dismiss() } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 19, weight: .semibold))
-                            .foregroundStyle(PlatonColor.muted)
-                            .frame(width: 36, height: 36)
-                            .background(PlatonColor.surfaceSecondary)
-                            .clipShape(Circle())
-                            .overlay(
-                                Circle()
-                                    .stroke(PlatonColor.glassLine, lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Back")
-                    Text("Workout Options")
-                        .font(.system(size: PlatonType.body, weight: .bold))
-                        .tracking(-0.16)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                    Spacer()
-                        .frame(width: 40)
-                }
-                // `.set-note`: faint 14/500, lh 1.45
-                // (lineSpacing 3), margin-top 16 (the parent
-                // stack's 8 + 8 here) and margin-bottom 14
-                // (8 + 6 below). Subline is the SHORT form
-                // (W-03): `wkDayLabel` "Mon, Nov 30" + " · " +
-                // the day's name.
-                Text("\(wkDayLabelString(for: plan.date)) · \(plan.workoutName)")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.faint)
-                    .lineSpacing(3)
-                    .padding(.top, 8)
-                    .padding(.bottom, 6)
-                WkOptRow(
-                    title: "Reorder Workouts",
-                    description: "Move workouts to different days.",
-                    icon: "arrow.up.arrow.down"
-                ) {
-                    onReorder()
-                    dismiss()
-                }
-                WkOptRow(
-                    title: "Swap Workout",
-                    description: "Replace this workout with one from your programs or saved workouts.",
-                    icon: "arrow.left.arrow.right"
-                ) {
-                    onSwap()
-                    dismiss()
-                }
-                WkOptRow(
-                    title: "Progress Reviews",
-                    description: "Plateau check-ins after every 4th completion of a workout.",
-                    icon: "chart.bar"
-                ) {
-                    onReviews()
-                    dismiss()
-                }
-                WkOptRow(
-                    title: "How Your Plan Evolves",
-                    description: "How your program adapts as you train.",
-                    icon: "chart.line.uptrend.xyaxis"
-                ) {
-                    onEvolves()
-                    dismiss()
-                }
-                WkOptRow(
-                    title: "Accessory Workouts",
-                    description: "Your saved accessory routines — create, edit or delete them.",
-                    icon: "dumbbell"
-                ) {
-                    onAccessory()
-                    dismiss()
-                }
-                WkOptRow(
-                    title: "See All Programs",
-                    description: "Your saved workout programs — switch, edit or delete.",
-                    icon: "book"
-                ) {
-                    onPrograms()
-                    dismiss()
-                }
-                // W-07c: hidden on an untouched rest day.
-                if !(plan.isRest && plan.exercises.isEmpty && !hasSession && !hasOutsideFull) {
-                    WkOptRow(
-                        title: "Delete Workout",
-                        description: "Remove this workout and make it a rest day.",
-                        icon: "trash",
-                        isDanger: true
-                    ) {
-                        onDelete()
-                        dismiss()
-                    }
-                }
-            }
-            .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
-        }
-        .background(PlatonField())
     }
 }
 
@@ -8572,6 +8927,15 @@ private struct LiveFootButtonStyle: ButtonStyle {
     }
 }
 
+/// Patch 100: anchors for the live-menu popover, keyed by
+/// exercise index (mirrors the 99.9 preview pattern).
+private struct LiveMenuAnchorKey: PreferenceKey {
+    static var defaultValue: [Int: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
 /// `.live-menu` action rows (W-32): 16/600, 12/14 padding,
 /// r11, 46pt min-height, danger variant, surface-2 while
 /// pressed.
@@ -8739,11 +9103,11 @@ private struct EffOptRow: View {
             .padding(.horizontal, 15)
             .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             .background(tint.opacity(0.17))
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(tint.opacity(borderOpacity), lineWidth: 1.5))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS).stroke(tint.opacity(borderOpacity), lineWidth: 1.5))
             .overlay {
                 if isSelected {
-                    RoundedRectangle(cornerRadius: 14).strokeBorder(PlatonColor.text, lineWidth: 1.5)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusS).strokeBorder(PlatonColor.text, lineWidth: 1.5)
                 }
             }
         }

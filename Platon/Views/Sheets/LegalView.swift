@@ -82,8 +82,9 @@ struct LegalView: View {
                         .textSelection(.enabled)
                 } else {
                     PlatonEmptyState(
-                        message: "This draft has not been bundled yet.",
-                        systemImage: "doc.text"
+                        icon: "philosopher",
+                        title: "Not Bundled Yet",
+                        message: "This draft has not been bundled yet."
                     )
                 }
             }

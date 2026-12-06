@@ -537,7 +537,7 @@ struct FoodSearchView: View {
                         if liveLookupStatus == .unavailable {
                             Text("Live lookup unavailable — showing the built-in database only")
                                 .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(PlatonColor.faint)
+                                .foregroundStyle(PlatonColor.muted)
                         }
                         // Patch 92.1 (F1/F2): the strip shows
                         // whenever anything is queued. The
@@ -563,7 +563,7 @@ struct FoodSearchView: View {
                             if recentItems.isEmpty {
                                 Text("Search the built-in food database, or use a tile above.")
                                     .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(PlatonColor.faint)
+                                    .foregroundStyle(PlatonColor.muted)
                                 // Patch 99: pin the hint to the top
                                 // (Meals-tab precedent) — without an
                                 // expanding child the branch floated
@@ -573,7 +573,11 @@ struct FoodSearchView: View {
                                 recentsList
                             }
                         } else if results.isEmpty {
-                            PlatonEmptyState(message: emptyResultsMessage, systemImage: "magnifyingglass")
+                            // Patch 100 Delta 3 (beauty #11):
+                            // avatar form. The custom-food entry
+                            // point below is the existing action
+                            // — no destination invented.
+                            PlatonEmptyState(icon: "philosopher", title: "No Results", message: emptyResultsMessage)
                             // A genuine not-found (live lookup ran
                             // and found nothing) offers the
                             // custom-food entry point, prefilled
@@ -884,7 +888,7 @@ struct FoodSearchView: View {
                 VStack {
                     Text("No saved meals yet.")
                         .font(.system(size: PlatonType.body, weight: .medium))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
                         .padding(EdgeInsets(top: 30, leading: 12, bottom: 10, trailing: 12))
@@ -914,7 +918,7 @@ struct FoodSearchView: View {
                                             .foregroundStyle(PlatonColor.text)
                                         Text("\(meal.snapshotEntries.count) items")
                                             .font(.system(size: PlatonType.footnote, weight: .medium))
-                                            .foregroundStyle(PlatonColor.faint)
+                                            .foregroundStyle(PlatonColor.muted)
                                     }
                                     Spacer()
                                 }
@@ -1178,7 +1182,12 @@ private struct SearchResultRow: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isFavorite ? "Unstar \(item.name)" : "Star \(item.name)")
-                .offset(x: -9, y: -9)
+                // Patch 100 (M24): the badge used to hang 9pt off
+                // the tile's top-left, 1pt past the row's leading
+                // edge, where ancestor clipping sliced its
+                // top-left corner. It now sits inside the tile
+                // bounds, so the whole circle renders.
+                .offset(x: 0, y: 0)
             }
             Button(action: onTap) {
                 // `.foodmain`: text-to-meta gap 10 (source
@@ -1193,7 +1202,7 @@ private struct SearchResultRow: View {
                         if !sublineText.isEmpty {
                             Text(sublineText)
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
-                                .foregroundStyle(PlatonColor.faint)
+                                .foregroundStyle(PlatonColor.muted)
                                 .lineLimit(1)
                         }
                     }
@@ -1206,7 +1215,7 @@ private struct SearchResultRow: View {
                             .lineLimit(1)
                         Text("\(item.serving.cleanNumber) \(item.servingUnit)")
                             .font(.system(size: PlatonType.footnote, weight: .medium))
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                             .lineLimit(1)
                     }
                 }
@@ -1271,7 +1280,7 @@ private struct SearchTile: View {
                 Text(title).font(.system(size: PlatonType.footnote, weight: .semibold))
                 Text(subtitle ?? " ")
                     .font(.system(size: PlatonType.micro))
-                    .foregroundStyle(PlatonColor.faint)
+                    .foregroundStyle(PlatonColor.muted)
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
@@ -1348,7 +1357,7 @@ private struct ItemLogSummaryView: View {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 Text(pickMode ? "Adding to this meal" : "Logging to \(selectedMeal.label) · \(date, style: .date)")
                     .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(PlatonColor.faint)
+                    .foregroundStyle(PlatonColor.muted)
                 NutritionTotalsRow(
                     calories: totals.calories,
                     protein: totals.protein,
@@ -1409,7 +1418,7 @@ private struct ItemLogSummaryView: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(PlatonColor.surfaceSecondary)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
                     }
                 }
                 Button(pickMode ? "Add items (\(queuedItems.count))" : "Log items (\(queuedItems.count))") {
@@ -1443,7 +1452,7 @@ private struct ItemLogSummaryView: View {
                     if let brand = item.brand, !brand.isEmpty {
                         Text(brand)
                             .font(.system(size: PlatonType.footnote, weight: .medium))
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                             .lineLimit(1)
                     }
                 }
@@ -1463,7 +1472,7 @@ private struct ItemLogSummaryView: View {
                     }
                     Text("\(queued.wrappedValue.amountText) \(queued.wrappedValue.unit)")
                         .font(.system(size: PlatonType.footnote, weight: .medium))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                         .lineLimit(1)
                 }
             }
@@ -1557,7 +1566,7 @@ private struct AddSavedMealView: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(PlatonColor.surfaceSecondary)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
                     }
                 }
                 .padding(.horizontal, 16)
@@ -1579,7 +1588,7 @@ private struct AddSavedMealView: View {
                             if let brand = item.brand, !brand.isEmpty {
                                 Text(brand)
                                     .font(.system(size: PlatonType.footnote, weight: .medium))
-                                    .foregroundStyle(PlatonColor.faint)
+                                    .foregroundStyle(PlatonColor.muted)
                                     .lineLimit(1)
                             }
                         }
@@ -1592,7 +1601,7 @@ private struct AddSavedMealView: View {
                                 .lineLimit(1)
                             Text("\(item.servingAmount.cleanNumber) \(item.servingUnit)")
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
-                                .foregroundStyle(PlatonColor.faint)
+                                .foregroundStyle(PlatonColor.muted)
                                 .lineLimit(1)
                         }
                     }
@@ -1691,7 +1700,7 @@ private struct BarcodePage: View {
                 // search was opened for.
                 Text("Logging to \(meal.label) · \(date, style: .date)")
                     .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(PlatonColor.faint)
+                    .foregroundStyle(PlatonColor.muted)
                 if scanning && !cameraDenied {
                     BarcodeScannerView(
                         onCode: { code in
@@ -1727,7 +1736,7 @@ private struct BarcodePage: View {
                     .overlay(BarcodeGuideOverlay())
                     Text("Point the camera at the barcode.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                 } else {
                     // Patch 93.1 (G5): "Scan again" is offered
                     // whenever the scanner is not showing —
@@ -1777,7 +1786,7 @@ private struct BarcodePage: View {
                 // so the keyboard must accept letters, not digits
                 // only; no autocapitalisation/correction.
                 HStack(spacing: 9) {
-                    TextField("", text: $barcode, prompt: Text("Barcode digits").foregroundStyle(PlatonColor.faint))
+                    TextField("", text: $barcode, prompt: Text("Barcode digits").foregroundStyle(PlatonColor.muted))
                         .keyboardType(.default)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -1792,14 +1801,14 @@ private struct BarcodePage: View {
                         .padding(.horizontal, 12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(PlatonColor.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
                     Button("Look up") { lookUp(code: barcode) }
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .foregroundStyle(PlatonColor.accent)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(PlatonColor.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
                         .opacity(barcode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLookingUp ? 0.45 : 1)
                         .disabled(barcode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLookingUp)
                 }
@@ -1808,13 +1817,13 @@ private struct BarcodePage: View {
                         ProgressView()
                         Text("Looking up…")
                             .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                     }
                 }
                 if let message {
                     Text(message)
                         .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                 }
                 if let found {
                     // No dismiss here: the parent replaces this page
@@ -2269,7 +2278,7 @@ private struct DescribePage: View {
                     if description.isEmpty {
                         Text("e.g. two eggs and toast")
                             .font(.system(size: PlatonType.body))
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                             .padding(.horizontal, 18)
                             .padding(.vertical, 16)
                             .allowsHitTesting(false)
@@ -2292,7 +2301,7 @@ private struct DescribePage: View {
             if didSearch && results.isEmpty && !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("No foods matched all those words. Try fewer words.")
                     .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(PlatonColor.faint)
+                    .foregroundStyle(PlatonColor.muted)
             }
             // Shared `SearchResultRow` (UM-32): the same row
             // helper the main search list uses — star badge, name,
@@ -2404,7 +2413,7 @@ private struct QuickLogPage: View {
                 // does.
                 Text("Logging to \(meal.label) · \(date, style: .date)")
                     .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(PlatonColor.faint)
+                    .foregroundStyle(PlatonColor.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 PlatonTextInput(placeholder: "Food name", text: $name)
                     .focused($fieldFocused)
@@ -2564,7 +2573,7 @@ private struct CustomFoodPage: View {
                 // Target meal/date restated (UN-2k), as Add Food does.
                 Text("Logging to \(meal.label) · \(date, style: .date)")
                     .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(PlatonColor.faint)
+                    .foregroundStyle(PlatonColor.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 PlatonTextInput(placeholder: "Name", text: $name).focused($fieldFocused)
                 PlatonTextInput(placeholder: "Brand", text: $brand).focused($fieldFocused)

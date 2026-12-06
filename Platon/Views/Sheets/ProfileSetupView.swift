@@ -219,7 +219,7 @@ struct ProfileSetupView: View {
             if isFirstRun {
                 Text("Nothing is prefilled — sex, age, height, current weight and activity level are yours to enter.")
                     .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(PlatonColor.faint)
+                    .foregroundStyle(PlatonColor.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
@@ -250,7 +250,7 @@ struct ProfileSetupView: View {
                             .padding(.horizontal, 12)
                             .frame(width: 130)
                             .background(PlatonColor.surfaceSecondary)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
                     }
 
                     Divider()
@@ -535,7 +535,7 @@ struct ProfileSetupView: View {
                     if goal == .maintain {
                         Text("Maintain has no weekly pace — your calorie target is your estimated daily burn.")
                             .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                     }
                 }
             }
@@ -587,7 +587,7 @@ struct ProfileSetupView: View {
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                     Text("How active you are outside of workouts. This sets your calorie burn estimate.")
                         .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                     ForEach(ActivityLevel.allCases, id: \.self) { option in
                         // Patch 67 (F-07): shared `PlatonOptionRow`
                         // as for the goal rows — `.tn` + `.td`
@@ -673,7 +673,7 @@ struct ProfileSetupView: View {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     Text("Based on your profile, here is what we recommend.")
                         .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                     // Picker-only: computed from the entered drafts
                     // and the activity-level picker alone, with no
                     // measured-activity blend. Live targets blend in
@@ -682,7 +682,7 @@ struct ProfileSetupView: View {
                     // the picker-only one.
                     Text("Estimated daily burn is picker-only — before any logged cardio activity.")
                         .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                     PlatonLabeledRow(label: "Estimated daily burn (TDEE)") {
                         Text("\(cappedInt(rec.tdee)) cal")
                             .font(.system(size: PlatonType.body, weight: .semibold))
@@ -705,7 +705,7 @@ struct ProfileSetupView: View {
                     }
                     Text("Protein 0.7–1.0 g and fat 0.3–0.45 g per lb of body weight; carbs fill the remaining calories.")
                         .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
 
                     if useCustomMacros {
                         customMacroRow(label: "Calories", text: $customCaloriesText, unit: "cal")
@@ -752,7 +752,7 @@ struct ProfileSetupView: View {
                 PlatonCard {
                     Text("Add your age, height, and weight to see a macro recommendation.")
                         .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                 }
                 // No skip/dismiss here in either mode: validation
                 // blocks reaching this step incomplete, and the

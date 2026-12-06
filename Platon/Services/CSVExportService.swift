@@ -25,7 +25,11 @@ enum CSVExportService {
         trainingPrograms: [TrainingProgram] = [],
         favoriteFoods: [FavoriteFood] = [],
         customDrinks: [CustomDrink] = [],
-        recipes: [Recipe] = []
+        recipes: [Recipe] = [],
+        // Patch 100: DEXA results export (appended last; the
+        // parameter defaults to empty so existing call sites
+        // keep compiling unchanged).
+        dexaResults: [DEXAResult] = []
     ) -> [ExportFile] {
         [
             ExportFile(filename: "weigh-ins.csv", csv: weighInsCSV(weighIns)),
@@ -43,6 +47,8 @@ enum CSVExportService {
             ExportFile(filename: "favorite-foods.csv", csv: favoriteFoodsCSV(favoriteFoods)),
             ExportFile(filename: "custom-drinks.csv", csv: customDrinksCSV(customDrinks)),
             ExportFile(filename: "recipes.csv", csv: recipesCSV(recipes)),
+            // Patch 100: DEXA results.
+            ExportFile(filename: "dexa-results.csv", csv: dexaResultsCSV(dexaResults)),
         ]
     }
 
@@ -61,7 +67,10 @@ enum CSVExportService {
     }
 
     static func foodEntriesCSV(_ entries: [FoodEntry]) -> String {
-        var rows = ["date,meal,food,brand,calories,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,serving_amount,serving_unit,serving_weight_grams,is_custom,food_key"]
+        // Patch 100: 9 micro columns appended after food_key
+        // (append-only, so older exports still parse — import
+        // reads by header name).
+        var rows = ["date,meal,food,brand,calories,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,serving_amount,serving_unit,serving_weight_grams,is_custom,food_key,cholesterol_mg,vitamin_c_mg,vitamin_d_mcg,vitamin_b12_mcg,calcium_mg,iron_mg,magnesium_mg,potassium_mg,zinc_mg"]
         for entry in entries.sorted(by: { $0.date < $1.date }) {
             rows.append([
                 isoDate(entry.date),
@@ -80,6 +89,16 @@ enum CSVExportService {
                 optionalNumber(entry.servingWeightGrams),
                 entry.isCustom ? "true" : "false",
                 entry.foodKey ?? "",
+                // Patch 100: micro columns, same order as the header.
+                optionalNumber(entry.cholesterol),
+                optionalNumber(entry.vitaminC),
+                optionalNumber(entry.vitaminD),
+                optionalNumber(entry.vitaminB12),
+                optionalNumber(entry.calcium),
+                optionalNumber(entry.iron),
+                optionalNumber(entry.magnesium),
+                optionalNumber(entry.potassium),
+                optionalNumber(entry.zinc),
             ].map(escape).joined(separator: ","))
         }
         return rows.joined(separator: "\n")
@@ -400,7 +419,10 @@ enum CSVExportService {
     }
 
     static func customFoodsCSV(_ customFoods: [CustomFood]) -> String {
-        var rows = ["name,brand,serving_amount,serving_unit,serving_weight_grams,calories,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,barcode"]
+        // Patch 100: 9 micro columns appended after barcode
+        // (append-only, so older exports still parse — import
+        // reads by header name).
+        var rows = ["name,brand,serving_amount,serving_unit,serving_weight_grams,calories,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,barcode,cholesterol_mg,vitamin_c_mg,vitamin_d_mcg,vitamin_b12_mcg,calcium_mg,iron_mg,magnesium_mg,potassium_mg,zinc_mg"]
         for food in customFoods.sorted(by: { $0.name < $1.name }) {
             rows.append([
                 food.name,
@@ -416,6 +438,16 @@ enum CSVExportService {
                 optionalNumber(food.sugar),
                 optionalNumber(food.sodium),
                 food.barcode ?? "",
+                // Patch 100: micro columns, same order as the header.
+                optionalNumber(food.cholesterol),
+                optionalNumber(food.vitaminC),
+                optionalNumber(food.vitaminD),
+                optionalNumber(food.vitaminB12),
+                optionalNumber(food.calcium),
+                optionalNumber(food.iron),
+                optionalNumber(food.magnesium),
+                optionalNumber(food.potassium),
+                optionalNumber(food.zinc),
             ].map(escape).joined(separator: ","))
         }
         return rows.joined(separator: "\n")
@@ -455,6 +487,78 @@ enum CSVExportService {
         return rows.joined(separator: "\n")
     }
 
+    /// Patch 100: DEXA results. One row per scan, sorted by date
+    /// ascending. Every marker except date/weight is optional:
+    /// empty fields for nil, never zero — the values are stored
+    /// as reported, never computed in-app. The optional columns
+    /// are listed in the same order as the DEXAResult stored
+    /// properties, so the header and the row below stay aligned
+    /// by inspection.
+    static func dexaResultsCSV(_ results: [DEXAResult]) -> String {
+        var rows = ["date,weight_lbs,body_fat_pct,fat_mass_lbs,lean_mass_lbs,visceral_fat_lbs,arms_fat_pct,arms_fat_lbs,arms_fat_left_lbs,arms_fat_right_lbs,arms_lean_pct,arms_lean_lbs,arms_lean_left_lbs,arms_lean_right_lbs,trunk_fat_pct,trunk_fat_lbs,trunk_fat_left_lbs,trunk_fat_right_lbs,trunk_lean_pct,trunk_lean_lbs,trunk_lean_left_lbs,trunk_lean_right_lbs,legs_fat_pct,legs_fat_lbs,legs_fat_left_lbs,legs_fat_right_lbs,legs_lean_pct,legs_lean_lbs,legs_lean_left_lbs,legs_lean_right_lbs,almi,ffmi,ag_ratio,android_fat_pct,gynoid_fat_pct,bone_mineral_lbs,t_score,z_score,total_bmd,total_bmd_percentile,trunk_bmd,trunk_bmd_percentile,head_bmd,head_bmd_percentile,arms_bmd,arms_bmd_percentile,legs_bmd,legs_bmd_percentile,ribs_bmd,ribs_bmd_percentile,spine_bmd,spine_bmd_percentile,pelvis_bmd,pelvis_bmd_percentile"]
+        for result in results.sorted(by: { $0.date < $1.date }) {
+            let values: [String] = [
+                isoDate(result.date),
+                number(result.weightLbs),
+            ] + [
+                result.bodyFatPct,
+                result.fatMassLbs,
+                result.leanMassLbs,
+                result.visceralFatLbs,
+                result.armsFatPct,
+                result.armsFatLbs,
+                result.armsFatLeftLbs,
+                result.armsFatRightLbs,
+                result.armsLeanPct,
+                result.armsLeanLbs,
+                result.armsLeanLeftLbs,
+                result.armsLeanRightLbs,
+                result.trunkFatPct,
+                result.trunkFatLbs,
+                result.trunkFatLeftLbs,
+                result.trunkFatRightLbs,
+                result.trunkLeanPct,
+                result.trunkLeanLbs,
+                result.trunkLeanLeftLbs,
+                result.trunkLeanRightLbs,
+                result.legsFatPct,
+                result.legsFatLbs,
+                result.legsFatLeftLbs,
+                result.legsFatRightLbs,
+                result.legsLeanPct,
+                result.legsLeanLbs,
+                result.legsLeanLeftLbs,
+                result.legsLeanRightLbs,
+                result.almi,
+                result.ffmi,
+                result.agRatio,
+                result.androidFatPct,
+                result.gynoidFatPct,
+                result.boneMineralLbs,
+                result.tScore,
+                result.zScore,
+                result.totalBMD,
+                result.totalBMDPercentile,
+                result.trunkBMD,
+                result.trunkBMDPercentile,
+                result.headBMD,
+                result.headBMDPercentile,
+                result.armsBMD,
+                result.armsBMDPercentile,
+                result.legsBMD,
+                result.legsBMDPercentile,
+                result.ribsBMD,
+                result.ribsBMDPercentile,
+                result.spineBMD,
+                result.spineBMDPercentile,
+                result.pelvisBMD,
+                result.pelvisBMDPercentile,
+            ].map(optionalNumber)
+            rows.append(values.map(escape).joined(separator: ","))
+        }
+        return rows.joined(separator: "\n")
+    }
+
     // MARK: - RFC 4180 escaping
 
     static func escape(_ field: String) -> String {
@@ -480,5 +584,1521 @@ enum CSVExportService {
     }
     private static func optionalDate(_ value: Date?) -> String {
         value.map { isoDate($0) } ?? ""
+    }
+}
+
+// MARK: - Patch 100: CSV import (backup/restore counterpart to CSVExportService)
+//
+// The import side of the Q8 backup/restore decision: files the
+// exporter writes can be chosen in ExportView and merged back
+// into the on-device store.
+//
+// APPROACH: pure functions, no SwiftData here. Each import
+// function takes parsed rows plus the currently stored arrays
+// and returns an ImportOutcome: counts, brand-new objects for
+// the caller to insert, and (existing object, apply) update
+// pairs for the caller to run. This service never fetches,
+// never touches a ModelContext, and never deletes anything —
+// the caller (ExportView) owns all persistence and runs every
+// insert/update on the main actor. Updates to objects this run
+// itself created are applied directly inside the function (the
+// objects are not managed yet), so `toUpdate` only ever targets
+// objects the caller passed in.
+//
+// COUNTS: `inserted`/`updated` count entities (sessions,
+// programs, days, profiles — one per merged group, not per
+// row); `skipped` counts rows that were invalid or exact
+// duplicates and contributed nothing. One bad row never drops
+// the whole file: it is counted skipped and the rest imports.
+//
+// MERGE SEMANTICS (the chosen defaults — see the fix log):
+// weigh-ins, check-ins, DEXA: same-day (startOfDay) upsert.
+// Food entries, hydration, activities: append, skipping exact
+// duplicates (also within the file). Workouts: rows grouped by
+// (day, workout name); same-day+name upserts replace exercises
+// and duration. Tape: grouped by day and merged into that
+// day's ProgressPhotoSet (created if none; the existing note
+// is kept unless empty). Cycle: starts merged into the single
+// CycleState (the first one, if several exist; created if
+// none). Profile: the first Profile is updated with imported
+// fields (created if none); Peloton fields are never touched
+// (no Peloton columns exist in the CSV). Custom foods: upsert
+// by name+brand. Saved meals / recipes / training programs:
+// upsert by name, replacing the snapshot / ingredients /
+// days+routines; an imported active program deactivates the
+// others (not counted). Favorite foods: insert missing keys.
+// Custom drinks: upsert by name.
+//
+// GAPS, FLAGGED (do not paper over — see the report):
+// - DayPlanAddition / DayPlanName are NOT covered: no CSV
+//   section exports them, so import cannot restore them.
+// - Tape `photo_filenames` are NOT restorable: the filenames
+//   name files that no longer exist (no camera path stores
+//   photos in this build); the column is ignored on import.
+// - Workouts: workouts.csv carries the exercise NAME only, no
+//   library id, so imported LoggedExercise.exerciseId falls
+//   back to the name. Program days DO carry exercise_id, so
+//   program import is faithful.
+// - Program superset links and day-only flags are not in the
+//   export schema, so program import drops them.
+// - Saved-meal / recipe snapshots lose their micro fields and
+//   serving-weight fields on a round trip: those sections'
+//   export schemas predate the micros and were not extended
+//   (only the two appends in the task were made).
+// - Profile: an empty column leaves the existing value
+//   untouched (it cannot mean "clear this" — the exporter
+//   writes empty for "never set"). DEXA differs deliberately:
+//   a same-day DEXA upsert replaces ALL fields, empty to nil,
+//   so a re-imported export restores nils exactly.
+// - Dates use the ISO8601 strings the exporter writes (plus a
+//   plain yyyy-MM-dd fallback for hand-edited files); a row
+//   whose date will not parse is skipped. Numbers: invalid
+//   means nil for optionals, row skipped for required
+//   numerics. Bools: "true"/"false" only. Enums: rawValue
+//   init; an unknown value skips the row (an unknown effort on
+//   a set row only drops the effort, not the set).
+enum CSVImportService {
+
+    // MARK: Outcome types
+
+    struct ImportCounts {
+        var inserted = 0
+        var updated = 0
+        var skipped = 0
+    }
+
+    /// One import run's result for a single model type. `toInsert`
+    /// holds brand-new objects the caller inserts; `toUpdate`
+    /// holds (existing object, apply) pairs the caller runs on
+    /// the main actor. Nothing is ever deleted.
+    struct ImportOutcome<Model> {
+        var counts = ImportCounts()
+        var toInsert: [Model] = []
+        var toUpdate: [(existing: Model, apply: (Model) -> Void)] = []
+    }
+
+    enum CSVImportError: Error, LocalizedError {
+        case emptyFile
+        case malformed(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .emptyFile:
+                return "The file is empty."
+            case .malformed(let message):
+                return message
+            }
+        }
+    }
+
+    // MARK: RFC 4180 parser
+
+    private enum ParserState {
+        case fieldStart
+        case unquoted
+        case quoted
+        case quoteInQuoted
+    }
+
+    /// Parses CSV text into rows keyed by header name. Quoted
+    /// fields may contain commas, newlines, and doubled quotes;
+    /// \r\n and lone \r are line endings; a leading BOM is
+    /// stripped. Unknown columns are ignored (callers read by
+    /// header name); a row with fewer fields than the header
+    /// gets "" for the missing ones; extra fields are dropped.
+    /// Blank lines produce no row. A malformed file (an
+    /// unterminated quoted field, no header) throws — it never
+    /// crashes and never invents data.
+    static func parseRows(_ text: String) throws -> [[String: String]] {
+        let source = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
+        let chars = Array(source)
+        var rows: [[String]] = []
+        var row: [String] = []
+        var field = ""
+        var rowHasContent = false
+        var state: ParserState = .fieldStart
+
+        func appendField() {
+            row.append(field)
+            field = ""
+        }
+        func appendRow() {
+            appendField()
+            rows.append(row)
+            row = []
+            rowHasContent = false
+            state = .fieldStart
+        }
+        func endLine() {
+            if rowHasContent || !row.isEmpty {
+                appendRow()
+            } else {
+                state = .fieldStart
+            }
+        }
+
+        var index = 0
+        while index < chars.count {
+            let ch = chars[index]
+            var extraSkip = 0
+            switch state {
+            case .fieldStart:
+                if ch == "\"" {
+                    state = .quoted
+                    rowHasContent = true
+                } else if ch == "," {
+                    appendField()
+                    rowHasContent = true
+                } else if ch == "\r" || ch == "\n" {
+                    if ch == "\r", index + 1 < chars.count, chars[index + 1] == "\n" {
+                        extraSkip = 1
+                    }
+                    endLine()
+                } else {
+                    field.append(ch)
+                    state = .unquoted
+                    rowHasContent = true
+                }
+            case .unquoted:
+                if ch == "," {
+                    appendField()
+                    state = .fieldStart
+                } else if ch == "\r" || ch == "\n" {
+                    if ch == "\r", index + 1 < chars.count, chars[index + 1] == "\n" {
+                        extraSkip = 1
+                    }
+                    endLine()
+                } else {
+                    // A quote mid-field is literal (lenient).
+                    field.append(ch)
+                }
+            case .quoted:
+                if ch == "\"" {
+                    state = .quoteInQuoted
+                } else {
+                    // Commas, newlines, and \r inside quotes are
+                    // field content, never delimiters.
+                    field.append(ch)
+                }
+            case .quoteInQuoted:
+                if ch == "\"" {
+                    field.append("\"")
+                    state = .quoted
+                } else if ch == "," {
+                    appendField()
+                    state = .fieldStart
+                } else if ch == "\r" || ch == "\n" {
+                    if ch == "\r", index + 1 < chars.count, chars[index + 1] == "\n" {
+                        extraSkip = 1
+                    }
+                    endLine()
+                } else {
+                    // Lenient: characters after a closing quote
+                    // join the field ("abc"def -> abcdef).
+                    field.append(ch)
+                    state = .unquoted
+                }
+            }
+            index += 1 + extraSkip
+        }
+
+        switch state {
+        case .quoted:
+            throw CSVImportError.malformed("Unterminated quoted field.")
+        case .quoteInQuoted:
+            appendRow()
+        case .fieldStart, .unquoted:
+            if rowHasContent || !field.isEmpty || !row.isEmpty {
+                appendRow()
+            }
+        }
+
+        guard let headerRow = rows.first else {
+            throw CSVImportError.emptyFile
+        }
+        let headers = headerRow.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard headers.contains(where: { !$0.isEmpty }) else {
+            throw CSVImportError.malformed("The first row has no column names.")
+        }
+        // First occurrence wins for a repeated header name.
+        var headerIndexes: [(name: String, index: Int)] = []
+        var seenHeaders: Set<String> = []
+        for (idx, name) in headers.enumerated() where !name.isEmpty {
+            guard !seenHeaders.contains(name) else { continue }
+            seenHeaders.insert(name)
+            headerIndexes.append((name, idx))
+        }
+        var result: [[String: String]] = []
+        for fields in rows.dropFirst() {
+            guard fields.contains(where: { !$0.isEmpty }) else { continue }
+            var dict: [String: String] = [:]
+            for (name, idx) in headerIndexes {
+                dict[name] = idx < fields.count ? fields[idx] : ""
+            }
+            result.append(dict)
+        }
+        return result
+    }
+
+    // MARK: Field parsing helpers
+
+    private static let gregorianCalendar = Calendar(identifier: .gregorian)
+    private static let isoFormatter = ISO8601DateFormatter()
+    private static let isoFractionalFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+    private static let dateOnlyFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        return formatter
+    }()
+
+    private static func startOfDay(_ date: Date) -> Date {
+        gregorianCalendar.startOfDay(for: date)
+    }
+
+    /// The ISO8601 strings the exporter writes, plus a plain
+    /// yyyy-MM-dd fallback for hand-edited files. Anything else
+    /// is nil, and the caller skips the row.
+    private static func parseDate(_ value: String?) -> Date? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else { return nil }
+        if let date = isoFormatter.date(from: trimmed) { return date }
+        if let date = isoFractionalFormatter.date(from: trimmed) { return date }
+        return dateOnlyFormatter.date(from: trimmed)
+    }
+
+    /// Finite numbers only: "nan"/"inf" never become data.
+    private static func parseDouble(_ value: String?) -> Double? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty,
+              let number = Double(trimmed), number.isFinite else { return nil }
+        return number
+    }
+
+    private static func optionalDouble(_ row: [String: String], _ key: String) -> Double? {
+        parseDouble(row[key])
+    }
+
+    private static func parseInt(_ value: String?) -> Int? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else { return nil }
+        return Int(trimmed)
+    }
+
+    private static func parseBool(_ value: String?) -> Bool? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else { return nil }
+        switch trimmed.lowercased() {
+        case "true": return true
+        case "false": return false
+        default: return nil
+        }
+    }
+
+    /// A flag column: empty means false; a non-empty value that is
+    /// not "true"/"false" returns nil so the caller skips the row
+    /// instead of guessing.
+    private static func requiredBool(_ row: [String: String], _ key: String) -> Bool? {
+        let raw = row[key] ?? ""
+        if raw.isEmpty { return false }
+        return parseBool(raw)
+    }
+
+    private static func nonEmptyString(_ row: [String: String], _ key: String) -> String? {
+        let value = row[key] ?? ""
+        return value.isEmpty ? nil : value
+    }
+
+    private static func optionalString(_ row: [String: String], _ key: String) -> String? {
+        nonEmptyString(row, key)
+    }
+
+    /// Header/value text for enum matching: surrounding
+    /// whitespace trimmed, so a hand-edited " lunch " still
+    /// matches; the stored raw value itself is never altered.
+    private static func rawText(_ row: [String: String], _ key: String) -> String {
+        (row[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Instructions are joined with " | " on every export row;
+    /// split them back, dropping empty pieces.
+    private static func splitInstructions(_ value: String?) -> [String] {
+        guard let value, !value.isEmpty else { return [] }
+        return value.components(separatedBy: " | ").filter { !$0.isEmpty }
+    }
+
+    // MARK: Profile field validation (throwing helpers)
+
+    private static func validatedDouble(_ row: [String: String], _ key: String) throws -> Double? {
+        let text = rawText(row, key)
+        guard !text.isEmpty else { return nil }
+        guard let value = Double(text), value.isFinite else {
+            throw CSVImportError.malformed("Invalid number in column \(key).")
+        }
+        return value
+    }
+
+    private static func validatedInt(_ row: [String: String], _ key: String) throws -> Int? {
+        let text = rawText(row, key)
+        guard !text.isEmpty else { return nil }
+        guard let value = Int(text) else {
+            throw CSVImportError.malformed("Invalid whole number in column \(key).")
+        }
+        return value
+    }
+
+    private static func validatedBool(_ row: [String: String], _ key: String) throws -> Bool? {
+        let text = rawText(row, key)
+        guard !text.isEmpty else { return nil }
+        guard let value = parseBool(text) else {
+            throw CSVImportError.malformed("Invalid true/false in column \(key).")
+        }
+        return value
+    }
+
+    private static func validatedDate(_ row: [String: String], _ key: String) throws -> Date? {
+        let text = rawText(row, key)
+        guard !text.isEmpty else { return nil }
+        guard let value = parseDate(text) else {
+            throw CSVImportError.malformed("Invalid date in column \(key).")
+        }
+        return value
+    }
+
+    private static func optionalEnum<E: RawRepresentable>(_ row: [String: String], _ key: String) throws -> E? where E.RawValue == String {
+        let text = rawText(row, key)
+        guard !text.isEmpty else { return nil }
+        guard let value = E(rawValue: text) else {
+            throw CSVImportError.malformed("Unknown value in column \(key).")
+        }
+        return value
+    }
+
+    // MARK: Weigh-ins (same-day upsert)
+
+    static func importWeighIns(_ rows: [[String: String]], existing: [WeighIn]) -> ImportOutcome<WeighIn> {
+        var outcome = ImportOutcome<WeighIn>()
+        var insertedByDay: [Date: WeighIn] = [:]
+        for row in rows {
+            guard let date = parseDate(row["date"]),
+                  let weight = parseDouble(row["weight_lbs"]),
+                  let periodStarted = requiredBool(row, "period_started") else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            let day = startOfDay(date)
+            if let inserted = insertedByDay[day] {
+                inserted.date = date
+                inserted.weightLbs = weight
+                inserted.periodStarted = periodStarted
+                outcome.counts.updated += 1
+            } else if let match = existing.first(where: { startOfDay($0.date) == day }) {
+                outcome.toUpdate.append((existing: match, apply: { existing in
+                    existing.date = date
+                    existing.weightLbs = weight
+                    existing.periodStarted = periodStarted
+                }))
+                outcome.counts.updated += 1
+            } else {
+                let entry = WeighIn(date: date, weightLbs: weight, periodStarted: periodStarted)
+                insertedByDay[day] = entry
+                outcome.toInsert.append(entry)
+                outcome.counts.inserted += 1
+            }
+        }
+        return outcome
+    }
+
+    // MARK: Food entries (append, exact duplicates skipped)
+
+    private struct FoodEntryKey: Hashable {
+        let date: Date
+        let meal: Meal
+        let name: String
+        let brand: String
+        let calories: Double
+        let servingAmount: Double
+        let servingUnit: String
+    }
+
+    static func importFoodEntries(_ rows: [[String: String]], existing: [FoodEntry]) -> ImportOutcome<FoodEntry> {
+        var outcome = ImportOutcome<FoodEntry>()
+        var seenKeys: Set<FoodEntryKey> = Set(existing.map {
+            FoodEntryKey(date: $0.date, meal: $0.meal, name: $0.foodName, brand: $0.brand ?? "",
+                         calories: $0.calories, servingAmount: $0.servingAmount, servingUnit: $0.servingUnit)
+        })
+        for row in rows {
+            let mealText = rawText(row, "meal")
+            guard let date = parseDate(row["date"]),
+                  !mealText.isEmpty, let meal = Meal(rawValue: mealText),
+                  let foodName = nonEmptyString(row, "food"),
+                  let calories = parseDouble(row["calories"]),
+                  let protein = parseDouble(row["protein_g"]),
+                  let carbs = parseDouble(row["carbs_g"]),
+                  let fat = parseDouble(row["fat_g"]),
+                  let servingAmount = parseDouble(row["serving_amount"]),
+                  let servingUnit = nonEmptyString(row, "serving_unit"),
+                  let isCustom = requiredBool(row, "is_custom") else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            let brand = optionalString(row, "brand")
+            let key = FoodEntryKey(date: date, meal: meal, name: foodName, brand: brand ?? "",
+                                   calories: calories, servingAmount: servingAmount, servingUnit: servingUnit)
+            guard !seenKeys.contains(key) else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            seenKeys.insert(key)
+            let entry = FoodEntry(
+                date: date, meal: meal, foodName: foodName, brand: brand,
+                calories: calories, protein: protein, carbs: carbs, fat: fat,
+                fiber: optionalDouble(row, "fiber_g"), sugar: optionalDouble(row, "sugar_g"),
+                sodium: optionalDouble(row, "sodium_mg"),
+                servingAmount: servingAmount, servingUnit: servingUnit,
+                servingWeightGrams: optionalDouble(row, "serving_weight_grams"), isCustom: isCustom,
+                foodKey: optionalString(row, "food_key"),
+                cholesterol: optionalDouble(row, "cholesterol_mg"), vitaminC: optionalDouble(row, "vitamin_c_mg"),
+                vitaminD: optionalDouble(row, "vitamin_d_mcg"), vitaminB12: optionalDouble(row, "vitamin_b12_mcg"),
+                calcium: optionalDouble(row, "calcium_mg"), iron: optionalDouble(row, "iron_mg"),
+                magnesium: optionalDouble(row, "magnesium_mg"), potassium: optionalDouble(row, "potassium_mg"),
+                zinc: optionalDouble(row, "zinc_mg"))
+            outcome.toInsert.append(entry)
+            outcome.counts.inserted += 1
+        }
+        return outcome
+    }
+
+    // MARK: Workouts (grouped by day + name; same-day+name upsert replaces)
+
+    private struct SessionKey: Hashable {
+        let day: Date
+        let name: String
+    }
+
+    private struct PendingSet {
+        let sortIndex: Int?
+        let order: Int
+        let set: LoggedSet
+    }
+
+    private struct PendingExercise {
+        let name: String
+        var sets: [PendingSet]
+    }
+
+    private struct PendingSession {
+        let day: Date
+        let name: String
+        let firstDate: Date
+        var durationMinutes: Int?
+        var exercises: [PendingExercise]
+    }
+
+    static func importWorkouts(_ rows: [[String: String]], existing: [WorkoutSession]) -> ImportOutcome<WorkoutSession> {
+        var outcome = ImportOutcome<WorkoutSession>()
+        var sessions: [PendingSession] = []
+        var sessionIndexes: [SessionKey: Int] = [:]
+        for (order, row) in rows.enumerated() {
+            guard let date = parseDate(row["date"]),
+                  let workoutName = nonEmptyString(row, "workout_name") else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            let key = SessionKey(day: startOfDay(date), name: workoutName)
+            let sessionIndex: Int
+            if let found = sessionIndexes[key] {
+                sessionIndex = found
+            } else {
+                sessionIndex = sessions.count
+                sessionIndexes[key] = sessionIndex
+                sessions.append(PendingSession(day: key.day, name: workoutName, firstDate: date,
+                                               durationMinutes: nil, exercises: []))
+            }
+            if sessions[sessionIndex].durationMinutes == nil {
+                sessions[sessionIndex].durationMinutes = parseInt(row["duration_minutes"])
+            }
+            guard let exerciseName = nonEmptyString(row, "exercise") else {
+                // Placeholder row for a session with no exercises.
+                continue
+            }
+            let exerciseIndex: Int
+            if let found = sessions[sessionIndex].exercises.firstIndex(where: { $0.name == exerciseName }) {
+                exerciseIndex = found
+            } else {
+                exerciseIndex = sessions[sessionIndex].exercises.count
+                sessions[sessionIndex].exercises.append(PendingExercise(name: exerciseName, sets: []))
+            }
+            // A set row carries a set index, a weight, or reps. A
+            // row with none of those is a set-less exercise
+            // placeholder and contributes no set.
+            let hasSetCells = nonEmptyString(row, "set_index") != nil
+                || nonEmptyString(row, "weight_lbs") != nil
+                || nonEmptyString(row, "reps") != nil
+            guard hasSetCells else { continue }
+            guard let weight = parseDouble(row["weight_lbs"]),
+                  let reps = parseInt(row["reps"]) else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            // Unknown set_type falls back to working; only a bad
+            // weight/reps drops the row. An unknown effort drops
+            // just the effort, never the set.
+            let setType = SetType(rawValue: rawText(row, "set_type")) ?? .working
+            let effort = Effort(rawValue: rawText(row, "effort"))
+            let isComplete = parseBool(row["is_complete"]) ?? false
+            let set = LoggedSet(weight: weight, reps: reps, type: setType,
+                                effort: effort, note: nil, isComplete: isComplete)
+            sessions[sessionIndex].exercises[exerciseIndex].sets.append(
+                PendingSet(sortIndex: parseInt(row["set_index"]), order: order, set: set))
+        }
+        for pending in sessions {
+            let exercises = pending.exercises.map { pendingExercise in
+                let orderedSets = pendingExercise.sets
+                    .sorted { ($0.sortIndex ?? Int.max, $0.order) < ($1.sortIndex ?? Int.max, $1.order) }
+                    .map(\.set)
+                // workouts.csv carries the exercise NAME only, no
+                // library id — exerciseId falls back to the name
+                // (FLAGGED gap; never a guessed slug).
+                return LoggedExercise(exerciseId: pendingExercise.name,
+                                      exerciseName: pendingExercise.name, sets: orderedSets)
+            }
+            if let match = existing.first(where: { startOfDay($0.date) == pending.day && $0.workoutName == pending.name }) {
+                let firstDate = pending.firstDate
+                let duration = pending.durationMinutes
+                outcome.toUpdate.append((existing: match, apply: { session in
+                    session.date = firstDate
+                    session.durationMinutes = duration
+                    session.exercises = exercises
+                }))
+                outcome.counts.updated += 1
+            } else {
+                let session = WorkoutSession(date: pending.firstDate, workoutName: pending.name,
+                                             durationMinutes: pending.durationMinutes, exercises: exercises)
+                outcome.toInsert.append(session)
+                outcome.counts.inserted += 1
+            }
+        }
+        return outcome
+    }
+
+    // MARK: Hydration (append, exact duplicates skipped)
+
+    private struct HydrationKey: Hashable {
+        let date: Date
+        let drink: String
+        let amount: Double
+        let isCustom: Bool
+    }
+
+    static func importHydration(_ rows: [[String: String]], existing: [HydrationEntry]) -> ImportOutcome<HydrationEntry> {
+        var outcome = ImportOutcome<HydrationEntry>()
+        var seenKeys: Set<HydrationKey> = Set(existing.map {
+            HydrationKey(date: $0.date, drink: $0.drinkName, amount: $0.amountOz, isCustom: $0.isCustomDrink)
+        })
+        for row in rows {
+            guard let date = parseDate(row["date"]),
+                  let drink = nonEmptyString(row, "drink"),
+                  let amount = parseDouble(row["amount_oz"]),
+                  let isCustom = requiredBool(row, "is_custom_drink") else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            let key = HydrationKey(date: date, drink: drink, amount: amount, isCustom: isCustom)
+            guard !seenKeys.contains(key) else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            seenKeys.insert(key)
+            outcome.toInsert.append(HydrationEntry(date: date, drinkName: drink, amountOz: amount, isCustomDrink: isCustom))
+            outcome.counts.inserted += 1
+        }
+        return outcome
+    }
+
+    // MARK: Tape measurements (grouped by day; merged into the day's set)
+
+    private struct PendingTapeGroup {
+        let day: Date
+        let firstDate: Date
+        var measurements: [TapeMeasurement]
+        var note: String?
+        /// Placeholder rows that carried nothing restorable (no
+        /// measurement, no note): counted skipped only when no
+        /// set is created for the day.
+        var placeholderRows: Int
+    }
+
+    static func importTapeMeasurements(_ rows: [[String: String]], existing: [ProgressPhotoSet]) -> ImportOutcome<ProgressPhotoSet> {
+        var outcome = ImportOutcome<ProgressPhotoSet>()
+        var groups: [PendingTapeGroup] = []
+        var groupIndexes: [Date: Int] = [:]
+        for row in rows {
+            guard let date = parseDate(row["date"]) else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            let day = startOfDay(date)
+            let groupIndex: Int
+            if let found = groupIndexes[day] {
+                groupIndex = found
+            } else {
+                groupIndex = groups.count
+                groupIndexes[day] = groupIndex
+                groups.append(PendingTapeGroup(day: day, firstDate: date, measurements: [], note: nil, placeholderRows: 0))
+            }
+            let noteText = nonEmptyString(row, "note")
+            if groups[groupIndex].note == nil, let noteText {
+                groups[groupIndex].note = noteText
+            }
+            guard let site = nonEmptyString(row, "site") else {
+                if noteText == nil {
+                    groups[groupIndex].placeholderRows += 1
+                }
+                continue
+            }
+            guard let first = parseDouble(row["first"]),
+                  let second = parseDouble(row["second"]) else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            // photo_filenames is deliberately ignored: the
+            // filenames name files that do not exist in this
+            // build (no camera path stores photos), so they
+            // are NOT restorable (FLAGGED).
+            let measurement = TapeMeasurement(site: site, first: first, second: second, unit: row["unit"] ?? "")
+            if let found = groups[groupIndex].measurements.firstIndex(where: { $0.site == site }) {
+                let current = groups[groupIndex].measurements[found]
+                if current.first == first && current.second == second && current.unit == measurement.unit {
+                    outcome.counts.skipped += 1
+                } else {
+                    groups[groupIndex].measurements[found] = measurement
+                }
+            } else {
+                groups[groupIndex].measurements.append(measurement)
+            }
+        }
+        for group in groups {
+            if let match = existing.first(where: { startOfDay($0.date) == group.day }) {
+                var merged = match.tapeMeasurements
+                var changed = false
+                for measurement in group.measurements {
+                    if let found = merged.firstIndex(where: { $0.site == measurement.site }) {
+                        if merged[found].first == measurement.first
+                            && merged[found].second == measurement.second
+                            && merged[found].unit == measurement.unit {
+                            outcome.counts.skipped += 1
+                        } else {
+                            merged[found] = measurement
+                            changed = true
+                        }
+                    } else {
+                        merged.append(measurement)
+                        changed = true
+                    }
+                }
+                // Keep the existing note unless it is empty.
+                var newNote = match.note
+                if (newNote ?? "").isEmpty, let importedNote = group.note, !importedNote.isEmpty {
+                    newNote = importedNote
+                    changed = true
+                }
+                if changed {
+                    outcome.toUpdate.append((existing: match, apply: { set in
+                        set.tapeMeasurements = merged
+                        set.note = newNote
+                    }))
+                    outcome.counts.updated += 1
+                }
+            } else if group.measurements.isEmpty, group.note == nil {
+                outcome.counts.skipped += group.placeholderRows
+            } else {
+                let set = ProgressPhotoSet(date: group.firstDate, photoFilenames: [],
+                                           tapeMeasurements: group.measurements, note: group.note)
+                outcome.toInsert.append(set)
+                outcome.counts.inserted += 1
+            }
+        }
+        return outcome
+    }
+
+    // MARK: Activities (append, exact duplicates skipped; Peloton columns round-trip)
+
+    private struct ActivityKey: Hashable {
+        let date: Date
+        let kind: ActivityKind
+        let customText: String
+        let duration: Double?
+        let calories: Double?
+    }
+
+    static func importActivities(_ rows: [[String: String]], existing: [ActivityLog]) -> ImportOutcome<ActivityLog> {
+        var outcome = ImportOutcome<ActivityLog>()
+        var seenKeys: Set<ActivityKey> = Set(existing.map {
+            ActivityKey(date: $0.date, kind: $0.kind, customText: $0.customText ?? "",
+                        duration: $0.durationMinutes, calories: $0.calories)
+        })
+        for row in rows {
+            let kindText = rawText(row, "kind")
+            guard let date = parseDate(row["date"]),
+                  !kindText.isEmpty, let kind = ActivityKind(rawValue: kindText) else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            let customText = optionalString(row, "custom_text")
+            let duration = optionalDouble(row, "duration_minutes")
+            let calories = optionalDouble(row, "calories")
+            let key = ActivityKey(date: date, kind: kind, customText: customText ?? "",
+                                  duration: duration, calories: calories)
+            guard !seenKeys.contains(key) else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            seenKeys.insert(key)
+            let log = ActivityLog(
+                date: date, kind: kind, customText: customText,
+                durationMinutes: duration, calories: calories,
+                distance: optionalDouble(row, "distance"),
+                distanceUnit: nonEmptyString(row, "distance_unit") ?? "mi",
+                avgWatts: optionalDouble(row, "avg_watts"), avgSpeed: optionalDouble(row, "avg_speed"),
+                incline: optionalDouble(row, "incline"), avgHR: optionalDouble(row, "avg_hr"),
+                note: optionalString(row, "note"),
+                source: optionalString(row, "source"),
+                pelotonWorkoutId: optionalString(row, "peloton_workout_id"),
+                maxWatts: optionalDouble(row, "max_watts"),
+                avgCadence: optionalDouble(row, "avg_cadence"), maxCadence: optionalDouble(row, "max_cadence"),
+                maxHR: optionalDouble(row, "max_hr"),
+                avgResistance: optionalDouble(row, "avg_resistance"),
+                resistance: optionalDouble(row, "resistance"),
+                maxResistance: optionalDouble(row, "max_resistance"),
+                totalWorkKJ: optionalDouble(row, "total_work_kj"))
+            outcome.toInsert.append(log)
+            outcome.counts.inserted += 1
+        }
+        return outcome
+    }
+
+    // MARK: Check-ins (upsert by week start date)
+
+    static func importCheckIns(_ rows: [[String: String]], existing: [CheckInRecord]) -> ImportOutcome<CheckInRecord> {
+        var outcome = ImportOutcome<CheckInRecord>()
+        var insertedByDay: [Date: CheckInRecord] = [:]
+        for row in rows {
+            guard let date = parseDate(row["week_start_date"]),
+                  let verdict = nonEmptyString(row, "verdict") else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            let changeText = rawText(row, "suggested_calorie_change")
+            let change: Int?
+            if changeText.isEmpty {
+                change = nil
+            } else if let parsed = Int(changeText) {
+                change = parsed
+            } else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            let day = startOfDay(date)
+            if let inserted = insertedByDay[day] {
+                inserted.weekStartDate = date
+                inserted.verdict = verdict
+                inserted.appliedCalorieChange = change
+                outcome.counts.updated += 1
+            } else if let match = existing.first(where: { startOfDay($0.weekStartDate) == day }) {
+                outcome.toUpdate.append((existing: match, apply: { record in
+                    record.weekStartDate = date
+                    record.verdict = verdict
+                    record.appliedCalorieChange = change
+                }))
+                outcome.counts.updated += 1
+            } else {
+                let record = CheckInRecord(weekStartDate: date, verdict: verdict, appliedCalorieChange: change)
+                insertedByDay[day] = record
+                outcome.toInsert.append(record)
+                outcome.counts.inserted += 1
+            }
+        }
+        return outcome
+    }
+
+    // MARK: Cycle starts (merged into the single CycleState)
+
+    static func importCycleStarts(_ rows: [[String: String]], existing: [CycleState]) -> ImportOutcome<CycleState> {
+        var outcome = ImportOutcome<CycleState>()
+        var seenDays: Set<Date> = []
+        var newDays: [Date] = []
+        var average: Int?
+        for row in rows {
+            guard let start = parseDate(row["start_date"]) else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            // The average repeats on every row; the first
+            // parseable one wins. An unparseable cell is
+            // ignored — the starts still import.
+            if average == nil, let parsed = parseInt(row["average_cycle_length_days"]) {
+                average = parsed
+            }
+            let day = startOfDay(start)
+            guard !seenDays.contains(day) else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            seenDays.insert(day)
+            newDays.append(day)
+        }
+        guard !newDays.isEmpty else { return outcome }
+        if let state = existing.first {
+            // Only the first CycleState is merged (the app
+            // holds one); any others are left untouched.
+            var merged = state.periodStarts.map { startOfDay($0) }
+            var added = false
+            for day in newDays {
+                if merged.contains(day) {
+                    outcome.counts.skipped += 1
+                } else {
+                    merged.append(day)
+                    added = true
+                }
+            }
+            merged.sort()
+            let newAverage = average ?? state.averageCycleLengthDays
+            if added || newAverage != state.averageCycleLengthDays {
+                outcome.toUpdate.append((existing: state, apply: { state in
+                    // Assign starts first: the setter recomputes
+                    // the average from the gaps, and the imported
+                    // average (when present) then overrides it.
+                    state.periodStarts = merged
+                    state.averageCycleLengthDays = newAverage
+                }))
+                outcome.counts.updated += 1
+            }
+        } else {
+            let state = CycleState(periodStarts: newDays.sorted(), averageCycleLengthDays: average)
+            outcome.toInsert.append(state)
+            outcome.counts.inserted += 1
+        }
+        return outcome
+    }
+
+    // MARK: Profile (first row only; empty columns leave values untouched)
+
+    static func importProfile(_ rows: [[String: String]], existing: [Profile]) -> ImportOutcome<Profile> {
+        var outcome = ImportOutcome<Profile>()
+        guard let row = rows.first else { return outcome }
+        // Normally one row: extra rows are skipped, never applied.
+        outcome.counts.skipped += rows.count - 1
+        do {
+            let firstName = nonEmptyString(row, "first_name")
+            let sex: Sex? = try optionalEnum(row, "sex")
+            let ageYears = try validatedInt(row, "age_years")
+            let heightInches = try validatedDouble(row, "height_inches")
+            let weightLbs = try validatedDouble(row, "weight_lbs")
+            let goal: Goal? = try optionalEnum(row, "goal")
+            let pace = try validatedDouble(row, "pace_lbs_per_week")
+            let activityLevel: ActivityLevel? = try optionalEnum(row, "activity_level")
+            let unitsWeight: UnitPreference? = try optionalEnum(row, "units_weight")
+            let unitsLength: UnitPreference? = try optionalEnum(row, "units_length")
+            let unitsDistance: UnitPreference? = try optionalEnum(row, "units_distance")
+            let weekStart: WeekStart? = try optionalEnum(row, "week_start")
+            let checkInWeekday = try validatedInt(row, "check_in_weekday")
+            let hydrationGoalOz = try validatedDouble(row, "hydration_goal_oz")
+            let customCalorieCenter = try validatedDouble(row, "custom_calorie_center")
+            let customProteinTop = try validatedDouble(row, "custom_protein_top")
+            let customCarbsTop = try validatedDouble(row, "custom_carbs_top")
+            let customFatTop = try validatedDouble(row, "custom_fat_top")
+            let mesocycleEnabled = try validatedBool(row, "mesocycle_enabled")
+            let mesocycleHardWeeks = try validatedInt(row, "mesocycle_hard_weeks")
+            let mesocycleDeloadRepsPct = try validatedDouble(row, "mesocycle_deload_reps_pct")
+            let mesocycleDeloadSetsPct = try validatedDouble(row, "mesocycle_deload_sets_pct")
+            let mesocycleDeloadWeightPct = try validatedDouble(row, "mesocycle_deload_weight_pct")
+            let dexaEnabled = try validatedBool(row, "dexa_enabled")
+            let dexaDate = try validatedDate(row, "dexa_date")
+            let cycleTrackingEnabled = try validatedBool(row, "cycle_tracking_enabled")
+            let cycleDiscreetMode = try validatedBool(row, "cycle_discreet_mode")
+            let healthSyncEnabled = try validatedBool(row, "health_sync_enabled")
+            let createdAt = try validatedDate(row, "created_at")
+            let mesocycleStartDate = try validatedDate(row, "mesocycle_start_date")
+            let mesocycleDeloadExtensionWeeks = try validatedInt(row, "mesocycle_deload_extension_weeks")
+            // Empty columns leave the existing value untouched:
+            // the exporter writes empty for "never set", which
+            // cannot mean "clear this". Only non-empty, valid
+            // fields are applied. Peloton fields are never
+            // touched — profile-targets.csv has no Peloton
+            // columns (FLAGGED: a fresh profile from import has
+            // Peloton off by default, as in a fresh install).
+            let apply: (Profile) -> Void = { profile in
+                if let firstName { profile.firstName = firstName }
+                if let sex { profile.sex = sex }
+                if let ageYears { profile.ageYears = ageYears }
+                if let heightInches { profile.heightInches = heightInches }
+                if let weightLbs { profile.weightLbs = weightLbs }
+                if let goal { profile.goal = goal }
+                if let pace { profile.paceLbsPerWeek = pace }
+                if let activityLevel { profile.activityLevel = activityLevel }
+                if let unitsWeight { profile.unitsWeight = unitsWeight }
+                if let unitsLength { profile.unitsLength = unitsLength }
+                if let unitsDistance { profile.unitsDistance = unitsDistance }
+                if let weekStart { profile.weekStart = weekStart }
+                if let checkInWeekday { profile.checkInWeekday = checkInWeekday }
+                if let hydrationGoalOz { profile.hydrationGoalOz = hydrationGoalOz }
+                if let customCalorieCenter { profile.customCalorieCenter = customCalorieCenter }
+                if let customProteinTop { profile.customProteinTop = customProteinTop }
+                if let customCarbsTop { profile.customCarbsTop = customCarbsTop }
+                if let customFatTop { profile.customFatTop = customFatTop }
+                if let mesocycleEnabled { profile.mesocycleEnabled = mesocycleEnabled }
+                if let mesocycleHardWeeks { profile.mesocycleHardWeeks = mesocycleHardWeeks }
+                if let mesocycleDeloadRepsPct { profile.mesocycleDeloadRepsPct = mesocycleDeloadRepsPct }
+                if let mesocycleDeloadSetsPct { profile.mesocycleDeloadSetsPct = mesocycleDeloadSetsPct }
+                if let mesocycleDeloadWeightPct { profile.mesocycleDeloadWeightPct = mesocycleDeloadWeightPct }
+                if let dexaEnabled { profile.dexaEnabled = dexaEnabled }
+                if let dexaDate { profile.dexaDate = dexaDate }
+                if let cycleTrackingEnabled { profile.cycleTrackingEnabled = cycleTrackingEnabled }
+                if let cycleDiscreetMode { profile.cycleDiscreetMode = cycleDiscreetMode }
+                if let healthSyncEnabled { profile.healthSyncEnabled = healthSyncEnabled }
+                if let mesocycleStartDate { profile.mesocycleStartDate = mesocycleStartDate }
+                if let mesocycleDeloadExtensionWeeks { profile.mesocycleDeloadExtensionWeeks = mesocycleDeloadExtensionWeeks }
+            }
+            if let existingProfile = existing.first {
+                outcome.toUpdate.append((existing: existingProfile, apply: apply))
+                outcome.counts.updated += 1
+            } else {
+                let profile = Profile()
+                apply(profile)
+                if let createdAt { profile.createdAt = createdAt }
+                outcome.toInsert.append(profile)
+                outcome.counts.inserted += 1
+            }
+        } catch {
+            // Any non-empty, unparseable field skips the whole
+            // row rather than applying a half-parsed profile.
+            outcome.counts.skipped += 1
+        }
+        return outcome
+    }
+
+    // MARK: Custom foods (upsert by name + brand, including micros)
+
+    private struct CustomFoodKey: Hashable {
+        let name: String
+        let brand: String
+    }
+
+    static func importCustomFoods(_ rows: [[String: String]], existing: [CustomFood]) -> ImportOutcome<CustomFood> {
+        var outcome = ImportOutcome<CustomFood>()
+        var insertedByKey: [CustomFoodKey: CustomFood] = [:]
+        for row in rows {
+            guard let name = nonEmptyString(row, "name"),
+                  let servingAmount = parseDouble(row["serving_amount"]),
+                  let servingUnit = nonEmptyString(row, "serving_unit"),
+                  let calories = parseDouble(row["calories"]),
+                  let protein = parseDouble(row["protein_g"]),
+                  let carbs = parseDouble(row["carbs_g"]),
+                  let fat = parseDouble(row["fat_g"]) else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            let brand = optionalString(row, "brand")
+            let key = CustomFoodKey(name: name, brand: brand ?? "")
+            let apply: (CustomFood) -> Void = { food in
+                food.name = name
+                food.brand = brand
+                food.servingAmount = servingAmount
+                food.servingUnit = servingUnit
+                food.servingWeightGrams = optionalDouble(row, "serving_weight_grams")
+                food.calories = calories
+                food.protein = protein
+                food.carbs = carbs
+                food.fat = fat
+                food.fiber = optionalDouble(row, "fiber_g")
+                food.sugar = optionalDouble(row, "sugar_g")
+                food.sodium = optionalDouble(row, "sodium_mg")
+                food.barcode = optionalString(row, "barcode")
+                food.cholesterol = optionalDouble(row, "cholesterol_mg")
+                food.vitaminC = optionalDouble(row, "vitamin_c_mg")
+                food.vitaminD = optionalDouble(row, "vitamin_d_mcg")
+                food.vitaminB12 = optionalDouble(row, "vitamin_b12_mcg")
+                food.calcium = optionalDouble(row, "calcium_mg")
+                food.iron = optionalDouble(row, "iron_mg")
+                food.magnesium = optionalDouble(row, "magnesium_mg")
+                food.potassium = optionalDouble(row, "potassium_mg")
+                food.zinc = optionalDouble(row, "zinc_mg")
+            }
+            if let inserted = insertedByKey[key] {
+                apply(inserted)
+                outcome.counts.updated += 1
+            } else if let match = existing.first(where: { $0.name == name && ($0.brand ?? "") == key.brand }) {
+                outcome.toUpdate.append((existing: match, apply: apply))
+                outcome.counts.updated += 1
+            } else {
+                let food = CustomFood(name: name, brand: brand, servingAmount: servingAmount,
+                                      servingUnit: servingUnit,
+                                      servingWeightGrams: optionalDouble(row, "serving_weight_grams"),
+                                      calories: calories, protein: protein, carbs: carbs, fat: fat,
+                                      fiber: optionalDouble(row, "fiber_g"), sugar: optionalDouble(row, "sugar_g"),
+                                      sodium: optionalDouble(row, "sodium_mg"),
+                                      barcode: optionalString(row, "barcode"),
+                                      cholesterol: optionalDouble(row, "cholesterol_mg"),
+                                      vitaminC: optionalDouble(row, "vitamin_c_mg"),
+                                      vitaminD: optionalDouble(row, "vitamin_d_mcg"),
+                                      vitaminB12: optionalDouble(row, "vitamin_b12_mcg"),
+                                      calcium: optionalDouble(row, "calcium_mg"), iron: optionalDouble(row, "iron_mg"),
+                                      magnesium: optionalDouble(row, "magnesium_mg"),
+                                      potassium: optionalDouble(row, "potassium_mg"),
+                                      zinc: optionalDouble(row, "zinc_mg"))
+                insertedByKey[key] = food
+                outcome.toInsert.append(food)
+                outcome.counts.inserted += 1
+            }
+        }
+        return outcome
+    }
+
+    // MARK: Saved meals (upsert by name; snapshot replaced)
+
+    private struct PendingMealGroup {
+        let name: String
+        let createdAt: Date
+        var items: [SavedMealItem]
+        var instructions: [String]
+        var instructionsSet: Bool
+    }
+
+    static func importSavedMeals(_ rows: [[String: String]], existing: [SavedMeal]) -> ImportOutcome<SavedMeal> {
+        var outcome = ImportOutcome<SavedMeal>()
+        var groups: [PendingMealGroup] = []
+        var groupIndexes: [String: Int] = [:]
+        for row in rows {
+            guard let name = nonEmptyString(row, "meal_name"),
+                  let createdAt = parseDate(row["created_at"]) else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            let groupIndex: Int
+            if let found = groupIndexes[name] {
+                groupIndex = found
+            } else {
+                groupIndex = groups.count
+                groupIndexes[name] = groupIndex
+                groups.append(PendingMealGroup(name: name, createdAt: createdAt, items: [],
+                                               instructions: [], instructionsSet: false))
+            }
+            if !groups[groupIndex].instructionsSet {
+                groups[groupIndex].instructions = splitInstructions(row["instructions"])
+                groups[groupIndex].instructionsSet = true
+            }
+            guard let itemName = nonEmptyString(row, "item_name") else {
+                // Placeholder row for a meal with no items.
+                continue
+            }
+            guard let calories = parseDouble(row["calories"]),
+                  let protein = parseDouble(row["protein_g"]),
+                  let carbs = parseDouble(row["carbs_g"]),
+                  let fat = parseDouble(row["fat_g"]),
+                  let servingAmount = parseDouble(row["serving_amount"]),
+                  let servingUnit = nonEmptyString(row, "serving_unit") else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            // The export schema carries no micro or serving-weight
+            // columns for snapshots, so those stay nil here
+            // (FLAGGED round-trip gap).
+            let item = SavedMealItem(
+                name: itemName, calories: calories, protein: protein, carbs: carbs, fat: fat,
+                servingAmount: servingAmount, servingUnit: servingUnit,
+                fiber: optionalDouble(row, "fiber_g"), sugar: optionalDouble(row, "sugar_g"),
+                sodium: optionalDouble(row, "sodium_mg"),
+                brand: optionalString(row, "brand"), foodKey: optionalString(row, "food_key"))
+            groups[groupIndex].items.append(item)
+        }
+        for group in groups {
+            if let match = existing.first(where: { $0.name == group.name }) {
+                let items = group.items
+                let createdAt = group.createdAt
+                outcome.toUpdate.append((existing: match, apply: { meal in
+                    meal.snapshotEntries = items
+                    meal.createdAt = createdAt
+                }))
+                outcome.counts.updated += 1
+            } else {
+                let meal = SavedMeal(name: group.name, snapshotEntries: group.items, createdAt: group.createdAt)
+                outcome.toInsert.append(meal)
+                outcome.counts.inserted += 1
+            }
+        }
+        return outcome
+    }
+
+    // MARK: Training programs (upsert by name; days/routines replaced)
+
+    private struct PendingProgramDay {
+        let weekday: Int
+        var workoutName: String
+        var isRest: Bool
+        var exercises: [ProgramExercise]
+    }
+
+    private struct PendingRoutine {
+        let name: String
+        var exercises: [ProgramExercise]
+    }
+
+    private struct PendingProgram {
+        let name: String
+        var isCustom: Bool
+        var isActive: Bool
+        let createdAt: Date
+        var days: [PendingProgramDay]
+        var routines: [PendingRoutine]
+    }
+
+    static func importTrainingPrograms(_ rows: [[String: String]], existing: [TrainingProgram]) -> ImportOutcome<TrainingProgram> {
+        var outcome = ImportOutcome<TrainingProgram>()
+        var programs: [PendingProgram] = []
+        var programIndexes: [String: Int] = [:]
+        for row in rows {
+            guard let name = nonEmptyString(row, "program_name"),
+                  let createdAt = parseDate(row["created_at"]),
+                  let isCustom = requiredBool(row, "is_custom"),
+                  let isActive = requiredBool(row, "is_active") else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            let programIndex: Int
+            if let found = programIndexes[name] {
+                programIndex = found
+            } else {
+                programIndex = programs.count
+                programIndexes[name] = programIndex
+                programs.append(PendingProgram(name: name, isCustom: isCustom, isActive: isActive,
+                                               createdAt: createdAt, days: [], routines: []))
+            }
+            guard let exerciseId = nonEmptyString(row, "exercise_id") else {
+                // Placeholder row for an exercise-less day,
+                // routine, or program: the day/routine shell is
+                // still recorded below when a weekday or routine
+                // name is present.
+                if let routineName = nonEmptyString(row, "accessory_routine_name") {
+                    if !programs[programIndex].routines.contains(where: { $0.name == routineName }) {
+                        programs[programIndex].routines.append(PendingRoutine(name: routineName, exercises: []))
+                    }
+                } else if let weekday = parseInt(row["day_weekday"]) {
+                    if !programs[programIndex].days.contains(where: { $0.weekday == weekday }) {
+                        programs[programIndex].days.append(PendingProgramDay(
+                            weekday: weekday, workoutName: row["day_workout_name"] ?? "",
+                            isRest: requiredBool(row, "is_rest") ?? false, exercises: []))
+                    }
+                }
+                continue
+            }
+            guard let sets = parseInt(row["exercise_sets"]),
+                  let repLower = parseInt(row["rep_range_lower"]),
+                  let repUpper = parseInt(row["rep_range_upper"]) else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            // Superset links and day-only flags are not in the
+            // export schema, so they import as off (FLAGGED).
+            let exercise = ProgramExercise(exerciseId: exerciseId, sets: sets,
+                                           repRangeLower: repLower, repRangeUpper: repUpper,
+                                           note: optionalString(row, "exercise_note"))
+            if let routineName = nonEmptyString(row, "accessory_routine_name") {
+                if let found = programs[programIndex].routines.firstIndex(where: { $0.name == routineName }) {
+                    programs[programIndex].routines[found].exercises.append(exercise)
+                } else {
+                    programs[programIndex].routines.append(PendingRoutine(name: routineName, exercises: [exercise]))
+                }
+            } else if let weekday = parseInt(row["day_weekday"]) {
+                if let found = programs[programIndex].days.firstIndex(where: { $0.weekday == weekday }) {
+                    programs[programIndex].days[found].exercises.append(exercise)
+                } else {
+                    programs[programIndex].days.append(PendingProgramDay(
+                        weekday: weekday, workoutName: row["day_workout_name"] ?? "",
+                        isRest: requiredBool(row, "is_rest") ?? false, exercises: [exercise]))
+                }
+            } else {
+                // An exercise row with neither a weekday nor a
+                // routine name has nowhere to live: skip it.
+                outcome.counts.skipped += 1
+            }
+        }
+        for pending in programs {
+            let days = pending.days.map {
+                ProgramDay(weekday: $0.weekday, workoutName: $0.workoutName, isRest: $0.isRest, exercises: $0.exercises)
+            }
+            let routines = pending.routines.map {
+                AccessoryRoutine(name: $0.name, exercises: $0.exercises)
+            }
+            let isCustom = pending.isCustom
+            let isActive = pending.isActive
+            let createdAt = pending.createdAt
+            let apply: (TrainingProgram) -> Void = { program in
+                program.isCustom = isCustom
+                program.isActive = isActive
+                program.createdAt = createdAt
+                program.days = days
+                program.accessoryRoutines = routines
+            }
+            var target: TrainingProgram?
+            if let match = existing.first(where: { $0.name == pending.name }) {
+                outcome.toUpdate.append((existing: match, apply: apply))
+                outcome.counts.updated += 1
+                target = match
+            } else {
+                let program = TrainingProgram(name: pending.name, isCustom: isCustom, isActive: isActive,
+                                              createdAt: createdAt, days: days, accessoryRoutines: routines)
+                outcome.toInsert.append(program)
+                outcome.counts.inserted += 1
+                target = program
+            }
+            // An imported active program deactivates the others
+            // (FLAGGED default). Deactivations are side effects,
+            // not counted in inserted/updated/skipped.
+            if isActive, let target {
+                for other in outcome.toInsert where other !== target && other.isActive {
+                    other.isActive = false
+                }
+                for other in existing where other !== target && other.isActive {
+                    outcome.toUpdate.append((existing: other, apply: { $0.isActive = false }))
+                }
+            }
+        }
+        return outcome
+    }
+
+    // MARK: Favorite foods (insert missing keys)
+
+    static func importFavoriteFoods(_ rows: [[String: String]], existing: [FavoriteFood]) -> ImportOutcome<FavoriteFood> {
+        var outcome = ImportOutcome<FavoriteFood>()
+        var seenKeys: Set<String> = Set(existing.map(\.foodKey))
+        for row in rows {
+            guard let key = nonEmptyString(row, "food_key") else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            guard !seenKeys.contains(key) else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            seenKeys.insert(key)
+            outcome.toInsert.append(FavoriteFood(foodKey: key))
+            outcome.counts.inserted += 1
+        }
+        return outcome
+    }
+
+    // MARK: Custom drinks (upsert by name)
+
+    static func importCustomDrinks(_ rows: [[String: String]], existing: [CustomDrink]) -> ImportOutcome<CustomDrink> {
+        var outcome = ImportOutcome<CustomDrink>()
+        var insertedByName: [String: CustomDrink] = [:]
+        for row in rows {
+            guard let name = nonEmptyString(row, "name"),
+                  let amount = optionalDouble(row, "default_amount_oz") else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            let brand = optionalString(row, "brand")
+            if let inserted = insertedByName[name] {
+                inserted.defaultAmountOz = amount
+                inserted.brand = brand
+                outcome.counts.updated += 1
+            } else if let match = existing.first(where: { $0.name == name }) {
+                outcome.toUpdate.append((existing: match, apply: { drink in
+                    drink.defaultAmountOz = amount
+                    drink.brand = brand
+                }))
+                outcome.counts.updated += 1
+            } else {
+                let drink = CustomDrink(name: name, defaultAmountOz: amount, brand: brand)
+                insertedByName[name] = drink
+                outcome.toInsert.append(drink)
+                outcome.counts.inserted += 1
+            }
+        }
+        return outcome
+    }
+
+    // MARK: Recipes (upsert by name; ingredients + instructions replaced)
+
+    private struct PendingRecipeGroup {
+        let name: String
+        var servings: Int
+        var totalWeightGrams: Double?
+        var items: [SavedMealItem]
+        var instructions: [String]
+        var instructionsSet: Bool
+    }
+
+    static func importRecipes(_ rows: [[String: String]], existing: [Recipe]) -> ImportOutcome<Recipe> {
+        var outcome = ImportOutcome<Recipe>()
+        var groups: [PendingRecipeGroup] = []
+        var groupIndexes: [String: Int] = [:]
+        for row in rows {
+            guard let name = nonEmptyString(row, "recipe_name"),
+                  let servings = parseInt(row["servings"]) else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            let groupIndex: Int
+            if let found = groupIndexes[name] {
+                groupIndex = found
+            } else {
+                groupIndex = groups.count
+                groupIndexes[name] = groupIndex
+                groups.append(PendingRecipeGroup(name: name, servings: servings,
+                                                 totalWeightGrams: optionalDouble(row, "total_weight_grams"),
+                                                 items: [], instructions: [], instructionsSet: false))
+            }
+            if !groups[groupIndex].instructionsSet {
+                groups[groupIndex].instructions = splitInstructions(row["instructions"])
+                groups[groupIndex].instructionsSet = true
+            }
+            guard let itemName = nonEmptyString(row, "ingredient_name") else {
+                // Placeholder row for a recipe with no ingredients.
+                continue
+            }
+            guard let calories = parseDouble(row["calories"]),
+                  let protein = parseDouble(row["protein_g"]),
+                  let carbs = parseDouble(row["carbs_g"]),
+                  let fat = parseDouble(row["fat_g"]),
+                  let servingAmount = parseDouble(row["serving_amount"]),
+                  let servingUnit = nonEmptyString(row, "serving_unit") else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            // As with saved meals, the export schema carries no
+            // micro or serving-weight columns for ingredients
+            // (FLAGGED round-trip gap).
+            let item = SavedMealItem(
+                name: itemName, calories: calories, protein: protein, carbs: carbs, fat: fat,
+                servingAmount: servingAmount, servingUnit: servingUnit,
+                fiber: optionalDouble(row, "fiber_g"), sugar: optionalDouble(row, "sugar_g"),
+                sodium: optionalDouble(row, "sodium_mg"),
+                brand: optionalString(row, "brand"), foodKey: optionalString(row, "food_key"))
+            groups[groupIndex].items.append(item)
+        }
+        for group in groups {
+            if let match = existing.first(where: { $0.name == group.name }) {
+                let servings = group.servings
+                let totalWeight = group.totalWeightGrams
+                let items = group.items
+                let instructions = group.instructions
+                outcome.toUpdate.append((existing: match, apply: { recipe in
+                    recipe.servings = servings
+                    recipe.totalWeightGrams = totalWeight
+                    recipe.ingredientItems = items
+                    recipe.instructionSteps = instructions
+                }))
+                outcome.counts.updated += 1
+            } else {
+                let recipe = Recipe(name: group.name, servings: group.servings,
+                                    totalWeightGrams: group.totalWeightGrams,
+                                    ingredientItems: group.items, instructionSteps: group.instructions)
+                outcome.toInsert.append(recipe)
+                outcome.counts.inserted += 1
+            }
+        }
+        return outcome
+    }
+
+    // MARK: DEXA results (same-day upsert; all fields replaced)
+
+    /// Assigns every DEXA field from one row: date, weight, and
+    /// all 52 optional markers in export-header order. Empty or
+    /// unparseable optional cells become nil, never zero.
+    private static func applyDEXAValues(_ result: DEXAResult, date: Date, weightLbs: Double, row: [String: String]) {
+        result.date = date
+        result.weightLbs = weightLbs
+        result.bodyFatPct = optionalDouble(row, "body_fat_pct")
+        result.fatMassLbs = optionalDouble(row, "fat_mass_lbs")
+        result.leanMassLbs = optionalDouble(row, "lean_mass_lbs")
+        result.visceralFatLbs = optionalDouble(row, "visceral_fat_lbs")
+        result.armsFatPct = optionalDouble(row, "arms_fat_pct")
+        result.armsFatLbs = optionalDouble(row, "arms_fat_lbs")
+        result.armsFatLeftLbs = optionalDouble(row, "arms_fat_left_lbs")
+        result.armsFatRightLbs = optionalDouble(row, "arms_fat_right_lbs")
+        result.armsLeanPct = optionalDouble(row, "arms_lean_pct")
+        result.armsLeanLbs = optionalDouble(row, "arms_lean_lbs")
+        result.armsLeanLeftLbs = optionalDouble(row, "arms_lean_left_lbs")
+        result.armsLeanRightLbs = optionalDouble(row, "arms_lean_right_lbs")
+        result.trunkFatPct = optionalDouble(row, "trunk_fat_pct")
+        result.trunkFatLbs = optionalDouble(row, "trunk_fat_lbs")
+        result.trunkFatLeftLbs = optionalDouble(row, "trunk_fat_left_lbs")
+        result.trunkFatRightLbs = optionalDouble(row, "trunk_fat_right_lbs")
+        result.trunkLeanPct = optionalDouble(row, "trunk_lean_pct")
+        result.trunkLeanLbs = optionalDouble(row, "trunk_lean_lbs")
+        result.trunkLeanLeftLbs = optionalDouble(row, "trunk_lean_left_lbs")
+        result.trunkLeanRightLbs = optionalDouble(row, "trunk_lean_right_lbs")
+        result.legsFatPct = optionalDouble(row, "legs_fat_pct")
+        result.legsFatLbs = optionalDouble(row, "legs_fat_lbs")
+        result.legsFatLeftLbs = optionalDouble(row, "legs_fat_left_lbs")
+        result.legsFatRightLbs = optionalDouble(row, "legs_fat_right_lbs")
+        result.legsLeanPct = optionalDouble(row, "legs_lean_pct")
+        result.legsLeanLbs = optionalDouble(row, "legs_lean_lbs")
+        result.legsLeanLeftLbs = optionalDouble(row, "legs_lean_left_lbs")
+        result.legsLeanRightLbs = optionalDouble(row, "legs_lean_right_lbs")
+        result.almi = optionalDouble(row, "almi")
+        result.ffmi = optionalDouble(row, "ffmi")
+        result.agRatio = optionalDouble(row, "ag_ratio")
+        result.androidFatPct = optionalDouble(row, "android_fat_pct")
+        result.gynoidFatPct = optionalDouble(row, "gynoid_fat_pct")
+        result.boneMineralLbs = optionalDouble(row, "bone_mineral_lbs")
+        result.tScore = optionalDouble(row, "t_score")
+        result.zScore = optionalDouble(row, "z_score")
+        result.totalBMD = optionalDouble(row, "total_bmd")
+        result.totalBMDPercentile = optionalDouble(row, "total_bmd_percentile")
+        result.trunkBMD = optionalDouble(row, "trunk_bmd")
+        result.trunkBMDPercentile = optionalDouble(row, "trunk_bmd_percentile")
+        result.headBMD = optionalDouble(row, "head_bmd")
+        result.headBMDPercentile = optionalDouble(row, "head_bmd_percentile")
+        result.armsBMD = optionalDouble(row, "arms_bmd")
+        result.armsBMDPercentile = optionalDouble(row, "arms_bmd_percentile")
+        result.legsBMD = optionalDouble(row, "legs_bmd")
+        result.legsBMDPercentile = optionalDouble(row, "legs_bmd_percentile")
+        result.ribsBMD = optionalDouble(row, "ribs_bmd")
+        result.ribsBMDPercentile = optionalDouble(row, "ribs_bmd_percentile")
+        result.spineBMD = optionalDouble(row, "spine_bmd")
+        result.spineBMDPercentile = optionalDouble(row, "spine_bmd_percentile")
+        result.pelvisBMD = optionalDouble(row, "pelvis_bmd")
+        result.pelvisBMDPercentile = optionalDouble(row, "pelvis_bmd_percentile")
+    }
+
+    static func importDEXAResults(_ rows: [[String: String]], existing: [DEXAResult]) -> ImportOutcome<DEXAResult> {
+        var outcome = ImportOutcome<DEXAResult>()
+        var insertedByDay: [Date: DEXAResult] = [:]
+        for row in rows {
+            guard let date = parseDate(row["date"]),
+                  let weight = parseDouble(row["weight_lbs"]) else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            let day = startOfDay(date)
+            if let inserted = insertedByDay[day] {
+                applyDEXAValues(inserted, date: date, weightLbs: weight, row: row)
+                outcome.counts.updated += 1
+            } else if let match = existing.first(where: { startOfDay($0.date) == day }) {
+                outcome.toUpdate.append((existing: match, apply: { result in
+                    applyDEXAValues(result, date: date, weightLbs: weight, row: row)
+                }))
+                outcome.counts.updated += 1
+            } else {
+                // Constructed only via DEXAResult(date:weightLbs:)
+                // plus property assignment, per the Patch 100
+                // DEXA spec.
+                let result = DEXAResult(date: date, weightLbs: weight)
+                applyDEXAValues(result, date: date, weightLbs: weight, row: row)
+                insertedByDay[day] = result
+                outcome.toInsert.append(result)
+                outcome.counts.inserted += 1
+            }
+        }
+        return outcome
     }
 }

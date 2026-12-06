@@ -306,8 +306,10 @@ struct HydrationView: View {
                                 // fill, `--link` text, no
                                 // letter-spacing.
                                 Button { showingGoalDialog = true } label: {
+                                    // Patch 100: tabular numbers (beauty item 8). Pill geometry unchanged.
                                     Text("Goal \(goalOz.cleanNumber) oz/day · Edit")
                                         .font(.system(size: PlatonType.caption, weight: .bold))
+                                        .monospacedDigit()
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.8)
                                         .padding(.horizontal, 9)
@@ -323,6 +325,12 @@ struct HydrationView: View {
                                 Text("\(totalOz.cleanNumber)")
                                     .font(.system(size: PlatonType.hero, weight: .bold).monospacedDigit())
                                     .tracking(-0.68)
+                                    // Patch 100 Delta 3 (beauty #2):
+                                    // the day total glides to its new
+                                    // value on the shared spring as
+                                    // drinks are logged/removed.
+                                    .contentTransition(.numericText())
+                                    .animation(PlatonMotion.spring, value: totalOz)
                                     .foregroundStyle(PlatonColor.text)
                                 Text("oz")
                                     .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -352,7 +360,7 @@ struct HydrationView: View {
                                 Spacer()
                                 Text(goalCaption)
                                     .font(.system(size: PlatonType.caption, weight: .semibold))
-                                    .foregroundStyle(ozOverRounded > 0 ? PlatonColor.amber : PlatonColor.faint)
+                                    .foregroundStyle(ozOverRounded > 0 ? PlatonColor.amber : PlatonColor.muted)
                             }
                             .padding(.top, 8)
                         }
@@ -451,17 +459,16 @@ struct HydrationView: View {
                                     // rhythm (see SH-09's deferred
                                     // convention note for the
                                     // ±estimation caveat).
-                                    Text("No drinks logged yet.\nTap + to add your first beverage.")
-                                        .font(.system(size: PlatonType.sub, weight: .medium))
-                                        .foregroundStyle(PlatonColor.faint)
-                                        .multilineTextAlignment(.center)
-                                        .lineSpacing(4)
-                                        .frame(maxWidth: .infinity)
-                                    // `.drink-empty-note` padding:
-                                    // 20px top, 8px sides, 10px bottom.
-                                    .padding(.top, 20)
-                                    .padding(.horizontal, 8)
-                                    .padding(.bottom, 10)
+                                    // Patch 100 Delta 3 (beauty #11):
+                                    // avatar empty state; the title
+                                    // carries the "no drinks" line and
+                                    // the message keeps the + action
+                                    // direction. The + button lives in
+                                    // the log header above — no new
+                                    // destination is invented. The
+                                    // component's own padding replaces
+                                    // the note's 20/8/10 padding.
+                                    PlatonEmptyState(icon: "philosopher", title: "No Drinks Yet", message: "Tap + to add your first beverage.")
                                 } else {
                                     // Header-to-first-row gap (Patch
                                     // 91.11, user-directed): the
@@ -516,7 +523,7 @@ struct HydrationView: View {
                                 // in the header.
                                 Text(dayEntries.count == 1 ? "1 drink logged" : "\(dayEntries.count) drinks logged")
                                     .font(.system(size: PlatonType.sub, weight: .medium))
-                                    .foregroundStyle(PlatonColor.faint)
+                                    .foregroundStyle(PlatonColor.muted)
                                     .padding(.top, 14)
                             }
                         }
@@ -783,7 +790,7 @@ struct HydrationView: View {
                     .foregroundStyle(PlatonColor.text)
                 Text(shortDayDate)
                     .font(.system(size: PlatonType.footnote, weight: .semibold))
-                    .foregroundStyle(PlatonColor.faint)
+                    .foregroundStyle(PlatonColor.muted)
             }
             Spacer()
             Button { moveDay(by: 1) } label: {
@@ -942,7 +949,7 @@ private struct HydrationRow: View {
                     // including pushed pages.
                     Text(entry.date, style: .time)
                         .font(.system(size: PlatonType.footnote, weight: .medium))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer()
                 // Single amount (Patch 91.4, user-directed): the
@@ -994,8 +1001,8 @@ private struct HydrationRow: View {
                     }
                 }
         }
-        .background(PlatonColor.surfaceSolid, in: RoundedRectangle(cornerRadius: 14))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .background(PlatonColor.surfaceSolid, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
         // Whole-pill tap (Patch 91): the tap lives on the outer
         // row (with a matching content shape) so every part of
         // the pill opens the editor — not just the name/amount.
@@ -1009,7 +1016,7 @@ private struct HydrationRow: View {
         // `withAnimation` blocks — the "double take" stutter.
         // It is gone; all `isDeleteOpen` changes already run
         // inside `withAnimation`, which is now the only path.
-        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .contentShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
         .onTapGesture {
             if isDeleteOpen {
                 withAnimation(.easeOut(duration: 0.2)) { isDeleteOpen = false }
@@ -1244,7 +1251,7 @@ private struct HydrationAmountUnitRow: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
                 .background(PlatonColor.surfaceSecondary)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
         }
         .accessibilityLabel("Unit, \(unit)")
     }
@@ -1634,7 +1641,7 @@ private struct BeverageDetailPage: View {
                             .padding(.horizontal, 12)
                             .padding(.vertical, 10)
                             .background(PlatonColor.surfaceSecondary)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
                     }
                     .accessibilityLabel("Unit, \(unit)")
                 }
@@ -1917,7 +1924,7 @@ private struct BeverageSearchView: View {
     private func sheetNote(_ text: String) -> some View {
         Text(text)
             .font(.system(size: PlatonType.sub, weight: .medium))
-            .foregroundStyle(PlatonColor.faint)
+            .foregroundStyle(PlatonColor.muted)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.top, 12)
@@ -2157,7 +2164,7 @@ private struct DrinkRowView: View {
                         if let subtitle {
                             Text(subtitle)
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
-                                .foregroundStyle(PlatonColor.faint)
+                                .foregroundStyle(PlatonColor.muted)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -2396,7 +2403,7 @@ private struct HydrationGoalDialog: View {
                     // the 34pt wt-field input.
                     HStack(spacing: 8) {
                         Spacer()
-                        TextField("", text: $goalText, prompt: Text("128").foregroundStyle(PlatonColor.faint))
+                        TextField("", text: $goalText, prompt: Text("128").foregroundStyle(PlatonColor.muted))
                             .keyboardType(.decimalPad)
                             .font(.system(size: PlatonType.hero, weight: .bold).monospacedDigit())
                             .foregroundStyle(PlatonColor.text)
@@ -2616,14 +2623,14 @@ private struct NewDrinkPage: View {
                         // wrong values. Placeholder faint, per the
                         // field pattern; placeholder text is the
                         // reference's "e.g. Lemon water" (V-98).
-                        TextField("", text: $newDrinkName, prompt: Text("e.g. Lemon water").foregroundStyle(PlatonColor.faint))
+                        TextField("", text: $newDrinkName, prompt: Text("e.g. Lemon water").foregroundStyle(PlatonColor.muted))
                             .font(.system(size: PlatonType.body, weight: .bold))
                             .foregroundStyle(PlatonColor.accent)
                             .padding(.vertical, 10)
                             .padding(.horizontal, 12)
                             .frame(width: 180, alignment: .leading)
                             .background(PlatonColor.surfaceSecondary)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
                             .focused($nameFocused)
                     }
                     .padding(.vertical, 14)
@@ -2643,14 +2650,14 @@ private struct NewDrinkPage: View {
                             .foregroundStyle(PlatonColor.text)
                             .fixedSize(horizontal: true, vertical: false)
                         Spacer()
-                        TextField("", text: $newDrinkBrand, prompt: Text("e.g. PepsiCo").foregroundStyle(PlatonColor.faint))
+                        TextField("", text: $newDrinkBrand, prompt: Text("e.g. PepsiCo").foregroundStyle(PlatonColor.muted))
                             .font(.system(size: PlatonType.body, weight: .bold))
                             .foregroundStyle(PlatonColor.accent)
                             .padding(.vertical, 10)
                             .padding(.horizontal, 12)
                             .frame(width: 180, alignment: .leading)
                             .background(PlatonColor.surfaceSecondary)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
                     }
                     .padding(.vertical, 14)
                     .padding(.horizontal, 16)

@@ -195,7 +195,7 @@ private struct PlatonFloatingTabBar: View {
         let isSelected = selection == item.tag
         let color = isSelected
             ? PlatonColor.volt
-            : PlatonColor.faint
+            : PlatonColor.muted
         return Button {
             selection = item.tag
         } label: {

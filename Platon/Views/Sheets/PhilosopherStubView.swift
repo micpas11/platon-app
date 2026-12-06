@@ -75,8 +75,9 @@ struct PhilosopherStubView: View {
             }
         } else {
             PlatonEmptyState(
-                message: "No question asked yet.",
-                systemImage: "scroll.fill"
+                icon: "philosopher",
+                title: "No Question Yet",
+                message: "No question asked yet."
             )
         }
             }

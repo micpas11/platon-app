@@ -113,8 +113,10 @@ struct DashboardView: View {
     /// state — no new data, no invented strings:
     /// - Done (Patch 93.2): the day is in the shared
     ///   `taskCompletedDays` set — at least one daily task
-    ///   (weigh-in, finished session, `.fullWorkout` activity,
-    ///   or food totalling > 0 calories) was completed that day
+    ///   (weigh-in, finished session, ANY ActivityLog activity
+    ///   logged in the Workout tab — Patch 100 streak rule,
+    ///   user decision Dec 6, 2026 — or food totalling > 0
+    ///   calories) was completed that day
     ///   (Patch 79, D-02, the streak rule). The old "passed"
     ///   clause is REMOVED: a passed day with nothing logged
     ///   stays plain. The strip and the streak read the same
@@ -140,7 +142,14 @@ struct DashboardView: View {
         let session = sessions.first { $0.date.isSameDay(as: day) }
         let programDay = activeProgram?.day(forWeekday: weekday)
         let isRest = programDay?.isRest ?? (activeProgram == nil ? true : (session == nil && weekday == 1))
-        let isDone = day.dayStart <= Date().dayStart && taskCompletedDays.contains(day.dayStart)
+        // Patch 100 (M33 hardening): same-day comparison,
+        // not exact-instant Set membership. `taskCompletedDays`
+        // is bucketed by the helper's Gregorian calendar while
+        // `dayStart` uses Calendar.current; comparing calendar
+        // days keeps the strip from missing a completed day if
+        // the two calendars ever produce different midnight
+        // instants. Identical when they agree.
+        let isDone = day.dayStart <= Date().dayStart && taskCompletedDays.contains { $0.isSameDay(as: day) }
         let isMissed = !isDone && day.dayStart < Date().dayStart
         let whatLabel: String
         if isRest {
@@ -178,9 +187,20 @@ struct DashboardView: View {
     /// completed (Patch 93.2): the ONE set shared by the streak and
     /// the week strip, so the two can never disagree. Same helper,
     /// same arguments, same rule (Patch 79, D-02): a weigh-in, a
-    /// finished session, a `.fullWorkout` activity, or food
-    /// totalling > 0 calories. The Weekly check-in row does not
-    /// count (weekly, not a daily task).
+    /// finished session, ANY ActivityLog activity (Patch 100
+    /// streak rule, user decision Dec 6, 2026 — passed both as
+    /// `fullWorkoutActivityDates` and as `activityDates`, which
+    /// the helper unions), or food totalling > 0 calories. The
+    /// Weekly check-in row does not count (weekly, not a daily
+    /// task). Patch 100 (M33): the helper wiring itself reads
+    /// correct — the Dashboard @Query has no predicate, the
+    /// Nutrition save paths insert + save on the shared context,
+    /// and day bucketing is startOfDay on both sides — so a food
+    /// day present in the store counts here; the observed
+    /// miss is a wrongly stamped entry date (see report:
+    /// NutritionView `selectedDate` goes stale), fixed outside
+    /// this file. Synced activities count only as Workout-tab
+    /// ActivityLog rows (chosen scope, flagged).
     private var taskCompletedDays: Set<Date> {
         taskCompletedDayStarts(
             weighInDates: weighIns.map(\.date),
@@ -189,14 +209,22 @@ struct DashboardView: View {
             // completed workout.
             sessionDates: sessions.filter { !$0.exercises.isEmpty }.map(\.date),
             fullWorkoutActivityDates: activities.filter { $0.kind == .fullWorkout }.map(\.date),
-            foodEntries: foodEntries.map { (date: $0.date, calories: $0.calories) }
+            foodEntries: foodEntries.map { (date: $0.date, calories: $0.calories) },
+            // Patch 100: every ActivityLog date counts, not
+            // just `.fullWorkout`. Assumes `activityDates` is
+            // the final, defaulted parameter of
+            // `taskCompletedDayStarts` (Streaks.swift) — see
+            // report if the declaration order differs.
+            activityDates: activities.map(\.date)
         )
     }
 
     /// Streak day rule (Patch 79, D-02 — user decision Dec 1,
-    /// 2026): a day counts when the user completes at least one
-    /// daily checklist task — a weigh-in, a finished session, a
-    /// `.fullWorkout` activity, or food totalling > 0 calories.
+    /// 2026; extended Patch 100, user decision Dec 6, 2026):
+    /// a day counts when the user completes at least one
+    /// daily checklist task — a weigh-in, a finished session,
+    /// ANY ActivityLog activity logged in the Workout tab, or
+    /// food totalling > 0 calories.
     /// Replaces the uniform active-day rule (Patch 31, SM-5) for
     /// the streak only. The set is built by the shared
     /// `taskCompletedDayStarts` helper (Streaks.swift) so the
@@ -216,15 +244,18 @@ struct DashboardView: View {
         weighIns.contains { $0.date.isSameDay(as: selectedDay) }
     }
 
-    /// Workout-row done rule (Patch 78, D-10): a finished session,
-    /// OR a Full-kind outside activity — any other activity kind
-    /// (bike, treadmill, soccer, other cardio, accessory) never
-    /// completes the row. Matches reference `wkDayDone`.
+    /// Workout-row done rule (Patch 78, D-10; Patch 100
+    /// streak rule, user decision Dec 6, 2026): a finished
+    /// session, OR ANY ActivityLog activity logged in the
+    /// Workout tab that day — bike, treadmill, soccer, other
+    /// cardio, accessory, and full workouts all count now
+    /// ("technically its still a workout"). Matches reference
+    /// `wkDayDone`.
     /// Patch 99.11: the session must hold recorded exercises —
     /// an empty session does not complete the row.
     private var workoutDoneSelectedDay: Bool {
         sessions.contains { $0.date.isSameDay(as: selectedDay) && !$0.exercises.isEmpty }
-            || activities.contains { $0.date.isSameDay(as: selectedDay) && $0.kind == .fullWorkout }
+            || activities.contains { $0.date.isSameDay(as: selectedDay) }
     }
 
     /// Nutrition-row done rule (Patch 78, D-11): ANY calories
@@ -404,17 +435,19 @@ struct DashboardView: View {
         return selectedDay.dayStart < Date().dayStart ? "Not logged" : ""
     }
 
-    /// Workout-row subline (Patch 78, D-10): done names the
-    /// finished session (or the Full activity's label), or
-    /// "Workout complete" on a rest day; unlogged reads "Rest
-    /// day", the scheduled program name, or "Workout" today,
+    /// Workout-row subline (Patch 78, D-10; Patch 100):
+    /// done names the finished session (or any same-day
+    /// activity's label), or "Workout complete" on a rest day;
+    /// unlogged reads "Rest day", the scheduled program name, or "Workout" today,
     /// and past "Not logged" / future blank otherwise.
     private var workoutRowSubline: String {
         let state = weekDayState(for: selectedDay)
         if workoutDoneSelectedDay {
             if state.isRest { return "Workout complete" }
+            // Patch 100: any same-day activity's label may
+            // name the row, not only `.fullWorkout` ones.
             let name = sessions.first { $0.date.isSameDay(as: selectedDay) }?.workoutName
-                ?? activities.first { $0.date.isSameDay(as: selectedDay) && $0.kind == .fullWorkout }?.customText?.trimmingCharacters(in: .whitespacesAndNewlines)
+                ?? activities.first { $0.date.isSameDay(as: selectedDay) }?.customText?.trimmingCharacters(in: .whitespacesAndNewlines)
             if let name, !name.isEmpty { return name }
             return "Workout complete"
         }
@@ -897,7 +930,11 @@ struct DashboardView: View {
             streakAndDexaRow
             weekViewCard
             if weighIns.isEmpty && foodEntries.isEmpty && sessions.isEmpty && activities.isEmpty && hydrationEntries.isEmpty {
-                PlatonEmptyState(message: "No activity logged yet. Start with a weigh-in, a meal, or a workout.", systemImage: "sparkles", compact: true)
+                // Patch 100 Delta 3 (beauty #11): avatar form,
+                // compact geometry preserved (Dashboard must
+                // still fit one screen). Message reworded so the
+                // title carries the "no activity" line.
+                PlatonEmptyState(message: "Start with a weigh-in, a meal, or a workout.", systemImage: "philosopher", compact: true, title: "No Activity Yet")
             }
             checklistCard
             cycleSection
@@ -1043,8 +1080,10 @@ struct DashboardView: View {
 /// scheduled as daily on-device local notifications by
 /// WeighInReminderService (Patch 80, user-confirmed): the toggle
 /// asks permission on first switch-on, changing the time
-/// reschedules, switching off cancels. Value
-/// entry is stepper-only (flagged choice). The period row
+/// reschedules, switching off cancels. Value entry is
+/// stepper + direct typing (Patch 100, M48): tapping the
+/// weight number opens a decimal-pad field; the steppers
+/// keep working alongside. The period row
 /// (D-14) shows only when cycle tracking is visible (Female +
 /// tracking on, discreet included — reference `cycleVisible()`).
 private struct DailyWeighInSheet: View {
@@ -1078,8 +1117,19 @@ private struct DailyWeighInSheet: View {
     @AppStorage("platon.weighInReminderEnabled") private var reminderEnabled = false
     @AppStorage("platon.weighInReminderMinutes") private var reminderMinutes = 420
 
-    /// Display-unit weight (nil = nothing to prefill). Stepper-only.
+    /// Display-unit weight (nil = nothing to prefill).
     @State private var weight: Double?
+    /// Patch 100 (M48): direct numeric entry state. The
+    /// number is a label until tapped; tapping swaps in the
+    /// decimal-pad field below, seeded with the current
+    /// value. Steppers stay live alongside.
+    @State private var isEditingWeight = false
+    @State private var typedWeightText = ""
+    @FocusState private var weightFieldFocused: Bool
+    /// Patch 100 (M38): true when the system notification
+    /// authorization is denied, so the sheet can explain
+    /// instead of silently doing nothing on toggle-on.
+    @State private var notificationsDenied = false
     @State private var periodLoggedForDay: Bool
     @State private var showTimePicker = false
 
@@ -1198,6 +1248,15 @@ private struct DailyWeighInSheet: View {
     /// a denial leaves the toggle off with no visible flip-flop
     /// (the system prompt is modal, so the toggle cannot be
     /// re-tapped while it is up). Switching OFF cancels at once.
+    /// Patch 100 (M38): when the system authorization is denied,
+    /// `sync` returns false with no prompt, and the toggle ends
+    /// OFF with the denied note shown (see
+    /// `deniedRemindersNote`) instead of silently nothing. A
+    /// fresh prompt denial (M39) lands in the same denied state,
+    /// so the same note shows; the M39 requirements — switch
+    /// back off, no reminder set — are unchanged. Authorization
+    /// is never requested repeatedly: only the settings state
+    /// is read after a failed sync.
     private var reminderToggleBinding: Binding<Bool> {
         Binding(
             get: { reminderEnabled },
@@ -1205,30 +1264,96 @@ private struct DailyWeighInSheet: View {
                 guard newValue != reminderEnabled else { return }
                 if newValue {
                     Task { @MainActor in
-                        reminderEnabled = await WeighInReminderService.sync(
+                        let scheduled = await WeighInReminderService.sync(
                             enabled: true,
                             minutes: reminderMinutes,
                             requestPermissionIfNeeded: true
                         )
+                        reminderEnabled = scheduled
+                        // Patch 100.2: `await` cannot sit to the
+                        // right of `&&`. Hoist it into its own
+                        // statement, keeping the short-circuit:
+                        // when scheduling succeeded, the denied
+                        // check never runs and the flag is false.
+                        if scheduled {
+                            notificationsDenied = false
+                        } else {
+                            notificationsDenied = await WeighInReminderService.notificationsDenied()
+                        }
                     }
                 } else {
                     reminderEnabled = false
+                    notificationsDenied = false
                     WeighInReminderService.cancelReminder()
                 }
             }
         )
     }
 
+    /// Patch 100 (M38): refresh the denied-state flag from the
+    /// system settings. Read-only — never prompts. Covers the
+    /// reassert path: if the user revoked notifications in
+    /// Settings after the reminder was stored ON, the stored
+    /// flag is flipped off by `reassertFromStoredValues` and
+    /// this check surfaces the explanation when the sheet
+    /// next opens or returns to the foreground.
+    private func refreshNotificationDeniedState() {
+        Task { @MainActor in
+            notificationsDenied = await WeighInReminderService.notificationsDenied()
+        }
+    }
+
+    /// Patch 100 (M38): opens the app's page in iPhone
+    /// Settings, where notifications can be re-enabled.
+    private func openNotificationSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        _ = UIApplication.shared.open(url)
+    }
+
+    /// Patch 100 (M48): begin direct entry, seeding the
+    /// field with the current value (empty when nothing is
+    /// set). Focus is re-asserted by the field's onAppear
+    /// once it renders.
+    private func beginEditingWeight() {
+        typedWeightText = weight.map { String(format: "%.1f", $0) } ?? ""
+        isEditingWeight = true
+    }
+
+    /// Patch 100 (M48): commit typed text into `weight`,
+    /// rounded to 1 decimal in display units. Empty or
+    /// unparseable text restores the previous value instead
+    /// of inventing one; the 50–600 lb save range stays
+    /// enforced by `canSave`/`saveWeight`, not here, so a
+    /// typed value outside it simply cannot save yet. The
+    /// lower end is clamped at 0 as a display guard, matching
+    /// `stepWeight`. Idempotent: a second call after the
+    /// edit ends is a no-op.
+    private func commitTypedWeight() {
+        guard isEditingWeight else { return }
+        let trimmed = typedWeightText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let value = Double(trimmed), value.isFinite {
+            weight = Self.roundToTenth(max(0, value))
+        }
+        isEditingWeight = false
+        weightFieldFocused = false
+    }
+
     private func stepWeight(by delta: Double) {
-        // From empty, stepping starts at 0 and Save stays
-        // disabled until the value reaches the valid range —
-        // typing is not offered (stepper-only, flagged), so
-        // the prefill chain covers every real case. Lower end
-        // clamped at 0 as a display guard, not a value choice.
+        // Patch 100 (M48): a stepper tap commits any pending
+        // typed text first, so stepping never discards an
+        // edit. From empty, stepping starts at 0 and Save
+        // stays disabled until the value reaches the valid
+        // range. Lower end clamped at 0 as a display guard,
+        // not a value choice.
+        commitTypedWeight()
         weight = Self.roundToTenth(max(0, (weight ?? 0) + delta))
     }
 
     private func saveWeight() {
+        // Patch 100 (M48): Save commits pending typed text
+        // first, so a typed value saves even if the keyboard
+        // is still up and focus never left the field.
+        commitTypedWeight()
         guard !isFutureDay, let lbs = weightLbs, (50...600).contains(lbs) else { return }
         let periodStarted = periodLoggedForDay
             || (cycleState?.periodStarts.contains { $0.isSameDay(as: day) } ?? false)
@@ -1294,6 +1419,14 @@ private struct DailyWeighInSheet: View {
             }
             stepperField
             remindersRow
+            // Patch 100 (M38): the denied note appears under
+            // the reminder row when the system authorization is
+            // denied; it animates on the shared spring
+            // (beauty #1) and uses only existing tokens
+            // (beauty #13, no new colors).
+            if notificationsDenied {
+                deniedRemindersNote
+            }
             saveButton
             if cycleVisible {
                 periodRow
@@ -1301,6 +1434,16 @@ private struct DailyWeighInSheet: View {
             Spacer()
         }
         .padding(PlatonLayout.margin)
+        .animation(PlatonMotion.spring, value: notificationsDenied)
+        // Patch 100 (M38): the denied state is checked when
+        // the sheet opens and on every foreground return, so
+        // a revocation made in Settings while the sheet was
+        // open is reflected instead of silently dead. Never
+        // prompts from here.
+        .onAppear { refreshNotificationDeniedState() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            refreshNotificationDeniedState()
+        }
         // Patch 80: a time change while reminders are on
         // reschedules the daily notification. No permission
         // request from here: if permission is gone, the toggle
@@ -1313,7 +1456,13 @@ private struct DailyWeighInSheet: View {
                     minutes: reminderMinutes,
                     requestPermissionIfNeeded: false
                 )
-                if !scheduled { reminderEnabled = false }
+                // Patch 100 (M38): a failed reschedule with
+                // denied authorization surfaces the note, the
+                // same as the toggle-on path.
+                if !scheduled {
+                    reminderEnabled = false
+                    notificationsDenied = await WeighInReminderService.notificationsDenied()
+                }
             }
         }
         .sheet(isPresented: $showTimePicker) {
@@ -1356,14 +1505,64 @@ private struct DailyWeighInSheet: View {
             }
             .accessibilityLabel("Decrease weight")
             Spacer()
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(weightText)
+            // Patch 100 (M48): tapping the number opens
+            // direct numeric entry (decimal keyboard, 1-decimal
+            // rounding on commit). The field commits when focus
+            // leaves it, when Done is tapped, when a stepper is
+            // tapped, and when Save is tapped — no single exit
+            // path is load-bearing. Numbers stay tabular
+            // (beauty #8); both states keep a 44pt target
+            // (beauty #10); the swap animates on the shared
+            // spring (beauty #1).
+            if isEditingWeight {
+                TextField("Weight", text: $typedWeightText)
                     .font(.system(size: PlatonType.hero, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.text)
-                Text(unitLabel)
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(PlatonColor.muted)
+                    .multilineTextAlignment(.center)
+                    .keyboardType(.decimalPad)
+                    .focused($weightFieldFocused)
+                    // Patch 100.2: there is no frame(width:minHeight:)
+                    // overload — width and minimum height are
+                    // separate frame calls.
+                    .frame(width: 150)
+                    .frame(minHeight: 44)
+                    .onAppear { weightFieldFocused = true }
+                    .onChange(of: weightFieldFocused) { _, focused in
+                        if !focused { commitTypedWeight() }
+                    }
+                    .toolbar {
+                        ToolbarItemGroup(placement: .keyboard) {
+                            Spacer()
+                            Button("Done") { commitTypedWeight() }
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .foregroundStyle(PlatonColor.accent)
+                        }
+                    }
+                    .accessibilityLabel("Weight, type a value in \(unitLabel)")
+            } else {
+                Button(action: { withAnimation(PlatonMotion.spring) { beginEditingWeight() } }) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(weightText)
+                            .font(.system(size: PlatonType.hero, weight: .bold))
+                            .monospacedDigit()
+                            // Patch 100 Delta 3 (beauty #2): the
+                            // weigh-in number glides to its new
+                            // value on the shared spring instead
+                            // of snapping (steppers and typed
+                            // commits both flow through `lbs`).
+                            .contentTransition(.numericText())
+                            .animation(PlatonMotion.spring, value: weightText)
+                            .foregroundStyle(PlatonColor.text)
+                        Text(unitLabel)
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Weight \(weightText) \(unitLabel). Tap to type a value.")
             }
             Spacer()
             Button(action: { stepWeight(by: 0.1) }) {
@@ -1376,9 +1575,9 @@ private struct DailyWeighInSheet: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 10)
-        .background(PlatonColor.surface2, in: RoundedRectangle(cornerRadius: 14))
+        .background(PlatonColor.surface2, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
         .overlay(
-            RoundedRectangle(cornerRadius: 14)
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
                 .stroke(PlatonColor.line, lineWidth: 1)
         )
     }
@@ -1395,7 +1594,32 @@ private struct DailyWeighInSheet: View {
             Toggle("", isOn: reminderToggleBinding)
                 .labelsHidden()
                 .tint(PlatonColor.accent)
+                // Patch 100 Delta 3 (beauty #9): light tap on
+                // flip. The denied-state path flips the binding
+                // from a failed sync, not from a tap — the
+                // feedback follows the toggle's value, which is
+                // the same flip the user sees.
+                .sensoryFeedback(.selection, trigger: reminderToggleBinding.wrappedValue)
                 .accessibilityLabel("Daily reminders")
+        }
+    }
+
+    /// Patch 100 (M38): the denied-state note. The switch
+    /// ends OFF (the toggle binding sets it from the failed
+    /// `sync` result); this explains why and offers the way
+    /// back. Existing tokens only — muted explainer text,
+    /// accent action (beauty #13); the button clears the 44pt
+    /// minimum (beauty #10).
+    private var deniedRemindersNote: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Reminders are turned off in iPhone Settings, so the daily weigh-in reminder can't be scheduled.")
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+            Button("Open iPhone Settings") { openNotificationSettings() }
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .foregroundStyle(PlatonColor.accent)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .accessibilityLabel("Open iPhone Settings to turn notifications on")
         }
     }
 
@@ -1507,7 +1731,7 @@ private struct DayCircle: View {
     private var dowColor: Color {
         if isSelected { return PlatonColor.accent }
         if isToday { return PlatonColor.volt }
-        return PlatonColor.faint
+        return PlatonColor.muted
     }
 
     private var ballFill: Color {
@@ -1546,7 +1770,7 @@ private struct DayCircle: View {
         // with today or done, so the order against those two
         // is unreachable either way.
         if isMissed { return Color.white }
-        if isRest { return PlatonColor.faint }
+        if isRest { return PlatonColor.muted }
         if isToday { return PlatonColor.accent }
         if isDone { return PlatonColor.volt }
         return PlatonColor.text
@@ -1572,7 +1796,7 @@ private enum ChecklistStatus {
     var color: Color {
         switch self {
         case .done: return PlatonColor.volt
-        case .log, .start, .none: return PlatonColor.faint
+        case .log, .start, .none: return PlatonColor.muted
         }
     }
 }
@@ -1597,18 +1821,12 @@ private struct ChecklistRow: View {
                 // 2pt surface-3 border; when done, volt
                 // fill/border with a 13×13 volt-ink check
                 // (stroke 2.4, round caps/joins).
-                ZStack {
-                    Circle()
-                        .fill(isDone ? PlatonColor.volt : Color.clear)
-                    Circle()
-                        .stroke(isDone ? PlatonColor.volt : PlatonColor.surface3, lineWidth: 2)
-                    if isDone {
-                        CheckmarkShape()
-                            .stroke(PlatonColor.voltInk, style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
-                            .frame(width: 13, height: 13)
-                    }
-                }
-                .frame(width: 29, height: 29)
+                // Patch 100 Delta 3 (beauty #3): the shared
+                // completion check — same 29pt box, but the
+                // check draws itself on with the launch
+                // screen's trim technique + a light success
+                // haptic when the row completes while mounted.
+                PlatonCompletionCheck(isComplete: isDone)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.system(size: PlatonType.body, weight: .semibold))
@@ -1616,7 +1834,7 @@ private struct ChecklistRow: View {
                         .foregroundStyle(isDone ? PlatonColor.muted : Color.primary)
                     Text(subline)
                         .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer()
                 // Trailing status word — shown only when the
@@ -1653,20 +1871,6 @@ private struct ChecklistRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-}
-
-/// The reference checklist check (v.126 check SVG, 12×12
-/// viewBox: M2 6.5 L4.8 9 L10 3), drawn at the call site's
-/// frame with a 2.4pt round-cap/round-join stroke.
-private struct CheckmarkShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let s = rect.width / 12
-        var path = Path()
-        path.move(to: CGPoint(x: 2 * s, y: 6.5 * s))
-        path.addLine(to: CGPoint(x: 4.8 * s, y: 9 * s))
-        path.addLine(to: CGPoint(x: 10 * s, y: 3 * s))
-        return path
     }
 }
 

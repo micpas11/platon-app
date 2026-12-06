@@ -202,6 +202,34 @@ struct WorkoutPreviewView: View {
         return index > 0 && session.exercises[index - 1].isSupersetWithNext
     }
 
+    /// Patch 100 (M27): the plan row that is the same entry
+    /// as a session-only row — the row the session-menu
+    /// Remove must delete together with the recorded row, so
+    /// the plan cannot resurrect the old exercise once the
+    /// session empties and the preview falls back to plan
+    /// rows. The match is positional (same index), and only
+    /// when the two lists are the same length: a live swap
+    /// changes the id at a position without changing the
+    /// count, while a live-added row makes the session longer
+    /// (or sits past the plan's end), so it has no plan
+    /// counterpart to delete. A same-id plan row would
+    /// already have claimed this session row in `rows` and
+    /// opened the plan menu instead, so if the id appears
+    /// anywhere in the plan (a duplicate or a reorder) the
+    /// match is not guessed — the plan is left alone. This
+    /// helper only ever runs for session-menu Remove; plan-
+    /// menu Remove keeps the M30 behavior (plan row only,
+    /// recorded row stays history).
+    private func matchingPlanIndex(forSessionIndex sessionIndex: Int) -> Int? {
+        guard let session,
+              session.exercises.indices.contains(sessionIndex),
+              plan.exercises.indices.contains(sessionIndex),
+              session.exercises.count == plan.exercises.count else { return nil }
+        let logged = session.exercises[sessionIndex]
+        guard !plan.exercises.contains(where: { $0.exerciseId == logged.exerciseId }) else { return nil }
+        return sessionIndex
+    }
+
     /// Consecutive superset-linked rows share one grouped card
     /// (the screenshot composition; the same run-grouping the
     /// live view uses). Program rows link through the
@@ -308,7 +336,9 @@ struct WorkoutPreviewView: View {
         // Patch 99.11: the `+` picker — a partial sheet with
         // the exercise list directly. Picks go to the day
         // only (parent handler); already-listed exercises
-        // show "Added".
+        // show "Added". Patch 100 (M5): no `excludeCardio` —
+        // the default (false) applies, so Cardio appears in
+        // this fresh pick list.
         .sheet(isPresented: $showDayPicker) {
             PlatonSheet {
                 ExerciseBrowserView(
@@ -318,11 +348,11 @@ struct WorkoutPreviewView: View {
                         showDayPicker = false
                     },
                     addedIds: Set(plan.exercises.map(\.exerciseId))
-                        .union(session?.exercises.map(\.exerciseId) ?? []),
-                    excludeCardio: true
+                        .union(session?.exercises.map(\.exerciseId) ?? [])
                 )
             }
-            .presentationDetents([.medium, .large])
+            // Patch 100: taller partial sheet.
+            .presentationDetents([.fraction(0.8), .large])
             .presentationDragIndicator(.visible)
             .presentationBackgroundInteraction(.enabled)
         }
@@ -342,7 +372,8 @@ struct WorkoutPreviewView: View {
                         swapPlanIndex = nil
                     }
                 }
-                .presentationDetents([.medium, .large])
+                // Patch 100: taller partial sheet.
+                .presentationDetents([.fraction(0.8), .large])
                 .presentationDragIndicator(.visible)
                 .presentationBackgroundInteraction(.enabled)
             }
@@ -364,7 +395,8 @@ struct WorkoutPreviewView: View {
                         swapSessionIndex = nil
                     }
                 }
-                .presentationDetents([.medium, .large])
+                // Patch 100: taller partial sheet.
+                .presentationDetents([.fraction(0.8), .large])
                 .presentationDragIndicator(.visible)
                 .presentationBackgroundInteraction(.enabled)
             }
@@ -389,6 +421,9 @@ struct WorkoutPreviewView: View {
                 } onCancel: {
                     editPlanIndex = nil
                 }
+                // Patch 100: taller sheet, matching the
+                // exercise-browser sheets.
+                .presentationDetents([.fraction(0.8), .large])
             }
         }
         .sheet(isPresented: Binding(
@@ -444,6 +479,9 @@ struct WorkoutPreviewView: View {
                 } onCancel: {
                     editSessionIndex = nil
                 }
+                // Patch 100: taller sheet, matching the
+                // exercise-browser sheets.
+                .presentationDetents([.fraction(0.8), .large])
             }
         }
         .sheet(isPresented: Binding(
@@ -463,13 +501,26 @@ struct WorkoutPreviewView: View {
         // Session Remove confirms first, mirroring the
         // plan remove alert — the copy names the finished
         // workout, since the recorded row is what goes.
+        // Patch 100 (M27): confirming also removes the
+        // matching plan row (see `matchingPlanIndex`), so
+        // the whole entry goes and the old exercise cannot
+        // resurrect from the plan fallback. The match is
+        // resolved BEFORE either callback runs, from the
+        // unmutated plan/session state; the two callbacks
+        // address independent arrays, so neither index is
+        // shifted by the other removal. Plan-menu Remove is
+        // untouched (M30: plan row only, recorded row stays).
         .alert("Remove this exercise?", isPresented: Binding(
             get: { removeSessionIndex != nil },
             set: { if !$0 { removeSessionIndex = nil } }
         )) {
             Button("Remove", role: .destructive) {
                 if let index = removeSessionIndex {
+                    let planIndex = matchingPlanIndex(forSessionIndex: index)
                     onRemoveSessionExercise?(index)
+                    if let planIndex {
+                        onRemovePlanExercise?(planIndex)
+                    }
                 }
                 removeSessionIndex = nil
             }
@@ -477,7 +528,11 @@ struct WorkoutPreviewView: View {
                 removeSessionIndex = nil
             }
         } message: {
-            Text("The recorded exercise and all its sets will be removed from this finished workout.")
+            if let index = removeSessionIndex, matchingPlanIndex(forSessionIndex: index) != nil {
+                Text("The recorded exercise and all its sets will be removed from this finished workout, and the matching exercise will be removed from the day's plan so it cannot return.")
+            } else {
+                Text("The recorded exercise and all its sets will be removed from this finished workout.")
+            }
         }
         .sheet(isPresented: $showWarmup) { warmupSheet }
     }
@@ -1254,7 +1309,7 @@ private struct PlanSupersetPickerSheet: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Group \(sourceName) with another exercise in this workout. They will share one card and one rest timer.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                         .lineSpacing(3)
                         .padding(.top, 8)
                         .padding(.bottom, 6)
@@ -1264,7 +1319,7 @@ private struct PlanSupersetPickerSheet: View {
                         // renders as plain muted note text.
                         Text("There are no other exercises in this workout yet — add one first, then group them.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                             .lineSpacing(3)
                     } else {
                         LazyVStack(spacing: 8) {
@@ -1368,7 +1423,7 @@ private struct SessionSupersetPickerSheet: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Group \(exercises[sourceIndex].exerciseName) with a neighboring exercise in this finished workout. They will share one card. Recorded order never moves.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                         .lineSpacing(3)
                         .padding(.top, 8)
                         .padding(.bottom, 6)
@@ -1378,7 +1433,7 @@ private struct SessionSupersetPickerSheet: View {
                         // renders as plain muted note text.
                         Text("There is no neighboring exercise to group with yet — add one first, then group them.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                             .lineSpacing(3)
                     } else {
                         LazyVStack(spacing: 8) {

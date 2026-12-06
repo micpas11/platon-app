@@ -39,6 +39,27 @@ enum WeighInReminderService {
         await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }
 
+    /// Patch 100 (M38): the UI's way to learn the denied
+    /// state. Read-only — it only reads the system settings
+    /// and never requests authorization, so the sheet can
+    /// check it on appear and on foreground return without
+    /// ever re-prompting. Same value as `currentStatus()`,
+    /// under the name the UI call sites read as intent.
+    static func authorizationStatus() async -> UNAuthorizationStatus {
+        await currentStatus()
+    }
+
+    /// Patch 100 (M38): true only when the system-level
+    /// authorization is denied. NOTE: `UNAuthorizationStatus`
+    /// has no `.restricted` case — denied is the only
+    /// system-off state this API can report, and the
+    /// `@unknown default` arms below treat any future
+    /// non-granted state as not-scheduled rather than
+    /// inventing a restricted branch that cannot compile.
+    static func notificationsDenied() async -> Bool {
+        await currentStatus() == .denied
+    }
+
     /// The system permission prompt. No custom pre-prompt dialog
     /// and no invented copy — the prompt is Apple's own.
     static func requestPermission() async -> Bool {
@@ -102,7 +123,12 @@ enum WeighInReminderService {
             return false
         }
         switch await currentStatus() {
-        case .authorized, .provisional:
+        // Patch 100 (M38): `.ephemeral` is a granted state
+        // (temporary authorization), so it schedules like
+        // `.authorized` instead of falling through to the
+        // `@unknown default` no-op with the toggle left ON
+        // and nothing scheduled.
+        case .authorized, .provisional, .ephemeral:
             return await scheduleDailyReminder(minutes: minutes)
         case .notDetermined:
             guard requestPermissionIfNeeded else { return false }
@@ -122,12 +148,17 @@ enum WeighInReminderService {
     /// undetermined nothing happens (the user is asked only from the
     /// toggle); when it was revoked in Settings, the stored toggle
     /// is flipped off so the UI stops claiming a reminder exists.
+    /// Patch 100 (M38): flipping the stored flag alone shows no
+    /// explanation, so the weigh-in sheet also reads the denied
+    /// state itself (`notificationsDenied()`) on appear and on
+    /// foreground return and shows the Settings guidance there.
     static func reassertFromStoredValues() async {
         let defaults = UserDefaults.standard
         guard defaults.bool(forKey: enabledKey) else { return }
         let minutes = (defaults.object(forKey: minutesKey) as? Int) ?? defaultMinutes
         switch await currentStatus() {
-        case .authorized, .provisional:
+        // Patch 100 (M38): `.ephemeral` is granted — see `sync`.
+        case .authorized, .provisional, .ephemeral:
             _ = await scheduleDailyReminder(minutes: minutes)
         case .denied:
             defaults.set(false, forKey: enabledKey)

@@ -1,6 +1,8 @@
 import SwiftUI
 import SwiftData
 import UIKit
+// Patch 100: UTType.commaSeparatedText for the CSV file importer.
+import UniformTypeIdentifiers
 
 /// Data export: one CSV per section, shared with the system share sheet.
 /// Headers only when a section is empty.
@@ -26,10 +28,28 @@ struct ExportView: View {
     @Query(sort: \FavoriteFood.foodKey) private var favoriteFoods: [FavoriteFood]
     @Query(sort: \CustomDrink.name) private var customDrinks: [CustomDrink]
     @Query(sort: \Recipe.name) private var recipes: [Recipe]
+    // Patch 100: DEXA results export/import. (Requires
+    // DEXAResult in the app schema — see the coordinator
+    // report; this view only queries it.)
+    @Query(sort: \DEXAResult.date) private var dexaResults: [DEXAResult]
+
+    // Patch 100: import applies its outcomes through this
+    // context, on the main actor, and saves once per import.
+    @Environment(\.modelContext) private var modelContext
 
     @State private var shareURLs: [URL] = []
     @State private var isSharePresented = false
     @State private var showExportError = false
+    /// Patch 100: import picker / summary / error state. The
+    /// summary text is the per-file added/updated/skipped
+    /// report; the error text covers picker failures and
+    /// runs where every file failed or was unknown.
+    @State private var showImporter = false
+    @State private var isImporting = false
+    @State private var importSummaryText = ""
+    @State private var showImportSummary = false
+    @State private var importErrorText = ""
+    @State private var showImportError = false
     /// Patch 31 (UN-3f): true while CSV files are being written
     /// off the main thread; the button is disabled and a progress
     /// indicator shows instead of a frozen tap.
@@ -57,7 +77,7 @@ struct ExportView: View {
                 // wrong here.
                 Text("One CSV file per section. Sections with no entries export headers only. Your data stays on your device; sharing sends the files only where you choose.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.faint)
+                    .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)
 
                 // Patch 67 (V-81): each section is a `.set-row`
@@ -111,6 +131,43 @@ struct ExportView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
+
+                // Patch 100: CSV import (backup/restore). Same
+                // heading/note/row treatment as the export
+                // sections above; the button opens the system
+                // file picker. Import merges into existing data:
+                // entries for a day you already have update that
+                // day, everything else is added, and nothing is
+                // deleted. Files are matched by filename, so only
+                // CSV files exported by Platón are read.
+                Text("Import from CSV")
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .tracking(-0.24)
+                Text("Import merges into your existing data: entries for a day you already have update that day, everything else is added, and nothing is deleted. Choose CSV files exported by Platón — files are matched by name, and unknown files are skipped.")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                    .lineSpacing(3)
+                Button {
+                    showImporter = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Text("Choose CSV files")
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .tracking(-0.16)
+                            .foregroundStyle(PlatonColor.text)
+                        Spacer()
+                        Image(systemName: "folder")
+                            .font(.system(size: 17))
+                            .foregroundStyle(PlatonColor.faint)
+                    }
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 16)
+                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                    .background(PlatonColor.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                }
+                .buttonStyle(.plain)
+                .disabled(isImporting)
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
@@ -128,6 +185,25 @@ struct ExportView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text("No files could be written. Nothing was shared — try again.")
+        }
+        // Patch 100: the CSV importer, the per-file import
+        // summary, and the import-failure alert. The summary
+        // alert and the error alert never show together: a run
+        // where every file failed or was unknown reports as an
+        // error; a run where at least one file imported reports
+        // the summary, with the failed lines included in it.
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.commaSeparatedText], allowsMultipleSelection: true) { result in
+            handleImportResult(result)
+        }
+        .alert("Import complete", isPresented: $showImportSummary) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(importSummaryText)
+        }
+        .alert("Import failed", isPresented: $showImportError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(importErrorText)
         }
     }
 
@@ -214,6 +290,10 @@ struct ExportView: View {
             ExportSection(name: "Recipes", filename: "recipes.csv", rowCount: recipeRowCount) {
                 CSVExportService.recipesCSV(recipes)
             },
+            // Patch 100: DEXA results.
+            ExportSection(name: "DEXA results", filename: "dexa-results.csv", rowCount: dexaResults.count) {
+                CSVExportService.dexaResultsCSV(dexaResults)
+            },
         ]
     }
 
@@ -286,6 +366,161 @@ struct ExportView: View {
                 downloadedFilenames.insert(section.filename)
                 isSharePresented = true
             }
+        }
+    }
+
+    // MARK: - Patch 100: CSV import
+
+    /// Applies one import outcome on the main actor: new objects
+    /// are inserted, then the update closures run against the
+    /// existing objects. The caller saves once, after all files
+    /// in the pick have been applied.
+    private func applyImportOutcome<Model: PersistentModel>(_ outcome: CSVImportService.ImportOutcome<Model>) {
+        for object in outcome.toInsert {
+            modelContext.insert(object)
+        }
+        for update in outcome.toUpdate {
+            update.apply(update.existing)
+        }
+    }
+
+    /// Dispatches one parsed file by exact filename to its
+    /// import function and applies the outcome. Unknown
+    /// filenames return nil and are never guessed: the caller
+    /// reports them as skipped.
+    private func importRows(_ rows: [[String: String]], filename: String) -> CSVImportService.ImportCounts? {
+        switch filename {
+        case "weigh-ins.csv":
+            let outcome = CSVImportService.importWeighIns(rows, existing: weighIns)
+            applyImportOutcome(outcome)
+            return outcome.counts
+        case "food-entries.csv":
+            let outcome = CSVImportService.importFoodEntries(rows, existing: foodEntries)
+            applyImportOutcome(outcome)
+            return outcome.counts
+        case "workouts.csv":
+            let outcome = CSVImportService.importWorkouts(rows, existing: sessions)
+            applyImportOutcome(outcome)
+            return outcome.counts
+        case "hydration.csv":
+            let outcome = CSVImportService.importHydration(rows, existing: hydrationEntries)
+            applyImportOutcome(outcome)
+            return outcome.counts
+        case "tape-measurements.csv":
+            let outcome = CSVImportService.importTapeMeasurements(rows, existing: photoSets)
+            applyImportOutcome(outcome)
+            return outcome.counts
+        case "activities.csv":
+            let outcome = CSVImportService.importActivities(rows, existing: activities)
+            applyImportOutcome(outcome)
+            return outcome.counts
+        case "check-ins.csv":
+            let outcome = CSVImportService.importCheckIns(rows, existing: checkIns)
+            applyImportOutcome(outcome)
+            return outcome.counts
+        case "cycle-starts.csv":
+            let outcome = CSVImportService.importCycleStarts(rows, existing: cycleStates)
+            applyImportOutcome(outcome)
+            return outcome.counts
+        case "profile-targets.csv":
+            let outcome = CSVImportService.importProfile(rows, existing: profiles)
+            applyImportOutcome(outcome)
+            return outcome.counts
+        case "custom-foods.csv":
+            let outcome = CSVImportService.importCustomFoods(rows, existing: customFoods)
+            applyImportOutcome(outcome)
+            return outcome.counts
+        case "saved-meals.csv":
+            let outcome = CSVImportService.importSavedMeals(rows, existing: savedMeals)
+            applyImportOutcome(outcome)
+            return outcome.counts
+        case "training-programs.csv":
+            let outcome = CSVImportService.importTrainingPrograms(rows, existing: trainingPrograms)
+            applyImportOutcome(outcome)
+            return outcome.counts
+        case "favorite-foods.csv":
+            let outcome = CSVImportService.importFavoriteFoods(rows, existing: favoriteFoods)
+            applyImportOutcome(outcome)
+            return outcome.counts
+        case "custom-drinks.csv":
+            let outcome = CSVImportService.importCustomDrinks(rows, existing: customDrinks)
+            applyImportOutcome(outcome)
+            return outcome.counts
+        case "recipes.csv":
+            let outcome = CSVImportService.importRecipes(rows, existing: recipes)
+            applyImportOutcome(outcome)
+            return outcome.counts
+        case "dexa-results.csv":
+            let outcome = CSVImportService.importDEXAResults(rows, existing: dexaResults)
+            applyImportOutcome(outcome)
+            return outcome.counts
+        default:
+            return nil
+        }
+    }
+
+    private func handleImportResult(_ result: Result<[URL], Error>) {
+        switch result {
+        case .failure(let error):
+            importErrorText = "No files could be picked: \(error.localizedDescription)"
+            showImportError = true
+        case .success(let urls):
+            importFiles(urls)
+        }
+    }
+
+    /// Reads, parses, and imports each picked file in turn,
+    /// then saves once and reports one line per file
+    /// (added/updated/skipped). Runs synchronously on the main
+    /// actor: the files are small backups, and every model
+    /// insert/update must stay on the main actor. Picked URLs
+    /// are security-scoped, so each is accessed only while it
+    /// is being read. A file that cannot be read or parsed is
+    /// reported on its own line and never blocks the rest.
+    private func importFiles(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        isImporting = true
+        defer { isImporting = false }
+        var lines: [String] = []
+        var failedLines: [String] = []
+        var didChange = false
+        for url in urls {
+            let filename = url.lastPathComponent
+            let accessing = url.startAccessingSecurityScopedResource()
+            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url),
+                  let text = String(data: data, encoding: .utf8) else {
+                failedLines.append("\(filename): could not be read.")
+                continue
+            }
+            let rows: [[String: String]]
+            do {
+                rows = try CSVImportService.parseRows(text)
+            } catch {
+                failedLines.append("\(filename): could not be parsed — \(error.localizedDescription)")
+                continue
+            }
+            guard let counts = importRows(rows, filename: filename) else {
+                failedLines.append("\(filename): skipped — unknown file name.")
+                continue
+            }
+            if counts.inserted > 0 || counts.updated > 0 {
+                didChange = true
+            }
+            lines.append("\(filename): \(counts.inserted) added, \(counts.updated) updated, \(counts.skipped) skipped.")
+        }
+        if didChange {
+            try? modelContext.save()
+        }
+        let allLines = lines + failedLines
+        if lines.isEmpty {
+            importErrorText = allLines.isEmpty
+                ? "No files were selected."
+                : allLines.joined(separator: "\n")
+            showImportError = true
+        } else {
+            importSummaryText = allLines.joined(separator: "\n")
+            showImportSummary = true
         }
     }
 }

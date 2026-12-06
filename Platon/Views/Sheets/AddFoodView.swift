@@ -317,7 +317,7 @@ struct AddFoodView: View {
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
                             .background(PlatonColor.surfaceSecondary)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
                         }
                     }
                     .padding(.horizontal, 16)

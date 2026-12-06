@@ -113,6 +113,11 @@ struct ProgressView: View {
     /// same set the Dashboard streak uses. The 4-week
     /// Consistency metric below keeps the uniform active-day
     /// rule — a different concept.
+    /// Patch 100: ANY Workout-tab activity counts (user
+    /// decision Dec 6, 2026 — "technically its still a
+    /// workout"), so all ActivityLog dates pass via
+    /// `activityDates:`, in union with the existing
+    /// `.fullWorkout` argument, matching DashboardView.
     private var loggedDays: Set<Date> {
         taskCompletedDayStarts(
             weighInDates: weighIns.map(\.date),
@@ -121,7 +126,8 @@ struct ProgressView: View {
             // completed workout.
             sessionDates: sessions.filter { !$0.exercises.isEmpty }.map(\.date),
             fullWorkoutActivityDates: activities.filter { $0.kind == .fullWorkout }.map(\.date),
-            foodEntries: foodEntries.map { (date: $0.date, calories: $0.calories) }
+            foodEntries: foodEntries.map { (date: $0.date, calories: $0.calories) },
+            activityDates: activities.map(\.date)
         )
     }
 
@@ -378,8 +384,10 @@ struct ProgressView: View {
                                     .tracking(-0.57)
                                     .lineSpacing(26 * 0.12)
                                 if profile.goal != .maintain {
+                                    // Patch 100: tabular numbers (beauty item 8).
                                     Text("\(profile.paceLbsPerWeek.cleanNumber) lb per week")
                                         .font(.system(size: PlatonType.body, weight: .medium))
+                                        .monospacedDigit()
                                         .lineSpacing(16 * 0.35)
                                 }
                                 HStack(spacing: 12) {
@@ -477,7 +485,7 @@ struct ProgressView: View {
                     Text("BONUS TRACKING")
                         .font(.system(size: PlatonType.footnote, weight: .bold))
                         .tracking(0.72)
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                     VStack(spacing: PlatonLayout.gap) {
                         stepsRow
                         Button {
@@ -594,7 +602,7 @@ struct ProgressView: View {
                                                                     .font(.system(size: PlatonType.caption, weight: .semibold))
                                                                     .tracking(0.33)
                                                             }
-                                                            .foregroundStyle(PlatonColor.faint)
+                                                            .foregroundStyle(PlatonColor.muted)
                                                         }
                                                         .aspectRatio(3 / 3.3, contentMode: .fit)
                                                     }
@@ -727,7 +735,7 @@ struct ProgressView: View {
                             Text(eyebrow)
                                 .font(.system(size: PlatonType.footnote, weight: .bold))
                                 .tracking(0.72)
-                                .foregroundStyle(PlatonColor.faint)
+                                .foregroundStyle(PlatonColor.muted)
                             (Text(value)
                                 .font(.system(size: PlatonType.title2, weight: .bold))
                                 .tracking(-0.4)
@@ -742,7 +750,7 @@ struct ProgressView: View {
                             Text(subline)
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
                                 .lineSpacing(12 * 0.3)
-                                .foregroundStyle(PlatonColor.faint)
+                                .foregroundStyle(PlatonColor.muted)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         VStack(alignment: .trailing, spacing: 4) {
@@ -754,7 +762,7 @@ struct ProgressView: View {
                             Text(sideSubline)
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
                                 .lineSpacing(12 * 0.3)
-                                .foregroundStyle(PlatonColor.faint)
+                                .foregroundStyle(PlatonColor.muted)
                                 .multilineTextAlignment(.trailing)
                         }
                         Image(systemName: "chevron.down")
@@ -821,14 +829,14 @@ struct ProgressView: View {
                                         .foregroundStyle(PlatonColor.line)
                                     AxisValueLabel()
                                         .font(.system(size: PlatonType.micro, weight: .semibold))
-                                        .foregroundStyle(PlatonColor.faint)
+                                        .foregroundStyle(PlatonColor.muted)
                                 }
                             }
                             .chartXAxis {
                                 AxisMarks { _ in
                                     AxisValueLabel()
                                         .font(.system(size: PlatonType.micro, weight: .semibold))
-                                        .foregroundStyle(PlatonColor.faint)
+                                        .foregroundStyle(PlatonColor.muted)
                                 }
                             }
                             if let selected = selectedWeightEntry {
@@ -902,8 +910,10 @@ struct ProgressView: View {
                 }
 
                 if let average = rollingAverage {
+                    // Patch 100: tabular numbers (beauty item 8).
                     Text("Rolling 7-day average: \(average.cleanNumber) lb")
                         .font(.system(size: PlatonType.body, weight: .semibold))
+                        .monospacedDigit()
                 }
 
                 // Weight Change table from Logic-style weekly averages.
@@ -917,7 +927,7 @@ struct ProgressView: View {
                             .frame(width: 76, alignment: .trailing)
                     }
                     .font(.system(size: PlatonType.footnote, weight: .semibold))
-                    .foregroundStyle(PlatonColor.faint)
+                    .foregroundStyle(PlatonColor.muted)
                     .padding(.vertical, 8)
                     .padding(.bottom, 4)
                     ForEach(datedWeeklyAverages.indices, id: \.self) { index in
@@ -1028,7 +1038,7 @@ struct ProgressView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Last check-in")
                         .font(.system(size: PlatonType.footnote, weight: .medium))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                     Text(latest.map { $0.weekStartDate.formatted(date: .abbreviated, time: .omitted) } ?? "None yet")
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .monospacedDigit()
@@ -1038,7 +1048,7 @@ struct ProgressView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Check-in day")
                         .font(.system(size: PlatonType.footnote, weight: .medium))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                     Text(weekdayName)
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .lineLimit(1)
@@ -1047,7 +1057,7 @@ struct ProgressView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Verdict")
                         .font(.system(size: PlatonType.footnote, weight: .medium))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                     Text(latest?.verdict ?? "—")
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .lineLimit(1)
@@ -1100,7 +1110,7 @@ struct ProgressView: View {
                     }
                     Text("Amounts only. Values show only what was listed for logged foods, averaged over \(microLoggedDaysCount == 1 ? "1 day" : "\(microLoggedDaysCount) days") with logged foods.")
                         .font(.system(size: PlatonType.footnote, weight: .medium))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                         .padding(.top, 8)
                 }
             }
@@ -1260,7 +1270,7 @@ struct ProgressView: View {
                         }
                         .font(.system(size: PlatonType.caption, weight: .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                         .frame(width: 30, height: 168)
                         GeometryReader { geometry in
                             let columnWidth = (geometry.size.width - 30) / 7
@@ -1431,7 +1441,7 @@ struct ProgressView: View {
             } else {
                 Text("not listed")
                     .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.faint)
+                    .foregroundStyle(PlatonColor.muted)
             }
         }
         // `.pg-micro-row` (L2248): padding 13px 0 only;
@@ -1456,7 +1466,7 @@ struct ProgressView: View {
                 // explainer below stays as muted text.
                 HStack(spacing: 13) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 10)
+                        RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
                             .fill(PlatonColor.amber.opacity(0.22))
                             .frame(width: 34, height: 34)
                         Image(systemName: "flame.fill")
@@ -1495,7 +1505,7 @@ struct ProgressView: View {
                         Spacer()
                         Text(session.date, style: .date)
                             .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                     }
                     .padding(.vertical, 15)
                     .overlay(alignment: .top) {
@@ -1562,7 +1572,7 @@ struct ProgressView: View {
                                 Text(record.date, style: .date)
                                     .font(.system(size: PlatonType.footnote, weight: .medium))
                                     .monospacedDigit()
-                                    .foregroundStyle(PlatonColor.faint)
+                                    .foregroundStyle(PlatonColor.muted)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             VStack(alignment: .trailing, spacing: 4) {
@@ -1576,7 +1586,7 @@ struct ProgressView: View {
                                     .clipShape(Capsule())
                                 Text("lbs · best set")
                                     .font(.system(size: PlatonType.footnote, weight: .medium))
-                                    .foregroundStyle(PlatonColor.faint)
+                                    .foregroundStyle(PlatonColor.muted)
                             }
                         }
                         .padding(.vertical, 9)
@@ -1606,13 +1616,16 @@ struct ProgressView: View {
                                 .monospacedDigit()
                                 .foregroundStyle(PlatonColor.muted)
                         }
+                        // Patch 100: tabular numbers (beauty item 8).
                         Text("Latest · \(row.latestDate, style: .date): \(row.latestVolume.cleanNumber) lb·reps")
                             .font(.system(size: PlatonType.sub, weight: .medium))
+                            .monospacedDigit()
                             .foregroundStyle(PlatonColor.muted)
                         if let previousDate = row.previousDate, let previousVolume = row.previousVolume {
                             let change = row.latestVolume - previousVolume
                             Text("Previous · \(previousDate, style: .date): \(previousVolume.cleanNumber) lb·reps · \(volumeChangeText(change))")
                                 .font(.system(size: PlatonType.sub, weight: .medium))
+                                .monospacedDigit()
                                 .foregroundStyle(PlatonColor.muted)
                         } else {
                             Text("First logged session for this workout — no previous volume to compare.")
@@ -1708,7 +1721,7 @@ struct ProgressView: View {
                                         .font(.system(size: PlatonType.body, weight: .bold))
                                     + Text(" of 10 sets")
                                         .font(.system(size: PlatonType.sub, weight: .medium))
-                                        .foregroundStyle(PlatonColor.faint))
+                                        .foregroundStyle(PlatonColor.muted))
                                     .monospacedDigit()
                                     .lineLimit(1)
                                 // `.pg-pips` (L2289–2291): 10 pips,
@@ -1741,7 +1754,7 @@ struct ProgressView: View {
                         Text(showBackFigure ? "BACK" : "FRONT")
                             .font(.system(size: PlatonType.micro, weight: .bold))
                             .tracking(1.5)
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                     }
                     Button { showBackFigure.toggle() } label: {
                         Image(systemName: "arrow.left.arrow.right")
@@ -2020,11 +2033,11 @@ struct ProgressView: View {
                         Text("RECOVERY")
                             .font(.system(size: PlatonType.footnote, weight: .bold))
                             .tracking(0.72)
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                         Text("From Apple Health, when connected")
                             .font(.system(size: PlatonType.footnote, weight: .medium))
                             .lineSpacing(12 * 0.3)
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -2088,7 +2101,7 @@ struct ProgressView: View {
                     .padding(.top, 5)
                 Text("Health sync is on, but no data has been imported in this build.")
                     .font(.system(size: PlatonType.footnote, weight: .medium))
-                    .foregroundStyle(PlatonColor.faint)
+                    .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 3)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -2118,7 +2131,7 @@ struct ProgressView: View {
                     Text(subline)
                         .font(.system(size: PlatonType.footnote, weight: .medium))
                         .lineSpacing(12 * 0.35)
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                         .padding(.top, 3)
                 }
             }
@@ -2142,7 +2155,8 @@ struct ProgressView: View {
             if showStreakPopover {
                 PlatonPopDialog(title: "Streak", onClose: closeTileDialogs) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("Streak counts consecutive days on which you completed at least one daily task: logging your weight, finishing a workout, or logging food. A day with only a bike ride, walk, or other activity does not count. It counts through today when today is logged; when today is not logged yet, a streak through yesterday is still alive.")
+                        // Patch 100: wording follows the Dec 6, 2026 rule change — any Workout-tab activity counts.
+                        Text("Streak counts consecutive days on which you completed at least one daily task: logging your weight, finishing a workout, logging food, or logging any activity in the Workout tab. It counts through today when today is logged; when today is not logged yet, a streak through yesterday is still alive.")
                             .font(.system(size: PlatonType.body))
                             .lineSpacing(16 * 0.55)
                             .padding(.top, 8)
@@ -2212,7 +2226,8 @@ struct ProgressView: View {
         HStack {
             Text(label).font(.system(size: PlatonType.sub))
             Spacer()
-            Text(value).font(.system(size: PlatonType.sub, weight: .semibold))
+            // Patch 100: tabular numbers (beauty item 8) — calorie values.
+            Text(value).font(.system(size: PlatonType.sub, weight: .semibold)).monospacedDigit()
         }
     }
 }
@@ -2312,7 +2327,7 @@ struct ProgressEmptyText: View {
         Text(message)
             .font(.system(size: variant == .hist ? PlatonType.body : PlatonType.sub, weight: .medium))
             .lineSpacing(variant == .hist ? 16 * 0.55 : 14 * 0.5)
-            .foregroundStyle(variant == .hist ? PlatonColor.faint : PlatonColor.muted)
+            .foregroundStyle(variant == .hist ? PlatonColor.muted : PlatonColor.muted)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, variant == .hist ? 12 : 0)
@@ -2924,6 +2939,12 @@ private struct CheckInPage: View {
                                         .font(.system(size: PlatonType.hero, weight: .bold))
                                         .tracking(-0.68)
                                         .monospacedDigit()
+                                        // Patch 100 Delta 3 (beauty
+                                        // #2): glides on the shared
+                                        // spring when the estimate
+                                        // changes with the profile.
+                                        .contentTransition(.numericText())
+                                        .animation(PlatonMotion.spring, value: estimatedTDEE)
                                     Text(" cal/day")
                                         .font(.system(size: PlatonType.body, weight: .semibold))
                                         .foregroundStyle(PlatonColor.muted)

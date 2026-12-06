@@ -272,7 +272,7 @@ struct PhotoTapeStubView: View {
                                     }
                                     Text("Capture only — no body-fat estimate is computed")
                                         .font(.system(size: PlatonType.footnote, weight: .medium))
-                                        .foregroundStyle(PlatonColor.faint)
+                                        .foregroundStyle(PlatonColor.muted)
                                         .padding(.top, 12)
                                 }
                             }
@@ -327,7 +327,7 @@ struct PhotoTapeStubView: View {
         Text(text)
             .font(.system(size: PlatonType.footnote, weight: .bold))
             .tracking(0.72)
-            .foregroundStyle(PlatonColor.faint)
+            .foregroundStyle(PlatonColor.muted)
             .padding(.top, 8)
     }
 
@@ -364,7 +364,7 @@ struct PhotoTapeStubView: View {
                         .foregroundStyle(PlatonColor.faint)
                     Text("Camera capture is not wired up in this build. Placeholders only — no photo is taken or stored here, and a photo-only entry cannot be saved. An entry needs a tape measurement, a note, or both.")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                         .multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 34)
@@ -395,21 +395,21 @@ struct PhotoTapeStubView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text("1st measure (\(tapeUnit))")
                             .font(.system(size: PlatonType.footnote, weight: .semibold))
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                         TapePInput(text: draft.first)
                     }
                     .frame(maxWidth: .infinity)
                     VStack(alignment: .leading, spacing: 5) {
                         Text("2nd measure (\(tapeUnit))")
                             .font(.system(size: PlatonType.footnote, weight: .semibold))
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                         TapePInput(text: draft.second)
                     }
                     .frame(maxWidth: .infinity)
                     VStack(alignment: .trailing, spacing: 8) {
                         Text("Average")
                             .font(.system(size: PlatonType.footnote, weight: .semibold))
-                            .foregroundStyle(PlatonColor.faint)
+                            .foregroundStyle(PlatonColor.muted)
                         Text(tapeSiteAverageText(draft.wrappedValue))
                             .font(.system(size: PlatonType.body, weight: .bold))
                             .monospacedDigit()
@@ -519,7 +519,7 @@ struct PhotoTapeStubView: View {
                 VStack(alignment: .trailing, spacing: 8) {
                     Text("Average")
                         .font(.system(size: PlatonType.footnote, weight: .semibold))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                     Text("\(((tape.first + tape.second) / 2).cleanNumber) \(tape.unit)")
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .monospacedDigit()
@@ -574,7 +574,7 @@ private struct TapePInput: View {
     @Binding var text: String
 
     var body: some View {
-        TextField("", text: $text, prompt: Text("—").foregroundStyle(PlatonColor.faint))
+        TextField("", text: $text, prompt: Text("—").foregroundStyle(PlatonColor.muted))
             .font(.system(size: PlatonType.body, weight: .bold))
             .monospacedDigit()
             .foregroundStyle(PlatonColor.accent)
@@ -584,7 +584,7 @@ private struct TapePInput: View {
             .padding(.horizontal, 4)
             .frame(maxWidth: .infinity)
             .background(PlatonColor.surfaceSecondary)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
     }
 }
 
@@ -608,7 +608,7 @@ private struct PhotoThumbTile: View {
                     .font(.system(size: PlatonType.caption, weight: .bold))
                     .tracking(0.33)
             }
-            .foregroundStyle(PlatonColor.faint)
+            .foregroundStyle(PlatonColor.muted)
         }
         .aspectRatio(3 / 3.1, contentMode: .fit)
         .overlay(
@@ -651,11 +651,11 @@ private struct PhotoFaceTile: View {
                     Spacer()
                     Text("No photo")
                         .font(.system(size: PlatonType.caption, weight: .semibold))
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                     Text(label)
                         .font(.system(size: PlatonType.caption, weight: .bold))
                         .tracking(0.33)
-                        .foregroundStyle(PlatonColor.faint)
+                        .foregroundStyle(PlatonColor.muted)
                 }
                 .padding(.bottom, 8)
             }

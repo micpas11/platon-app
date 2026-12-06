@@ -9,9 +9,42 @@ struct PlatonApp: App {
     @UIApplicationDelegateAdaptor(PlatonAppDelegate.self) private var appDelegate
 
     @AppStorage("platonAppearance") private var appearanceRaw: String = PlatonAppearance.light.rawValue
+
+    /// Patch 100 Delta 2: the stored sunrise/sunset coordinates
+    /// (on device only, written by Settings when the user
+    /// grants location once). `solarLocationStored` distinguishes
+    /// "no location yet" from the (0, 0) coordinate pair, so a
+    /// missing fix always falls back to the fixed window.
+    @AppStorage("platonSolarLatitude") private var solarLatitude: Double = 0
+    @AppStorage("platonSolarLongitude") private var solarLongitude: Double = 0
+    @AppStorage("platonSolarLocationStored") private var solarLocationStored: Bool = false
+
+    /// The stored location for the System appearance, or `nil`
+    /// when nothing valid is stored. The body re-evaluates when
+    /// any of the `@AppStorage` values above changes, so a
+    /// newly granted location takes effect without relaunch.
+    private var solarLocation: PlatonSolarLocation? {
+        guard solarLocationStored else { return nil }
+        let location = PlatonSolarLocation(latitude: solarLatitude, longitude: solarLongitude)
+        return location.isValid ? location : nil
+    }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var showingLaunch = true
+
+    /// Patch 100: the clock `PlatonAppearance.colorScheme(for:location:)`
+    /// reads while the System appearance is selected. Updated by
+    /// the 60s tick below (and on appear / foreground return),
+    /// so the app switches light/dark live at sunrise/sunset
+    /// (or at the 7:00 AM / 7:00 PM fallback boundary) without
+    /// relaunch.
+    @State private var now = Date()
+
+    /// The 60s tick that drives the time-of-day scheme. It fires
+    /// always, but `onReceive` below only stores the new time
+    /// while System is selected — explicit Light/Dark never
+    /// re-evaluate.
+    private let minuteTimer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     /// The store, plus whether it fell back to memory. The flag is
     /// produced by the same construction that creates the container,
@@ -34,6 +67,8 @@ struct PlatonApp: App {
             CheckInRecord.self,
             TrainingProgram.self,
             DayPlanAddition.self,
+            DayPlanName.self,
+            DEXAResult.self,
         ])
         let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
         do {
@@ -68,7 +103,18 @@ struct PlatonApp: App {
         if CommandLine.arguments.contains("-platon-force-appearance-dark") {
             return .dark
         }
-        return PlatonAppearance(rawValue: appearanceRaw)?.colorScheme
+        guard let appearance = PlatonAppearance(rawValue: appearanceRaw) else { return nil }
+        switch appearance {
+        case .light: return .light
+        case .dark: return .dark
+        // Patch 100 Delta 2: System follows sunrise/sunset
+        // for the stored on-device location, falling back to
+        // light 7:00 AM–7:00 PM only when no location is stored
+        // (`PlatonAppearance.colorScheme(for:location:)`). The
+        // system colorScheme environment is deliberately never
+        // read here.
+        case .system: return PlatonAppearance.colorScheme(for: now, location: solarLocation)
+        }
     }
 
     var body: some Scene {
@@ -112,7 +158,27 @@ struct PlatonApp: App {
                 }
             }
             .modelContainer(sharedModelContainer)
+            .onReceive(minuteTimer) { date in
+                // Patch 100: only the System appearance follows
+                // the clock; explicit Light/Dark ignore the tick.
+                if PlatonAppearance(rawValue: appearanceRaw) == .system {
+                    now = date
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                // Patch 100 Delta 2: recompute sunrise/sunset on
+                // foreground return, so a boundary crossed while
+                // backgrounded is picked up without waiting for
+                // the next tick. System only, as above.
+                if PlatonAppearance(rawValue: appearanceRaw) == .system {
+                    now = Date()
+                }
+            }
             .onAppear {
+                // Patch 100: refresh the clock on appear so a
+                // boundary crossed while backgrounded is picked
+                // up without waiting for the next tick.
+                now = Date()
                 // Launch screen: ~1.2s, once per launch. Tap skips it.
                 // Reduced motion: plain fade only (no scale / draw motion).
                 let delay: TimeInterval = reduceMotion ? 0.6 : 1.2

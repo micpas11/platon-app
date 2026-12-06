@@ -97,6 +97,18 @@ struct WrapUpView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    // Patch 100 Delta 3 (beauty #3): the
+                    // completion moment — the check draws itself
+                    // on with the launch screen's trim technique
+                    // + a light success haptic when this page
+                    // mounts at the finish. The removed
+                    // "Workout complete" eyebrow stays removed;
+                    // the check carries the moment, and the name
+                    // keeps its leading alignment (top padding
+                    // 18 → 8 so the header does not drop a full
+                    // extra row).
+                    PlatonCompletionCheck(isComplete: true, animateOnAppear: true, diameter: 44, checkSize: 20, lineWidth: 3)
+                        .padding(.top, 18)
                     // `.dname` (L900–901): display font 20/700,
                     // −0.02em, line-height 1.2; the inline
                     // `margin-top:18px` in `openWrapUp` (L37964)
@@ -106,7 +118,7 @@ struct WrapUpView: View {
                     Text(workoutName)
                         .font(.system(size: PlatonType.title2, weight: .bold))
                         .tracking(-0.4)
-                        .padding(.top, 18)
+                        .padding(.top, 8)
                     // `.dbrand` (L901): muted 16/500,
                     // margin-top 4.
                     if let dateLabel {
@@ -252,7 +264,7 @@ struct WrapUpView: View {
         Text(text)
             .font(.system(size: PlatonType.sub, weight: .medium))
             .lineSpacing(3)
-            .foregroundStyle(PlatonColor.faint)
+            .foregroundStyle(PlatonColor.muted)
     }
 
     /// `dateLabelFor` (L36457): "Mon D, YYYY" — no weekday, no
@@ -528,7 +540,7 @@ private struct WrapStatTile: View {
             Text(label)
                 .font(.system(size: PlatonType.caption, weight: .bold))
                 .tracking(0.44)
-                .foregroundStyle(PlatonColor.faint)
+                .foregroundStyle(PlatonColor.muted)
         }
         .padding(.vertical, 14)
         .padding(.horizontal, 10)

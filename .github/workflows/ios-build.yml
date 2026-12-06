@@ -224,22 +224,29 @@ jobs:
           # them, and the compiled storyboard was present but unpointed-at.
           # PATCH 16: NSCameraUsageDescription is dropped the same way
           # (proven by the Patch 15 run: build + tests green, package
-          # failed on the camera proof alone). Inject all three keys
-          # directly into the SHIPPED plist with PlistBuddy (same
-          # technique as the icon merge below), then dump the whole
-          # plist and FAIL the build if any key is absent — a
-          # letterboxed or camera-crashing IPA must never ship silently.
+          # failed on the camera proof alone). PATCH 100 Delta 2:
+          # NSLocationWhenInUseUsageDescription is dropped the same
+          # way (same proof as the camera key) and is injected the
+          # same way — the location prompt would crash without it.
+          # Inject all four keys directly into the SHIPPED plist
+          # with PlistBuddy (same technique as the icon merge
+          # below), then dump the whole plist and FAIL the build
+          # if any key is absent — a letterboxed, camera-crashing,
+          # or location-crashing IPA must never ship silently.
           /usr/libexec/PlistBuddy -c "Delete :UILaunchStoryboardName" "$APP_DEST/Info.plist" || true
           /usr/libexec/PlistBuddy -c "Add :UILaunchStoryboardName string LaunchScreen" "$APP_DEST/Info.plist"
           /usr/libexec/PlistBuddy -c "Delete :UIRequiresFullScreen" "$APP_DEST/Info.plist" || true
           /usr/libexec/PlistBuddy -c "Add :UIRequiresFullScreen bool true" "$APP_DEST/Info.plist"
           /usr/libexec/PlistBuddy -c "Delete :NSCameraUsageDescription" "$APP_DEST/Info.plist" || true
           /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string Platon uses the camera to scan food barcodes. Photos and video never leave your device." "$APP_DEST/Info.plist"
+          /usr/libexec/PlistBuddy -c "Delete :NSLocationWhenInUseUsageDescription" "$APP_DEST/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Add :NSLocationWhenInUseUsageDescription string Platón uses your location only to work out sunrise and sunset for the System appearance. Your location stays on this device and is never sent anywhere." "$APP_DEST/Info.plist"
           echo "--- full built Info.plist after launch-key injection ---"
           plutil -p "$APP_DEST/Info.plist"
           plutil -p "$APP_DEST/Info.plist" | grep -q 'UILaunchStoryboardName' || { echo "ERROR: UILaunchStoryboardName missing from shipped Info.plist" >&2; exit 1; }
           plutil -p "$APP_DEST/Info.plist" | grep -q 'UIRequiresFullScreen' || { echo "ERROR: UIRequiresFullScreen missing from shipped Info.plist" >&2; exit 1; }
           plutil -p "$APP_DEST/Info.plist" | grep -q 'NSCameraUsageDescription' || { echo "ERROR: NSCameraUsageDescription missing from shipped Info.plist (barcode camera would crash on request)" >&2; exit 1; }
+          plutil -p "$APP_DEST/Info.plist" | grep -q 'NSLocationWhenInUseUsageDescription' || { echo "ERROR: NSLocationWhenInUseUsageDescription missing from shipped Info.plist (location prompt would crash on request)" >&2; exit 1; }
           # Explicit resource copy: run #9's .app shipped with NO bundle
           # resources (no foods.json, no exercises.json, no thumbnails, no
           # Assets.car) even though project.yml lists them under
