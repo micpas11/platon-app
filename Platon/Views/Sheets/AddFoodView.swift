@@ -69,10 +69,25 @@ struct AddFoodView: View {
     /// hardware keyboard attached).
     @State private var keyboardOverlapHeight: CGFloat = 0
 
+    /// Whether the on-screen keyboard is up at all, as reported
+    /// by `KeyboardOverlapReader` from the keyboard guide's own
+    /// frame. Patch 104.3: this — not the overlap — drives the
+    /// floating pills' visibility. The device diagnosis proved
+    /// the container shrinks to the keyboard's top edge as the
+    /// keyboard appears, so the steady-state overlap is zero
+    /// by construction and an overlap gate hides the pills
+    /// forever; the guide's frame stays non-empty while the
+    /// keyboard is up.
+    @State private var isKeyboardUp = false
+
     /// The floating button's lift: the reported overlap, with
     /// the same 0.5pt threshold Patch 104 used, so a sub-point
     /// residual never strands the button with no keyboard
-    /// under it.
+    /// under it. In the sheet flow the steady-state overlap is
+    /// 0 (the container ends at the keyboard's top edge), so
+    /// the pills sit 12pt above that edge; where the container
+    /// still extends under the keyboard, the lift is the real
+    /// overlap.
     private var keyboardLift: CGFloat {
         keyboardOverlapHeight > 0.5 ? keyboardOverlapHeight : 0
     }
@@ -392,9 +407,9 @@ struct AddFoodView: View {
                 // position never jump; the floating copy above the
                 // keyboard is the live one.
                 saveButton
-                    .opacity(keyboardLift > 0 ? 0 : 1)
-                    .disabled(keyboardLift > 0)
-                    .accessibilityHidden(keyboardLift > 0)
+                    .opacity(isKeyboardUp ? 0 : 1)
+                    .disabled(isKeyboardUp)
+                    .accessibilityHidden(isKeyboardUp)
             }
             .padding(PlatonLayout.margin)
         }
@@ -418,30 +433,34 @@ struct AddFoodView: View {
         // tapping another control, the back circle, the
         // Add/Save button, or the floating Done pill (Patch 104
         // regen).
-        // Patch 104.1: the keyboard's overlap with this page,
-        // reported by `KeyboardOverlapReader` (below) from
-        // UIKit's keyboard layout guide — the same number in
-        // the sheet flow and the pushed flow, with no frame
-        // measurement and no coordinate-space assumption.
-        .background(KeyboardOverlapReader(overlap: $keyboardOverlapHeight))
+        // Patch 104.3: the keyboard's overlap with this page
+        // and whether the keyboard is up at all, reported by
+        // `KeyboardOverlapReader` (below) from UIKit's keyboard
+        // layout guide — the same values in the sheet flow and
+        // the pushed flow, with no frame measurement and no
+        // coordinate-space assumption. Visibility is driven by
+        // keyboard-up (see `isKeyboardUp`): the container
+        // shrinks to the keyboard's top edge, so the overlap
+        // alone reads zero once the keyboard settles.
+        .background(KeyboardOverlapReader(overlap: $keyboardOverlapHeight, isKeyboardUp: $isKeyboardUp))
         // Patch 104.1: no notification observer and no toolbar
         // of any kind — the Patch 91.7 ban stands. The lift
         // animates with a fixed ease-out (see the animation
         // modifier after the overlay below); the bridge carries
         // no duration or curve info.
-        // Patch 104.1: the floating copy of the Add/Save button
+        // Patch 104.3: the floating copy of the Add/Save button
         // plus the Done pill, offset to sit directly above the
         // keyboard — the reported overlap plus a 12pt gap,
         // matching the reference's floating pills — with the
         // page margin on the sides. The Done pill sits beside
         // the button (10pt gap, separate tap target) and only
         // resigns the amount field; it never saves. Both exist
-        // only while the keyboard covers this view; with the
-        // keyboard down the in-flow button is the only one.
+        // only while the keyboard is up; with the keyboard down
+        // the in-flow button is the only one.
         // `.offset` (not padding) carries the lift, so only the
         // buttons' own rects are tappable.
         .overlay(alignment: .bottom) {
-            if keyboardLift > 0 {
+            if isKeyboardUp {
                 HStack(alignment: .bottom, spacing: 10) {
                     saveButton
                     donePill
@@ -451,7 +470,7 @@ struct AddFoodView: View {
                 .transition(.opacity)
             }
         }
-        // Patch 104.1: the lift animates with a fixed 0.25s
+        // Patch 104.3: the lift animates with a fixed 0.25s
         // ease-out — the bridge reports the guide's height but
         // no duration or curve, and the guide itself moves with
         // the keyboard, so the pills glide rather than jump.
@@ -778,28 +797,41 @@ struct AddFoodView: View {
 /// PreferenceKey mechanism computed
 /// zero on-device (Dec 6, 2026: fresh b66f959 install, no pills
 /// on either screen) and is gone from both files; this ONE
-/// helper serves both. Shared on purpose: internal, never
-/// private — `FoodSearchView` uses the same type, and a private
-/// type here would be invisible there. No new file, so no
-/// project regeneration.
+/// helper serves both. Patch 104.3: it also reports whether
+/// the keyboard is up at all, from the guide's own frame —
+/// the hosting container shrinks to the keyboard's top edge
+/// as the keyboard appears, so the steady-state overlap is
+/// zero by construction and cannot gate visibility. Shared on
+/// purpose: internal, never private — `FoodSearchView` uses
+/// the same type, and a private type here would be invisible
+/// there. No new file, so no project regeneration.
 struct KeyboardOverlapReader: UIViewRepresentable {
     /// The keyboard's overlap with the hosting view, in points;
     /// 0 when the keyboard is down or a hardware keyboard is
     /// attached.
     @Binding var overlap: CGFloat
+    /// Whether the on-screen keyboard is up, from the keyboard
+    /// guide's own frame height (non-empty while the keyboard
+    /// is up). Patch 104.3: this drives the floating pills'
+    /// visibility, not the overlap.
+    @Binding var isKeyboardUp: Bool
 
     func makeUIView(context: Context) -> KeyboardOverlapView {
         let view = KeyboardOverlapView()
-        view.onHeightChange = { height in
+        view.onKeyboardChange = { height, keyboardUp in
             // `layoutSubviews` runs inside the layout pass:
             // hop to the next runloop turn before writing the
-            // binding, so SwiftUI never sees state change
-            // mid-update. The height guard inside the view
-            // already dedupes repeat reports.
-            let binding = _overlap
+            // bindings, so SwiftUI never sees state change
+            // mid-update. The guards inside the view already
+            // dedupe repeat reports.
+            let overlapBinding = _overlap
+            let keyboardUpBinding = _isKeyboardUp
             DispatchQueue.main.async {
-                if binding.wrappedValue != height {
-                    binding.wrappedValue = height
+                if overlapBinding.wrappedValue != height {
+                    overlapBinding.wrappedValue = height
+                }
+                if keyboardUpBinding.wrappedValue != keyboardUp {
+                    keyboardUpBinding.wrappedValue = keyboardUp
                 }
             }
         }
@@ -824,11 +856,20 @@ struct KeyboardOverlapReader: UIViewRepresentable {
 /// height ramps with the keyboard; SwiftUI animates the lift
 /// with a fixed ease-out (the bridge carries no duration or
 /// curve info). Requires iOS 15+; the app targets iOS 17.
+/// Patch 104.3: the view ALSO reports whether the keyboard is
+/// up, from the guide's own frame height — the container
+/// shrinks to the keyboard's top edge as the keyboard appears
+/// (device diagnosis, Dec 6, 2026: 804pt tall mid-animation,
+/// 491pt settled, ending at the keyboard's top edge), so the
+/// overlap ramps to zero while the guide's frame stays
+/// non-empty (347pt), and the overlap alone cannot gate
+/// visibility.
 final class KeyboardOverlapView: UIView {
-    var onHeightChange: ((CGFloat) -> Void)?
+    var onKeyboardChange: ((CGFloat, Bool) -> Void)?
 
     private let measureView = UIView()
     private var lastReportedHeight: CGFloat = -1
+    private var lastReportedKeyboardUp = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -851,11 +892,18 @@ final class KeyboardOverlapView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        print("KEYBOARD-DEBUG frame=\(frame) measure=\(measureView.frame) guide=\(keyboardLayoutGuide.layoutFrame)")
         let height = measureView.frame.height
-        guard height != lastReportedHeight else { return }
+        // Patch 104.3: keyboard-up comes from the guide's own
+        // frame, not from the overlap. The container shrinks to
+        // the keyboard's top edge as the keyboard appears, so
+        // the overlap ramps to zero while the guide's frame
+        // stays non-empty; a hardware keyboard or a dismissed
+        // keyboard collapses the guide to zero height.
+        let keyboardUp = keyboardLayoutGuide.layoutFrame.height > 0.5
+        guard height != lastReportedHeight || keyboardUp != lastReportedKeyboardUp else { return }
         lastReportedHeight = height
-        onHeightChange?(height)
+        lastReportedKeyboardUp = keyboardUp
+        onKeyboardChange?(height, keyboardUp)
     }
 }
 

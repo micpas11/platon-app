@@ -170,10 +170,22 @@ struct FoodSearchView: View {
     /// the keyboard down or a hardware keyboard attached).
     @State private var searchKeyboardHeight: CGFloat = 0
 
+    /// Whether the on-screen keyboard is up at all, as reported
+    /// by `KeyboardOverlapReader` from the keyboard guide's own
+    /// frame. Patch 104.3: this — not the overlap — drives the
+    /// Done pill's visibility. The device diagnosis proved the
+    /// container shrinks to the keyboard's top edge as the
+    /// keyboard appears, so the steady-state overlap is zero
+    /// by construction; the guide's frame stays non-empty
+    /// while the keyboard is up.
+    @State private var isSearchKeyboardUp = false
+
     /// The Done pill's lift: the reported overlap, with the
     /// same 0.5pt threshold Patch 104 used, so a sub-point
     /// residual never strands the pill with no keyboard under
-    /// it.
+    /// it. In steady state the overlap is 0 (the container ends
+    /// at the keyboard's top edge), so the pill sits 12pt above
+    /// that edge.
     private var searchKeyboardLift: CGFloat {
         searchKeyboardHeight > 0.5 ? searchKeyboardHeight : 0
     }
@@ -698,35 +710,39 @@ struct FoodSearchView: View {
                     }
                 }
                 .padding(PlatonLayout.margin)
-                // Patch 104.1: the keyboard's overlap with this
-                // page, reported by `KeyboardOverlapReader`
+                // Patch 104.3: the keyboard's overlap with this
+                // page and whether the keyboard is up at all,
+                // reported by `KeyboardOverlapReader`
                 // (AddFoodView.swift) from UIKit's keyboard
                 // layout guide — no frame measurement, no
-                // coordinate-space assumption.
-                .background(KeyboardOverlapReader(overlap: $searchKeyboardHeight))
+                // coordinate-space assumption. Visibility is
+                // driven by keyboard-up: the container shrinks
+                // to the keyboard's top edge, so the overlap
+                // alone reads zero once the keyboard settles.
+                .background(KeyboardOverlapReader(overlap: $searchKeyboardHeight, isKeyboardUp: $isSearchKeyboardUp))
                 // Patch 104.1: no notification observer and no
                 // toolbar of any kind — the Patch 91.7 ban
                 // stands. The lift animates with a fixed
                 // ease-out (see the animation modifier after the
                 // overlay below); the bridge carries no duration
                 // or curve info.
-                // Patch 104.1: the floating Done pill,
+                // Patch 104.3: the floating Done pill,
                 // right-aligned above the keyboard. It exists
-                // only while the keyboard covers this page; with
-                // the keyboard down the screen is exactly as
+                // only while the keyboard is up; with the
+                // keyboard down the screen is exactly as
                 // before. `.offset` (not padding) carries the
                 // lift, so only the pill's own rect is tappable.
                 // When the queue footer is showing, the pill
                 // clears it instead of covering the Log button.
                 .overlay(alignment: .bottomTrailing) {
-                    if searchKeyboardLift > 0 {
+                    if isSearchKeyboardUp {
                         searchDonePill
                             .padding(.trailing, PlatonLayout.margin)
                             .offset(y: -(searchKeyboardLift + 12 + (isQueueFooterVisible ? 56 : 0)))
                             .transition(.opacity)
                     }
                 }
-                // Patch 104.1: the lift animates with a fixed
+                // Patch 104.3: the lift animates with a fixed
                 // 0.25s ease-out — the bridge reports the
                 // guide's height but no duration or curve, and
                 // the guide itself moves with the keyboard, so
