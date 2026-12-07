@@ -1261,6 +1261,20 @@ private struct DailyWeighInSheet: View {
         return Self.roundToTenth(isKg ? kgToLbs(weight) : weight)
     }
 
+    /// Patch 104.2: the typed text parsed exactly the way
+    /// `commitTypedWeight()` parses it — trimmed, finite,
+    /// clamped at 0, rounded to 1 decimal, converted to
+    /// stored lbs — so `canSave` can judge the pending value
+    /// while it is still being typed. Nil for empty or
+    /// unparseable text, in which case the committed value
+    /// stands (the same rule commit applies).
+    private var pendingWeightLbs: Double? {
+        let trimmed = typedWeightText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let value = Double(trimmed), value.isFinite else { return nil }
+        let display = Self.roundToTenth(max(0, value))
+        return Self.roundToTenth(isKg ? kgToLbs(display) : display)
+    }
+
     /// Reference save guard: 50–600 lbs stored (pop min/max).
     /// Future days can never save (Patch 93.4): the week strip
     /// lets a future day be selected, but a weigh-in dated
@@ -1269,7 +1283,14 @@ private struct DailyWeighInSheet: View {
     private var isFutureDay: Bool { day.dayStart > Date().dayStart }
 
     private var canSave: Bool {
-        guard !isFutureDay, let lbs = weightLbs else { return false }
+        guard !isFutureDay else { return false }
+        // Patch 104.2: while editing, the pending typed value
+        // decides when it parses; otherwise the committed
+        // value stands — exactly the commit rule, so Save
+        // activates as a valid number is typed instead of
+        // waiting for focus loss.
+        let lbs = (isEditingWeight ? pendingWeightLbs : nil) ?? weightLbs
+        guard let lbs else { return false }
         return (50...600).contains(lbs)
     }
 

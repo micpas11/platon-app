@@ -851,6 +851,7 @@ final class KeyboardOverlapView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        print("KEYBOARD-DEBUG frame=\(frame) measure=\(measureView.frame) guide=\(keyboardLayoutGuide.layoutFrame)")
         let height = measureView.frame.height
         guard height != lastReportedHeight else { return }
         lastReportedHeight = height
