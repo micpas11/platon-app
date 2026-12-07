@@ -1744,15 +1744,6 @@ struct ProgramWeekEditorView: View {
     /// `pgmMeta` (v.126 L43123–43128) + the active-program
     /// suffix (L43226). The split label is omitted: the native
     /// model stores none (see the flag on `programCard`).
-    private var metaText: String {
-        let trainingDays = program.days.filter { !$0.isRest }
-        var text = "\(trainingDays.count) training day\(trainingDays.count == 1 ? "" : "s") · Created \(program.createdAt.formatted(.dateTime.month().day()))"
-        if program.isActive {
-            text += " · This is your active program — edits update this week as you make them."
-        }
-        return text
-    }
-
     /// Reference name save (`change` event, L43241): the trimmed
     /// value wins, or the old name when the field is blank.
     /// Saved on submit and on leaving the page — not per
@@ -1777,7 +1768,10 @@ struct ProgramWeekEditorView: View {
             Text(Calendar.current.shortWeekdaySymbols[day.weekday - 1].uppercased())
                 .font(.system(size: PlatonType.body, weight: .bold))
                 .foregroundStyle(PlatonColor.text)
-                .frame(width: 38, alignment: .leading)
+                // Patch 100.10.3: 38pt wrapped MON (the widest
+                // abbreviation at 16pt bold — M is the widest
+                // capital) onto two lines; 42pt fits it.
+                .frame(width: 42, alignment: .leading)
             HStack(spacing: 10) {
                 dayIconTile(isRest: day.isRest)
                 VStack(alignment: .leading, spacing: 2) {
@@ -2001,21 +1995,14 @@ struct ProgramWeekEditorView: View {
                             name = program.name
                         }
                         .onSubmit { persistName() }
-                    // Patch 100.10: non-active programs get a
-                    // muted note under the name field (the
-                    // reference's "VIEWING ANOTHER PLAN" banner,
-                    // in Platón's own wording, no banner chrome):
-                    // edits here touch only this template.
-                    if !program.isActive {
-                        Text("This isn't your active program — edits won't change this week's schedule.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
-                            .padding(.top, 10)
-                    }
-                    Text(metaText)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-                        .padding(.top, 10)
+                    // Patch 100.10.3: no wording under the name
+                    // field — the meta line ("N training days ·
+                    // Created …") and the non-active note are both
+                    // removed, so the day cards follow the field
+                    // directly (their own top padding sets the
+                    // gap). Editing a non-active program no longer
+                    // carries an on-screen warning; the week
+                    // editor still only edits the template.
                     // Patch 100.10: day CARDS (reference Weekly
                     // Schedule): the weekday label sits outside
                     // the card at the left; inside are an icon
@@ -2400,15 +2387,19 @@ struct ProgramDayEditorView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    // `.ed-rest` pill (v.126 L2990–L2991) replaces
-                    // the Toggle: label "Rest day" when on /
-                    // "Training" when off. Show/hide behavior is
-                    // unchanged.
+                    // Patch 100.10.3: the `.ed-rest` pill shows only
+                    // on a rest day, where it is the way back to
+                    // training. On a training day it only restated
+                    // the obvious ("Training"). Training → rest
+                    // stays available from the week editor (day
+                    // kebab → Delete Workout).
                     HStack {
                         Text(Calendar.current.weekdaySymbols[weekday - 1])
                             .font(.system(size: PlatonType.title2, weight: .semibold))
                         Spacer()
-                        EdRestPill(isRest: isRest) { toggleRest() }
+                        if isRest {
+                            EdRestPill(isRest: isRest) { toggleRest() }
+                        }
                     }
                     if !isRest {
                         // Patch 99.9: the name field uses the
