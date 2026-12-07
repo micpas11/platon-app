@@ -29,7 +29,11 @@ enum CSVExportService {
         // Patch 100: DEXA results export (appended last; the
         // parameter defaults to empty so existing call sites
         // keep compiling unchanged).
-        dexaResults: [DEXAResult] = []
+        dexaResults: [DEXAResult] = [],
+        // Patch 103: Steps export (appended last; the
+        // parameter defaults to empty so existing call sites
+        // keep compiling unchanged).
+        stepEntries: [StepEntry] = []
     ) -> [ExportFile] {
         [
             ExportFile(filename: "weigh-ins.csv", csv: weighInsCSV(weighIns)),
@@ -49,6 +53,8 @@ enum CSVExportService {
             ExportFile(filename: "recipes.csv", csv: recipesCSV(recipes)),
             // Patch 100: DEXA results.
             ExportFile(filename: "dexa-results.csv", csv: dexaResultsCSV(dexaResults)),
+            // Patch 103: Steps.
+            ExportFile(filename: "steps.csv", csv: stepsCSV(stepEntries)),
         ]
     }
 
@@ -556,6 +562,20 @@ enum CSVExportService {
                 result.pelvisBMDPercentile,
             ].map(optionalNumber)
             rows.append(values.map(escape).joined(separator: ","))
+        }
+        return rows.joined(separator: "\n")
+    }
+
+    /// Steps: one row per manually logged day (Patch 101
+    /// rows are the only step data; one entry per day, its
+    /// date already normalised to the day's start).
+    static func stepsCSV(_ entries: [StepEntry]) -> String {
+        var rows = ["date,steps"]
+        for entry in entries.sorted(by: { $0.date < $1.date }) {
+            rows.append([
+                isoDate(entry.date),
+                "\(entry.steps)",
+            ].map(escape).joined(separator: ","))
         }
         return rows.joined(separator: "\n")
     }
@@ -2102,6 +2122,47 @@ enum CSVImportService {
                 applyDEXAValues(result, date: date, weightLbs: weight, row: row)
                 insertedByDay[day] = result
                 outcome.toInsert.append(result)
+                outcome.counts.inserted += 1
+            }
+        }
+        return outcome
+    }
+
+    // MARK: Steps (same-day upsert)
+
+    /// Steps: one entry per day, matching the step editor's
+    /// upsert (Patch 101). A row whose date will not parse,
+    /// whose step count is missing, or whose count falls
+    /// outside the editor's 0–200,000 range is skipped.
+    /// The stored date is always the day's start, matching
+    /// the StepEntry invariant (the init normalises; the
+    /// update paths below assign the start-of-day value
+    /// directly, never the raw parsed date).
+    static func importSteps(_ rows: [[String: String]], existing: [StepEntry]) -> ImportOutcome<StepEntry> {
+        var outcome = ImportOutcome<StepEntry>()
+        var insertedByDay: [Date: StepEntry] = [:]
+        for row in rows {
+            guard let date = parseDate(row["date"]),
+                  let steps = parseInt(row["steps"]),
+                  (0...200000).contains(steps) else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            let day = startOfDay(date)
+            if let inserted = insertedByDay[day] {
+                inserted.date = day
+                inserted.steps = steps
+                outcome.counts.updated += 1
+            } else if let match = existing.first(where: { startOfDay($0.date) == day }) {
+                outcome.toUpdate.append((existing: match, apply: { existing in
+                    existing.date = day
+                    existing.steps = steps
+                }))
+                outcome.counts.updated += 1
+            } else {
+                let entry = StepEntry(date: date, steps: steps)
+                insertedByDay[day] = entry
+                outcome.toInsert.append(entry)
                 outcome.counts.inserted += 1
             }
         }

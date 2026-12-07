@@ -32,6 +32,9 @@ struct ExportView: View {
     // DEXAResult in the app schema — see the coordinator
     // report; this view only queries it.)
     @Query(sort: \DEXAResult.date) private var dexaResults: [DEXAResult]
+    // Patch 103: Steps export/import (StepEntry rows are the
+    // only step data; see CSVExportService.stepsCSV).
+    @Query(sort: \StepEntry.date) private var stepEntries: [StepEntry]
 
     // Patch 100: import applies its outcomes through this
     // context, on the main actor, and saves once per import.
@@ -60,6 +63,11 @@ struct ExportView: View {
     /// wording (JS `renderExportPanel`, L39897).
     @State private var downloadedFilenames: Set<String> = []
 
+    /// Patch 103: selected section filenames for multi-select
+    /// export. A row tap toggles membership; Export All selects
+    /// every section; Share Selected shares only these.
+    @State private var selectedFilenames: Set<String> = []
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
@@ -75,29 +83,43 @@ struct ExportView: View {
                 // (the web prototype); native data persists on
                 // the device, so the session wording would be
                 // wrong here.
-                Text("One CSV file per section. Sections with no entries export headers only. Your data stays on your device; sharing sends the files only where you choose.")
+                Text("One CSV file per section. Sections with no entries export headers only. Your data stays on your device; sharing sends the files only where you choose. Tap a row to select it, then share the selected files — or export everything at once below.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)
 
                 // Patch 67 (V-81): each section is a `.set-row`
                 // BUTTON (min-height 56, 14/16, r18) with `.tn`
-                // 700/16 + `.td` muted 14/500 + the download
-                // icon (the reference's download SVG in the
-                // `.rchev` slot, L39892); tapping a row
-                // downloads that section's CSV and rewrites its
-                // `.td`. The separate "Export CSV files" button
-                // is gone: every file is reachable from its own
-                // row, as in the reference — the one-at-a-time
-                // share sheet is the native download path (see
-                // `downloadSection`). FLAGGED: the bulk
-                // share-all-in-one-tap convenience is gone with
-                // it; restore the button if that is wanted.
+                // 700/16 + `.td` muted 14/500. Patch 103: a row
+                // tap TOGGLES the section's selection (leading
+                // check circle, `.theme-check` look); sharing
+                // happens from Export All / Share Selected below
+                // (see `shareSections`), which restores the bulk
+                // share-all-in-one-tap convenience Patch 67
+                // flagged as gone.
                 ForEach(exportSections, id: \.filename) { section in
                     Button {
-                        downloadSection(section)
+                        toggleSelection(section)
                     } label: {
                         HStack(spacing: 12) {
+                            // Patch 103: `.theme-check` circle
+                            // (PlatonOptionRow look) — 25×25, volt
+                            // fill + volt-ink check when selected,
+                            // 2px surface-3 ring when not. The
+                            // trailing download icon is gone: the
+                            // row selects, it no longer downloads.
+                            ZStack {
+                                Circle()
+                                    .fill(selectedFilenames.contains(section.filename) ? PlatonColor.volt : .clear)
+                                    .frame(width: 25, height: 25)
+                                    .overlay(
+                                        Circle()
+                                            .stroke(selectedFilenames.contains(section.filename) ? PlatonColor.volt : PlatonColor.surface3, lineWidth: 2)
+                                    )
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(selectedFilenames.contains(section.filename) ? PlatonColor.voltInk : .clear)
+                            }
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(section.name)
                                     .font(.system(size: PlatonType.body, weight: .bold))
@@ -108,9 +130,6 @@ struct ExportView: View {
                                     .foregroundStyle(PlatonColor.muted)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: "arrow.down.to.line")
-                                .font(.system(size: 17))
-                                .foregroundStyle(PlatonColor.faint)
                         }
                         .padding(.vertical, 14)
                         .padding(.horizontal, 16)
@@ -121,6 +140,40 @@ struct ExportView: View {
                     .buttonStyle(.plain)
                     .disabled(isExporting)
                 }
+
+                // Patch 103: multi-select export actions. Export
+                // All selects every section and shares in one
+                // tap (the Patch 67 bulk convenience, restored);
+                // Share Selected shares only the checked rows.
+                Button("Export All") {
+                    selectedFilenames = Set(exportSections.map(\.filename))
+                    shareSections(exportSections)
+                }
+                .platonPrimary()
+                .disabled(isExporting)
+
+                Button {
+                    shareSections(exportSections.filter { selectedFilenames.contains($0.filename) })
+                } label: {
+                    HStack(spacing: 12) {
+                        Text("Share Selected (\(selectedFilenames.count))")
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .tracking(-0.16)
+                            .foregroundStyle(PlatonColor.text)
+                        Spacer()
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 17))
+                            .foregroundStyle(PlatonColor.faint)
+                    }
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 16)
+                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                    .background(PlatonColor.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                }
+                .buttonStyle(.plain)
+                .disabled(selectedFilenames.isEmpty || isExporting)
+                .opacity(selectedFilenames.isEmpty || isExporting ? 0.5 : 1)
 
                 if isExporting {
                     HStack(spacing: 8) {
@@ -228,8 +281,7 @@ struct ExportView: View {
     /// (from `CSVExportService.exportFiles`, in the same order),
     /// CSV data-row count (matching what its CSV will contain —
     /// see the count helpers below), and a lazy CSV builder so
-    /// building one section's CSV never builds the other
-    /// fourteen.
+    /// building one section's CSV never builds the others.
     private struct ExportSection {
         let name: String
         let filename: String
@@ -294,6 +346,10 @@ struct ExportView: View {
             ExportSection(name: "DEXA results", filename: "dexa-results.csv", rowCount: dexaResults.count) {
                 CSVExportService.dexaResultsCSV(dexaResults)
             },
+            // Patch 103: Steps (last row).
+            ExportSection(name: "Steps", filename: "steps.csv", rowCount: stepEntries.count) {
+                CSVExportService.stepsCSV(stepEntries)
+            },
         ]
     }
 
@@ -331,39 +387,59 @@ struct ExportView: View {
         savedMeals.reduce(0) { $0 + max(1, $1.snapshotEntries.count) }
     }
 
-    /// Builds one section's CSV string on the main actor (the
-    /// string is read from the `@Query` models), then writes
-    /// the file off the main thread (Patch 31, UN-3f) with a
-    /// progress state, and presents the share sheet for that
-    /// one file — the native download path. Only the plain
-    /// `(filename, csv)` pair crosses into the detached task,
-    /// so no SwiftData model is touched off the main actor.
-    /// A failed write shows the export-failed alert instead
-    /// of an empty share sheet; a successful write marks the
-    /// section downloaded, rewriting its `.td`.
-    private func downloadSection(_ section: ExportSection) {
-        guard !isExporting else { return }
+    /// Patch 103: a row tap toggles the section's membership
+    /// in `selectedFilenames`.
+    private func toggleSelection(_ section: ExportSection) {
+        if selectedFilenames.contains(section.filename) {
+            selectedFilenames.remove(section.filename)
+        } else {
+            selectedFilenames.insert(section.filename)
+        }
+    }
+
+    /// Builds each given section's CSV string on the main actor
+    /// (the strings are read from the `@Query` models), then
+    /// writes the files off the main thread (Patch 31, UN-3f)
+    /// with a progress state, and presents ONE share sheet for
+    /// all of them — the multi-select / Export All path. Only
+    /// the plain `(filename, csv)` pairs cross into the
+    /// detached task, so no SwiftData model is touched off the
+    /// main actor. Any failed write shows the export-failed
+    /// alert instead of a partial share sheet (all or nothing,
+    /// matching the old single-file wording); successful
+    /// writes mark every shared section downloaded, rewriting
+    /// their `.td` lines. Building only the given sections
+    /// keeps the lazy-builder benefit: sharing two sections
+    /// never builds the other fifteen.
+    private func shareSections(_ sections: [ExportSection]) {
+        guard !isExporting, !sections.isEmpty else { return }
         isExporting = true
-        let fileData = (section.filename, section.buildCSV())
+        let files = sections.map { ($0.filename, $0.buildCSV()) }
         Task.detached {
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileData.0)
-            // Only share a file that actually wrote: a failed
-            // write must not hand the share sheet a missing file.
-            let wrote: Bool
-            do {
-                try fileData.1.write(to: url, atomically: true, encoding: .utf8)
-                wrote = true
-            } catch {
-                wrote = false
+            var urls: [URL] = []
+            var wroteAll = true
+            for fileData in files {
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileData.0)
+                // Only share files that actually wrote: a failed
+                // write must not hand the share sheet a missing
+                // file, and a partial set must not share at all.
+                do {
+                    try fileData.1.write(to: url, atomically: true, encoding: .utf8)
+                    urls.append(url)
+                } catch {
+                    wroteAll = false
+                }
             }
             await MainActor.run {
                 isExporting = false
-                guard wrote else {
+                guard wroteAll, !urls.isEmpty else {
                     showExportError = true
                     return
                 }
-                shareURLs = [url]
-                downloadedFilenames.insert(section.filename)
+                shareURLs = urls
+                for section in sections {
+                    downloadedFilenames.insert(section.filename)
+                }
                 isSharePresented = true
             }
         }
@@ -452,6 +528,10 @@ struct ExportView: View {
             return outcome.counts
         case "dexa-results.csv":
             let outcome = CSVImportService.importDEXAResults(rows, existing: dexaResults)
+            applyImportOutcome(outcome)
+            return outcome.counts
+        case "steps.csv":
+            let outcome = CSVImportService.importSteps(rows, existing: stepEntries)
             applyImportOutcome(outcome)
             return outcome.counts
         default:
