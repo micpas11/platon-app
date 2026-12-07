@@ -69,6 +69,7 @@ struct PlatonApp: App {
             DayPlanAddition.self,
             DayPlanName.self,
             DEXAResult.self,
+            StepEntry.self,
         ])
         let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
         do {

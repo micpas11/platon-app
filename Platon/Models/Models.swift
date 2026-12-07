@@ -294,6 +294,12 @@ final class Profile {
     var pelotonEnabled: Bool = false
     var pelotonAccountEmail: String? = nil
     var pelotonLastSyncAt: Date? = nil
+    /// Daily step goal (Patch 101). Defaulted so existing
+    /// on-device stores migrate without a custom migration
+    /// plan; 9,000 matches the reference default. Edited on
+    /// the Daily Step Goal page; read by the Progress tab's
+    /// Steps row and the step trend.
+    var dailyStepGoal: Int = 9000
 
     init(firstName: String = "", sex: Sex? = nil, ageYears: Int? = nil,
          heightInches: Double? = nil, weightLbs: Double? = nil,
@@ -315,7 +321,7 @@ final class Profile {
          customProteinTop: Double? = nil, customCarbsTop: Double? = nil,
          customFatTop: Double? = nil, mesocycleDeloadExtensionWeeks: Int? = nil,
          pelotonEnabled: Bool = false, pelotonAccountEmail: String? = nil,
-         pelotonLastSyncAt: Date? = nil) {
+         pelotonLastSyncAt: Date? = nil, dailyStepGoal: Int = 9000) {
         self.firstName = firstName
         self.sex = sex
         self.ageYears = ageYears
@@ -350,6 +356,7 @@ final class Profile {
         self.pelotonEnabled = pelotonEnabled
         self.pelotonAccountEmail = pelotonAccountEmail
         self.pelotonLastSyncAt = pelotonLastSyncAt
+        self.dailyStepGoal = dailyStepGoal
     }
 }
 
@@ -363,6 +370,22 @@ final class WeighIn {
         self.date = date
         self.weightLbs = weightLbs
         self.periodStarted = periodStarted
+    }
+}
+
+/// One day's manually logged step count (Patch 101). `date`
+/// is always the day's start: the init normalises, and
+/// lookups match on `isSameDay`, so one day holds at most
+/// one entry — saving again upserts. HealthKit imports
+/// nothing in this build; these rows are the only step data.
+@Model
+final class StepEntry {
+    var date: Date
+    var steps: Int
+
+    init(date: Date = Date(), steps: Int = 0) {
+        self.date = Calendar.current.startOfDay(for: date)
+        self.steps = steps
     }
 }
 

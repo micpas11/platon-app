@@ -12,6 +12,7 @@ private enum ProgressPage: Hashable {
     case photoTape
     case microSettings
     case checkIn
+    case stepGoal
 }
 
 struct ProgressView: View {
@@ -22,6 +23,7 @@ struct ProgressView: View {
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
     @Query(sort: \CheckInRecord.weekStartDate, order: .reverse) private var checkIns: [CheckInRecord]
     @Query(sort: \ProgressPhotoSet.date, order: .reverse) private var photoSets: [ProgressPhotoSet]
+    @Query(sort: \StepEntry.date) private var stepEntries: [StepEntry]
     @Query(sort: \ActivityLog.date, order: .reverse) private var activities: [ActivityLog]
     @Query private var cycleStates: [CycleState]
 
@@ -683,6 +685,9 @@ struct ProgressView: View {
                 case .checkIn:
                     CheckInPage(profile: profile, datedWeeklyAverages: datedWeeklyAverages, weighInDates: weighIns.map(\.date), estimatedTDEE: estimatedTDEE, editingRecord: editingCheckInRecord)
                         .platonSheetTopChrome(title: "Weekly check-in")
+                case .stepGoal:
+                    StepGoalDetailView(profile: profile)
+                        .platonSheetTopChrome(title: "Daily Step Goal")
                 }
             }
             // Patch 93.3: hide the floating tab bar on any
@@ -1947,73 +1952,54 @@ struct ProgressView: View {
     }
 
     private var stepsRow: some View {
-        // Steps data/geometry limits (Patch 59, D22): no step count,
-        // step goal, bar, or percent exists in this build — no
-        // HealthKit import, no step goal field — so the big value
-        // and percent stay "—" and NO bar is rendered (bar/percent
-        // geometry is a §10 gap; nothing is invented). The goal
-        // row carries the honest not-connected wording. Pencil
-        // edit affordance omitted: no step-goal edit destination
-        // exists.
-        ProgressFlatTile(fill: PlatonColor.surface, verticalPadding: 14, horizontalPadding: 16) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 12) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(PlatonColor.linkSoft)
-                            .frame(width: 40, height: 40)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(PlatonColor.glassLine, lineWidth: 1)
-                            )
-                        Image(systemName: "figure.walk")
-                            .font(.system(size: PlatonType.title2))
-                            .foregroundStyle(PlatonColor.accent)
-                    }
-                    Text("Steps")
-                        .font(.system(size: PlatonType.body, weight: .bold))
-                        .tracking(-0.24)
-                }
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text("—")
-                            .font(.system(size: PlatonType.hero, weight: .bold))
-                            .tracking(-0.68)
+        // Patch 101 (reference Bonus Tracking row): today only —
+        // count / goal, percent, chevron, and the shared bar.
+        // Manual entries only (`StepEntry`); HealthKit imports
+        // nothing in this build, so no entry means dashes,
+        // never invented numbers. The row stays tappable with
+        // no entry: the detail page is where a day is logged.
+        let goal = profile?.dailyStepGoal ?? 9000
+        let countText = stepEntries.first { $0.date.isSameDay(as: Date()) }.map { groupedInteger(Double($0.steps)) } ?? "—"
+        let percentText = stepEntries.first { $0.date.isSameDay(as: Date()) }.map { "\(Int((Double($0.steps) / Double(max(goal, 1)) * 100).rounded()))%" } ?? "—%"
+        let todaySteps = stepEntries.first { $0.date.isSameDay(as: Date()) }?.steps ?? 0
+        return Button {
+            path.append(.stepGoal)
+        } label: {
+            ProgressFlatTile(fill: PlatonColor.surface, verticalPadding: 14, horizontalPadding: 16) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(PlatonColor.linkSoft)
+                                .frame(width: 40, height: 40)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .stroke(PlatonColor.glassLine, lineWidth: 1)
+                                )
+                            Image(systemName: "figure.walk")
+                                .font(.system(size: PlatonType.title2))
+                                .foregroundStyle(PlatonColor.accent)
+                        }
+                        (Text(countText)
+                            .font(.system(size: PlatonType.body, weight: .bold))
                             .monospacedDigit()
-                        Text("steps")
+                            + Text(" / \(groupedInteger(Double(goal))) steps today")
+                            .font(.system(size: PlatonType.body, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted))
+                            .lineLimit(1)
+                        Spacer()
+                        Text(percentText)
                             .font(.system(size: PlatonType.body, weight: .semibold))
+                            .monospacedDigit()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
                     }
-                    Spacer()
-                    Text("—")
-                        .font(.system(size: PlatonType.hero, weight: .bold))
-                        .tracking(-0.68)
-                        .monospacedDigit()
-                        .foregroundStyle(PlatonColor.accent)
+                    PlatonBar(value: Double(todaySteps), topOfRange: Double(goal), fillColor: PlatonColor.accent, height: 6)
                 }
-                .padding(.top, 14)
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Daily step goal")
-                            .font(.system(size: PlatonType.body, weight: .bold))
-                        if profile?.healthSyncEnabled == true {
-                            Text("Health sync is on, but no step data has been imported in this build.")
-                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                .foregroundStyle(PlatonColor.muted)
-                        } else {
-                            Text("Not connected. Turn on Health sync in Settings to connect Apple Health.")
-                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                .foregroundStyle(PlatonColor.muted)
-                        }
-                    }
-                    Spacer()
-                    Text("—")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                        .monospacedDigit()
-                }
-                .padding(.top, 18)
             }
         }
+        .buttonStyle(.plain)
     }
 
     /// Recovery (main tab, `.pg-sec` card + `.pg-tiles.c2`):
@@ -2647,6 +2633,514 @@ private struct GoalPickerPage: View {
                     // start blank instead of resurrecting it.
                     pace = profile.paceLbsPerWeek == 0 ? "" : String(profile.paceLbsPerWeek)
                 }
+    }
+}
+
+/// Daily Step Goal detail page (Patch 101): the reference's
+/// pushed page behind the Progress tab's Steps row. Manual
+/// entries only — the count and goal pencils open typeable
+/// edit sheets that upsert `StepEntry` rows / write
+/// `profile.dailyStepGoal`. The 14-day trend, averages, and
+/// goal counts derive from the stored rows; nothing is
+/// imported (HealthKit is unentitled — the sync toggle below
+/// mirrors Settings exactly and stays honest about that).
+/// A separate struct, never inline in the destination switch:
+/// view-type depth (Patch 100.8) — each section stays its own
+/// piece.
+private struct StepGoalDetailView: View {
+    var profile: Profile?
+
+    @Environment(\.modelContext) private var modelContext
+    @Query(sort: \StepEntry.date) private var stepEntries: [StepEntry]
+    /// Day offset from today (0 = today, negative = past).
+    /// The right chevron caps at today: no future days.
+    @State private var dayOffset: Int = 0
+    @State private var showCountSheet = false
+    @State private var showGoalSheet = false
+    /// Health sync status-note state, mirroring the Settings
+    /// health row exactly: false until the toggle is flipped
+    /// on, cleared again on flip-off.
+    @State private var healthStatus: HealthSyncStatus = .notConnected
+    @State private var showHealthNote = false
+
+    /// The profile's goal, or the reference default when no
+    /// profile exists yet.
+    private var goal: Int { profile?.dailyStepGoal ?? 9000 }
+
+    private var selectedDay: Date {
+        Calendar.current.date(byAdding: .day, value: dayOffset, to: Date().dayStart) ?? Date().dayStart
+    }
+
+    private var dayLabel: String {
+        switch dayOffset {
+        case 0: return "TODAY"
+        case -1: return "YESTERDAY"
+        default: return selectedDay.formatted(.dateTime.month(.abbreviated).day().year()).uppercased()
+        }
+    }
+
+    /// Logged steps for a day, if any.
+    private func steps(for day: Date) -> Int? {
+        stepEntries.first { $0.date.isSameDay(as: day) }?.steps
+    }
+
+    private var selectedSteps: Int? { steps(for: selectedDay) }
+
+    private var selectedPercentText: String {
+        guard let selectedSteps else { return "—%" }
+        return "\(Int((Double(selectedSteps) / Double(max(goal, 1)) * 100).rounded()))%"
+    }
+
+    private var goalLineText: String {
+        guard let selectedSteps else { return "No steps logged for this day yet." }
+        let remaining = goal - selectedSteps
+        return remaining > 0 ? "\(grouped(remaining)) steps to your goal" : "Goal reached"
+    }
+
+    /// Thousands-separated integers, mirroring ProgressView's
+    /// `groupedInteger` (private there, so repeated here).
+    private func grouped(_ value: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en-US")
+        formatter.numberStyle = .decimal
+        formatter.maximumFractionDigits = 0
+        return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
+    }
+
+    /// The 14 calendar days ending today, oldest first.
+    private var trendDays: [Date] {
+        (0..<14).compactMap { Calendar.current.date(byAdding: .day, value: -$0, to: Date().dayStart) }.reversed()
+    }
+
+    /// The 14 days before the trend window, oldest first.
+    private var priorDays: [Date] {
+        (14..<28).compactMap { Calendar.current.date(byAdding: .day, value: -$0, to: Date().dayStart) }.reversed()
+    }
+
+    private var trendValues: [StepTrendDay] {
+        trendDays.map { StepTrendDay(date: $0, steps: steps(for: $0) ?? 0) }
+    }
+
+    private var trendHasEntries: Bool { trendDays.contains { steps(for: $0) != nil } }
+    private var priorHasEntries: Bool { priorDays.contains { steps(for: $0) != nil } }
+
+    /// Mean over days WITH entries; nil when none logged.
+    private func average(over days: [Date]) -> Double? {
+        let logged = days.compactMap { steps(for: $0) }
+        guard !logged.isEmpty else { return nil }
+        return Double(logged.reduce(0, +)) / Double(logged.count)
+    }
+
+    private func goalDays(over days: [Date]) -> Int {
+        days.compactMap { steps(for: $0) }.filter { $0 >= goal }.count
+    }
+
+    private var trendMax: Double {
+        max(Double(goal), Double(trendValues.map(\.steps).max() ?? 0), 1)
+    }
+
+    /// (isDown, magnitude) vs the prior window, nil when the
+    /// prior window has no logged days (no honest baseline)
+    /// or the windows tie.
+    private var averageDelta: (down: Bool, magnitude: Int)? {
+        guard let current = average(over: trendDays), let prior = average(over: priorDays) else { return nil }
+        let diff = Int((current - prior).rounded())
+        guard diff != 0 else { return nil }
+        return (diff < 0, abs(diff))
+    }
+
+    private var goalDelta: (down: Bool, magnitude: Int)? {
+        guard priorHasEntries else { return nil }
+        let diff = goalDays(over: trendDays) - goalDays(over: priorDays)
+        guard diff != 0 else { return nil }
+        return (diff < 0, abs(diff))
+    }
+
+    var body: some View {
+        // Pushed-page chrome: shared `platonPushedPage()`, the
+        // same as the sibling pages; the chrome bar comes from
+        // `platonSheetTopChrome` at the destination.
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            dayPager
+            heroSection
+            goalCard
+            trendSection
+            statCards
+            if let profile {
+                syncSection(profile: profile)
+            }
+        }
+        .platonPushedPage()
+        .sheet(isPresented: $showCountSheet) {
+            StepCountEditSheet(day: selectedDay, existing: stepEntries.first { $0.date.isSameDay(as: selectedDay) })
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showGoalSheet) {
+            if let profile {
+                StepGoalEditSheet(profile: profile)
+                    .presentationDetents([.medium])
+                    .presentationDragIndicator(.visible)
+            }
+        }
+    }
+
+    private var dayPager: some View {
+        HStack {
+            Button { dayOffset -= 1 } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Previous day")
+            Spacer()
+            Text(dayLabel)
+                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                .tracking(0.72)
+                .foregroundStyle(PlatonColor.muted)
+            Spacer()
+            Button { dayOffset += 1 } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Next day")
+            .disabled(dayOffset >= 0)
+            .opacity(dayOffset >= 0 ? 0.35 : 1)
+        }
+    }
+
+    private var heroSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(selectedSteps.map { grouped($0) } ?? "—")
+                    .font(.system(size: PlatonType.hero, weight: .bold))
+                    .tracking(-0.68)
+                    .monospacedDigit()
+                Text("steps")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                Button { showCountSheet = true } label: {
+                    Image(systemName: "pencil")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(width: 32, height: 32)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Edit steps")
+                Spacer()
+                Text(selectedPercentText)
+                    .font(.system(size: PlatonType.title, weight: .bold))
+                    .foregroundStyle(PlatonColor.accent)
+                    .monospacedDigit()
+            }
+            PlatonBar(value: Double(selectedSteps ?? 0), topOfRange: Double(goal), fillColor: PlatonColor.accent, height: 8)
+            Text(goalLineText)
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+        }
+    }
+
+    private var goalCard: some View {
+        ProgressFlatTile(fill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Daily Goal")
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                    Text("Applies to today and going forward")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+                Spacer()
+                Text(grouped(goal))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .monospacedDigit()
+                if profile != nil {
+                    Button { showGoalSheet = true } label: {
+                        Image(systemName: "pencil")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(PlatonColor.muted)
+                            .frame(width: 32, height: 32)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Edit daily step goal")
+                }
+            }
+        }
+    }
+
+    private var trendSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("STEP TREND")
+                .font(.system(size: PlatonType.footnote, weight: .bold))
+                .tracking(0.72)
+                .foregroundStyle(PlatonColor.muted)
+            Text("Last 14 Days")
+                .font(.system(size: PlatonType.title3, weight: .semibold))
+            if trendHasEntries {
+                Chart {
+                    ForEach(trendValues) { day in
+                        BarMark(
+                            x: .value("Day", day.date, unit: .day),
+                            y: .value("Steps", Double(day.steps))
+                        )
+                        .foregroundStyle(PlatonColor.accent)
+                    }
+                    RuleMark(y: .value("Goal", Double(goal)))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        .foregroundStyle(PlatonColor.accent)
+                }
+                .chartYScale(domain: 0...trendMax)
+                .chartYAxis(.hidden)
+                .chartXAxis(.hidden)
+                .frame(height: 180)
+                HStack {
+                    Text(trendDays.first?.formatted(.dateTime.month(.abbreviated).day()) ?? "")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                    Spacer()
+                    Text("Today")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+            } else {
+                Text("No steps logged in the last 14 days.")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+        }
+    }
+
+    private var statCards: some View {
+        HStack(spacing: PlatonLayout.gap) {
+            statTile(
+                label: "Average",
+                value: average(over: trendDays).map { grouped(Int($0.rounded())) } ?? "—",
+                unit: "steps",
+                delta: averageDelta
+            )
+            statTile(
+                label: "Goal Achieved",
+                value: "\(goalDays(over: trendDays))",
+                unit: goalDays(over: trendDays) == 1 ? "day" : "days",
+                delta: goalDelta
+            )
+        }
+    }
+
+    private func statTile(label: String, value: String, unit: String, delta: (down: Bool, magnitude: Int)?) -> some View {
+        ProgressFlatTile(fill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(label)
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(value)
+                        .font(.system(size: PlatonType.title2, weight: .bold))
+                        .monospacedDigit()
+                    Text(unit)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                    if let delta {
+                        Spacer()
+                        HStack(spacing: 2) {
+                            Image(systemName: delta.down ? "arrow.down" : "arrow.up")
+                            Text(grouped(delta.magnitude))
+                        }
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(delta.down ? PlatonColor.amber : PlatonColor.volt)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Sync row: the toggle is bound EXACTLY like the Settings
+    /// health row (flip the stored flag, save, request
+    /// authorization on ON and show the status note, clear
+    /// the note on OFF). The row's label is the Toggle's
+    /// label, as in Settings; the status note below follows
+    /// the returned status verbatim. No footnote when OFF.
+    private func syncSection(profile: Profile) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: Binding(
+                get: { profile.healthSyncEnabled },
+                set: {
+                    profile.healthSyncEnabled = $0
+                    try? modelContext.save()
+                    if $0 {
+                        Task {
+                            healthStatus = await HealthKitService().requestAuthorization()
+                            showHealthNote = true
+                        }
+                    } else {
+                        showHealthNote = false
+                    }
+                }
+            )) {
+                HStack(spacing: 15) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 13)
+                            .fill(PlatonColor.surfaceSecondary)
+                            .frame(width: 46, height: 46)
+                        Image(systemName: "heart.fill")
+                            .font(.system(size: PlatonType.title2))
+                            .foregroundStyle(PlatonColor.danger)
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Sync with Apple Health")
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                        Text("Auto-import your daily step count")
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                }
+            }
+            .platonMesoSwitch()
+            if showHealthNote {
+                switch healthStatus {
+                case .notConnected:
+                    Text("Not connected.")
+                        .font(.system(size: PlatonType.body))
+                case .unavailable(let reason):
+                    Text(reason)
+                        .font(.system(size: PlatonType.body))
+                case .connected:
+                    Text("Connected.")
+                        .font(.system(size: PlatonType.body))
+                }
+            }
+        }
+    }
+}
+
+/// One trend-chart day: a named type (not a tuple) so the
+/// chart's `ForEach` needs no tuple key path.
+private struct StepTrendDay: Identifiable {
+    var date: Date
+    var steps: Int
+    var id: Date { date }
+}
+
+/// Typeable step-count editor (Patch 101). Upserts the day's
+/// `StepEntry` (matched by start-of-day) or removes it.
+/// Sheet chrome follows the Dashboard weigh-in sheet: medium
+/// detent + drag indicator (applied by the presenter).
+private struct StepCountEditSheet: View {
+    let day: Date
+    var existing: StepEntry?
+
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String = ""
+    @FocusState private var fieldFocused: Bool
+
+    /// Parsed value within the 0–200,000 guard, nil otherwise.
+    private var parsedValue: Int? {
+        guard let value = Int(text.trimmingCharacters(in: .whitespaces)), (0...200000).contains(value) else { return nil }
+        return value
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            Text("Steps for \(day.formatted(.dateTime.month(.abbreviated).day().year()))")
+                .font(.system(size: PlatonType.title3, weight: .semibold))
+            TextField("Steps", text: $text)
+                .keyboardType(.numberPad)
+                .focused($fieldFocused)
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .monospacedDigit()
+                .padding(12)
+                .background(PlatonColor.surfaceSecondary)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            Button("Save") {
+                guard let parsedValue else { return }
+                if let existing {
+                    existing.steps = parsedValue
+                } else {
+                    modelContext.insert(StepEntry(date: day, steps: parsedValue))
+                }
+                try? modelContext.save()
+                dismiss()
+            }
+            .platonPrimary()
+            .disabled(parsedValue == nil)
+            if existing != nil {
+                Button("Remove entry", role: .destructive) {
+                    if let existing { modelContext.delete(existing) }
+                    try? modelContext.save()
+                    dismiss()
+                }
+                .frame(maxWidth: .infinity)
+            }
+            Button("Cancel") { dismiss() }
+                .buttonStyle(.plain)
+                .foregroundStyle(PlatonColor.accent)
+                .frame(maxWidth: .infinity)
+        }
+        .padding(PlatonLayout.margin)
+        .onAppear {
+            text = existing.map { "\($0.steps)" } ?? ""
+            fieldFocused = true
+        }
+    }
+}
+
+/// Typeable daily-goal editor (Patch 101). Writes
+/// `profile.dailyStepGoal` (1,000–50,000 guard). Same sheet
+/// chrome as the step-count editor.
+private struct StepGoalEditSheet: View {
+    var profile: Profile
+
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String = ""
+    @FocusState private var fieldFocused: Bool
+
+    private var parsedValue: Int? {
+        guard let value = Int(text.trimmingCharacters(in: .whitespaces)), (1000...50000).contains(value) else { return nil }
+        return value
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            Text("Daily step goal")
+                .font(.system(size: PlatonType.title3, weight: .semibold))
+            Text("Applies to today and going forward")
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+            TextField("Steps per day", text: $text)
+                .keyboardType(.numberPad)
+                .focused($fieldFocused)
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .monospacedDigit()
+                .padding(12)
+                .background(PlatonColor.surfaceSecondary)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            Button("Save") {
+                guard let parsedValue else { return }
+                profile.dailyStepGoal = parsedValue
+                try? modelContext.save()
+                dismiss()
+            }
+            .platonPrimary()
+            .disabled(parsedValue == nil)
+            Button("Cancel") { dismiss() }
+                .buttonStyle(.plain)
+                .foregroundStyle(PlatonColor.accent)
+                .frame(maxWidth: .infinity)
+        }
+        .padding(PlatonLayout.margin)
+        .onAppear {
+            text = "\(profile.dailyStepGoal)"
+            fieldFocused = true
+        }
     }
 }
 
