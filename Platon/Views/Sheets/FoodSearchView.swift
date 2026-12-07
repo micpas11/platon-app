@@ -2632,6 +2632,22 @@ private struct CustomFoodPage: View {
     /// Focus for the Add Food keyboard pattern (UM-9).
     @FocusState private var fieldFocused: Bool
 
+    /// Patch 105: keyboard lift state, mirroring Patch 104.3's
+    /// `AddFoodView` wiring — the shared
+    /// `KeyboardOverlapReader` reports the overlap and whether
+    /// the keyboard is up; visibility is driven by keyboard-up,
+    /// never by the lift (the container shrinks to the
+    /// keyboard's top edge in sheet flows, so the steady-state
+    /// overlap reads zero).
+    @State private var customFoodKeyboardHeight: CGFloat = 0
+    @State private var isCustomFoodKeyboardUp = false
+
+    /// The floating pills' lift: the reported overlap, with
+    /// the same 0.5pt threshold Patch 104.3 uses.
+    private var customFoodKeyboardLift: CGFloat {
+        customFoodKeyboardHeight > 0.5 ? customFoodKeyboardHeight : 0
+    }
+
     /// The unit picker uses the same unit set Add Food offers
     /// (the serving unit first, then the mass/volume units), so
     /// a custom food's unit is always one Add Food can convert
@@ -2743,11 +2759,21 @@ private struct CustomFoodPage: View {
                 // log" still dismisses, since it already logged.
                 Button("Save") { saveCustomFood(logEntry: false) }
                     .platonSecondary()
-                    .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood)
+                    // Patch 105: one combined disabled call (a
+                    // second `.disabled` would be shadowed) — the
+                    // button stays in the layout, invisible and
+                    // untappable, while the keyboard is up; the
+                    // floating copy above the keyboard is the
+                    // live one.
+                    .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood || isCustomFoodKeyboardUp)
+                    .opacity(isCustomFoodKeyboardUp ? 0 : 1)
+                    .accessibilityHidden(isCustomFoodKeyboardUp)
                 if !pickMode {
                     Button("Save & log") { saveCustomFood(logEntry: true) }
                         .platonPrimary()
-                        .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood)
+                        .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood || isCustomFoodKeyboardUp)
+                        .opacity(isCustomFoodKeyboardUp ? 0 : 1)
+                        .accessibilityHidden(isCustomFoodKeyboardUp)
                 }
             }
             .padding(PlatonLayout.margin)
@@ -2755,6 +2781,38 @@ private struct CustomFoodPage: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .platonSheetTopChrome(title: "Custom food", paintsField: false)
+        // Patch 105: the keyboard's overlap with this page and
+        // whether the keyboard is up at all, reported by
+        // `KeyboardOverlapReader` (AddFoodView.swift) from
+        // UIKit's keyboard layout guide — no frame measurement,
+        // no coordinate-space assumption. Visibility is driven
+        // by keyboard-up (see `isCustomFoodKeyboardUp`): the
+        // container shrinks to the keyboard's top edge, so the
+        // overlap alone reads zero once the keyboard settles.
+        .background(KeyboardOverlapReader(overlap: $customFoodKeyboardHeight, isKeyboardUp: $isCustomFoodKeyboardUp))
+        // Patch 105: the floating copy of the primary save
+        // action plus the Done pill, offset to sit directly
+        // above the keyboard — the reported overlap plus a 12pt
+        // gap — with the page margin on the sides. Both exist
+        // only while the keyboard is up; with the keyboard down
+        // the in-flow buttons are the only ones. `.offset` (not
+        // padding) carries the lift, so only the buttons' own
+        // rects are tappable. No toolbar of any kind — the
+        // Patch 91.7 ban stands.
+        .overlay(alignment: .bottom) {
+            if isCustomFoodKeyboardUp {
+                HStack(alignment: .bottom, spacing: 10) {
+                    floatingCustomFoodButton
+                    customFoodDonePill
+                }
+                .padding(.horizontal, PlatonLayout.margin)
+                .offset(y: -(customFoodKeyboardLift + 12))
+                .transition(.opacity)
+            }
+        }
+        // Patch 105: the lift animates with a fixed 0.25s
+        // ease-out, matching Patch 104.3.
+        .animation(.easeOut(duration: 0.25), value: customFoodKeyboardLift)
         // No Cancel item (UM-22): pushed page, the chrome bar's
         // back circle is the exit. No keyboard Done toolbar
         // (Patch 91.7, user-directed): the keyboard dismisses by
@@ -2765,6 +2823,46 @@ private struct CustomFoodPage: View {
                 name = initialName
             }
         }
+    }
+
+    /// The floating primary save action (Patch 105): "Save &
+    /// log" in the normal flow, "Save" in pick mode (where
+    /// "Save & log" hides) — the same label, style, action,
+    /// and validation guard as the in-flow copy. The
+    /// secondary in-flow "Save" in the normal flow has no
+    /// floating copy; it returns, with its in-flow sibling,
+    /// when the keyboard drops. It exists only while the
+    /// keyboard is up.
+    private var floatingCustomFoodButton: some View {
+        Group {
+            if pickMode {
+                Button("Save") { saveCustomFood(logEntry: false) }
+                    .platonSecondary()
+                    .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood)
+            } else {
+                Button("Save & log") { saveCustomFood(logEntry: true) }
+                    .platonPrimary()
+                    .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood)
+            }
+        }
+    }
+
+    /// The floating Done pill (Patch 105): capsule styling
+    /// matching Patch 104.3's pills. Every field shares the
+    /// view's existing `fieldFocused` state, so the pill
+    /// resigns through it; it never saves.
+    private var customFoodDonePill: some View {
+        Button("Done") {
+            fieldFocused = false
+        }
+        .font(.system(size: PlatonType.body, weight: .semibold))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+        .buttonStyle(.plain)
     }
 
     /// Builds the custom-food record (and, when `logEntry`, the

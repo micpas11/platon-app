@@ -2956,6 +2956,22 @@ struct AddActivityView: View {
     }
     @FocusState private var focusedField: ActivityFocus?
 
+    /// Patch 105: keyboard lift state, mirroring Patch 104.3's
+    /// `AddFoodView` wiring — the shared
+    /// `KeyboardOverlapReader` reports the overlap and whether
+    /// the keyboard is up; visibility is driven by keyboard-up,
+    /// never by the lift (the container shrinks to the
+    /// keyboard's top edge in sheet flows, so the steady-state
+    /// overlap reads zero).
+    @State private var activityKeyboardHeight: CGFloat = 0
+    @State private var isActivityKeyboardUp = false
+
+    /// The floating pills' lift: the reported overlap, with
+    /// the same 0.5pt threshold Patch 104.3 uses.
+    private var activityKeyboardLift: CGFloat {
+        activityKeyboardHeight > 0.5 ? activityKeyboardHeight : 0
+    }
+
     /// Accessory target-muscle selection (`ACC_MUSCLES` chips).
     /// Persists across kind switches like the reference's
     /// selection object; only accessory saves consume it.
@@ -3152,7 +3168,17 @@ struct AddActivityView: View {
                     VStack(spacing: 0) {
                         Button("Log Activity") { save() }
                             .buttonStyle(WkLogButtonStyle())
-                            .disabled(hasNegativeValue)
+                            // Patch 105: one combined disabled call
+                            // (a second `.disabled` would be
+                            // shadowed) — the button stays in the
+                            // layout, invisible and untappable,
+                            // while the keyboard is up, so the
+                            // content size never jumps; the
+                            // floating copy above the keyboard is
+                            // the live one.
+                            .disabled(hasNegativeValue || isActivityKeyboardUp)
+                            .opacity(isActivityKeyboardUp ? 0 : 1)
+                            .accessibilityHidden(isActivityKeyboardUp)
                         if let error = displayedError {
                             Text(error)
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -3168,6 +3194,73 @@ struct AddActivityView: View {
                     .background(PlatonColor.sheetBg)
                 }
                 .platonSheetTopChrome(title: "Add Activity")
+                // Patch 105: the keyboard's overlap with this page
+                // and whether the keyboard is up at all, reported
+                // by `KeyboardOverlapReader` (AddFoodView.swift)
+                // from UIKit's keyboard layout guide — the same
+                // values in the sheet flow and the pushed flow,
+                // with no frame measurement and no
+                // coordinate-space assumption. Visibility is
+                // driven by keyboard-up (see
+                // `isActivityKeyboardUp`): the container shrinks
+                // to the keyboard's top edge, so the overlap
+                // alone reads zero once the keyboard settles.
+                .background(KeyboardOverlapReader(overlap: $activityKeyboardHeight, isKeyboardUp: $isActivityKeyboardUp))
+                // Patch 105: the floating copy of the Log button
+                // plus the Done pill, offset to sit directly above
+                // the keyboard — the reported overlap plus a 12pt
+                // gap — with the page margin on the sides. Both
+                // exist only while the keyboard is up; with the
+                // keyboard down the sticky footer button is the
+                // only one. `.offset` (not padding) carries the
+                // lift, so only the buttons' own rects are
+                // tappable. No toolbar of any kind — the Patch
+                // 91.7 ban stands.
+                .overlay(alignment: .bottom) {
+                    if isActivityKeyboardUp {
+                        HStack(alignment: .bottom, spacing: 10) {
+                            floatingLogButton
+                            activityDonePill
+                        }
+                        .padding(.horizontal, PlatonLayout.margin)
+                        .offset(y: -(activityKeyboardLift + 12))
+                        .transition(.opacity)
+                    }
+                }
+                // Patch 105: the lift animates with a fixed 0.25s
+                // ease-out, matching Patch 104.3.
+                .animation(.easeOut(duration: 0.25), value: activityKeyboardLift)
+    }
+
+    /// The floating "Log Activity" copy (Patch 105): the same
+    /// label, action, style, and negative-value guard as the
+    /// sticky footer button. It exists only while the keyboard
+    /// is up; the footer copy stays in the layout, invisible
+    /// and untappable, so nothing jumps.
+    private var floatingLogButton: some View {
+        Button("Log Activity") { save() }
+            .buttonStyle(WkLogButtonStyle())
+            .disabled(hasNegativeValue)
+    }
+
+    /// The floating Done pill (Patch 105): capsule styling
+    /// matching Patch 104.3's pills. Tapping resigns whichever
+    /// field holds focus — only Duration, the workout name,
+    /// and "What was it?" bind the view's focus state, so the
+    /// pill uses the global resign action to cover every
+    /// field; it never saves.
+    private var activityDonePill: some View {
+        Button("Done") {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        .font(.system(size: PlatonType.body, weight: .semibold))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+        .buttonStyle(.plain)
     }
 
     /// `.prow` (W-46): surface fill, r18, 14/16 padding,

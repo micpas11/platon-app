@@ -2452,6 +2452,22 @@ private struct GoalPickerPage: View {
     @State private var goal: Goal = .maintain
     @State private var pace = ""
 
+    /// Patch 105: keyboard lift state, mirroring Patch 104.3's
+    /// `AddFoodView` wiring — the shared
+    /// `KeyboardOverlapReader` reports the overlap and whether
+    /// the keyboard is up; visibility is driven by keyboard-up,
+    /// never by the lift (the container shrinks to the
+    /// keyboard's top edge in sheet flows, so the steady-state
+    /// overlap reads zero).
+    @State private var goalKeyboardHeight: CGFloat = 0
+    @State private var isGoalKeyboardUp = false
+
+    /// The floating pills' lift: the reported overlap, with
+    /// the same 0.5pt threshold Patch 104.3 uses.
+    private var goalKeyboardLift: CGFloat {
+        goalKeyboardHeight > 0.5 ? goalKeyboardHeight : 0
+    }
+
     /// Preset paces per goal. Maintain has no pace at all.
     private var presetPaces: [Double] {
         switch goal {
@@ -2522,29 +2538,100 @@ private struct GoalPickerPage: View {
                                 .foregroundStyle(PlatonColor.danger)
                         }
                     }
-                    Button("Save") {
-                        profile.goal = goal
-                        if goal == .maintain {
-                            // Clear the stored pace: switching to
-                            // Maintain leaves no stale pace to
-                            // resurrect when switching back.
-                            profile.paceLbsPerWeek = 0
-                        } else if let paceValue, paceValue > 0 {
-                            profile.paceLbsPerWeek = min(paceValue, 2.0)
-                        }
-                        try? modelContext.save()
-                        dismiss()
-                    }
-                    .platonPrimary()
-                    .disabled(goal != .maintain && (paceValue ?? 0) <= 0)
+                    goalSaveButton
+                        // Patch 105: one combined disabled call (a
+                        // second `.disabled` would be shadowed) —
+                        // the button stays in the layout, invisible
+                        // and untappable, while the keyboard is up,
+                        // so the content size never jumps; the
+                        // floating copy above the keyboard is the
+                        // live one.
+                        .disabled((goal != .maintain && (paceValue ?? 0) <= 0) || isGoalKeyboardUp)
+                        .opacity(isGoalKeyboardUp ? 0 : 1)
+                        .accessibilityHidden(isGoalKeyboardUp)
                 }
             .platonPushedPage()
+            // Patch 105: the keyboard's overlap with this page
+            // and whether the keyboard is up at all, reported by
+            // `KeyboardOverlapReader` (AddFoodView.swift) from
+            // UIKit's keyboard layout guide — no frame
+            // measurement, no coordinate-space assumption.
+            // Visibility is driven by keyboard-up (see
+            // `isGoalKeyboardUp`): the container shrinks to the
+            // keyboard's top edge, so the overlap alone reads
+            // zero once the keyboard settles. These modifiers
+            // sit after `.platonPushedPage()` so they attach
+            // to the page's ScrollView, not the scroll content.
+            .background(KeyboardOverlapReader(overlap: $goalKeyboardHeight, isKeyboardUp: $isGoalKeyboardUp))
+            // Patch 105: the floating copy of the Save button
+            // plus the Done pill, offset to sit directly above
+            // the keyboard — the reported overlap plus a 12pt
+            // gap — with the page margin on the sides. Both
+            // exist only while the keyboard is up; with the
+            // keyboard down the in-flow button is the only one.
+            // `.offset` (not padding) carries the lift, so only
+            // the buttons' own rects are tappable. No toolbar
+            // of any kind — the Patch 91.7 ban stands.
+            .overlay(alignment: .bottom) {
+                if isGoalKeyboardUp {
+                    HStack(alignment: .bottom, spacing: 10) {
+                        goalSaveButton
+                            .disabled(goal != .maintain && (paceValue ?? 0) <= 0)
+                        goalDonePill
+                    }
+                    .padding(.horizontal, PlatonLayout.margin)
+                    .offset(y: -(goalKeyboardLift + 12))
+                    .transition(.opacity)
+                }
+            }
+            // Patch 105: the lift animates with a fixed 0.25s
+            // ease-out, matching Patch 104.3.
+            .animation(.easeOut(duration: 0.25), value: goalKeyboardLift)
             .onAppear {
                     goal = profile.goal
                     // A stored pace of 0 means Maintain cleared it:
                     // start blank instead of resurrecting it.
                     pace = profile.paceLbsPerWeek == 0 ? "" : String(profile.paceLbsPerWeek)
                 }
+    }
+
+    /// The "Save" button (Patch 105): the draft-commit action,
+    /// shared verbatim between the in-flow copy and the
+    /// floating copy. The disabled state is applied per copy
+    /// (the in-flow copy also hides while the keyboard is up).
+    private var goalSaveButton: some View {
+        Button("Save") {
+            profile.goal = goal
+            if goal == .maintain {
+                // Clear the stored pace: switching to
+                // Maintain leaves no stale pace to
+                // resurrect when switching back.
+                profile.paceLbsPerWeek = 0
+            } else if let paceValue, paceValue > 0 {
+                profile.paceLbsPerWeek = min(paceValue, 2.0)
+            }
+            try? modelContext.save()
+            dismiss()
+        }
+        .platonPrimary()
+    }
+
+    /// The floating Done pill (Patch 105): capsule styling
+    /// matching Patch 104.3's pills. The pace field is a
+    /// `PlatonPInput` with no focus binding exposed, so the
+    /// pill uses the global resign action; it never saves.
+    private var goalDonePill: some View {
+        Button("Done") {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        .font(.system(size: PlatonType.body, weight: .semibold))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+        .buttonStyle(.plain)
     }
 }
 
@@ -3733,6 +3820,22 @@ private struct ProgressEntryFormView: View {
     @State private var pickerSlot = 0
     @State private var showDeleteConfirm = false
 
+    /// Patch 105: keyboard lift state, mirroring Patch 104.3's
+    /// `AddFoodView` wiring — the shared
+    /// `KeyboardOverlapReader` reports the overlap and whether
+    /// the keyboard is up; visibility is driven by keyboard-up,
+    /// never by the lift (the container shrinks to the
+    /// keyboard's top edge in sheet flows, so the steady-state
+    /// overlap reads zero).
+    @State private var progressFormKeyboardHeight: CGFloat = 0
+    @State private var isProgressFormKeyboardUp = false
+
+    /// The floating pills' lift: the reported overlap, with
+    /// the same 0.5pt threshold Patch 104.3 uses.
+    private var progressFormKeyboardLift: CGFloat {
+        progressFormKeyboardHeight > 0.5 ? progressFormKeyboardHeight : 0
+    }
+
     init(profile: Profile?, editingSet: ProgressPhotoSet?) {
         self.profile = profile
         self.editingSet = editingSet
@@ -3836,7 +3939,15 @@ private struct ProgressEntryFormView: View {
             }
             Button(editingSet == nil ? "Save New Progress Entry" : "Save Changes") { save() }
                 .platonPrimary()
-                .disabled(!canSave)
+                // Patch 105: one combined disabled call (a second
+                // `.disabled` would be shadowed) — the button
+                // stays in the layout, invisible and untappable,
+                // while the keyboard is up, so the content size
+                // never jumps; the floating copy above the
+                // keyboard is the live one.
+                .disabled(!canSave || isProgressFormKeyboardUp)
+                .opacity(isProgressFormKeyboardUp ? 0 : 1)
+                .accessibilityHidden(isProgressFormKeyboardUp)
             if editingSet != nil {
                 Button("Delete this entry") { showDeleteConfirm = true }
                     .font(.system(size: PlatonType.body, weight: .bold))
@@ -3847,6 +3958,41 @@ private struct ProgressEntryFormView: View {
             }
         }
         .platonPushedPage()
+        // Patch 105: the keyboard's overlap with this page and
+        // whether the keyboard is up at all, reported by
+        // `KeyboardOverlapReader` (AddFoodView.swift) from
+        // UIKit's keyboard layout guide — no frame measurement,
+        // no coordinate-space assumption. Visibility is driven
+        // by keyboard-up (see `isProgressFormKeyboardUp`): the
+        // container shrinks to the keyboard's top edge, so the
+        // overlap alone reads zero once the keyboard settles.
+        // These modifiers sit after `.platonPushedPage()` so
+        // they attach to the page's ScrollView, not the scroll
+        // content.
+        .background(KeyboardOverlapReader(overlap: $progressFormKeyboardHeight, isKeyboardUp: $isProgressFormKeyboardUp))
+        // Patch 105: the floating copy of the Save button plus
+        // the Done pill, offset to sit directly above the
+        // keyboard — the reported overlap plus a 12pt gap —
+        // with the page margin on the sides. Both exist only
+        // while the keyboard is up; with the keyboard down the
+        // in-flow button is the only one. `.offset` (not
+        // padding) carries the lift, so only the buttons' own
+        // rects are tappable. No toolbar of any kind — the
+        // Patch 91.7 ban stands.
+        .overlay(alignment: .bottom) {
+            if isProgressFormKeyboardUp {
+                HStack(alignment: .bottom, spacing: 10) {
+                    floatingProgressFormButton
+                    progressFormDonePill
+                }
+                .padding(.horizontal, PlatonLayout.margin)
+                .offset(y: -(progressFormKeyboardLift + 12))
+                .transition(.opacity)
+            }
+        }
+        // Patch 105: the lift animates with a fixed 0.25s
+        // ease-out, matching Patch 104.3.
+        .animation(.easeOut(duration: 0.25), value: progressFormKeyboardLift)
         .photosPicker(isPresented: $showPicker, selection: $pickerItem, matching: .images, photoLibrary: .shared())
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
@@ -3868,6 +4014,34 @@ private struct ProgressEntryFormView: View {
         } message: {
             Text("The saved photos and measurements will be removed.")
         }
+    }
+
+    /// The floating Save copy (Patch 105): the same label,
+    /// action, styling, and save guard as the in-flow button
+    /// (add vs edit wording included). It exists only while
+    /// the keyboard is up.
+    private var floatingProgressFormButton: some View {
+        Button(editingSet == nil ? "Save New Progress Entry" : "Save Changes") { save() }
+            .platonPrimary()
+            .disabled(!canSave)
+    }
+
+    /// The floating Done pill (Patch 105): capsule styling
+    /// matching Patch 104.3's pills. The measurement fields
+    /// expose no focus binding, so the pill uses the global
+    /// resign action; it never saves.
+    private var progressFormDonePill: some View {
+        Button("Done") {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        .font(.system(size: PlatonType.body, weight: .semibold))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+        .buttonStyle(.plain)
     }
 
     /// Visual estimator: the nearest comparison image, the big

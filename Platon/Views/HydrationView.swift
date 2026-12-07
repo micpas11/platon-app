@@ -1365,6 +1365,22 @@ private struct BeverageDetailPage: View {
     @State private var amountText = ""
     @State private var unit = "oz"
     @State private var didPrefillAmount = false
+
+    /// Patch 105: keyboard lift state, mirroring Patch 104.3's
+    /// `AddFoodView` wiring — the shared
+    /// `KeyboardOverlapReader` reports the overlap and whether
+    /// the keyboard is up; visibility is driven by keyboard-up,
+    /// never by the lift (the container shrinks to the
+    /// keyboard's top edge in sheet flows, so the steady-state
+    /// overlap reads zero).
+    @State private var beverageKeyboardHeight: CGFloat = 0
+    @State private var isBeverageKeyboardUp = false
+
+    /// The floating pills' lift: the reported overlap, with
+    /// the same 0.5pt threshold Patch 104.3 uses.
+    private var beverageKeyboardLift: CGFloat {
+        beverageKeyboardHeight > 0.5 ? beverageKeyboardHeight : 0
+    }
     /// Prefill guard (Patch 93.4): the `onAppear` prefill below
     /// runs once per page lifetime. Without it, returning from
     /// the pencil flow in edit-entry mode — where the covered
@@ -1649,11 +1665,16 @@ private struct BeverageDetailPage: View {
                 .padding(.horizontal, 16)
                 .background(PlatonColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 18))
-                Button(isEditMode ? "Save Changes" : "Log Beverage") {
-                    saveOrLog()
-                }
-                .platonPrimary()
-                .disabled(!isAmountValid)
+                beverageSaveButton
+                    // Patch 105: one combined disabled call (a
+                    // second `.disabled` would be shadowed) — the
+                    // button stays in the layout, invisible and
+                    // untappable, while the keyboard is up, so the
+                    // content size never jumps; the floating copy
+                    // above the keyboard is the live one.
+                    .disabled(!isAmountValid || isBeverageKeyboardUp)
+                    .opacity(isBeverageKeyboardUp ? 0 : 1)
+                    .accessibilityHidden(isBeverageKeyboardUp)
                 // `.logwrap` top gap (Patch 76, H-21): 12pt stack
                 // spacing + 6pt here = the reference 18pt top
                 // padding. Sticky pinning has no reference value
@@ -1666,6 +1687,15 @@ private struct BeverageDetailPage: View {
         .scrollDismissesKeyboard(.interactively)
         }
         .background(PlatonField())
+        // Patch 105: the keyboard's overlap with this page and
+        // whether the keyboard is up at all, reported by
+        // `KeyboardOverlapReader` (AddFoodView.swift) from
+        // UIKit's keyboard layout guide — no frame measurement,
+        // no coordinate-space assumption. Visibility is driven
+        // by keyboard-up (see `isBeverageKeyboardUp`): the
+        // container shrinks to the keyboard's top edge, so the
+        // overlap alone reads zero once the keyboard settles.
+        .background(KeyboardOverlapReader(overlap: $beverageKeyboardHeight, isKeyboardUp: $isBeverageKeyboardUp))
         // System navigation bar hidden (Patch 67, D-39): the
         // `.sheet-top` row above is the page chrome. No keyboard
         // Done toolbar (Patch 91.7, user-directed): the decimal
@@ -1689,6 +1719,63 @@ private struct BeverageDetailPage: View {
             amountText = (defaultOz.isFinite && defaultOz > 0) ? defaultOz.cleanNumber : ""
             unit = "oz"
         }
+        // Patch 105: the floating copy of the Log/Save button
+        // plus the Done pill, offset to sit directly above the
+        // keyboard — the reported overlap plus a 12pt gap —
+        // with the page margin on the sides. Both exist only
+        // while the keyboard is up; with the keyboard down the
+        // in-flow button is the only one. `.offset` (not
+        // padding) carries the lift, so only the buttons' own
+        // rects are tappable. No toolbar of any kind — the
+        // Patch 91.7 ban stands. Short-content note: this page
+        // is short, so on taller viewports the in-flow button
+        // may already sit above the keyboard; the floating copy
+        // still appears while typing, for one consistent rule.
+        .overlay(alignment: .bottom) {
+            if isBeverageKeyboardUp {
+                HStack(alignment: .bottom, spacing: 10) {
+                    beverageSaveButton
+                        .disabled(!isAmountValid)
+                    beverageDonePill
+                }
+                .padding(.horizontal, PlatonLayout.margin)
+                .offset(y: -(beverageKeyboardLift + 12))
+                .transition(.opacity)
+            }
+        }
+        // Patch 105: the lift animates with a fixed 0.25s
+        // ease-out, matching Patch 104.3.
+        .animation(.easeOut(duration: 0.25), value: beverageKeyboardLift)
+    }
+
+    /// The Log/Save button (Patch 105): the log-or-save action
+    /// and styling, shared verbatim between the in-flow copy
+    /// and the floating copy. The disabled state is applied
+    /// per copy (the in-flow copy also hides while the
+    /// keyboard is up).
+    private var beverageSaveButton: some View {
+        Button(isEditMode ? "Save Changes" : "Log Beverage") {
+            saveOrLog()
+        }
+        .platonPrimary()
+    }
+
+    /// The floating Done pill (Patch 105): capsule styling
+    /// matching Patch 104.3's pills. The amount field is a
+    /// `PlatonPInput` with no focus binding exposed, so the
+    /// pill uses the global resign action; it never saves.
+    private var beverageDonePill: some View {
+        Button("Done") {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        .font(.system(size: PlatonType.body, weight: .semibold))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+        .buttonStyle(.plain)
     }
 
     private func toggleStar() {
@@ -2367,6 +2454,30 @@ private struct HydrationGoalDialog: View {
     @State private var goalText: String = ""
     @FocusState private var goalFieldFocused: Bool
 
+    /// Patch 105: keyboard lift state, mirroring Patch 104.3's
+    /// `AddFoodView` wiring — the shared
+    /// `KeyboardOverlapReader` reports the keyboard's height
+    /// against this dialog's full-tab overlay frame, and
+    /// whether the keyboard is up; visibility/lift is driven
+    /// by keyboard-up, never by the lift (the container
+    /// shrinks to the keyboard's top edge in sheet flows, so
+    /// the steady-state overlap reads zero).
+    @State private var dialogKeyboardHeight: CGFloat = 0
+    @State private var isDialogKeyboardUp = false
+
+    /// The dialog's lift: HALF the reported keyboard height.
+    /// The dialog is centered in the tab, so lifting by the
+    /// full keyboard height would push the card's header off
+    /// the top of small phones; half the height re-centers the
+    /// card in the visible space above the keyboard, with the
+    /// Save button clearing the keyboard's top edge. Same
+    /// 0.5pt threshold Patch 104.3 uses. Device-only check:
+    /// whether the card sits well on a small phone (see the
+    /// fix log).
+    private var dialogKeyboardLift: CGFloat {
+        dialogKeyboardHeight > 0.5 ? dialogKeyboardHeight / 2 : 0
+    }
+
     /// Reference bound (Patch 76, H-29): 1–1000 oz
     /// (`saveHydGoal`, v.126 L34546–34551). Fractional ounces
     /// stay allowed; cleanNumber displays them.
@@ -2438,7 +2549,31 @@ private struct HydrationGoalDialog: View {
                     .padding(.top, 14)
                 }
             }
+            // Patch 105: lift the WHOLE dialog — card and scrim
+            // together — while the keyboard is up, by half the
+            // keyboard's height (see `dialogKeyboardLift`): a
+            // pill does not fit a centered dialog, and the full
+            // height would push the header off small phones.
+            // The scrim's bottom band rides behind the keyboard,
+            // which is taller than the lift. No toolbar of any
+            // kind — the Patch 91.7 ban stands; the dialog has
+            // no ScrollView, so dismissal is unchanged (scrim
+            // tap, the close control, or Save). The offset sits
+            // on the dialog only, never on the outer ZStack:
+            // the reader's host must not move, or the measured
+            // overlap would chase its own lift.
+            .offset(y: isDialogKeyboardUp ? -dialogKeyboardLift : 0)
+            // Patch 105: the lift animates with a fixed 0.25s
+            // ease-out, matching Patch 104.3.
+            .animation(.easeOut(duration: 0.25), value: dialogKeyboardLift)
         }
+        // Patch 105: the keyboard's height against this
+        // dialog's full-tab overlay frame and whether the
+        // keyboard is up at all, reported by
+        // `KeyboardOverlapReader` (AddFoodView.swift) from
+        // UIKit's keyboard layout guide — no frame measurement,
+        // no coordinate-space assumption.
+        .background(KeyboardOverlapReader(overlap: $dialogKeyboardHeight, isKeyboardUp: $isDialogKeyboardUp))
         .onAppear {
             goalText = profile.hydrationGoalOz.cleanNumber
             // Reference focuses + selects the input after 60ms
@@ -2516,6 +2651,22 @@ private struct NewDrinkPage: View {
     /// element. No error text, no disabled state.
     @FocusState private var nameFocused: Bool
     @FocusState private var amountFocused: Bool
+
+    /// Patch 105: keyboard lift state, mirroring Patch 104.3's
+    /// `AddFoodView` wiring — the shared
+    /// `KeyboardOverlapReader` reports the overlap and whether
+    /// the keyboard is up; visibility is driven by keyboard-up,
+    /// never by the lift (the container shrinks to the
+    /// keyboard's top edge in sheet flows, so the steady-state
+    /// overlap reads zero).
+    @State private var newDrinkKeyboardHeight: CGFloat = 0
+    @State private var isNewDrinkKeyboardUp = false
+
+    /// The floating pills' lift: the reported overlap, with
+    /// the same 0.5pt threshold Patch 104.3 uses.
+    private var newDrinkKeyboardLift: CGFloat {
+        newDrinkKeyboardHeight > 0.5 ? newDrinkKeyboardHeight : 0
+    }
 
     /// Post-create navigation (Patch 76, H-32): the parent
     /// replaces this page in the path with the new drink's
@@ -2671,81 +2822,19 @@ private struct NewDrinkPage: View {
                     // chevron (H-20); its unit set is the
                     // reference order (H-16).
                     HydrationAmountUnitRow(amountText: $newDrinkAmount, unit: $newDrinkUnit, amountPlaceholder: "12", units: units, amountFocused: $amountFocused)
-                Button(isEditing ? "Save Changes" : "Create Drink") {
-                    // Focus-first validation (Patch 76, H-34):
-                    // the reference create handler focuses the
-                    // name field when empty and the portion field
-                    // for a bad quantity — no error element, no
-                    // disabled state, no duplicate rejection.
-                    // Edit mode (Patch 91.2) validates the same
-                    // way: renaming onto an existing name is
-                    // allowed (H-34 stands); the picker dedupe
-                    // decides what lists.
-                    let trimmedName = newDrinkName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !trimmedName.isEmpty else {
-                        nameFocused = true
-                        return
-                    }
-                    guard let amountOz = hydrationLogOunces(typedAmountText: newDrinkAmount, defaultOz: 0, unit: newDrinkUnit) else {
-                        amountFocused = true
-                        return
-                    }
-                    // Brand is optional (Patch 91.1): trimmed,
-                    // blank saves as nil, never an error.
-                    let trimmedBrand = newDrinkBrand.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if let drink = editingDrink {
-                        // Edit mode (Patch 91.2): mutate the
-                        // existing definition — never insert a
-                        // duplicate, never change custom to
-                        // bundled or vice versa. The parent pops
-                        // this page and refreshes the detail
-                        // beneath; no dismiss here, mirroring the
-                        // create flow's path replacement.
-                        // Rename (Patch 91.16): capture the old
-                        // name BEFORE mutating — the favorites
-                        // store is name-keyed, so the star must
-                        // migrate from the old name to the new
-                        // one at this same save, or the renamed
-                        // drink silently unstars in the picker.
-                        // `migrateFavoriteDrinkName` no-ops when
-                        // the old name was not starred or the
-                        // name did not change. This in-form write
-                        // is the FALLBACK (Patch 91.17): the
-                        // parent's onSaved handler re-runs the
-                        // same migration from this surviving
-                        // root view, because the phone disproved
-                        // that this write alone reaches the
-                        // kept-alive detail page in the
-                        // logged-entry flow. A second run is a
-                        // no-op; the old name is also reported
-                        // through onSaved so the parent migrates
-                        // from the exact pre-mutation value.
-                        let oldName = drink.name
-                        drink.name = trimmedName
-                        drink.defaultAmountOz = amountOz
-                        drink.brand = trimmedBrand.isEmpty ? nil : trimmedBrand
-                        try? modelContext.save()
-                        favoriteNamesJSON = encodeFavoriteDrinkNames(migrateFavoriteDrinkName(decodeFavoriteDrinkNames(favoriteNamesJSON), from: oldName, to: trimmedName))
-                        if let onSaved {
-                            onSaved(oldName, trimmedName, amountOz)
-                        } else {
-                            dismiss()
-                        }
-                    } else {
-                        modelContext.insert(CustomDrink(name: trimmedName, defaultAmountOz: amountOz, brand: trimmedBrand.isEmpty ? nil : trimmedBrand))
-                        try? modelContext.save()
-                        // Post-create navigation (H-32): the path
-                        // replacement IS the navigation — calling
-                        // dismiss() as well would pop the detail
-                        // page the replacement opens.
-                        if let onCreated {
-                            onCreated(trimmedName, amountOz)
-                        } else {
-                            dismiss()
-                        }
-                    }
-                }
-                .platonPrimary()
+                newDrinkSaveButton
+                    // Patch 105: the button stays in the
+                    // layout, invisible and untappable,
+                    // while the keyboard is up, so the
+                    // content size never jumps; the floating
+                    // copy above the keyboard is the live
+                    // one. No disabled state exists on this
+                    // form (H-34 focus-first validation), so
+                    // the keyboard-up hide is the only
+                    // `.disabled` call here.
+                    .disabled(isNewDrinkKeyboardUp)
+                    .opacity(isNewDrinkKeyboardUp ? 0 : 1)
+                    .accessibilityHidden(isNewDrinkKeyboardUp)
                 // `.logwrap` top gap (Patch 76, H-21): 12pt stack
                 // spacing + 6pt here = the reference 18pt top
                 // padding, as on the detail page.
@@ -2757,13 +2846,160 @@ private struct NewDrinkPage: View {
         .scrollDismissesKeyboard(.interactively)
         }
         .background(PlatonField())
+        // Patch 105: the keyboard's overlap with this page and
+        // whether the keyboard is up at all, reported by
+        // `KeyboardOverlapReader` (AddFoodView.swift) from
+        // UIKit's keyboard layout guide — no frame measurement,
+        // no coordinate-space assumption. Visibility is driven
+        // by keyboard-up (see `isNewDrinkKeyboardUp`): the
+        // container shrinks to the keyboard's top edge, so the
+        // overlap alone reads zero once the keyboard settles.
+        .background(KeyboardOverlapReader(overlap: $newDrinkKeyboardHeight, isKeyboardUp: $isNewDrinkKeyboardUp))
         // System navigation bar hidden (Patch 67, D-39): the
         // `.sheet-top` row above is the page chrome. No keyboard
         // Done toolbar (Patch 91.7, user-directed): the keyboard
         // dismisses by scroll-drag, tapping another field, the
         // back circle, or the Create/Save button.
         .toolbar(.hidden, for: .navigationBar)
+        // Patch 105: the floating copy of the Create/Save
+        // button plus the Done pill, offset to sit directly
+        // above the keyboard — the reported overlap plus a 12pt
+        // gap — with the page margin on the sides. Both exist
+        // only while the keyboard is up; with the keyboard down
+        // the in-flow button is the only one. `.offset` (not
+        // padding) carries the lift, so only the buttons' own
+        // rects are tappable. No toolbar of any kind — the
+        // Patch 91.7 ban stands. Short-content note: this page
+        // is short, so on taller viewports the in-flow button
+        // may already sit above the keyboard; the floating copy
+        // still appears while typing, for one consistent rule.
+        .overlay(alignment: .bottom) {
+            if isNewDrinkKeyboardUp {
+                HStack(alignment: .bottom, spacing: 10) {
+                    newDrinkSaveButton
+                    newDrinkDonePill
+                }
+                .padding(.horizontal, PlatonLayout.margin)
+                .offset(y: -(newDrinkKeyboardLift + 12))
+                .transition(.opacity)
+            }
+        }
+        // Patch 105: the lift animates with a fixed 0.25s
+        // ease-out, matching Patch 104.3.
+        .animation(.easeOut(duration: 0.25), value: newDrinkKeyboardLift)
     }
+    /// The Create/Save action (Patch 105): the in-flow
+    /// button's action, extracted verbatim into a method so
+    /// the in-flow copy and the floating copy share it
+    /// exactly — focus-first validation (H-34), edit-mode
+    /// mutation with the favorites-star migration, and
+    /// create-mode insert plus post-create navigation.
+    private func saveNewDrink() {
+        // Focus-first validation (Patch 76, H-34):
+        // the reference create handler focuses the
+        // name field when empty and the portion field
+        // for a bad quantity — no error element, no
+        // disabled state, no duplicate rejection.
+        // Edit mode (Patch 91.2) validates the same
+        // way: renaming onto an existing name is
+        // allowed (H-34 stands); the picker dedupe
+        // decides what lists.
+        let trimmedName = newDrinkName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else {
+            nameFocused = true
+            return
+        }
+        guard let amountOz = hydrationLogOunces(typedAmountText: newDrinkAmount, defaultOz: 0, unit: newDrinkUnit) else {
+            amountFocused = true
+            return
+        }
+        // Brand is optional (Patch 91.1): trimmed,
+        // blank saves as nil, never an error.
+        let trimmedBrand = newDrinkBrand.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let drink = editingDrink {
+            // Edit mode (Patch 91.2): mutate the
+            // existing definition — never insert a
+            // duplicate, never change custom to
+            // bundled or vice versa. The parent pops
+            // this page and refreshes the detail
+            // beneath; no dismiss here, mirroring the
+            // create flow's path replacement.
+            // Rename (Patch 91.16): capture the old
+            // name BEFORE mutating — the favorites
+            // store is name-keyed, so the star must
+            // migrate from the old name to the new
+            // one at this same save, or the renamed
+            // drink silently unstars in the picker.
+            // `migrateFavoriteDrinkName` no-ops when
+            // the old name was not starred or the
+            // name did not change. This in-form write
+            // is the FALLBACK (Patch 91.17): the
+            // parent's onSaved handler re-runs the
+            // same migration from this surviving
+            // root view, because the phone disproved
+            // that this write alone reaches the
+            // kept-alive detail page in the
+            // logged-entry flow. A second run is a
+            // no-op; the old name is also reported
+            // through onSaved so the parent migrates
+            // from the exact pre-mutation value.
+            let oldName = drink.name
+            drink.name = trimmedName
+            drink.defaultAmountOz = amountOz
+            drink.brand = trimmedBrand.isEmpty ? nil : trimmedBrand
+            try? modelContext.save()
+            favoriteNamesJSON = encodeFavoriteDrinkNames(migrateFavoriteDrinkName(decodeFavoriteDrinkNames(favoriteNamesJSON), from: oldName, to: trimmedName))
+            if let onSaved {
+                onSaved(oldName, trimmedName, amountOz)
+            } else {
+                dismiss()
+            }
+        } else {
+            modelContext.insert(CustomDrink(name: trimmedName, defaultAmountOz: amountOz, brand: trimmedBrand.isEmpty ? nil : trimmedBrand))
+            try? modelContext.save()
+            // Post-create navigation (H-32): the path
+            // replacement IS the navigation — calling
+            // dismiss() as well would pop the detail
+            // page the replacement opens.
+            if let onCreated {
+                onCreated(trimmedName, amountOz)
+            } else {
+                dismiss()
+            }
+        }
+    }
+
+    /// The Create/Save button (Patch 105): the label,
+    /// action, and styling, shared verbatim between the
+    /// in-flow copy and the floating copy. No disabled
+    /// state (H-34); the in-flow copy adds the
+    /// keyboard-up hide per copy.
+    private var newDrinkSaveButton: some View {
+        Button(isEditing ? "Save Changes" : "Create Drink") {
+            saveNewDrink()
+        }
+        .platonPrimary()
+    }
+
+    /// The floating Done pill (Patch 105): capsule styling
+    /// matching Patch 104.3's pills. Both fields bind the
+    /// view's existing focus states, so the pill clears
+    /// both; it never saves.
+    private var newDrinkDonePill: some View {
+        Button("Done") {
+            nameFocused = false
+            amountFocused = false
+        }
+        .font(.system(size: PlatonType.body, weight: .semibold))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+        .buttonStyle(.plain)
+    }
+
 }
 
 // MARK: - Pure helpers (unit-tested in NutritionHydrationTests.swift)

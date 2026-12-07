@@ -151,6 +151,32 @@ struct ProfileSetupView: View {
     /// Patch 31 (UM-18/UH-5): step-3 discard guard state.
     @State private var showStepThreeDiscardAlert = false
 
+    /// Patch 105: keyboard lift state, mirroring Patch 104.3's
+    /// `AddFoodView` wiring — the shared
+    /// `KeyboardOverlapReader` reports the overlap and whether
+    /// the keyboard is up; visibility is driven by keyboard-up,
+    /// never by the lift (the container shrinks to the
+    /// keyboard's top edge in sheet flows, so the steady-state
+    /// overlap reads zero).
+    @State private var setupKeyboardHeight: CGFloat = 0
+    @State private var isSetupKeyboardUp = false
+
+    /// The floating pills' lift: the reported overlap, with
+    /// the same 0.5pt threshold Patch 104.3 uses.
+    private var setupKeyboardLift: CGFloat {
+        setupKeyboardHeight > 0.5 ? setupKeyboardHeight : 0
+    }
+
+    /// Whether the current step's primary action is disabled:
+    /// only step 3's custom-macro save has a validity guard;
+    /// the Continue buttons and "Use recommended" validate in
+    /// their actions instead. Applied per copy so the in-flow
+    /// copy can combine it with the keyboard-up hide in one
+    /// `.disabled` call.
+    private var stepPrimaryDisabled: Bool {
+        step == 3 && useCustomMacros && !customMacrosValid
+    }
+
     private var useMetricLength: Bool { profile.unitsLength == .centimeters }
 
     var body: some View {
@@ -223,6 +249,17 @@ struct ProfileSetupView: View {
                 PlatonColor.sheetBg
             }
         }
+        // Patch 105: the keyboard's overlap with this page and
+        // whether the keyboard is up at all, reported by
+        // `KeyboardOverlapReader` (AddFoodView.swift) from
+        // UIKit's keyboard layout guide — no frame measurement,
+        // no coordinate-space assumption. Visibility is driven
+        // by keyboard-up (see `isSetupKeyboardUp`): the
+        // container shrinks to the keyboard's top edge, so the
+        // overlap alone reads zero once the keyboard settles. A
+        // second `.background` layers the clear reader behind
+        // the field/sheet background; both span the ScrollView.
+        .background(KeyboardOverlapReader(overlap: $setupKeyboardHeight, isKeyboardUp: $isSetupKeyboardUp))
         .scrollDismissesKeyboard(.interactively)
         .platonPageTitle(stepTitle)
         .navigationBarBackButtonHidden(isPushed && step > 1)
@@ -269,6 +306,94 @@ struct ProfileSetupView: View {
         } message: {
             Text("Your profile and macro edits have not been saved yet. Going back discards the step 3 choice; your step 1 and 2 entries stay in the form.")
         }
+        // Patch 105: the floating copy of the current step's
+        // primary action plus the Done pill, offset to sit
+        // directly above the keyboard — the reported overlap
+        // plus a 12pt gap — with the page margin on the sides.
+        // Both exist only while the keyboard is up; with the
+        // keyboard down the in-flow button is the only one.
+        // `.offset` (not padding) carries the lift, so only the
+        // buttons' own rects are tappable. No toolbar of any
+        // kind — the Patch 91.7 ban stands. Dual-host (sheet +
+        // pushed, see `body`): the guide reads per-view, so the
+        // same values hold in both hosts with no double-lift
+        // concern.
+        .overlay(alignment: .bottom) {
+            if isSetupKeyboardUp {
+                HStack(alignment: .bottom, spacing: 10) {
+                    stepPrimaryButton
+                        .disabled(stepPrimaryDisabled)
+                    setupDonePill
+                }
+                .padding(.horizontal, PlatonLayout.margin)
+                .offset(y: -(setupKeyboardLift + 12))
+                .transition(.opacity)
+            }
+        }
+        // Patch 105: the lift animates with a fixed 0.25s
+        // ease-out, matching Patch 104.3.
+        .animation(.easeOut(duration: 0.25), value: setupKeyboardLift)
+    }
+
+    /// The current step's primary action (Patch 105): step 1
+    /// and 2 "Continue" (validation lives in the actions, as
+    /// before), step 3 "Save my macros" in custom mode or
+    /// "Use recommended" otherwise — shared verbatim between
+    /// the in-flow copy and the floating copy. The disabled
+    /// state is applied per copy via `stepPrimaryDisabled`
+    /// (the in-flow copy also hides while the keyboard is up).
+    /// On step 3 with no recommendation there is no in-flow
+    /// primary button — but there is also no field to focus,
+    /// so the keyboard (and the overlay) can never be up
+    /// there.
+    private var stepPrimaryButton: some View {
+        Group {
+            if step == 1 {
+                Button("Continue") {
+                    guard validateStepOne() else { return }
+                    step = 2
+                }
+                .platonPrimary()
+            } else if step == 2 {
+                Button("Continue") {
+                    guard validateStepTwo() else { return }
+                    // Patch 31 (UH-5): NO save here. Steps 1–2 are
+                    // drafts until finishTargets() on step 3 — the
+                    // single save point — so Back/Cancel before then
+                    // discards everything, as the affordances imply.
+                    step = 3
+                }
+                .platonPrimary()
+            } else if useCustomMacros {
+                Button("Save my macros") {
+                    finishTargets()
+                }
+                .platonPrimary()
+            } else {
+                Button("Use recommended") {
+                    finishTargets()
+                }
+                .platonPrimary()
+            }
+        }
+    }
+
+    /// The floating Done pill (Patch 105): capsule styling
+    /// matching Patch 104.3's pills. The fields expose no
+    /// focus binding, so the pill uses the global resign
+    /// action; it never saves or advances the step.
+    private var setupDonePill: some View {
+        Button("Done") {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        .font(.system(size: PlatonType.body, weight: .semibold))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+        .buttonStyle(.plain)
     }
 
     private var stepOne: some View {
@@ -514,11 +639,15 @@ struct ProfileSetupView: View {
                     .foregroundStyle(PlatonColor.muted)
             }
 
-            Button("Continue") {
-                guard validateStepOne() else { return }
-                step = 2
-            }
-            .platonPrimary()
+            stepPrimaryButton
+                // Patch 105: one combined disabled call (a second
+                // `.disabled` would be shadowed) — the button
+                // stays in the layout, invisible and untappable,
+                // while the keyboard is up; the floating copy
+                // above the keyboard is the live one.
+                .disabled(stepPrimaryDisabled || isSetupKeyboardUp)
+                .opacity(isSetupKeyboardUp ? 0 : 1)
+                .accessibilityHidden(isSetupKeyboardUp)
         }
     }
 
@@ -707,15 +836,15 @@ struct ProfileSetupView: View {
                     }
                 }
             }
-            Button("Continue") {
-                guard validateStepTwo() else { return }
-                // Patch 31 (UH-5): NO save here. Steps 1–2 are
-                // drafts until finishTargets() on step 3 — the
-                // single save point — so Back/Cancel before then
-                // discards everything, as the affordances imply.
-                step = 3
-            }
-            .platonPrimary()
+            stepPrimaryButton
+                // Patch 105: one combined disabled call (a second
+                // `.disabled` would be shadowed) — the button
+                // stays in the layout, invisible and untappable,
+                // while the keyboard is up; the floating copy
+                // above the keyboard is the live one.
+                .disabled(stepPrimaryDisabled || isSetupKeyboardUp)
+                .opacity(isSetupKeyboardUp ? 0 : 1)
+                .accessibilityHidden(isSetupKeyboardUp)
             // Back is the toolbar chevron (steps 2–3); no second
             // Back control here.
         }
@@ -842,20 +971,25 @@ struct ProfileSetupView: View {
                 // primary "Save my macros" + secondary "Back to
                 // recommended". Back is the toolbar chevron.
                 if useCustomMacros {
-                    Button("Save my macros") {
-                        finishTargets()
-                    }
-                    .platonPrimary()
-                    .disabled(!customMacrosValid)
+                    stepPrimaryButton
+                        // Patch 105: one combined disabled call (a
+                        // second `.disabled` would be shadowed) —
+                        // the button stays in the layout, invisible
+                        // and untappable, while the keyboard is up;
+                        // the floating copy above the keyboard is
+                        // the live one.
+                        .disabled(stepPrimaryDisabled || isSetupKeyboardUp)
+                        .opacity(isSetupKeyboardUp ? 0 : 1)
+                        .accessibilityHidden(isSetupKeyboardUp)
                     Button("Back to recommended") {
                         useCustomMacros = false
                     }
                     .platonSecondary()
                 } else {
-                    Button("Use recommended") {
-                        finishTargets()
-                    }
-                    .platonPrimary()
+                    stepPrimaryButton
+                        .disabled(stepPrimaryDisabled || isSetupKeyboardUp)
+                        .opacity(isSetupKeyboardUp ? 0 : 1)
+                        .accessibilityHidden(isSetupKeyboardUp)
                     Button("Pick my own") {
                         useCustomMacros = true
                         seedCustomFields(center: rec.center, ranges: rec.ranges)

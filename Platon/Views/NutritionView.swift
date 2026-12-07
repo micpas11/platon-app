@@ -1823,6 +1823,22 @@ struct SavedMealEditorView: View {
     /// pick mode, appending to this meal under construction.
     @State private var showingFoodPicker = false
 
+    /// Patch 105: keyboard lift state, mirroring Patch 104.3's
+    /// `AddFoodView` wiring — the shared
+    /// `KeyboardOverlapReader` reports the overlap and whether
+    /// the keyboard is up; visibility is driven by keyboard-up,
+    /// never by the lift (the container shrinks to the
+    /// keyboard's top edge in sheet flows, so the steady-state
+    /// overlap reads zero).
+    @State private var editorKeyboardHeight: CGFloat = 0
+    @State private var isEditorKeyboardUp = false
+
+    /// The floating pills' lift: the reported overlap, with
+    /// the same 0.5pt threshold Patch 104.3 uses.
+    private var editorKeyboardLift: CGFloat {
+        editorKeyboardHeight > 0.5 ? editorKeyboardHeight : 0
+    }
+
     init(initialName: String, initialItems: [SavedMealItem], otherNames: [String], saveButtonTitle: String, title: String, paintsField: Bool = true, initialEditingItems: Bool = false, meal: Meal, date: Date, onSave: @escaping (_ name: String, _ items: [SavedMealItem]) -> Void) {
         self.initialName = initialName
         self.initialItems = initialItems
@@ -2000,13 +2016,16 @@ struct SavedMealEditorView: View {
                 // picker pattern, Patch 85). Same button,
                 // same save semantics, visible in both hosts
                 // (Nutrition stack + sheet stack).
-                Button(saveButtonTitle) {
-                    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                    onSave(trimmed, displayedItems.compactMap { $0 })
-                    dismiss()
-                }
-                .platonPrimary()
-                .disabled(!canSave)
+                editorSaveButton
+                    // Patch 105: one combined disabled call (a
+                    // second `.disabled` would be shadowed) — the
+                    // button stays in the layout, invisible and
+                    // untappable, while the keyboard is up, so the
+                    // content size never jumps; the floating copy
+                    // above the keyboard is the live one.
+                    .disabled(!canSave || isEditorKeyboardUp)
+                    .opacity(isEditorKeyboardUp ? 0 : 1)
+                    .accessibilityHidden(isEditorKeyboardUp)
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
@@ -2020,6 +2039,75 @@ struct SavedMealEditorView: View {
         .platonSheetTopChrome(title: title, onBack: handleBack, paintsField: paintsField) {
             EmptyView()
         }
+        // Patch 105: the keyboard's overlap with this page and
+        // whether the keyboard is up at all, reported by
+        // `KeyboardOverlapReader` (AddFoodView.swift) from
+        // UIKit's keyboard layout guide — no frame measurement,
+        // no coordinate-space assumption. Visibility is driven
+        // by keyboard-up (see `isEditorKeyboardUp`): the
+        // container shrinks to the keyboard's top edge, so the
+        // overlap alone reads zero once the keyboard settles.
+        // Dual-host like AddFoodView (Nutrition stack + sheet
+        // stack, see the G3 note above): the guide reads
+        // per-view, so the same values hold in both hosts with
+        // no double-lift concern.
+        .background(KeyboardOverlapReader(overlap: $editorKeyboardHeight, isKeyboardUp: $isEditorKeyboardUp))
+        // Patch 105: the floating copy of the Save button plus
+        // the Done pill, offset to sit directly above the
+        // keyboard — the reported overlap plus a 12pt gap —
+        // with the page margin on the sides. Both exist only
+        // while the keyboard is up; with the keyboard down the
+        // in-flow button is the only one. `.offset` (not
+        // padding) carries the lift, so only the buttons' own
+        // rects are tappable. No toolbar of any kind — the
+        // Patch 91.7 ban stands.
+        .overlay(alignment: .bottom) {
+            if isEditorKeyboardUp {
+                HStack(alignment: .bottom, spacing: 10) {
+                    editorSaveButton
+                        .disabled(!canSave)
+                    editorDonePill
+                }
+                .padding(.horizontal, PlatonLayout.margin)
+                .offset(y: -(editorKeyboardLift + 12))
+                .transition(.opacity)
+            }
+        }
+        // Patch 105: the lift animates with a fixed 0.25s
+        // ease-out, matching Patch 104.3.
+        .animation(.easeOut(duration: 0.25), value: editorKeyboardLift)
+    }
+
+    /// The Save button (Patch 105): the save action and
+    /// styling, shared verbatim between the in-flow copy (the
+    /// scroll content's last row) and the floating copy. The
+    /// disabled state is applied per copy (the in-flow copy
+    /// also hides while the keyboard is up).
+    private var editorSaveButton: some View {
+        Button(saveButtonTitle) {
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            onSave(trimmed, displayedItems.compactMap { $0 })
+            dismiss()
+        }
+        .platonPrimary()
+    }
+
+    /// The floating Done pill (Patch 105): capsule styling
+    /// matching Patch 104.3's pills. Neither the name field
+    /// nor the portion editors expose a focus binding, so the
+    /// pill uses the global resign action; it never saves.
+    private var editorDonePill: some View {
+        Button("Done") {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        .font(.system(size: PlatonType.body, weight: .semibold))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+        .buttonStyle(.plain)
     }
 
     /// Two-stage back (Patch 93.1, G2): while the portion

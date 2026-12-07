@@ -1795,6 +1795,22 @@ private struct DexaResultEntryView: View {
     @State private var weightText = ""
     @State private var fieldTexts: [String: String] = [:]
 
+    /// Patch 105: keyboard lift state, mirroring Patch 104.3's
+    /// `AddFoodView` wiring — the shared
+    /// `KeyboardOverlapReader` reports the overlap and whether
+    /// the keyboard is up; visibility is driven by keyboard-up,
+    /// never by the lift (the container shrinks to the
+    /// keyboard's top edge in sheet flows, so the steady-state
+    /// overlap reads zero).
+    @State private var dexaKeyboardHeight: CGFloat = 0
+    @State private var isDexaKeyboardUp = false
+
+    /// The floating pills' lift: the reported overlap, with
+    /// the same 0.5pt threshold Patch 104.3 uses.
+    private var dexaKeyboardLift: CGFloat {
+        dexaKeyboardHeight > 0.5 ? dexaKeyboardHeight : 0
+    }
+
     /// One optional decimal field. `key` is the matching
     /// `DEXAResult` property name, so the save mapping below
     /// stays greppable.
@@ -1922,12 +1938,83 @@ private struct DexaResultEntryView: View {
                     .background(PlatonGradient.primaryButton)
                     .foregroundStyle(PlatonColor.buttonInk)
                     .clipShape(Capsule())
-                    .disabled(parsedWeight == nil)
-                    .opacity(parsedWeight == nil ? 0.5 : 1)
+                    // Patch 105: one combined disabled call (a
+                    // second `.disabled` would be shadowed) — the
+                    // button stays in the layout, invisible and
+                    // untappable, while the keyboard is up, so the
+                    // content size never jumps; the floating copy
+                    // above the keyboard is the live one.
+                    .disabled(parsedWeight == nil || isDexaKeyboardUp)
+                    .opacity(isDexaKeyboardUp ? 0 : (parsedWeight == nil ? 0.5 : 1))
+                    .accessibilityHidden(isDexaKeyboardUp)
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
+        // Patch 105: the keyboard's overlap with this page and
+        // whether the keyboard is up at all, reported by
+        // `KeyboardOverlapReader` (AddFoodView.swift) from
+        // UIKit's keyboard layout guide — no frame measurement,
+        // no coordinate-space assumption. Visibility is driven
+        // by keyboard-up (see `isDexaKeyboardUp`): the container
+        // shrinks to the keyboard's top edge, so the overlap
+        // alone reads zero once the keyboard settles.
+        .background(KeyboardOverlapReader(overlap: $dexaKeyboardHeight, isKeyboardUp: $isDexaKeyboardUp))
+        // Patch 105: the floating copy of the Save button plus
+        // the Done pill, offset to sit directly above the
+        // keyboard — the reported overlap plus a 12pt gap —
+        // with the page margin on the sides. Both exist only
+        // while the keyboard is up; with the keyboard down the
+        // in-flow button is the only one. `.offset` (not
+        // padding) carries the lift, so only the buttons' own
+        // rects are tappable. No toolbar of any kind — the
+        // Patch 91.7 ban stands.
+        .overlay(alignment: .bottom) {
+            if isDexaKeyboardUp {
+                HStack(alignment: .bottom, spacing: 10) {
+                    floatingSaveButton
+                    dexaDonePill
+                }
+                .padding(.horizontal, PlatonLayout.margin)
+                .offset(y: -(dexaKeyboardLift + 12))
+                .transition(.opacity)
+            }
+        }
+        // Patch 105: the lift animates with a fixed 0.25s
+        // ease-out, matching Patch 104.3.
+        .animation(.easeOut(duration: 0.25), value: dexaKeyboardLift)
+    }
+
+    /// The floating "Save result" copy (Patch 105): the same
+    /// label, action, styling, and weight-required guard as the
+    /// in-flow button. It exists only while the keyboard is up.
+    private var floatingSaveButton: some View {
+        Button("Save result") { saveResult() }
+            .font(.system(size: PlatonType.body, weight: .semibold))
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(PlatonGradient.primaryButton)
+            .foregroundStyle(PlatonColor.buttonInk)
+            .clipShape(Capsule())
+            .disabled(parsedWeight == nil)
+            .opacity(parsedWeight == nil ? 0.5 : 1)
+    }
+
+    /// The floating Done pill (Patch 105): capsule styling
+    /// matching Patch 104.3's pills. The fields are
+    /// `PlatonTextInput`s with no focus binding exposed, so the
+    /// pill uses the global resign action; it never saves.
+    private var dexaDonePill: some View {
+        Button("Done") {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        .font(.system(size: PlatonType.body, weight: .semibold))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+        .buttonStyle(.plain)
     }
 
     private func entrySection(title: String, fields: [DexaEntryField]) -> some View {
@@ -2736,6 +2823,22 @@ struct NutritionTargetsDetailView: View {
     @State private var carbsManuallyEdited = false
     @State private var fatManuallyEdited = false
 
+    /// Patch 105: keyboard lift state, mirroring Patch 104.3's
+    /// `AddFoodView` wiring — the shared
+    /// `KeyboardOverlapReader` reports the overlap and whether
+    /// the keyboard is up; visibility is driven by keyboard-up,
+    /// never by the lift (the container shrinks to the
+    /// keyboard's top edge in sheet flows, so the steady-state
+    /// overlap reads zero).
+    @State private var targetsKeyboardHeight: CGFloat = 0
+    @State private var isTargetsKeyboardUp = false
+
+    /// The floating pills' lift: the reported overlap, with
+    /// the same 0.5pt threshold Patch 104.3 uses.
+    private var targetsKeyboardLift: CGFloat {
+        targetsKeyboardHeight > 0.5 ? targetsKeyboardHeight : 0
+    }
+
     /// Patch 31 (SN-5c): the saved message has ONE source — the two
     /// `save()` success sites below both use it.
     private static let savedMessageText = "Saved — your override is now used on the Nutrition tab."
@@ -3004,34 +3107,18 @@ struct NutritionTargetsDetailView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Button(action: {
-                // Patch 31 (UM-19, assistant-chosen): the tap
-                // alternative to hold-to-save. A single tap does
-                // NOT save directly — it shows a confirmation, so
-                // an accidental tap still cannot change targets.
-                // Press-and-hold still saves directly, as before.
-                if canSave {
-                    showSaveConfirmation = true
-                }
-            }) {
-                Text(isHolding ? "Keep holding…" : "Save Changes (Hold)")
-                    .frame(maxWidth: .infinity)
-            }
-            .platonPrimary()
-            .accessibilityLabel("Save changes")
-            .accessibilityHint("Press and hold for 0.8 seconds to save directly, or tap once and confirm in the dialog that follows.")
-            .disabled(!canSave)
-            .onLongPressGesture(minimumDuration: 0.8, pressing: { pressing in
-                isHolding = pressing
-            }) {
-                save()
-            }
-            .alert("Save this override?", isPresented: $showSaveConfirmation) {
-                Button("Save") { save() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Your nutrition targets on the Nutrition tab will use these values.")
-            }
+            saveChangesButton
+                // Patch 105: one combined disabled call (a second
+                // `.disabled` would be shadowed) — the button
+                // stays in the layout, invisible and untappable,
+                // while the keyboard is up, so the content size
+                // never jumps; the floating copy above the
+                // keyboard is the live one. The confirmation
+                // alert lives on the outer view (see the body
+                // chain), so it presents from either copy.
+                .disabled(!canSave || isTargetsKeyboardUp)
+                .opacity(isTargetsKeyboardUp ? 0 : 1)
+                .accessibilityHidden(isTargetsKeyboardUp)
             Text("Press and hold to save directly, or tap and confirm, so an accidental tap cannot change your targets.")
                 .font(.system(size: PlatonType.sub))
                 .foregroundStyle(.secondary)
@@ -3068,6 +3155,104 @@ struct NutritionTargetsDetailView: View {
         .onChange(of: isDirty) { _, newValue in
             dirty.wrappedValue = newValue
         }
+        // Patch 105: the save confirmation lives here, on the
+        // outer view, so it presents whether the tap came from
+        // the in-flow button or the floating copy (moved
+        // verbatim from the button chain).
+        .alert("Save this override?", isPresented: $showSaveConfirmation) {
+            Button("Save") { save() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Your nutrition targets on the Nutrition tab will use these values.")
+        }
+        // Patch 105: the keyboard's overlap with this page and
+        // whether the keyboard is up at all, reported by
+        // `KeyboardOverlapReader` (AddFoodView.swift) from
+        // UIKit's keyboard layout guide — no frame measurement,
+        // no coordinate-space assumption. Visibility is driven
+        // by keyboard-up (see `isTargetsKeyboardUp`): the
+        // container shrinks to the keyboard's top edge, so the
+        // overlap alone reads zero once the keyboard settles.
+        // Host note: this fixed VStack is the scroll content of
+        // the parent `NutritionDetailPage`'s ScrollView — the
+        // reader and the overlay share this view's frame, so the
+        // lift self-corrects for scroll position; below-fold
+        // fields still need a scroll to reach, which is a
+        // separate layout question (flagged, not redesigned).
+        .background(KeyboardOverlapReader(overlap: $targetsKeyboardHeight, isKeyboardUp: $isTargetsKeyboardUp))
+        // Patch 105: the floating copy of the Save button plus
+        // the Done pill, offset to sit directly above the
+        // keyboard — the reported overlap plus a 12pt gap —
+        // with the page margin on the sides. Both exist only
+        // while the keyboard is up; with the keyboard down the
+        // in-flow button is the only one. `.offset` (not
+        // padding) carries the lift, so only the buttons' own
+        // rects are tappable. No toolbar of any kind — the
+        // Patch 91.7 ban stands.
+        .overlay(alignment: .bottom) {
+            if isTargetsKeyboardUp {
+                HStack(alignment: .bottom, spacing: 10) {
+                    saveChangesButton
+                        .disabled(!canSave)
+                    targetsDonePill
+                }
+                .padding(.horizontal, PlatonLayout.margin)
+                .offset(y: -(targetsKeyboardLift + 12))
+                .transition(.opacity)
+            }
+        }
+        // Patch 105: the lift animates with a fixed 0.25s
+        // ease-out, matching Patch 104.3.
+        .animation(.easeOut(duration: 0.25), value: targetsKeyboardLift)
+    }
+
+    /// The "Save Changes (Hold)" button (Patch 105): the tap
+    /// alternative, hold-to-save gesture, styling, and
+    /// accessibility wording, shared verbatim between the
+    /// in-flow copy and the floating copy. The disabled state
+    /// is applied per copy (the in-flow copy also hides while
+    /// the keyboard is up); the confirmation alert lives on
+    /// the outer view.
+    private var saveChangesButton: some View {
+        Button(action: {
+            // Patch 31 (UM-19, assistant-chosen): the tap
+            // alternative to hold-to-save. A single tap does
+            // NOT save directly — it shows a confirmation, so
+            // an accidental tap still cannot change targets.
+            // Press-and-hold still saves directly, as before.
+            if canSave {
+                showSaveConfirmation = true
+            }
+        }) {
+            Text(isHolding ? "Keep holding…" : "Save Changes (Hold)")
+                .frame(maxWidth: .infinity)
+        }
+        .platonPrimary()
+        .accessibilityLabel("Save changes")
+        .accessibilityHint("Press and hold for 0.8 seconds to save directly, or tap once and confirm in the dialog that follows.")
+        .onLongPressGesture(minimumDuration: 0.8, pressing: { pressing in
+            isHolding = pressing
+        }) {
+            save()
+        }
+    }
+
+    /// The floating Done pill (Patch 105): capsule styling
+    /// matching Patch 104.3's pills. The fields are
+    /// `PlatonPInput`s with no focus binding exposed, so the
+    /// pill uses the global resign action; it never saves.
+    private var targetsDonePill: some View {
+        Button("Done") {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        .font(.system(size: PlatonType.body, weight: .semibold))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+        .buttonStyle(.plain)
     }
 
     /// Patch 59 (N-03): one `.prow` per field — label left
