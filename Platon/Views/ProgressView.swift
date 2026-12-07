@@ -1,15 +1,17 @@
 import SwiftUI
 import SwiftData
 import Charts
+import PhotosUI
+import UIKit
 
 /// Destinations inside the Progress tab's single NavigationStack.
-/// Photo/tape is owned by Worker E and is a pushed page (no own
-/// NavigationStack, converted in Patch 24); the goal,
-/// micro-settings, and check-in pages are defined in this file.
-/// Explanatory tile popovers are kept as popovers (see report).
+/// The goal, micro-settings, check-in, step-goal, progress
+/// entries, and progress entry form pages are defined in this
+/// file. Explanatory tile popovers are kept as popovers (see report).
 private enum ProgressPage: Hashable {
     case goal
-    case photoTape
+    case progressEntries
+    case progressEntryForm(PersistentIdentifier?)
     case microSettings
     case checkIn
     case stepGoal
@@ -332,14 +334,6 @@ struct ProgressView: View {
         return checkInDate.dayStart < Date().dayStart
     }
 
-    /// Check-ins and photo/tape sets merged and sorted newest
-    /// first by date, for the single chronological Progress
-    /// Entries list.
-    private var sortedProgressEntries: [ProgressEntryItem] {
-        (checkIns.map(ProgressEntryItem.checkIn) + photoSets.map(ProgressEntryItem.photoSet))
-            .sorted { $0.date > $1.date }
-    }
-
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
@@ -494,50 +488,48 @@ struct ProgressView: View {
                     }
 
                     // Bonus Tracking: eyebrow header (reference),
-                    // then the Steps row and Progress Photos card.
+                    // then the Steps row and the Progress Photos row.
                     Text("BONUS TRACKING")
                         .font(.system(size: PlatonType.footnote, weight: .bold))
                         .tracking(0.72)
                         .foregroundStyle(PlatonColor.muted)
                     VStack(spacing: PlatonLayout.gap) {
                         stepsRow
+                        // Patch 102 (reference Bonus Tracking row):
+                        // the photo/tape history lives behind this
+                        // row now — the big create button is the
+                        // first card of the entries page instead.
                         Button {
-                            path.append(.photoTape)
+                            path.append(.progressEntries)
                         } label: {
-                            // `.pg-create` (governing LATER rule
-                            // L2646): min-height 56, padding
-                            // 14/16, radius 18, 1px glass-line,
-                            // surface; single centred 16/700
-                            // link-light line + 26pt plus circle
-                            // with a SOLID link fill. The flat
-                            // D31 tile is not used here — the
-                            // reference row carries a border.
-                            // (The entries-count subline is gone
-                            // with the single-line label; counts
-                            // still show in the entries list.)
-                            HStack(spacing: 10) {
-                                ZStack {
-                                    Circle()
-                                        .fill(PlatonColor.accent)
-                                        .frame(width: 26, height: 26)
-                                    Image(systemName: "plus")
-                                        .font(.system(size: PlatonType.sub, weight: .bold))
-                                        .foregroundStyle(PlatonColor.buttonInk)
+                            ProgressFlatTile(fill: PlatonColor.surface, verticalPadding: 14, horizontalPadding: 16) {
+                                HStack(spacing: 12) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 12)
+                                            .fill(PlatonColor.linkSoft)
+                                            .frame(width: 40, height: 40)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 12)
+                                                    .stroke(PlatonColor.glassLine, lineWidth: 1)
+                                            )
+                                        Image(systemName: "camera")
+                                            .font(.system(size: PlatonType.title2))
+                                            .foregroundStyle(PlatonColor.accent)
+                                    }
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text("Progress Photos")
+                                            .font(.system(size: PlatonType.body, weight: .bold))
+                                        Text("See the progress the scale doesn't show")
+                                            .font(.system(size: PlatonType.sub, weight: .medium))
+                                            .foregroundStyle(PlatonColor.muted)
+                                    }
+                                    .lineLimit(1)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                                        .foregroundStyle(PlatonColor.muted)
                                 }
-                                Text("Progress Photos")
-                                    .font(.system(size: PlatonType.body, weight: .bold))
-                                    .foregroundStyle(PlatonColor.linkLight)
                             }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 56)
-                            .background(PlatonColor.surface)
-                            .clipShape(RoundedRectangle(cornerRadius: 18))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 18)
-                                    .stroke(PlatonColor.glassLine, lineWidth: 1)
-                            )
                         }
                         .buttonStyle(.plain)
                         .padding(.top, 4)
@@ -548,18 +540,16 @@ struct ProgressView: View {
                         recoverySection
                     }
 
-                    // Progress Entries: check-ins and photo/tape
-                    // sets merged into one list, newest first, so a
-                    // newer photo entry never sits below an older
-                    // check-in.
-                    PlatonSectionHeader(title: "Progress Entries")
-                    if checkIns.isEmpty && photoSets.isEmpty {
-                        ProgressEmptyText(message: "No progress entries yet.", variant: .hist)
+                    // Check-in history (Patch 102): photo/tape
+                    // entries moved behind the Progress Photos
+                    // row above, so this list is check-ins only,
+                    // newest first.
+                    PlatonSectionHeader(title: "Check-ins")
+                    if checkIns.isEmpty {
+                        ProgressEmptyText(message: "No check-ins yet.", variant: .hist)
                     } else {
                         VStack(spacing: 14) {
-                            ForEach(sortedProgressEntries) { entry in
-                                switch entry {
-                                case .checkIn(let record):
+                            ForEach(checkIns) { record in
                                     ProgressFlatTile(fill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
                                         VStack(alignment: .leading, spacing: 2) {
                                             HStack(spacing: 10) {
@@ -586,68 +576,6 @@ struct ProgressView: View {
                                             }
                                         }
                                     }
-                                case .photoSet(let set):
-                                    ProgressFlatTile(fill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            HStack(spacing: 10) {
-                                                Text("Photo / tape entry · \(set.date, style: .date)")
-                                                    .font(.system(size: PlatonType.body, weight: .semibold))
-                                                    .foregroundStyle(PlatonColor.muted)
-                                                Spacer()
-                                                Button { path.append(.photoTape) } label: {
-                                                    Image(systemName: "pencil")
-                                                        .font(.system(size: PlatonType.sub))
-                                                        .foregroundStyle(PlatonColor.muted)
-                                                        .frame(width: 32, height: 32)
-                                                }
-                                                .buttonStyle(.plain)
-                                                .accessibilityLabel("Open progress photos")
-                                            }
-                                            if !set.photoFilenames.isEmpty {
-                                                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                                                    ForEach(set.photoFilenames, id: \.self) { _ in
-                                                        ZStack {
-                                                            RoundedRectangle(cornerRadius: 9)
-                                                                .fill(PlatonColor.surfaceSecondary)
-                                                            VStack(spacing: 6) {
-                                                                Image(systemName: "camera")
-                                                                Text("Photo")
-                                                                    .font(.system(size: PlatonType.caption, weight: .semibold))
-                                                                    .tracking(0.33)
-                                                            }
-                                                            .foregroundStyle(PlatonColor.muted)
-                                                        }
-                                                        .aspectRatio(3 / 3.3, contentMode: .fit)
-                                                    }
-                                                }
-                                                .padding(.top, 15)
-                                            }
-                                            // No camera path exists in this
-                                            // build, so the count is
-                                            // always 0: say so instead of
-                                            // presenting a bare "0 photos".
-                                            Text("\(set.photoFilenames.isEmpty ? "No photos stored in this build" : "\(set.photoFilenames.count) photos") · \(set.tapeMeasurements.count) tape measurements")
-                                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                                .foregroundStyle(PlatonColor.muted)
-                                            ForEach(set.tapeMeasurements) { tape in
-                                                HStack(spacing: 14) {
-                                                    Text(tape.site)
-                                                        .font(.system(size: PlatonType.body, weight: .semibold))
-                                                        .foregroundStyle(PlatonColor.accent)
-                                                    Spacer()
-                                                    Text("avg \(((tape.first + tape.second) / 2).cleanNumber) \(tape.unit)")
-                                                        .font(.system(size: PlatonType.body, weight: .semibold))
-                                                        .monospacedDigit()
-                                                }
-                                                .padding(.top, 15)
-                                            }
-                                            if let note = set.note, !note.isEmpty {
-                                                Text(note)
-                                                    .font(.system(size: PlatonType.sub))
-                                            }
-                                        }
-                                    }
-                                }
                             }
                         }
                     }
@@ -674,11 +602,17 @@ struct ProgressView: View {
                 switch page {
                 case .goal:
                     if let profile { GoalPickerPage(profile: profile).platonSheetTopChrome(title: "Goal") }
-                case .photoTape:
-                    // Owned by Worker E (PhotoTapeStubView): a
-                    // pushed page, no own NavigationStack
-                    // (converted in Patch 24).
-                    PhotoTapeStubView()
+                case .progressEntries:
+                    ProgressEntriesListView(onOpenForm: { id in path.append(.progressEntryForm(id)) })
+                        .platonSheetTopChrome(title: "Progress Entries")
+                case .progressEntryForm(let id):
+                    // Look the set up by persistent id: nil means a
+                    // fresh entry; a missing set (deleted since the
+                    // row was drawn) falls back to a fresh form
+                    // rather than a dead page.
+                    let editingSet = id.flatMap { wanted in photoSets.first { $0.persistentModelID == wanted } }
+                    ProgressEntryFormView(profile: profile, editingSet: editingSet)
+                        .platonSheetTopChrome(title: editingSet == nil ? "Add Progress" : "Edit Progress Entry")
                 case .microSettings:
                     MicroSettingsPage(selected: selectedMicrosBinding)
                         .platonSheetTopChrome(title: "Micro Consumption")
@@ -2511,28 +2445,6 @@ func volumeChangeText(_ change: Double) -> String {
     return "\(signed) lb·reps vs previous"
 }
 
-/// One row of the merged, chronological Progress Entries list.
-/// Identity is the underlying stored record's object identity, so
-/// two entries on the same day never share an id.
-private enum ProgressEntryItem: Identifiable {
-    case checkIn(CheckInRecord)
-    case photoSet(ProgressPhotoSet)
-
-    var id: ObjectIdentifier {
-        switch self {
-        case .checkIn(let record): return ObjectIdentifier(record)
-        case .photoSet(let set): return ObjectIdentifier(set)
-        }
-    }
-
-    var date: Date {
-        switch self {
-        case .checkIn(let record): return record.weekStartDate
-        case .photoSet(let set): return set.date
-        }
-    }
-}
-
 private struct GoalPickerPage: View {
     var profile: Profile
     @Environment(\.dismiss) private var dismiss
@@ -3540,5 +3452,616 @@ private struct CheckInPage: View {
                     suggestedChangeText = "\(change)"
                 }
             }
+    }
+}
+
+// MARK: - Progress entries (Patch 102)
+
+/// On-device photo storage for progress entries (Patch 102):
+/// JPEGs in Documents/ProgressPhotos, named by UUID. The model
+/// stores filenames only; nothing leaves the device, no
+/// iCloud, no server. A missing file loads as nil and renders
+/// as a placeholder — never a crash.
+private enum ProgressPhotoStore {
+    static let folderName = "ProgressPhotos"
+
+    static var directory: URL? {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+            .appendingPathComponent(folderName, isDirectory: true)
+    }
+
+    static func url(for filename: String) -> URL? {
+        directory?.appendingPathComponent(filename)
+    }
+
+    static func loadImage(filename: String) -> UIImage? {
+        guard let url = url(for: filename),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return UIImage(data: data)
+    }
+
+    /// Writes JPEG data, returning the stored filename, or nil
+    /// when the write fails. The caller keeps the filename.
+    static func saveJPEG(_ data: Data) -> String? {
+        guard let dir = directory else { return nil }
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let filename = UUID().uuidString + ".jpg"
+            try data.write(to: dir.appendingPathComponent(filename), options: [.atomic])
+            return filename
+        } catch {
+            return nil
+        }
+    }
+
+    static func delete(filename: String) {
+        guard let url = url(for: filename) else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+}
+
+/// U.S. Navy body-fat estimate (Patch 102), all inputs in
+/// inches. Men: 86.010*log10(waist-neck) - 70.041*log10(height)
+/// + 36.76. Women: 163.205*log10(waist+hip-neck)
+/// - 97.684*log10(height) - 78.387. Returns nil for missing,
+/// non-positive, or anatomically impossible inputs (waist <=
+/// neck, waist+hip <= neck). The result is rounded to a whole
+/// percent and clamped to 2...40: Navy estimates carry roughly
+/// ±3–4 points of error, so decimals would be false
+/// precision. Private helper in this file only — TDEE.swift
+/// formulas are verified-correct and off-limits.
+private func navyBodyFatPercent(waist: Double, neck: Double, height: Double, hip: Double?, isFemale: Bool) -> Double? {
+    guard waist > 0, neck > 0, height > 0 else { return nil }
+    let value: Double
+    if isFemale {
+        guard let hip, hip > 0, waist + hip > neck else { return nil }
+        value = 163.205 * log10(waist + hip - neck) - 97.684 * log10(height) - 78.387
+    } else {
+        guard waist > neck else { return nil }
+        value = 86.010 * log10(waist - neck) - 70.041 * log10(height) + 36.76
+    }
+    guard value.isFinite else { return nil }
+    return min(40, max(2, value.rounded()))
+}
+
+/// Body-fat comparison stops (Patch 102): the generated male
+/// physique set, one `bodyfat-XX` asset per stop. The slider
+/// spans 5–40%; the image shown is the nearest stop.
+private let bodyFatComparisonStops = [8, 10, 12, 15, 18, 20, 25, 30]
+
+private func bodyFatComparisonAssetName(for percent: Double) -> String {
+    let nearest = bodyFatComparisonStops.min(by: { abs(Double($0) - percent) < abs(Double($1) - percent) }) ?? 8
+    return "bodyfat-\(String(format: "%02d", nearest))"
+}
+
+/// Body-fat estimation method in the progress entry form
+/// (Patch 102): the reference's Visual / Measurements
+/// segmented control. Both write the same stored percent.
+private enum BodyFatMethod: Hashable {
+    case visual
+    case measurements
+}
+
+/// "Progress Entries" pushed page (Patch 102): the photo/tape
+/// history behind the Progress tab's Progress Photos row.
+/// Photo sets newest-first; the create button stays on top
+/// even when the list is empty. Check-in records stay on the
+/// tab itself. A separate struct, never inline in the
+/// destination switch: view-type depth (Patch 100.8).
+private struct ProgressEntriesListView: View {
+    var onOpenForm: (PersistentIdentifier?) -> Void
+
+    @Query(sort: \ProgressPhotoSet.date, order: .reverse) private var photoSets: [ProgressPhotoSet]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            // Create button card (reference): the old tab-level
+            // create button moved here, with its styling.
+            Button { onOpenForm(nil) } label: {
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle()
+                            .fill(PlatonColor.accent)
+                            .frame(width: 26, height: 26)
+                        Image(systemName: "plus")
+                            .font(.system(size: PlatonType.sub, weight: .bold))
+                            .foregroundStyle(PlatonColor.buttonInk)
+                    }
+                    Text("Create New Progress Entry")
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .foregroundStyle(PlatonColor.linkLight)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 56)
+                .background(PlatonColor.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18)
+                        .stroke(PlatonColor.glassLine, lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+
+            if photoSets.isEmpty {
+                ProgressEmptyText(message: "No progress entries yet.", variant: .hist)
+                    .padding(.top, 8)
+            } else {
+                ForEach(photoSets) { set in
+                    ProgressFlatTile(fill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 10) {
+                                Text("\(set.date.formatted(date: .abbreviated, time: .omitted)) Progress Entry")
+                                    .font(.system(size: PlatonType.body, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.muted)
+                                Spacer()
+                                Button { onOpenForm(set.persistentModelID) } label: {
+                                    Image(systemName: "square.and.pencil")
+                                        .font(.system(size: PlatonType.sub))
+                                        .foregroundStyle(PlatonColor.muted)
+                                        .frame(width: 32, height: 32)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Edit progress entry")
+                            }
+                            if !set.photoFilenames.isEmpty {
+                                HStack(spacing: 8) {
+                                    ForEach(set.photoFilenames, id: \.self) { filename in
+                                        ProgressEntryPhotoView(filename: filename)
+                                            .frame(maxWidth: .infinity)
+                                    }
+                                    // Pad a short strip so 1–2 photos
+                                    // keep the reference's 3-across
+                                    // rhythm instead of stretching.
+                                    ForEach(0..<(3 - min(set.photoFilenames.count, 3)), id: \.self) { _ in
+                                        Spacer()
+                                    }
+                                }
+                                .padding(.top, 15)
+                            }
+                            if let bodyFatPct = set.bodyFatPct {
+                                measurementRow(label: "Body Fat", value: "\(bodyFatPct.cleanNumber)%")
+                            }
+                            if let waist = tapeAverageText(set, site: "Waist") {
+                                measurementRow(label: "Waist Measurement", value: waist)
+                            }
+                            if let neck = tapeAverageText(set, site: "Neck") {
+                                measurementRow(label: "Neck Measurement", value: neck)
+                            }
+                            if let height = tapeAverageText(set, site: "Height") {
+                                measurementRow(label: "Height Measurement", value: height)
+                            }
+                            if let note = set.note, !note.isEmpty {
+                                Text(note)
+                                    .font(.system(size: PlatonType.sub))
+                                    .padding(.top, 12)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .platonPushedPage()
+    }
+
+    /// One measurement row (reference): accent label left,
+    /// value right — the same row shape the tab's old tape
+    /// rows used.
+    private func measurementRow(label: String, value: String) -> some View {
+        HStack(spacing: 14) {
+            Text(label)
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .foregroundStyle(PlatonColor.accent)
+            Spacer()
+            Text(value)
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .monospacedDigit()
+        }
+        .padding(.top, 15)
+    }
+
+    /// Average of a site's two readings, or nil when the set
+    /// has no such site.
+    private func tapeAverageText(_ set: ProgressPhotoSet, site: String) -> String? {
+        guard let tape = set.tapeMeasurements.first(where: { $0.site == site }) else { return nil }
+        return "\(((tape.first + tape.second) / 2).cleanNumber) \(tape.unit)"
+    }
+}
+
+/// One stored photo in an entry card (Patch 102): the file
+/// loads on appear; a missing file renders the camera
+/// placeholder instead of crashing or going blank.
+private struct ProgressEntryPhotoView: View {
+    var filename: String
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 9)
+                .fill(PlatonColor.surfaceSecondary)
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                VStack(spacing: 6) {
+                    Image(systemName: "camera")
+                    Text("Photo")
+                        .font(.system(size: PlatonType.caption, weight: .semibold))
+                        .tracking(0.33)
+                }
+                .foregroundStyle(PlatonColor.muted)
+            }
+        }
+        .aspectRatio(3 / 3.3, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 9))
+        .onAppear { image = ProgressPhotoStore.loadImage(filename: filename) }
+    }
+}
+
+/// Add / edit progress entry form (Patch 102): the reference's
+/// "Add Progress" page. Photos come from the photo library
+/// (PhotosPicker — no camera capture in v1), the entry date
+/// caps at today, and body fat comes from the Visual slider
+/// (generated comparison images) or the Measurements estimator
+/// (U.S. Navy formula). Editing reuses the same form; Delete
+/// removes the record and its photo files. A separate struct,
+/// never inline in the destination switch: view-type depth
+/// (Patch 100.8).
+private struct ProgressEntryFormView: View {
+    var profile: Profile?
+    var editingSet: ProgressPhotoSet?
+
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var entryDate: Date
+    /// Per-slot state, index 0 = Front, 1 = Side, 2 = Back.
+    /// Slot labels are form-only guidance and are not stored:
+    /// filenames save in slot order, skipping empty slots.
+    @State private var slotFilenames: [String?]
+    @State private var slotImages: [UIImage?]
+    @State private var slotNewData: [Data?]
+    /// Filenames the set had when the form opened: anything in
+    /// this list that is not kept at save time is deleted then
+    /// — never before, so abandoning the form costs nothing.
+    private let originalFilenames: [String]
+    @State private var method: BodyFatMethod
+    @State private var sliderPercent: Double
+    @State private var waistText: String
+    @State private var neckText: String
+    @State private var heightText: String
+    @State private var hipText: String
+    @State private var note: String
+    @State private var showPicker = false
+    @State private var pickerItem: PhotosPickerItem?
+    @State private var pickerSlot = 0
+    @State private var showDeleteConfirm = false
+
+    init(profile: Profile?, editingSet: ProgressPhotoSet?) {
+        self.profile = profile
+        self.editingSet = editingSet
+        let names = editingSet?.photoFilenames ?? []
+        self.originalFilenames = names
+        _entryDate = State(initialValue: editingSet?.date ?? Date())
+        _slotFilenames = State(initialValue: (0..<3).map { names.indices.contains($0) ? names[$0] : nil })
+        _slotImages = State(initialValue: (0..<3).map { idx in
+            names.indices.contains(idx) ? ProgressPhotoStore.loadImage(filename: names[idx]) : nil
+        })
+        _slotNewData = State(initialValue: [nil, nil, nil])
+        let isFemale = profile?.sex == .female
+        _method = State(initialValue: {
+            if let set = editingSet { return set.bodyFatPct != nil ? .visual : .measurements }
+            return isFemale ? .measurements : .visual
+        }())
+        _sliderPercent = State(initialValue: editingSet?.bodyFatPct ?? 25)
+        func tapeNumber(_ site: String) -> String {
+            guard let tape = editingSet?.tapeMeasurements.first(where: { $0.site == site }) else { return "" }
+            return ((tape.first + tape.second) / 2).cleanNumber
+        }
+        _waistText = State(initialValue: tapeNumber("Waist"))
+        _neckText = State(initialValue: tapeNumber("Neck"))
+        _heightText = State(initialValue: {
+            let fromTape = tapeNumber("Height")
+            if !fromTape.isEmpty { return fromTape }
+            if editingSet == nil, let inches = profile?.heightInches { return inches.cleanNumber }
+            return ""
+        }())
+        _hipText = State(initialValue: tapeNumber("Hip"))
+        _note = State(initialValue: editingSet?.note ?? "")
+    }
+
+    private var isFemale: Bool { profile?.sex == .female }
+
+    private var navyEstimate: Double? {
+        guard let waist = Double(waistText.trimmingCharacters(in: .whitespaces)),
+              let neck = Double(neckText.trimmingCharacters(in: .whitespaces)),
+              let height = Double(heightText.trimmingCharacters(in: .whitespaces)) else { return nil }
+        let hip = isFemale ? Double(hipText.trimmingCharacters(in: .whitespaces)) : nil
+        return navyBodyFatPercent(waist: waist, neck: neck, height: height, hip: hip, isFemale: isFemale)
+    }
+
+    /// The percent stored on the entry: the slider value in
+    /// Visual mode, the Navy estimate in Measurements mode, nil
+    /// when Measurements has no valid estimate.
+    private var savedBodyFatPct: Double? {
+        method == .visual ? sliderPercent : navyEstimate
+    }
+
+    /// A save needs something real: a photo, a measurement, or
+    /// a note — the same rule the old tape form enforced.
+    private var canSave: Bool {
+        let hasPhoto = slotImages.contains { $0 != nil }
+        let texts = [waistText, neckText, heightText, hipText, note]
+        let hasText = texts.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return hasPhoto || hasText
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            Text("Progress Pictures")
+                .font(.system(size: PlatonType.title2, weight: .bold))
+            Text("It is recommended to take at least one progress picture every month to log your journey.")
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+            HStack {
+                Text("Entry date")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                Spacer()
+                DatePicker("", selection: $entryDate, in: ...Date(), displayedComponents: .date)
+                    .labelsHidden()
+            }
+            HStack(spacing: 8) {
+                photoSlotTile(index: 0, label: "Front")
+                photoSlotTile(index: 1, label: "Side")
+                photoSlotTile(index: 2, label: "Back")
+            }
+            Text("Photos come from your photo library — camera capture isn't in this build yet.")
+                .font(.system(size: PlatonType.footnote, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+            Text("Body Fat Estimation Methods")
+                .font(.system(size: PlatonType.title2, weight: .bold))
+                .padding(.top, 6)
+            Text("Adjust the slider to match your body with the comparison images")
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+            Picker("Body fat method", selection: $method) {
+                Text("Visual").tag(BodyFatMethod.visual)
+                Text("Measurements").tag(BodyFatMethod.measurements)
+            }
+            .pickerStyle(.segmented)
+            if isFemale {
+                Text("Comparison images show a male physique — a women's set is coming.")
+                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+            if method == .visual {
+                visualSection
+            } else {
+                measurementsSection
+            }
+            TextField("Note", text: $note, axis: .vertical)
+                .platonField()
+            Button(editingSet == nil ? "Save New Progress Entry" : "Save Changes") { save() }
+                .platonPrimary()
+                .disabled(!canSave)
+            if editingSet != nil {
+                Button("Delete this entry") { showDeleteConfirm = true }
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .foregroundStyle(PlatonColor.danger)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(PlatonColor.surface)
+                    .clipShape(Capsule())
+            }
+        }
+        .platonPushedPage()
+        .photosPicker(isPresented: $showPicker, selection: $pickerItem, matching: .images, photoLibrary: .shared())
+        .onChange(of: pickerItem) { _, item in
+            guard let item else { return }
+            let slot = pickerSlot
+            pickerItem = nil
+            Task {
+                let data = try? await item.loadTransferable(type: Data.self)
+                if let data, let image = UIImage(data: data) {
+                    await MainActor.run {
+                        slotImages[slot] = image
+                        slotNewData[slot] = data
+                    }
+                }
+            }
+        }
+        .alert("Delete this entry?", isPresented: $showDeleteConfirm) {
+            Button("Delete", role: .destructive) { deleteEntry() }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("The saved photos, measurements, and note will be removed.")
+        }
+    }
+
+    /// Visual estimator: the nearest comparison image, the big
+    /// percent, and the 5–40% slider. The stored percent is the
+    /// slider value; the image is the nearest stop.
+    private var visualSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 20)
+                    .fill(PlatonColor.surfaceSecondary)
+                if let uiImage = UIImage(named: bodyFatComparisonAssetName(for: sliderPercent)) {
+                    Image(uiImage: uiImage)
+                        .resizable()
+                        .scaledToFit()
+                } else {
+                    Text("Comparison image missing")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(maxHeight: 420)
+            .clipShape(RoundedRectangle(cornerRadius: 20))
+            Text("\(Int(sliderPercent))%")
+                .font(.system(size: PlatonType.hero, weight: .bold))
+                .foregroundStyle(PlatonColor.accent)
+            Slider(value: $sliderPercent, in: 5...40, step: 1)
+                .tint(PlatonColor.accent)
+        }
+    }
+
+    /// Measurements estimator: typeable waist / neck / height
+    /// (+ hip for women), all inches, with the live Navy
+    /// estimate below — or the honest prompt when the inputs
+    /// cannot produce one.
+    private var measurementsSection: some View {
+        VStack(spacing: 12) {
+            measurementField(label: "Waist", text: $waistText)
+            measurementField(label: "Neck", text: $neckText)
+            measurementField(label: "Height", text: $heightText)
+            if isFemale {
+                measurementField(label: "Hip", text: $hipText)
+            }
+            if let estimate = navyEstimate {
+                Text("Estimated body fat: \(Int(estimate))%")
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text("Enter measurements to estimate")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func measurementField(label: String, text: Binding<String>) -> some View {
+        HStack(spacing: 12) {
+            Text(label)
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .frame(width: 64, alignment: .leading)
+            PlatonTextInput(placeholder: "—", text: text, keyboardType: .decimalPad)
+            Text("in")
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+        }
+    }
+
+    /// One photo slot: the stored/picked image, or the plus +
+    /// label tile that opens the library picker. The × clears
+    /// the slot; the file itself is removed at save time, via
+    /// the kept-filenames diff.
+    private func photoSlotTile(index: Int, label: String) -> some View {
+        ZStack(alignment: .topTrailing) {
+            Button {
+                pickerSlot = index
+                showPicker = true
+            } label: {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(PlatonColor.surfaceSecondary)
+                    if let image = slotImages[index] {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        VStack(spacing: 5) {
+                            ZStack {
+                                Circle()
+                                    .fill(PlatonColor.accent)
+                                    .frame(width: 26, height: 26)
+                                Image(systemName: "plus")
+                                    .font(.system(size: PlatonType.sub, weight: .bold))
+                                    .foregroundStyle(PlatonColor.buttonInk)
+                            }
+                            Text(label)
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .foregroundStyle(PlatonColor.accent)
+                        }
+                    }
+                }
+                .aspectRatio(3 / 3.1, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+            if slotImages[index] != nil {
+                Button { clearSlot(index) } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: PlatonType.title3))
+                        .foregroundStyle(PlatonColor.text)
+                        .background(Circle().fill(PlatonColor.surface))
+                }
+                .buttonStyle(.plain)
+                .padding(6)
+                .accessibilityLabel("Remove \(label) photo")
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func clearSlot(_ index: Int) {
+        slotImages[index] = nil
+        slotNewData[index] = nil
+        slotFilenames[index] = nil
+    }
+
+    private func save() {
+        var filenames: [String] = []
+        for index in 0..<3 {
+            if let data = slotNewData[index] {
+                let jpeg = (UIImage(data: data)?.jpegData(compressionQuality: 0.85)) ?? data
+                if let name = ProgressPhotoStore.saveJPEG(jpeg) {
+                    filenames.append(name)
+                }
+            } else if let existing = slotFilenames[index] {
+                filenames.append(existing)
+            }
+        }
+        let kept = Set(filenames)
+        for old in originalFilenames where !kept.contains(old) {
+            ProgressPhotoStore.delete(filename: old)
+        }
+        // Managed sites are rewritten from the fields; every
+        // other stored site (legacy tape entries) is kept.
+        var tapes = editingSet?.tapeMeasurements ?? []
+        tapes.removeAll { ["Waist", "Neck", "Height", "Hip"].contains($0.site) }
+        let fields: [(String, String)] = [("Waist", waistText), ("Neck", neckText), ("Height", heightText)]
+            + (isFemale ? [("Hip", hipText)] : [])
+        for (site, text) in fields {
+            if let value = Double(text.trimmingCharacters(in: .whitespaces)), value > 0 {
+                // One entered reading: first == second, so the
+                // average is exactly the entered value. No
+                // second reading is invented.
+                tapes.append(TapeMeasurement(site: site, first: value, second: value, unit: "in"))
+            }
+        }
+        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let set = editingSet {
+            set.date = entryDate.dayStart
+            set.photoFilenames = filenames
+            set.tapeMeasurements = tapes
+            set.note = trimmedNote.isEmpty ? nil : trimmedNote
+            set.bodyFatPct = savedBodyFatPct
+        } else {
+            let set = ProgressPhotoSet(
+                date: entryDate.dayStart,
+                photoFilenames: filenames,
+                tapeMeasurements: tapes,
+                note: trimmedNote.isEmpty ? nil : trimmedNote,
+                bodyFatPct: savedBodyFatPct
+            )
+            modelContext.insert(set)
+        }
+        try? modelContext.save()
+        dismiss()
+    }
+
+    private func deleteEntry() {
+        guard let set = editingSet else { return }
+        for filename in set.photoFilenames {
+            ProgressPhotoStore.delete(filename: filename)
+        }
+        modelContext.delete(set)
+        try? modelContext.save()
+        dismiss()
     }
 }

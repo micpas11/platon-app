@@ -819,6 +819,12 @@ final class ProgressPhotoSet {
     var photoFilenamesData: Data
     var tapeData: Data
     var note: String?
+    /// Body-fat estimate stored on the entry (Patch 102): the
+    /// Visual-slider value or the Measurements (Navy) estimate,
+    /// whole percent. Optional so existing on-device stores
+    /// migrate without a custom migration plan; nil means the
+    /// entry predates estimates (or none was recorded).
+    var bodyFatPct: Double?
 
     var photoFilenames: [String] {
         get { JSONStore.decode([String].self, from: photoFilenamesData) ?? [] }
@@ -831,11 +837,13 @@ final class ProgressPhotoSet {
     }
 
     init(date: Date = Date(), photoFilenames: [String] = [],
-         tapeMeasurements: [TapeMeasurement] = [], note: String? = nil) {
+         tapeMeasurements: [TapeMeasurement] = [], note: String? = nil,
+         bodyFatPct: Double? = nil) {
         self.date = date
         self.photoFilenamesData = JSONStore.encode(photoFilenames)
         self.tapeData = JSONStore.encode(tapeMeasurements)
         self.note = note
+        self.bodyFatPct = bodyFatPct
     }
 }
 

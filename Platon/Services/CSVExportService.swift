@@ -157,18 +157,21 @@ enum CSVExportService {
     /// placeholder row for a set with no tapes, so a note-only (or
     /// photo-only) set is never lost from the export — its note
     /// survives on the placeholder row. `photo_filenames` lists the
-    /// stored filenames joined by ";" (empty in this build: no
-    /// camera path exists, so no photo is ever stored).
+    /// stored filenames joined by ";" (device-local files; the
+    /// column is ignored on import — see below). `body_fat_pct`
+    /// repeats the set's stored body-fat estimate on every row.
     static func tapeCSV(_ photoSets: [ProgressPhotoSet]) -> String {
-        var rows = ["date,site,first,second,unit,note,photo_filenames"]
+        var rows = ["date,site,first,second,unit,note,photo_filenames,body_fat_pct"]
         for set in photoSets.sorted(by: { $0.date < $1.date }) {
             let filenames = set.photoFilenames.joined(separator: ";")
+            let bodyFat = set.bodyFatPct.map(number) ?? ""
             if set.tapeMeasurements.isEmpty {
                 rows.append([
                     isoDate(set.date),
                     "", "", "", "",
                     set.note ?? "",
                     filenames,
+                    bodyFat,
                 ].map(escape).joined(separator: ","))
             }
             for tape in set.tapeMeasurements {
@@ -180,6 +183,7 @@ enum CSVExportService {
                     tape.unit,
                     set.note ?? "",
                     filenames,
+                    bodyFat,
                 ].map(escape).joined(separator: ","))
             }
         }
@@ -633,8 +637,9 @@ enum CSVExportService {
 // - DayPlanAddition / DayPlanName are NOT covered: no CSV
 //   section exports them, so import cannot restore them.
 // - Tape `photo_filenames` are NOT restorable: the filenames
-//   name files that no longer exist (no camera path stores
-//   photos in this build); the column is ignored on import.
+//   name device-local files in the app's Documents folder,
+//   which the export does not carry; the column is ignored
+//   on import.
 // - Workouts: workouts.csv carries the exercise NAME only, no
 //   library id, so imported LoggedExercise.exerciseId falls
 //   back to the name. Program days DO carry exercise_id, so
@@ -1232,6 +1237,9 @@ enum CSVImportService {
         /// measurement, no note): counted skipped only when no
         /// set is created for the day.
         var placeholderRows: Int
+        /// The set's body-fat estimate (Patch 102): first
+        /// non-empty `body_fat_pct` value in the group wins.
+        var bodyFatPct: Double?
     }
 
     static func importTapeMeasurements(_ rows: [[String: String]], existing: [ProgressPhotoSet]) -> ImportOutcome<ProgressPhotoSet> {
@@ -1250,11 +1258,17 @@ enum CSVImportService {
             } else {
                 groupIndex = groups.count
                 groupIndexes[day] = groupIndex
-                groups.append(PendingTapeGroup(day: day, firstDate: date, measurements: [], note: nil, placeholderRows: 0))
+                groups.append(PendingTapeGroup(day: day, firstDate: date, measurements: [], note: nil, placeholderRows: 0, bodyFatPct: nil))
             }
             let noteText = nonEmptyString(row, "note")
             if groups[groupIndex].note == nil, let noteText {
                 groups[groupIndex].note = noteText
+            }
+            // Body-fat estimate (Patch 102): first non-empty
+            // value in the group wins; captured before the site
+            // guard so a body-fat-only set (no tapes) keeps it.
+            if groups[groupIndex].bodyFatPct == nil, let importedBF = optionalDouble(row, "body_fat_pct") {
+                groups[groupIndex].bodyFatPct = importedBF
             }
             guard let site = nonEmptyString(row, "site") else {
                 if noteText == nil {
@@ -1268,9 +1282,9 @@ enum CSVImportService {
                 continue
             }
             // photo_filenames is deliberately ignored: the
-            // filenames name files that do not exist in this
-            // build (no camera path stores photos), so they
-            // are NOT restorable (FLAGGED).
+            // filenames name device-local files that the export
+            // does not carry, so they are NOT restorable
+            // (FLAGGED).
             let measurement = TapeMeasurement(site: site, first: first, second: second, unit: row["unit"] ?? "")
             if let found = groups[groupIndex].measurements.firstIndex(where: { $0.site == site }) {
                 let current = groups[groupIndex].measurements[found]
@@ -1308,18 +1322,28 @@ enum CSVImportService {
                     newNote = importedNote
                     changed = true
                 }
+                // Body-fat estimate: an imported value replaces
+                // a missing or different stored one, mirroring
+                // the measurement merge above.
+                var newBodyFatPct = match.bodyFatPct
+                if let importedBF = group.bodyFatPct, newBodyFatPct != importedBF {
+                    newBodyFatPct = importedBF
+                    changed = true
+                }
                 if changed {
                     outcome.toUpdate.append((existing: match, apply: { set in
                         set.tapeMeasurements = merged
                         set.note = newNote
+                        set.bodyFatPct = newBodyFatPct
                     }))
                     outcome.counts.updated += 1
                 }
-            } else if group.measurements.isEmpty, group.note == nil {
+            } else if group.measurements.isEmpty, group.note == nil, group.bodyFatPct == nil {
                 outcome.counts.skipped += group.placeholderRows
             } else {
                 let set = ProgressPhotoSet(date: group.firstDate, photoFilenames: [],
-                                           tapeMeasurements: group.measurements, note: group.note)
+                                           tapeMeasurements: group.measurements, note: group.note,
+                                           bodyFatPct: group.bodyFatPct)
                 outcome.toInsert.append(set)
                 outcome.counts.inserted += 1
             }
