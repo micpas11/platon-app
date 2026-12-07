@@ -154,14 +154,13 @@ enum CSVExportService {
     }
 
     /// Photo/tape sets: one row per tape measurement, plus one
-    /// placeholder row for a set with no tapes, so a note-only (or
-    /// photo-only) set is never lost from the export — its note
-    /// survives on the placeholder row. `photo_filenames` lists the
+    /// placeholder row for a set with no tapes, so a photo-only
+    /// set is never lost from the export. `photo_filenames` lists the
     /// stored filenames joined by ";" (device-local files; the
     /// column is ignored on import — see below). `body_fat_pct`
     /// repeats the set's stored body-fat estimate on every row.
     static func tapeCSV(_ photoSets: [ProgressPhotoSet]) -> String {
-        var rows = ["date,site,first,second,unit,note,photo_filenames,body_fat_pct"]
+        var rows = ["date,site,first,second,unit,photo_filenames,body_fat_pct"]
         for set in photoSets.sorted(by: { $0.date < $1.date }) {
             let filenames = set.photoFilenames.joined(separator: ";")
             let bodyFat = set.bodyFatPct.map(number) ?? ""
@@ -169,7 +168,6 @@ enum CSVExportService {
                 rows.append([
                     isoDate(set.date),
                     "", "", "", "",
-                    set.note ?? "",
                     filenames,
                     bodyFat,
                 ].map(escape).joined(separator: ","))
@@ -181,7 +179,6 @@ enum CSVExportService {
                     number(tape.first),
                     number(tape.second),
                     tape.unit,
-                    set.note ?? "",
                     filenames,
                     bodyFat,
                 ].map(escape).joined(separator: ","))
@@ -621,8 +618,7 @@ enum CSVExportService {
 // duplicates (also within the file). Workouts: rows grouped by
 // (day, workout name); same-day+name upserts replace exercises
 // and duration. Tape: grouped by day and merged into that
-// day's ProgressPhotoSet (created if none; the existing note
-// is kept unless empty). Cycle: starts merged into the single
+// day's ProgressPhotoSet (created if none). Cycle: starts merged into the single
 // CycleState (the first one, if several exist; created if
 // none). Profile: the first Profile is updated with imported
 // fields (created if none); Peloton fields are never touched
@@ -1232,10 +1228,9 @@ enum CSVImportService {
         let day: Date
         let firstDate: Date
         var measurements: [TapeMeasurement]
-        var note: String?
         /// Placeholder rows that carried nothing restorable (no
-        /// measurement, no note): counted skipped only when no
-        /// set is created for the day.
+        /// measurement): counted skipped only when no set is
+        /// created for the day.
         var placeholderRows: Int
         /// The set's body-fat estimate (Patch 102): first
         /// non-empty `body_fat_pct` value in the group wins.
@@ -1258,11 +1253,7 @@ enum CSVImportService {
             } else {
                 groupIndex = groups.count
                 groupIndexes[day] = groupIndex
-                groups.append(PendingTapeGroup(day: day, firstDate: date, measurements: [], note: nil, placeholderRows: 0, bodyFatPct: nil))
-            }
-            let noteText = nonEmptyString(row, "note")
-            if groups[groupIndex].note == nil, let noteText {
-                groups[groupIndex].note = noteText
+                groups.append(PendingTapeGroup(day: day, firstDate: date, measurements: [], placeholderRows: 0, bodyFatPct: nil))
             }
             // Body-fat estimate (Patch 102): first non-empty
             // value in the group wins; captured before the site
@@ -1271,9 +1262,7 @@ enum CSVImportService {
                 groups[groupIndex].bodyFatPct = importedBF
             }
             guard let site = nonEmptyString(row, "site") else {
-                if noteText == nil {
-                    groups[groupIndex].placeholderRows += 1
-                }
+                groups[groupIndex].placeholderRows += 1
                 continue
             }
             guard let first = parseDouble(row["first"]),
@@ -1316,12 +1305,6 @@ enum CSVImportService {
                         changed = true
                     }
                 }
-                // Keep the existing note unless it is empty.
-                var newNote = match.note
-                if (newNote ?? "").isEmpty, let importedNote = group.note, !importedNote.isEmpty {
-                    newNote = importedNote
-                    changed = true
-                }
                 // Body-fat estimate: an imported value replaces
                 // a missing or different stored one, mirroring
                 // the measurement merge above.
@@ -1333,16 +1316,15 @@ enum CSVImportService {
                 if changed {
                     outcome.toUpdate.append((existing: match, apply: { set in
                         set.tapeMeasurements = merged
-                        set.note = newNote
                         set.bodyFatPct = newBodyFatPct
                     }))
                     outcome.counts.updated += 1
                 }
-            } else if group.measurements.isEmpty, group.note == nil, group.bodyFatPct == nil {
+            } else if group.measurements.isEmpty, group.bodyFatPct == nil {
                 outcome.counts.skipped += group.placeholderRows
             } else {
                 let set = ProgressPhotoSet(date: group.firstDate, photoFilenames: [],
-                                           tapeMeasurements: group.measurements, note: group.note,
+                                           tapeMeasurements: group.measurements,
                                            bodyFatPct: group.bodyFatPct)
                 outcome.toInsert.append(set)
                 outcome.counts.inserted += 1

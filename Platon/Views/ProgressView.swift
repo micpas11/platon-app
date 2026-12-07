@@ -2169,9 +2169,9 @@ struct ProgressView: View {
 /// `PlatonCard` and must not be replaced by it: the reference
 /// counterparts (`.pg-conf-card`, `.pg-tile`, `.pg-entry`,
 /// `.pg-create`, `.pg-chart`, `.pg-goalrow`) are flat surface
-/// fills. Internal (not private) so `PhotoTapeStubView.swift`
-/// — the same tab's pushed page — can use the same tile; it is
-/// NOT a shared Design.swift component.
+/// fills. Internal (not private) so the same tab's other pushed
+/// pages can use the same tile; it is NOT a shared Design.swift
+/// component.
 struct ProgressFlatTile<Content: View>: View {
     var fill: Color
     var verticalPadding: CGFloat = 14
@@ -3632,11 +3632,6 @@ private struct ProgressEntriesListView: View {
                             if let height = tapeAverageText(set, site: "Height") {
                                 measurementRow(label: "Height Measurement", value: height)
                             }
-                            if let note = set.note, !note.isEmpty {
-                                Text(note)
-                                    .font(.system(size: PlatonType.sub))
-                                    .padding(.top, 12)
-                            }
                         }
                     }
                 }
@@ -3733,7 +3728,6 @@ private struct ProgressEntryFormView: View {
     @State private var neckText: String
     @State private var heightText: String
     @State private var hipText: String
-    @State private var note: String
     @State private var showPicker = false
     @State private var pickerItem: PhotosPickerItem?
     @State private var pickerSlot = 0
@@ -3769,7 +3763,6 @@ private struct ProgressEntryFormView: View {
             return ""
         }())
         _hipText = State(initialValue: tapeNumber("Hip"))
-        _note = State(initialValue: editingSet?.note ?? "")
     }
 
     private var isFemale: Bool { profile?.sex == .female }
@@ -3789,11 +3782,11 @@ private struct ProgressEntryFormView: View {
         method == .visual ? sliderPercent : navyEstimate
     }
 
-    /// A save needs something real: a photo, a measurement, or
-    /// a note — the same rule the old tape form enforced.
+    /// A save needs something real: a photo or a measurement —
+    /// the same rule the old tape form enforced.
     private var canSave: Bool {
         let hasPhoto = slotImages.contains { $0 != nil }
-        let texts = [waistText, neckText, heightText, hipText, note]
+        let texts = [waistText, neckText, heightText, hipText]
         let hasText = texts.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         return hasPhoto || hasText
     }
@@ -3841,8 +3834,6 @@ private struct ProgressEntryFormView: View {
             } else {
                 measurementsSection
             }
-            TextField("Note", text: $note, axis: .vertical)
-                .platonField()
             Button(editingSet == nil ? "Save New Progress Entry" : "Save Changes") { save() }
                 .platonPrimary()
                 .disabled(!canSave)
@@ -3875,7 +3866,7 @@ private struct ProgressEntryFormView: View {
             Button("Delete", role: .destructive) { deleteEntry() }
             Button("Cancel", role: .cancel) { }
         } message: {
-            Text("The saved photos, measurements, and note will be removed.")
+            Text("The saved photos and measurements will be removed.")
         }
     }
 
@@ -4034,19 +4025,18 @@ private struct ProgressEntryFormView: View {
                 tapes.append(TapeMeasurement(site: site, first: value, second: value, unit: "in"))
             }
         }
-        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Patch 102.1 (reissue): notes removed entirely — no
+        // note is stored on entries.
         if let set = editingSet {
             set.date = entryDate.dayStart
             set.photoFilenames = filenames
             set.tapeMeasurements = tapes
-            set.note = trimmedNote.isEmpty ? nil : trimmedNote
             set.bodyFatPct = savedBodyFatPct
         } else {
             let set = ProgressPhotoSet(
                 date: entryDate.dayStart,
                 photoFilenames: filenames,
                 tapeMeasurements: tapes,
-                note: trimmedNote.isEmpty ? nil : trimmedNote,
                 bodyFatPct: savedBodyFatPct
             )
             modelContext.insert(set)
