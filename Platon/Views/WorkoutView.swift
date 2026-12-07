@@ -6621,6 +6621,93 @@ func region(for muscle: String) -> MuscleRegion? {
     return nil
 }
 
+/// Blueprint tile artwork for a muscle name (Patch 100.10.5):
+/// the `.imageset` name in `Assets.xcassets`, or nil when no
+/// tile art exists for the muscle — the caller falls back to
+/// the code-drawn zoomed figure. The predicate ORDER mirrors
+/// `region(for:)` deliberately, branch for branch, so the tile
+/// and the fallback figure never disagree about which body part
+/// a name means (the "biceps femoris", "tensor fasciae latae",
+/// "hip abductor", "ankle stabiliser", and "brachioradialis"
+/// traps all resolve the same way in both). Muscles the tile set
+/// does not cover yet (neck, traps, hamstrings, glutes, calves,
+/// serratus, hip adductors) return nil until their tiles are
+/// generated — no placeholder art, the drawn figure shows.
+func muscleTileAssetName(for muscle: String) -> String? {
+    let name = muscle.lowercased()
+    if name.contains("circulation") || name.contains("coordination") || name.contains("flexibility") || name.contains("recovery/mobility") {
+        return nil
+    }
+    if name.contains("serratus") {
+        return nil
+    }
+    if name.contains("posterior delt") || name.contains("posterior deltoid") || name.contains("rear delt") || name.contains("rear deltoid") {
+        return "muscle-tile-shoulders"
+    }
+    if name.contains("neck extensor") || name.contains("cervical") || name.contains("splenius") || name.contains("semispinalis") {
+        return nil
+    }
+    if name.contains("neck flexor") || name.contains("sternocleidomastoid") || name.contains("scalenes") {
+        return nil
+    }
+    if name.contains("levator") {
+        return nil
+    }
+    if name.contains("neck") {
+        return nil
+    }
+    if name.contains("hip flexor") || name.contains("tensor fasciae") {
+        return nil
+    }
+    if name.contains("hamstring") || name.contains("glute")
+        || name.contains("semimembranosus") || name.contains("semitendinosus")
+        || name.contains("biceps femoris") || name.contains("hip abductor") {
+        return nil
+    }
+    if name.contains("calf") || name.contains("calves") || name.contains("gastrocnemius")
+        || name.contains("soleus") || name.contains("peroneal") || name.contains("ankle") {
+        return nil
+    }
+    if name.contains("chest") || name.contains("pector") || name.contains("pecs") || name.contains("pec major") || name.contains("clavicular") || name.contains("sternal") {
+        return "muscle-tile-chest"
+    }
+    if name.contains("lateral") && (name.contains("delt") || name.contains("deltoid") || name.contains("shoulder")) {
+        return "muscle-tile-shoulders"
+    }
+    if name.contains("lateral") && name.contains("tricep") {
+        return "muscle-tile-triceps"
+    }
+    if name.contains("lat") || name.contains("back") || name.contains("trap") || name.contains("rhomb")
+        || name.contains("erector") || name.contains("teres") || name.contains("infraspinatus")
+        || name.contains("supraspinatus") || name.contains("rotator") || name.contains("quadratus") {
+        return "muscle-tile-lats"
+    }
+    if name.contains("shoulder") || name.contains("delt") {
+        return "muscle-tile-shoulders"
+    }
+    if name.contains("bicep") || name.contains("brachialis") {
+        return "muscle-tile-biceps"
+    }
+    if name.contains("tricep") || name.contains("anconeus") {
+        return "muscle-tile-triceps"
+    }
+    if name.contains("forearm") || name.contains("brachioradialis") || name.contains("grip")
+        || name.contains("finger") || name.contains("wrist") || name.contains("hand intrinsic")
+        || name.contains("longus") {
+        return "muscle-tile-forearms"
+    }
+    if name.contains("ab") || name.contains("core") || name.contains("obliq") {
+        return "muscle-tile-abs"
+    }
+    if name.contains("hip adductor") || name.contains("adductor") || name.contains("pectineus") || name.contains("gracilis") {
+        return nil
+    }
+    if name.contains("quad") {
+        return "muscle-tile-quads"
+    }
+    return nil
+}
+
 /// Day-level target-muscle shares (N-09, delegated counting
 /// rule): each exercise contributes 1.0 per primary muscle
 /// and 0.5 per secondary; share = muscle weight ÷ total day
@@ -6709,18 +6796,19 @@ struct DayTargetMusclesRow: View {
     }
 }
 
-/// One `.tm-chip` tile (Patch 100.10.4): a 72x72 close-up of the
-/// muscle's own region - the reference's anatomical tile, redrawn
-/// with the app's own `HumanSilhouette` + `region(for:)` figures
-/// (no new artwork, no photo). The relevant figure (front/back
-/// per the region) is scaled so the region's longer side spans
-/// 60pt and centred in the tile, then clipped: chest reads as a
-/// torso crop, triceps/forearms as arm crops, like the reference.
-/// The highlight stays the accent ellipse at the exact region
-/// (Platon tokens - the reference's red does not carry over). No
-/// highlight when `region(for:)` returns nil for the name: the
-/// full front figure shows instead, fitted to the tile.
-/// FRONT/BACK labels are gone - one figure needs none.
+/// One `.tm-chip` tile (Patch 100.10.5): the generated blueprint
+/// artwork for the muscle when one exists
+/// (`muscleTileAssetName(for:)`), filled to the 72x72 tile like
+/// the reference's anatomical tile. When no artwork exists yet
+/// for the muscle — or the asset is missing from the bundle, in
+/// which case `UIImage(named:)` returns nil and the tile degrades
+/// gracefully instead of going blank — the Patch 100.10.4
+/// code-drawn tile shows: a close-up of the muscle's own region,
+/// the relevant figure scaled so the region's longer side spans
+/// 60pt and centred in the tile, with the accent ellipse at the
+/// exact region. No highlight when `region(for:)` returns nil
+/// for the name: the full front figure shows instead, fitted to
+/// the tile. FRONT/BACK labels are gone - one figure needs none.
 private struct MuscleArtTile: View {
     var muscleName: String
 
@@ -6732,7 +6820,14 @@ private struct MuscleArtTile: View {
         ZStack {
             RoundedRectangle(cornerRadius: 12)
                 .fill(PlatonColor.surface2)
-            if let region = region(for: muscleName) {
+            if let assetName = muscleTileAssetName(for: muscleName),
+               let uiImage = UIImage(named: assetName) {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: tile, height: tile)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            } else if let region = region(for: muscleName) {
                 zoomedFigure(region: region)
             } else {
                 HumanSilhouette(isBack: false)
