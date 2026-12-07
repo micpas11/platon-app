@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit
 
 /// Add / edit food detail, PUSHED inside its flow's single
 /// NavigationStack (PATCH24-MENU) — never a second sheet over
@@ -50,6 +51,55 @@ struct AddFoodView: View {
     @State private var selectedUnit: String = ""
     @State private var isFavorite: Bool = false
     @FocusState private var amountFocused: Bool
+
+    // Patch 104: keyboard tracking for the floating Add/Save
+    // button + Done pill (regen: the pill rides beside the
+    // button). The MainTabView subtree strips the keyboard from
+    // the safe area (Patch 91.6), so a safeAreaInset footer
+    // cannot rise above the keyboard in the pushed edit flow —
+    // and a keyboard toolbar is banned (Patch 91.7, see the
+    // comment on the body below). Both therefore float on the
+    // keyboard's own reported frame, which reads the same in
+    // both presentations.
+    /// This view's bottom edge in global coordinates, read by
+    /// the GeometryReader in the body (0 until the first layout
+    /// pass).
+    @State private var viewBottomY: CGFloat = 0
+    /// The keyboard's top edge in global coordinates, from
+    /// `keyboardWillChangeFrame`. `.infinity` means no on-screen
+    /// keyboard (never shown, or a zero-height hardware-keyboard
+    /// frame).
+    @State private var keyboardTopY: CGFloat = .infinity
+
+    /// How much of this view the keyboard covers, in points,
+    /// from live frames only — never from the safe area, so the
+    /// sheet flow's keyboard-inclusive safe area cannot lift
+    /// the button twice. Zero when the keyboard is down, hidden
+    /// behind a hardware keyboard, or not overlapping this view.
+    /// A sub-point residual (the hidden keyboard's end frame
+    /// sitting exactly at the screen edge) reads as no overlap,
+    /// or the floating button would linger with no keyboard
+    /// under it.
+    private var keyboardOverlap: CGFloat {
+        guard keyboardTopY.isFinite, viewBottomY > 0 else { return 0 }
+        let raw = viewBottomY - keyboardTopY
+        return raw > 0.5 ? raw : 0
+    }
+
+    /// The keyboard's own animation, rebuilt from the
+    /// notification's duration + curve. The keyboard reports
+    /// curve 7 (its undocumented curve); that maps to the
+    /// default ease-out, which tracks it closely at the
+    /// keyboard's own duration — the button glides with the
+    /// keyboard instead of jumping.
+    private func keyboardAnimationFor(duration: Double, curve: Int) -> Animation {
+        switch curve {
+        case 1: return .easeIn(duration: duration)
+        case 2: return .easeOut(duration: duration)
+        case 3: return .easeInOut(duration: duration)
+        default: return .easeOut(duration: duration)
+        }
+    }
 
     /// The units the picker may offer (Patch 93.1, G1): the
     /// same convertible-only rule the editors use, resolved
@@ -359,16 +409,16 @@ struct AddFoodView: View {
                     }
                 }
 
-                // Save button: NO CHANGE (verified-clean in the
-                // audit: primary geometry, 52pt capsule). In pick
-                // mode the label reads "Add item": nothing is
-                // logged to the meal — the portion joins the meal
-                // under construction.
-                Button(existingEntry == nil ? (onPick != nil ? "Add item" : "Add to \(selectedMeal.label)") : "Save changes") {
-                    save()
-                }
-                .platonPrimary()
-                .disabled(scale == nil)
+                // Save button (Patch 104): the shared `saveButton`
+                // below, unchanged in look and action. While the
+                // keyboard is up it stays in the layout — invisible
+                // and untappable — so the content size and scroll
+                // position never jump; the floating copy above the
+                // keyboard is the live one.
+                saveButton
+                    .opacity(keyboardOverlap > 0 ? 0 : 1)
+                    .disabled(keyboardOverlap > 0)
+                    .accessibilityHidden(keyboardOverlap > 0)
             }
             .padding(PlatonLayout.margin)
         }
@@ -389,8 +439,61 @@ struct AddFoodView: View {
         // No keyboard Done toolbar (Patch 91.7, user-directed):
         // the amount field uses the decimal pad, which has no
         // return key, so the keyboard dismisses by scroll-drag,
-        // tapping another control, the back circle, or the
-        // Add/Save button.
+        // tapping another control, the back circle, the
+        // Add/Save button, or the floating Done pill (Patch 104
+        // regen).
+        // Patch 104: measure this view's bottom edge in global
+        // coordinates so the floating button's lift is the
+        // keyboard's measured overlap — the same number in the
+        // sheet flow and the pushed flow.
+        .background(
+            GeometryReader { proxy in
+                Color.clear
+                    .preference(key: AddFoodViewBottomKey.self, value: proxy.frame(in: .global).maxY)
+            }
+        )
+        .onPreferenceChange(AddFoodViewBottomKey.self) { newBottom in
+            guard newBottom != viewBottomY else { return }
+            viewBottomY = newBottom
+        }
+        // Patch 104: ride the keyboard's own frame + animation.
+        // `keyboardWillChangeFrame` fires for show, hide,
+        // rotation, and split/undocked moves, so one observer
+        // covers every case. A zero-height end frame (hardware
+        // keyboard) means no on-screen keyboard: the lift
+        // resets instead of stranding the button. No toolbar of
+        // any kind is added — the Patch 91.7 ban stands.
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            let info = note.userInfo ?? [:]
+            let endFrame = (info[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
+            let duration = (info[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0.25
+            let curve = (info[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.intValue ?? 0
+            withAnimation(keyboardAnimationFor(duration: duration, curve: curve)) {
+                keyboardTopY = endFrame.height > 0 ? endFrame.minY : .infinity
+            }
+        }
+        // Patch 104: the floating copy of the Add/Save button
+        // plus the Done pill, offset to sit directly above the
+        // keyboard — the measured overlap plus a 12pt gap,
+        // matching the reference's floating pills — with the
+        // page margin on the sides. The Done pill sits beside
+        // the button (10pt gap, separate tap target) and only
+        // resigns the amount field; it never saves. Both exist
+        // only while the keyboard covers this view; with the
+        // keyboard down the in-flow button is the only one.
+        // `.offset` (not padding) carries the lift, so only the
+        // buttons' own rects are tappable.
+        .overlay(alignment: .bottom) {
+            if keyboardOverlap > 0 {
+                HStack(alignment: .bottom, spacing: 10) {
+                    saveButton
+                    donePill
+                }
+                .padding(.horizontal, PlatonLayout.margin)
+                .offset(y: -(keyboardOverlap + 12))
+                .transition(.opacity)
+            }
+        }
         .onAppear {
             selectedUnit = food.servingUnit
             // Prefill at full precision: the amount is
@@ -415,6 +518,41 @@ struct AddFoodView: View {
             selectedUnit = prefilled.unit
             isFavorite = favorites.contains { $0.foodKey == effectiveFoodKey }
         }
+    }
+
+    /// The Add/Save action, shared by the in-flow button and the
+    /// floating keyboard copy (Patch 104): one label rule, one
+    /// `save()`, one `.platonPrimary()` style (verified-clean in
+    /// the audit: primary geometry, 44pt capsule). In pick mode
+    /// the label reads "Add item": nothing is logged to the meal
+    /// — the portion joins the meal under construction.
+    private var saveButton: some View {
+        Button(existingEntry == nil ? (onPick != nil ? "Add item" : "Add to \(selectedMeal.label)") : "Save changes") {
+            save()
+        }
+        .platonPrimary()
+        .disabled(scale == nil)
+    }
+
+    /// The floating Done pill (Patch 104 regen, user-confirmed
+    /// Dec 6: the search screen gets only the Done button, every
+    /// other keyboard surface gets pill + Done). A dark capsule
+    /// beside the floating Add/Save button that only resigns the
+    /// amount field via the view's existing @FocusState — no
+    /// toolbar, no save, no new focus system. Same capsule
+    /// styling as the search screen's Done pill.
+    private var donePill: some View {
+        Button("Done") {
+            amountFocused = false
+        }
+        .font(.system(size: PlatonType.body, weight: .semibold))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+        .buttonStyle(.plain)
     }
 
     /// One `.dstat`: value (18/700 tabular, nutrient colour)
@@ -667,6 +805,17 @@ struct AddFoodView: View {
         } else {
             dismiss()
         }
+    }
+}
+
+/// Patch 104: carries AddFoodView's bottom edge (global
+/// coordinates) from the body GeometryReader to the state that
+/// drives the floating button's lift. One definition; the value
+/// is the view's `maxY`, refreshed on layout and rotation.
+private struct AddFoodViewBottomKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
     }
 }
 

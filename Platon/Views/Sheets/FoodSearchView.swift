@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit
 import AVFoundation
 
 enum FoodSearchTab: String, CaseIterable {
@@ -148,6 +149,56 @@ struct FoodSearchView: View {
     /// cleared only by the final log, by removing every item,
     /// or by dismissing the sheet.
     @State private var queuedItems: [QueuedFood] = []
+
+    // Patch 104 (regen): keyboard tracking for the floating
+    // Done pill — the search screen gets ONLY the Done button
+    // (user-confirmed Dec 6: no floating action buttons here).
+    // The search field is `PlatonSearchField`, whose TextField
+    // is internal with no focus binding, so the pill resigns
+    // via the global resign action instead of a new focus
+    // system, and Design.swift is untouched. The pill lives on
+    // this root page only (same root-only reasoning as the
+    // safeAreaInset footer below): pushed pages never see it,
+    // so it does NOT appear for Quick Log's fields either.
+    /// This page's bottom edge in global coordinates (0 until
+    /// the first layout pass).
+    @State private var searchViewBottomY: CGFloat = 0
+    /// The keyboard's top edge in global coordinates, from
+    /// `keyboardWillChangeFrame`. `.infinity` means no on-screen
+    /// keyboard.
+    @State private var searchKeyboardTopY: CGFloat = .infinity
+
+    /// How much of this page the keyboard covers, in points,
+    /// from live frames only — never from the safe area. Zero
+    /// when the keyboard is down or not overlapping this page.
+    /// A sub-point residual reads as no overlap, or the pill
+    /// would linger with no keyboard under it.
+    private var searchKeyboardOverlap: CGFloat {
+        guard searchKeyboardTopY.isFinite, searchViewBottomY > 0 else { return 0 }
+        let raw = searchViewBottomY - searchKeyboardTopY
+        return raw > 0.5 ? raw : 0
+    }
+
+    /// The keyboard's own animation, rebuilt from the
+    /// notification's duration + curve (same mapping as
+    /// AddFoodView's Patch 104 mechanism).
+    private func searchKeyboardAnimationFor(duration: Double, curve: Int) -> Animation {
+        switch curve {
+        case 1: return .easeIn(duration: duration)
+        case 2: return .easeOut(duration: duration)
+        case 3: return .easeInOut(duration: duration)
+        default: return .easeOut(duration: duration)
+        }
+    }
+
+    /// Whether the "Log items (N)" footer is showing (same
+    /// condition as the safeAreaInset footer below): the Done
+    /// pill must clear it, so it lifts by the footer's height
+    /// (44pt button + 12pt bottom padding) plus the gap when
+    /// the footer is up, instead of overlapping the Log button.
+    private var isQueueFooterVisible: Bool {
+        (tab == .food || isPickMode) && !queuedItems.isEmpty
+    }
 
     /// The query with surrounding whitespace removed. A
     /// whitespace-only query is empty: it shows recents/hint text
@@ -660,6 +711,56 @@ struct FoodSearchView: View {
                     }
                 }
                 .padding(PlatonLayout.margin)
+                // Patch 104 (regen): measure this page's bottom
+                // edge so the Done pill's lift is the keyboard's
+                // measured overlap — live frames only, never the
+                // safe area, so the sheet flow's
+                // keyboard-inclusive safe area cannot lift the
+                // pill twice.
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear
+                            .preference(key: FoodSearchViewBottomKey.self, value: proxy.frame(in: .global).maxY)
+                    }
+                )
+                .onPreferenceChange(FoodSearchViewBottomKey.self) { newBottom in
+                    guard newBottom != searchViewBottomY else { return }
+                    searchViewBottomY = newBottom
+                }
+                // Patch 104 (regen): ride the keyboard's own
+                // frame + animation. `keyboardWillChangeFrame`
+                // fires for show, hide, rotation, and
+                // split/undocked moves, so one observer covers
+                // every case. A zero-height end frame (hardware
+                // keyboard) means no on-screen keyboard: the lift
+                // resets instead of stranding the pill. No
+                // toolbar of any kind is added — the Patch 91.7
+                // ban stands.
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                    let info = note.userInfo ?? [:]
+                    let endFrame = (info[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
+                    let duration = (info[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0.25
+                    let curve = (info[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.intValue ?? 0
+                    withAnimation(searchKeyboardAnimationFor(duration: duration, curve: curve)) {
+                        searchKeyboardTopY = endFrame.height > 0 ? endFrame.minY : .infinity
+                    }
+                }
+                // Patch 104 (regen): the floating Done pill,
+                // right-aligned above the keyboard. It exists
+                // only while the keyboard covers this page; with
+                // the keyboard down the screen is exactly as
+                // before. `.offset` (not padding) carries the
+                // lift, so only the pill's own rect is tappable.
+                // When the queue footer is showing, the pill
+                // clears it instead of covering the Log button.
+                .overlay(alignment: .bottomTrailing) {
+                    if searchKeyboardOverlap > 0 {
+                        searchDonePill
+                            .padding(.trailing, PlatonLayout.margin)
+                            .offset(y: -(searchKeyboardOverlap + 12 + (isQueueFooterVisible ? 56 : 0)))
+                            .transition(.opacity)
+                    }
+                }
                 .platonSheetTopChrome(title: "Add to \(meal.label)", paintsField: false)
                 // Header (Patch 91.15): the system navigation
                 // bar + Cancel/Custom-food toolbar pills are
@@ -685,6 +786,27 @@ struct FoodSearchView: View {
                 .onAppear { runSearch() }
             }
         }
+    }
+
+    /// The floating Done pill (Patch 104 regen): capsule styling
+    /// matching the AddFoodView pill — dark `surfaceSolid` fill,
+    /// primary label, glass-line stroke. Tapping resigns
+    /// whichever field holds focus: the search field exposes no
+    /// focus binding (its TextField is internal to
+    /// `PlatonSearchField`), so the pill uses the global resign
+    /// action — no new focus system, no Design.swift change.
+    private var searchDonePill: some View {
+        Button("Done") {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        .font(.system(size: PlatonType.body, weight: .semibold))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+        .buttonStyle(.plain)
     }
 
     private var searchTiles: some View {
@@ -1120,6 +1242,16 @@ struct FoodSearchView: View {
 /// is always shown (filled, surface-3 when not a favorite,
 /// link when it is). Device confirmation of the precedence
 /// remains outstanding.
+
+/// Patch 104 (regen): bottom-edge measurement for the floating
+/// Done pill — mirrors AddFoodView's `AddFoodViewBottomKey`.
+private struct FoodSearchViewBottomKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
 private struct SearchResultRow: View {
     var item: FoodItem
     var isFavorite: Bool
