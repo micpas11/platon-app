@@ -6679,7 +6679,7 @@ func dayTargetMuscleShares(exerciseIds: [String]) -> [(name: String, percent: In
 
 /// `.tm-row` (N-09): the "Target Muscles" heading (`.wo-sec`)
 /// + a horizontal snap-scroll row of 250px `.tm-chip` cards.
-/// Heading margin 26/0/14; row gap 8, padding 4/2/12, snap-x
+/// Heading margin 26/0/14; row gap 12, padding 4/2/12, snap-x
 /// proximity (`.viewAligned` is the native approximation).
 /// Rendered ONLY on the workout preview (`WorkoutPreviewView`,
 /// Patch 68) — never on schedule cards, never during the live
@@ -6694,7 +6694,7 @@ struct DayTargetMusclesRow: View {
                 .tracking(-0.3)
                 .padding(.top, 26)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: 12) {
                     ForEach(targets, id: \.name) { target in
                         DayTargetMuscleChip(name: target.name, percent: target.percent)
                     }
@@ -6709,60 +6709,70 @@ struct DayTargetMusclesRow: View {
     }
 }
 
-/// One `.tm-chip`: the 100×108 `.tm-art` tile (surface-2,
-/// r12, NO border) holding the `muscleArt` front/back SVG
-/// figures (W-26) — the same `HumanSilhouette` + `region(for:)`
-/// figure rendering `TargetMusclesView` uses, compacted to
-/// the tile — + name (600/sub) + percent (muted footnote 500,
-/// tabular, margin-top 2). Card: 250pt TOTAL (W-25, border-box:
-/// the 12/16/12/12 padding sits INSIDE the 250 — the frame is
-/// applied AFTER the padding). Card bg + glass-line border +
-/// shadow — mirroring the day-editor `TargetMuscleChip`
-/// (private to ProgramViews.swift, so it cannot be shared).
-/// No thumbnail photo: the art is the muscle figures, never
-/// the first exercise's photo.
+/// One `.tm-chip` tile (Patch 100.10.4): a 72x72 close-up of the
+/// muscle's own region - the reference's anatomical tile, redrawn
+/// with the app's own `HumanSilhouette` + `region(for:)` figures
+/// (no new artwork, no photo). The relevant figure (front/back
+/// per the region) is scaled so the region's longer side spans
+/// 60pt and centred in the tile, then clipped: chest reads as a
+/// torso crop, triceps/forearms as arm crops, like the reference.
+/// The highlight stays the accent ellipse at the exact region
+/// (Platon tokens - the reference's red does not carry over). No
+/// highlight when `region(for:)` returns nil for the name: the
+/// full front figure shows instead, fitted to the tile.
+/// FRONT/BACK labels are gone - one figure needs none.
 private struct MuscleArtTile: View {
     var muscleName: String
+
+    /// Tile edge; the region's longer side spans `zoomSpan`.
+    private let tile: CGFloat = 72
+    private let zoomSpan: CGFloat = 60
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 12)
                 .fill(PlatonColor.surface2)
-            HStack(spacing: 0) {
-                figureColumn(side: .front)
-                figureColumn(side: .back)
+            if let region = region(for: muscleName) {
+                zoomedFigure(region: region)
+            } else {
+                HumanSilhouette(isBack: false)
+                    .fill(Color.primary.opacity(0.12))
+                    .frame(width: 36, height: 72)
             }
-            .padding(.vertical, 4)
         }
+        .frame(width: tile, height: tile)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
-    /// One compact figure (44×88) + its FRONT/BACK label
-    /// (7px, letter-spacing 1.5 → 1.05pt tracking), with the
-    /// muscle's highlight ellipse on the correct figure only
-    /// (the `TargetMusclesView` pattern, scaled to 44×88; no
-    /// highlight when `region(for:)` returns nil for the name).
-    private func figureColumn(side: MuscleRegion.FigureSide) -> some View {
-        VStack(spacing: 2) {
-            ZStack {
-                HumanSilhouette(isBack: side == .back)
-                    .fill(Color.primary.opacity(0.12))
-                    .frame(width: 44, height: 88)
-                if let region = region(for: muscleName), region.figure == side {
-                    Ellipse()
-                        .fill(PlatonColor.accent)
-                        .frame(width: 44 * region.width, height: 88 * region.height)
-                        .offset(
-                            x: 44 * (region.x + region.width / 2 - 0.5),
-                            y: 88 * (region.y + region.height / 2 - 0.5)
-                        )
-                }
-            }
-            Text(side == .front ? "FRONT" : "BACK")
-                .font(.system(size: PlatonType.micro, weight: .bold))
-                .tracking(1.05)
-                .foregroundStyle(.secondary)
+    /// The region's figure at zoom: base space 100x200 (the
+    /// figure's 1:2 aspect), region rect in fractions of it.
+    /// Scale so the longer region side spans `zoomSpan`, then
+    /// shift the figure so the region's centre lands on the
+    /// tile's centre. The ellipse uses the same fraction math
+    /// the old two-figure tile used, scaled by the zoom.
+    private func zoomedFigure(region: MuscleRegion) -> some View {
+        let baseWidth: CGFloat = 100
+        let baseHeight: CGFloat = 200
+        let regionWidth = region.width * baseWidth
+        let regionHeight = region.height * baseHeight
+        let scale = zoomSpan / max(regionWidth, regionHeight)
+        let figureWidth = baseWidth * scale
+        let figureHeight = baseHeight * scale
+        let regionCenterX = (region.x + region.width / 2) * figureWidth
+        let regionCenterY = (region.y + region.height / 2) * figureHeight
+        return ZStack {
+            HumanSilhouette(isBack: region.figure == .back)
+                .fill(Color.primary.opacity(0.12))
+            Ellipse()
+                .fill(PlatonColor.accent)
+                .frame(width: regionWidth * scale, height: regionHeight * scale)
+                .offset(
+                    x: (region.x + region.width / 2 - 0.5) * figureWidth,
+                    y: (region.y + region.height / 2 - 0.5) * figureHeight
+                )
         }
-        .frame(width: 50)
+        .frame(width: figureWidth, height: figureHeight)
+        .offset(x: tile / 2 - regionCenterX, y: tile / 2 - regionCenterY)
     }
 }
 
@@ -6775,15 +6785,16 @@ struct DayTargetMuscleChip: View {
     var body: some View {
         HStack(spacing: 14) {
             MuscleArtTile(muscleName: name)
-                .frame(width: 100, height: 108)
             VStack(alignment: .leading, spacing: 0) {
                 // W-27 (coordinator): chip names render raw —
                 // no `.capitalized` (reference `wkEsc(t[0])`).
+                // Patch 100.10.4: name at body size + bare percent,
+                // like the reference tile (no "of the work").
                 Text(name)
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
                     .lineLimit(1)
-                Text("\(percent)% of the work")
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                Text("\(percent)%")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 2)
