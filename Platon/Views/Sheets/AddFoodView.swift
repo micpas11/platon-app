@@ -52,53 +52,29 @@ struct AddFoodView: View {
     @State private var isFavorite: Bool = false
     @FocusState private var amountFocused: Bool
 
-    // Patch 104: keyboard tracking for the floating Add/Save
+    // Patch 104.1: keyboard tracking for the floating Add/Save
     // button + Done pill (regen: the pill rides beside the
     // button). The MainTabView subtree strips the keyboard from
     // the safe area (Patch 91.6), so a safeAreaInset footer
     // cannot rise above the keyboard in the pushed edit flow —
     // and a keyboard toolbar is banned (Patch 91.7, see the
-    // comment on the body below). Both therefore float on the
-    // keyboard's own reported frame, which reads the same in
-    // both presentations.
-    /// This view's bottom edge in global coordinates, read by
-    /// the GeometryReader in the body (0 until the first layout
-    /// pass).
-    @State private var viewBottomY: CGFloat = 0
-    /// The keyboard's top edge in global coordinates, from
-    /// `keyboardWillChangeFrame`. `.infinity` means no on-screen
-    /// keyboard (never shown, or a zero-height hardware-keyboard
-    /// frame).
-    @State private var keyboardTopY: CGFloat = .infinity
+    // comment on the body below). The lift therefore comes
+    // from `KeyboardOverlapReader` (below): UIKit's
+    // `UIKeyboardLayoutGuide`, maintained by Auto Layout.
+    // Patch 104's notification + PreferenceKey mechanism
+    // computed zero on-device and is gone from both files.
+    /// How much of this page the on-screen keyboard covers, in
+    /// points, as reported by `KeyboardOverlapReader` (0 until
+    /// the first layout pass, 0 with the keyboard down or a
+    /// hardware keyboard attached).
+    @State private var keyboardOverlapHeight: CGFloat = 0
 
-    /// How much of this view the keyboard covers, in points,
-    /// from live frames only — never from the safe area, so the
-    /// sheet flow's keyboard-inclusive safe area cannot lift
-    /// the button twice. Zero when the keyboard is down, hidden
-    /// behind a hardware keyboard, or not overlapping this view.
-    /// A sub-point residual (the hidden keyboard's end frame
-    /// sitting exactly at the screen edge) reads as no overlap,
-    /// or the floating button would linger with no keyboard
+    /// The floating button's lift: the reported overlap, with
+    /// the same 0.5pt threshold Patch 104 used, so a sub-point
+    /// residual never strands the button with no keyboard
     /// under it.
-    private var keyboardOverlap: CGFloat {
-        guard keyboardTopY.isFinite, viewBottomY > 0 else { return 0 }
-        let raw = viewBottomY - keyboardTopY
-        return raw > 0.5 ? raw : 0
-    }
-
-    /// The keyboard's own animation, rebuilt from the
-    /// notification's duration + curve. The keyboard reports
-    /// curve 7 (its undocumented curve); that maps to the
-    /// default ease-out, which tracks it closely at the
-    /// keyboard's own duration — the button glides with the
-    /// keyboard instead of jumping.
-    private func keyboardAnimationFor(duration: Double, curve: Int) -> Animation {
-        switch curve {
-        case 1: return .easeIn(duration: duration)
-        case 2: return .easeOut(duration: duration)
-        case 3: return .easeInOut(duration: duration)
-        default: return .easeOut(duration: duration)
-        }
+    private var keyboardLift: CGFloat {
+        keyboardOverlapHeight > 0.5 ? keyboardOverlapHeight : 0
     }
 
     /// The units the picker may offer (Patch 93.1, G1): the
@@ -416,9 +392,9 @@ struct AddFoodView: View {
                 // position never jump; the floating copy above the
                 // keyboard is the live one.
                 saveButton
-                    .opacity(keyboardOverlap > 0 ? 0 : 1)
-                    .disabled(keyboardOverlap > 0)
-                    .accessibilityHidden(keyboardOverlap > 0)
+                    .opacity(keyboardLift > 0 ? 0 : 1)
+                    .disabled(keyboardLift > 0)
+                    .accessibilityHidden(keyboardLift > 0)
             }
             .padding(PlatonLayout.margin)
         }
@@ -442,39 +418,20 @@ struct AddFoodView: View {
         // tapping another control, the back circle, the
         // Add/Save button, or the floating Done pill (Patch 104
         // regen).
-        // Patch 104: measure this view's bottom edge in global
-        // coordinates so the floating button's lift is the
-        // keyboard's measured overlap — the same number in the
-        // sheet flow and the pushed flow.
-        .background(
-            GeometryReader { proxy in
-                Color.clear
-                    .preference(key: AddFoodViewBottomKey.self, value: proxy.frame(in: .global).maxY)
-            }
-        )
-        .onPreferenceChange(AddFoodViewBottomKey.self) { newBottom in
-            guard newBottom != viewBottomY else { return }
-            viewBottomY = newBottom
-        }
-        // Patch 104: ride the keyboard's own frame + animation.
-        // `keyboardWillChangeFrame` fires for show, hide,
-        // rotation, and split/undocked moves, so one observer
-        // covers every case. A zero-height end frame (hardware
-        // keyboard) means no on-screen keyboard: the lift
-        // resets instead of stranding the button. No toolbar of
-        // any kind is added — the Patch 91.7 ban stands.
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-            let info = note.userInfo ?? [:]
-            let endFrame = (info[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
-            let duration = (info[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0.25
-            let curve = (info[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.intValue ?? 0
-            withAnimation(keyboardAnimationFor(duration: duration, curve: curve)) {
-                keyboardTopY = endFrame.height > 0 ? endFrame.minY : .infinity
-            }
-        }
-        // Patch 104: the floating copy of the Add/Save button
+        // Patch 104.1: the keyboard's overlap with this page,
+        // reported by `KeyboardOverlapReader` (below) from
+        // UIKit's keyboard layout guide — the same number in
+        // the sheet flow and the pushed flow, with no frame
+        // measurement and no coordinate-space assumption.
+        .background(KeyboardOverlapReader(overlap: $keyboardOverlapHeight))
+        // Patch 104.1: no notification observer and no toolbar
+        // of any kind — the Patch 91.7 ban stands. The lift
+        // animates with a fixed ease-out (see the animation
+        // modifier after the overlay below); the bridge carries
+        // no duration or curve info.
+        // Patch 104.1: the floating copy of the Add/Save button
         // plus the Done pill, offset to sit directly above the
-        // keyboard — the measured overlap plus a 12pt gap,
+        // keyboard — the reported overlap plus a 12pt gap,
         // matching the reference's floating pills — with the
         // page margin on the sides. The Done pill sits beside
         // the button (10pt gap, separate tap target) and only
@@ -484,16 +441,21 @@ struct AddFoodView: View {
         // `.offset` (not padding) carries the lift, so only the
         // buttons' own rects are tappable.
         .overlay(alignment: .bottom) {
-            if keyboardOverlap > 0 {
+            if keyboardLift > 0 {
                 HStack(alignment: .bottom, spacing: 10) {
                     saveButton
                     donePill
                 }
                 .padding(.horizontal, PlatonLayout.margin)
-                .offset(y: -(keyboardOverlap + 12))
+                .offset(y: -(keyboardLift + 12))
                 .transition(.opacity)
             }
         }
+        // Patch 104.1: the lift animates with a fixed 0.25s
+        // ease-out — the bridge reports the guide's height but
+        // no duration or curve, and the guide itself moves with
+        // the keyboard, so the pills glide rather than jump.
+        .animation(.easeOut(duration: 0.25), value: keyboardLift)
         .onAppear {
             selectedUnit = food.servingUnit
             // Prefill at full precision: the amount is
@@ -808,14 +770,91 @@ struct AddFoodView: View {
     }
 }
 
-/// Patch 104: carries AddFoodView's bottom edge (global
-/// coordinates) from the body GeometryReader to the state that
-/// drives the floating button's lift. One definition; the value
-/// is the view's `maxY`, refreshed on layout and rotation.
-private struct AddFoodViewBottomKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
+/// Patch 104.1: reports how much of the hosting page the
+/// on-screen keyboard covers, via UIKit's
+/// `UIKeyboardLayoutGuide` — maintained by Auto Layout, so
+/// there is no notification to miss, no frame to measure, and
+/// no coordinate space to assume. Patch 104's notification +
+/// PreferenceKey mechanism computed
+/// zero on-device (Dec 6, 2026: fresh b66f959 install, no pills
+/// on either screen) and is gone from both files; this ONE
+/// helper serves both. Shared on purpose: internal, never
+/// private — `FoodSearchView` uses the same type, and a private
+/// type here would be invisible there. No new file, so no
+/// project regeneration.
+struct KeyboardOverlapReader: UIViewRepresentable {
+    /// The keyboard's overlap with the hosting view, in points;
+    /// 0 when the keyboard is down or a hardware keyboard is
+    /// attached.
+    @Binding var overlap: CGFloat
+
+    func makeUIView(context: Context) -> KeyboardOverlapView {
+        let view = KeyboardOverlapView()
+        view.onHeightChange = { height in
+            // `layoutSubviews` runs inside the layout pass:
+            // hop to the next runloop turn before writing the
+            // binding, so SwiftUI never sees state change
+            // mid-update. The height guard inside the view
+            // already dedupes repeat reports.
+            let binding = _overlap
+            DispatchQueue.main.async {
+                if binding.wrappedValue != height {
+                    binding.wrappedValue = height
+                }
+            }
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: KeyboardOverlapView, context: Context) {}
+}
+
+/// The UIKit half of `KeyboardOverlapReader`: a clear,
+/// untappable view that fills its SwiftUI host (placed in
+/// `.background`, so its frame IS the page frame). A measure
+/// view is pinned between the keyboard guide's top anchor and
+/// this view's bottom anchor, so its height IS the keyboard's
+/// overlap with the page: 0 when the keyboard is down (the
+/// guide collapses to the bottom edge) or a hardware keyboard
+/// is attached, and the guide's frame is the intersection with
+/// this view, so the height can never go negative. Split,
+/// floating, and undocked keyboards and rotation are tracked
+/// by the guide itself. `layoutSubviews` fires on every
+/// animation step while the keyboard moves, so the reported
+/// height ramps with the keyboard; SwiftUI animates the lift
+/// with a fixed ease-out (the bridge carries no duration or
+/// curve info). Requires iOS 15+; the app targets iOS 17.
+final class KeyboardOverlapView: UIView {
+    var onHeightChange: ((CGFloat) -> Void)?
+
+    private let measureView = UIView()
+    private var lastReportedHeight: CGFloat = -1
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+        measureView.backgroundColor = .clear
+        measureView.isUserInteractionEnabled = false
+        measureView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(measureView)
+        NSLayoutConstraint.activate([
+            measureView.topAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor),
+            measureView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            measureView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            measureView.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let height = measureView.frame.height
+        guard height != lastReportedHeight else { return }
+        lastReportedHeight = height
+        onHeightChange?(height)
     }
 }
 
