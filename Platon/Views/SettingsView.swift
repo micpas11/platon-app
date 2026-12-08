@@ -2227,14 +2227,12 @@ private struct NutritionDetailPage: View {
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        // Patch 73 (SH-02): the shared `.sheet-top` chrome — the
-        // Done button moves from the system toolbar into the
-        // chrome bar's trailing slot, same guard, same styling
-        // as the scaffold's Done. Patch 93.4: the back circle
-        // carries the SAME discard guard (the chrome's default
-        // back plain-dismissed, silently discarding edits while
-        // Done asked first) — the Mesocycle page already passes
-        // its guarded back action this way.
+        // Patch 73 (SH-02): the shared `.sheet-top` chrome.
+        // Patch 93.4: the back circle carries the discard guard
+        // (it asks before discarding unsaved edits). Patch
+        // 106.6 (F43): no trailing Done button — it ran the
+        // identical guard-and-dismiss as back, so it was pure
+        // duplication; the back circle is the only way out.
         .platonSheetTopChrome(title: detail.title, onBack: {
             if dirty {
                 showDiscardAlert = true
@@ -2242,16 +2240,7 @@ private struct NutritionDetailPage: View {
                 dismiss()
             }
         }) {
-            Button("Done") {
-                if dirty {
-                    showDiscardAlert = true
-                } else {
-                    dismiss()
-                }
-            }
-            .font(.system(size: PlatonType.body, weight: .semibold))
-            .foregroundStyle(PlatonColor.accent)
-            .frame(minHeight: 36)
+            EmptyView()
         }
         .alert("Discard unsaved changes?", isPresented: $showDiscardAlert) {
             Button("Discard changes", role: .destructive) {
