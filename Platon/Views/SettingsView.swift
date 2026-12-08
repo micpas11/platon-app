@@ -1249,6 +1249,10 @@ private struct DexaDetailContent: View {
                 .background(PlatonGradient.primaryButton)
                 .foregroundStyle(PlatonColor.buttonInk)
                 .clipShape(Capsule())
+                .contentShape(Capsule())
+                // Patch 106.7 (F45): same content-shape fix as
+                // the calendar Done button below — identical
+                // structure, same text-only hit-area risk.
         }
         .sheet(isPresented: $showDexaDatePicker) {
             dexaDatePickerSheet
@@ -1303,6 +1307,10 @@ private struct DexaDetailContent: View {
                 .background(PlatonGradient.primaryButton)
                 .foregroundStyle(PlatonColor.buttonInk)
                 .clipShape(Capsule())
+                .contentShape(Capsule())
+                // Patch 106.7 (F45): the whole capsule is the hit
+                // area — without an explicit content shape only
+                // the "Done" text responded to taps.
         }
         .padding(PlatonLayout.margin)
         .presentationDetents([.medium])
