@@ -120,17 +120,6 @@ struct SettingsView: View {
                         subtitle: profile.mesocycleEnabled
                             ? "\(profile.mesocycleHardWeeks) hard weeks · Deload \(Int(profile.mesocycleDeloadWeightPct * 100))% / \(Int(profile.mesocycleDeloadRepsPct * 100))% / \(Int(profile.mesocycleDeloadSetsPct * 100))%"
                             : "Off — advanced training blocks",
-                        toggle: Binding(
-                            get: { profile.mesocycleEnabled },
-                            set: {
-                                profile.mesocycleEnabled = $0
-                                if $0, profile.mesocycleStartDate == nil {
-                                    profile.mesocycleStartDate = Date().dayStart
-                                }
-                                try? modelContext.save()
-                            }
-                        ),
-                        mesoSwitch: true,
                         showChevron: true
                     , detail: .mesocycle)
 
@@ -143,11 +132,6 @@ struct SettingsView: View {
                         subtitle: profile.dexaEnabled
                             ? dexaSubtitle(profile)
                             : "Off — no countdown on the Dashboard",
-                        toggle: Binding(
-                            get: { profile.dexaEnabled },
-                            set: { profile.dexaEnabled = $0; try? modelContext.save() }
-                        ),
-                        mesoSwitch: true,
                         showChevron: true
                     , detail: .dexa)
 
@@ -167,33 +151,7 @@ struct SettingsView: View {
                         icon: "heart.fill",
                         title: "Apple Health",
                         subtitle: healthSubtitle(profile),
-                        toggle: Binding(
-                            get: { profile.healthSyncEnabled },
-                            set: {
-                                profile.healthSyncEnabled = $0
-                                try? modelContext.save()
-                                if $0 {
-                                    Task {
-                                        healthStatus = await HealthKitService().requestAuthorization()
-                                        showHealthNote = true
-                                    }
-                                } else {
-                                    // Patch 93.4: toggling off must
-                                    // clear the status note — it
-                                    // otherwise stayed visible in
-                                    // the detail page after sync
-                                    // was turned off.
-                                    showHealthNote = false
-                                }
-                            }
-                        ),
-                        // Patch 59 (S-14) / Patch 67 (V-69): the
-                        // Apple Health row switch takes the shared
-                        // .meso-switch style, and NO chevron (static
-                        // HTML L4392–4396) — the only switch-only
-                        // row. Peloton keeps its toggle-only row.
-                        mesoSwitch: true
-                    , detail: .health)
+                        detail: .health)
 
                     // Peloton sync is never automatic: turning the
                     // toggle off stops syncing, and turning it on
@@ -205,10 +163,6 @@ struct SettingsView: View {
                         icon: "bicycle",
                         title: "Peloton",
                         subtitle: pelotonSubtitle(profile),
-                        toggle: Binding(
-                            get: { profile.pelotonEnabled },
-                            set: { profile.pelotonEnabled = $0; try? modelContext.save() }
-                        )
                     , detail: .peloton)
 
                     // Cycle tracking: only visible when sex == female.
@@ -222,11 +176,6 @@ struct SettingsView: View {
                             subtitle: profile.cycleTrackingEnabled
                                 ? (profile.cycleDiscreetMode ? "On · Discreet" : "On")
                                 : "Off — period tracking",
-                            toggle: Binding(
-                                get: { profile.cycleTrackingEnabled },
-                                set: { profile.cycleTrackingEnabled = $0; try? modelContext.save() }
-                            ),
-                            mesoSwitch: true,
                             showChevron: true
                         , detail: .cycle)
                     }
@@ -304,21 +253,14 @@ struct SettingsView: View {
     /// Toggle taps toggle (control precedence inside the card
     /// row); that separation is device-only to confirm, as it
     /// was for the old whole-row Button.
-    /// Patch 67 (V-69): Mesocycle/DEXA/Cycle rows carry BOTH
-    /// the shared `.meso-switch` toggle AND the chevron (static
-    /// HTML L4370–4402: `.meso-switch` + `.rchev`); Apple
-    /// Health carries the switch and NO chevron (L4392–4396).
-    /// `showChevron` is explicit for those rows; when nil it
-    /// defaults to "chevron only when there is no toggle"
-    /// (the Peloton row keeps toggle-only). The switch's tap
-    /// precedence inside the NavigationLink label is
-    /// device-only to confirm.
+    /// Patch 106 (F15): rows carry NO toggle — the switch
+    /// inside the NavigationLink label stole taps. On/off
+    /// lives inside each detail page. Every row is a plain
+    /// chevron row now.
     private func settingsRow(
         icon: String,
         title: String,
         subtitle: String,
-        toggle: Binding<Bool>? = nil,
-        mesoSwitch: Bool = false,
         showChevron: Bool? = nil,
         detail: SettingsDetail
     ) -> some View {
@@ -333,34 +275,12 @@ struct SettingsView: View {
                 title: title,
                 subtitle: subtitle,
                 systemImage: icon,
-                showChevron: showChevron ?? (toggle == nil)
+                showChevron: showChevron ?? true
             ) {
-                if let toggle {
-                    if mesoSwitch {
-                        // The label is a Spacer so the shared
-                        // switch lands at the trailing edge (the
-                        // style's HStack has no Spacer of its own).
-                        // Patch 93.4: the label is the row title
-                        // itself — every meso-switch row was read
-                        // as "<title> sync", which is wrong for
-                        // Mesocycle, DEXA, and Cycle tracking.
-                        Toggle(isOn: toggle) { Spacer() }
-                            .platonMesoSwitch()
-                            .accessibilityLabel(title)
-                    } else {
-                        // Patch 93.4: the Peloton toggle had no
-                        // label at all.
-                        Toggle("", isOn: toggle)
-                            .labelsHidden()
-                            // Patch 100 Delta 3 (beauty #9):
-                            // light tap on flip (the meso-switch
-                            // rows get theirs from the shared
-                            // style; this stock Toggle needs its
-                            // own).
-                            .sensoryFeedback(.selection, trigger: toggle.wrappedValue)
-                            .accessibilityLabel(title)
-                    }
-                }
+                // Patch 106 (F15): no toggle here — on/off lives
+                // inside the detail page. The trailing slot stays
+                // (PlatonCardRow requires it) and renders empty.
+                EmptyView()
             }
         }
         // Patch 73 (SH-11): the shared pressed wash (`.set-row:
@@ -480,7 +400,6 @@ struct SettingsView: View {
     /// `.pg-goal-opt.sel` link fill, which is a different rule.
     private func checkInDayRow(
         title: String,
-        subtitle: String,
         isSelected: Bool,
         action: @escaping () -> Void
     ) -> some View {
@@ -490,9 +409,6 @@ struct SettingsView: View {
                     Text(title)
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .tracking(-0.16)
-                    Text(subtitle)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer()
                 if isSelected {
@@ -767,12 +683,8 @@ struct SettingsView: View {
                 VStack(spacing: 8) {
                     ForEach(1...7, id: \.self) { weekday in
                         let name = weekdayName(weekday)
-                        let isToday = weekday == Calendar.current.component(.weekday, from: Date())
                         checkInDayRow(
                             title: name,
-                            subtitle: isToday
-                                ? "That's today — the task is on your Dashboard now"
-                                : "Check-in appears on \(name)s",
                             isSelected: profile.checkInWeekday == weekday
                         ) {
                             profile.checkInWeekday = weekday
@@ -2212,7 +2124,10 @@ private func mesoDateField(_ text: String) -> some View {
 /// function feeds Preferences, Mesocycle templates, and all
 /// three deload groups — fix it once here. (Check-in day
 /// rows are `.theme-opt` rows, not this function.)
-private func mesoPctRow(labels: [String], selectedIndex: Int?, onSelect: @escaping (Int) -> Void) -> some View {
+/// Shared option-button row (Patch 106, F20: `private` lifted so
+/// profile setup can use the same row as Settings → Preferences
+/// for its units + week-start card — one row builder, not two).
+func mesoPctRow(labels: [String], selectedIndex: Int?, onSelect: @escaping (Int) -> Void) -> some View {
     HStack(spacing: 8) {
         ForEach(labels.indices, id: \.self) { index in
             let isSelected = selectedIndex == index
@@ -2221,7 +2136,7 @@ private func mesoPctRow(labels: [String], selectedIndex: Int?, onSelect: @escapi
             } label: {
                 Text(labels[index])
                     .font(.system(size: PlatonType.body, weight: .bold))
-                    .foregroundStyle(isSelected ? PlatonColor.linkLight : PlatonColor.muted)
+                    .foregroundStyle(isSelected ? PlatonColor.accent : PlatonColor.muted)
                     .lineLimit(1)
                     // Padding sits INSIDE the 52pt min-height
                     // (content ~20pt + 28pt padding = ~48pt, so
@@ -2230,7 +2145,7 @@ private func mesoPctRow(labels: [String], selectedIndex: Int?, onSelect: @escapi
                     .padding(.vertical, 14)
                     .padding(.horizontal, 12)
                     .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(isSelected ? PlatonColor.linkSoft : PlatonColor.surface)
+                    .background(isSelected ? PlatonColor.linkSoft2 : PlatonColor.surface)
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                     .overlay(
                         RoundedRectangle(cornerRadius: 16)
@@ -2392,9 +2307,11 @@ private struct NutritionDetailPage: View {
 ///   defaults. `mesocyclePreset(for:)` remains in
 ///   Mesocycle.swift, unused, for a future template system
 ///   with verified values.
-/// - Deload length is "1 week", informational: the phase math
-///   (Mesocycle.swift) is hardWeeks + 1 deload week, and no
-///   editable deload-length field exists on Profile.
+/// - Deload length is user-set (Patch 106, F14): a stepper like
+///   hard weeks, 1–4 weeks, stored on Profile as
+///   `mesocycleDeloadWeeks` and threaded through the phase math
+///   (Mesocycle.swift), so dates, dots, and deload scaling all
+///   follow it.
 struct MesocycleDetailView: View {
     var profile: Profile
     /// Called after a successful Done commit. When nil, the
@@ -2413,6 +2330,7 @@ struct MesocycleDetailView: View {
 
     @State private var enabled: Bool
     @State private var hardWeeks: Int
+    @State private var deloadWeeks: Int
     @State private var startDate: Date
     @State private var deloadWeightPct: Double
     @State private var deloadRepsPct: Double
@@ -2425,6 +2343,7 @@ struct MesocycleDetailView: View {
     /// page opened with.
     private let initialEnabled: Bool
     private let initialHardWeeks: Int
+    private let initialDeloadWeeks: Int
     private let initialStartDate: Date
     private let initialDeloadWeightPct: Double
     private let initialDeloadRepsPct: Double
@@ -2437,12 +2356,14 @@ struct MesocycleDetailView: View {
         let initialStart = profile.mesocycleStartDate ?? Date()
         initialEnabled = profile.mesocycleEnabled
         initialHardWeeks = profile.mesocycleHardWeeks
+        initialDeloadWeeks = profile.mesocycleDeloadWeeks
         initialStartDate = initialStart
         initialDeloadWeightPct = profile.mesocycleDeloadWeightPct
         initialDeloadRepsPct = profile.mesocycleDeloadRepsPct
         initialDeloadSetsPct = profile.mesocycleDeloadSetsPct
         _enabled = State(initialValue: profile.mesocycleEnabled)
         _hardWeeks = State(initialValue: profile.mesocycleHardWeeks)
+        _deloadWeeks = State(initialValue: profile.mesocycleDeloadWeeks)
         _startDate = State(initialValue: initialStart)
         _deloadWeightPct = State(initialValue: profile.mesocycleDeloadWeightPct)
         _deloadRepsPct = State(initialValue: profile.mesocycleDeloadRepsPct)
@@ -2454,6 +2375,7 @@ struct MesocycleDetailView: View {
     private var isDirty: Bool {
         enabled != initialEnabled
             || hardWeeks != initialHardWeeks
+            || deloadWeeks != initialDeloadWeeks
             || startDate != initialStartDate
             || deloadWeightPct != initialDeloadWeightPct
             || deloadRepsPct != initialDeloadRepsPct
@@ -2492,17 +2414,21 @@ struct MesocycleDetailView: View {
     /// 0-based index of the current cycle week for the
     /// `.meso-dots` strip, derived from the draft via the
     /// shared `phase()` math: -1 before the start date (no
-    /// current week), `hardWeeks + 1` once the cycle is over
-    /// (every week done).
+    /// current week), `hardWeeks + deloadWeeks` once the cycle
+    /// is over (every week done). A deload week reports its
+    /// own index (hardWeeks + weeks into the deload), so the
+    /// current dot tracks multi-week deloads.
     private var mesoCurrentWeekIndex: Int {
         let today = Date().dayStart
         let start = startDate.dayStart
         if start > today { return -1 }
-        switch phase(startDate: start, today: today, hardWeeks: hardWeeks) {
+        switch phase(startDate: start, today: today, hardWeeks: hardWeeks, deloadWeeks: deloadWeeks) {
         case .build(let week): return week - 1
         case .peak: return hardWeeks - 1
-        case .deload: return hardWeeks
-        case .off: return hardWeeks + 1
+        case .deload:
+            let elapsed = Calendar(identifier: .gregorian).dateComponents([.day], from: start, to: today).day ?? 0
+            return elapsed / 7
+        case .off: return hardWeeks + deloadWeeks
         }
     }
 
@@ -2513,8 +2439,8 @@ struct MesocycleDetailView: View {
     /// already state the cycle position in text.
     private var mesoDots: some View {
         HStack(spacing: 7) {
-            ForEach(0..<(hardWeeks + 1), id: \.self) { index in
-                let isDeload = index == hardWeeks
+            ForEach(0..<(hardWeeks + deloadWeeks), id: \.self) { index in
+                let isDeload = index >= hardWeeks
                 let isDone = index < mesoCurrentWeekIndex
                 let isNow = index == mesoCurrentWeekIndex
                 let fill: Color = isDone ? PlatonColor.volt
@@ -2606,14 +2532,49 @@ struct MesocycleDetailView: View {
                         }
                     }
                 }
+                // Patch 106 (F14): deload length stepper, mirroring
+                // the hard-weeks stepper above. Range 1–4 weeks is
+                // assistant-chosen (the user did not specify a cap);
+                // the default is 1, preserving the old fixed length.
                 prowRow {
                     HStack {
                         Text("Deload length")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                         Spacer()
-                        Text("1 week")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                            .foregroundStyle(PlatonColor.muted)
+                        HStack(spacing: 14) {
+                            Button {
+                                deloadWeeks = max(1, deloadWeeks - 1)
+                            } label: {
+                                Image(systemName: "minus")
+                                    .font(.system(size: PlatonType.title3, weight: .bold))
+                                    .foregroundStyle(PlatonColor.text)
+                                    .frame(width: 40, height: 40)
+                                    .background(PlatonColor.surface2)
+                                    .clipShape(Circle())
+                                    .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(deloadWeeks <= 1)
+                            .accessibilityLabel("One fewer deload week")
+                            Text("\(deloadWeeks)")
+                                .font(.system(size: PlatonType.title2, weight: .bold))
+                                .monospacedDigit()
+                                .frame(minWidth: 30)
+                            Button {
+                                deloadWeeks = min(4, deloadWeeks + 1)
+                            } label: {
+                                Image(systemName: "plus")
+                                    .font(.system(size: PlatonType.title3, weight: .bold))
+                                    .foregroundStyle(PlatonColor.text)
+                                    .frame(width: 40, height: 40)
+                                    .background(PlatonColor.surface2)
+                                    .clipShape(Circle())
+                                    .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(deloadWeeks >= 4)
+                            .accessibilityLabel("One more deload week")
+                        }
                     }
                 }
                 // Patch 59 (M-05): `.meso-date` styling. The
@@ -2634,7 +2595,7 @@ struct MesocycleDetailView: View {
                 // — the user explicitly requested them Nov 30
                 // (Patch 48). Intentional, not a divergence.
                 if let hardEnd = mesocycleHardTrainingEndDate(startDate: startDate, hardWeeks: hardWeeks),
-                   let deloadEnd = mesocycleDeloadEndDate(startDate: startDate, hardWeeks: hardWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) {
+                   let deloadEnd = mesocycleDeloadEndDate(startDate: startDate, hardWeeks: hardWeeks, deloadWeeks: deloadWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) {
                     prowRow {
                         HStack {
                             Text("Hard training ends")
@@ -2647,7 +2608,7 @@ struct MesocycleDetailView: View {
                     }
                     prowRow {
                         HStack {
-                            Text("Deload week ends")
+                            Text("Deload ends")
                                 .font(.system(size: PlatonType.body, weight: .semibold))
                             Spacer()
                             Text(deloadEnd.formatted(date: .abbreviated, time: .omitted))
@@ -2661,8 +2622,8 @@ struct MesocycleDetailView: View {
                 // reference margin-top).
                 mesoDots
 
-                setSectionHeading("Deload week")
-                setNoteText("During the deload week, every exercise in the workout shows its scaled targets — reps, sets and weight.")
+                setSectionHeading("Deload")
+                setNoteText("During a deload week, every exercise in the workout shows its scaled targets — reps, sets and weight.")
                 // Patch 59 (M-06): deload groups are `.prow`
                 // (column, gap 10) + `.meso-pct` buttons. Option
                 // sets come from Mesocycle.swift; a stored %
@@ -2751,6 +2712,7 @@ struct MesocycleDetailView: View {
         profile.mesocycleEnabled = enabled
         if enabled {
             profile.mesocycleHardWeeks = hardWeeks
+            profile.mesocycleDeloadWeeks = deloadWeeks
             profile.mesocycleDeloadWeightPct = deloadWeightPct
             profile.mesocycleDeloadRepsPct = deloadRepsPct
             profile.mesocycleDeloadSetsPct = deloadSetsPct
@@ -2812,16 +2774,6 @@ struct NutritionTargetsDetailView: View {
     @State private var savedMessage: String?
     @State private var loaded = false
     @State private var showSaveConfirmation = false
-    /// Patch 49: whether the user typed in each macro field during
-    /// this editing session. A field the user has not typed in is
-    /// recomputed from the goal split whenever the calorie field
-    /// changes; a typed value wins and is never overwritten. The
-    /// flags are set only by the macro fields' bindings, never by
-    /// programmatic writes (load, save rewrite, split recompute),
-    /// which assign the @State directly and bypass the bindings.
-    @State private var proteinManuallyEdited = false
-    @State private var carbsManuallyEdited = false
-    @State private var fatManuallyEdited = false
 
     /// Patch 105: keyboard lift state, mirroring Patch 104.3's
     /// `AddFoodView` wiring — the shared
@@ -2903,42 +2855,28 @@ struct NutritionTargetsDetailView: View {
         return GoalMacroSplit.split(for: profile.goal).macros(calories: cappedInt(calories))
     }
 
-    /// Recomputes every macro field the user has not typed in from
-    /// the current calorie field, via the goal split. Called only
-    /// from the calorie field's binding (a user edit), never from
-    /// load/save/clear, which write the @State directly. Writes the
-    /// @State directly so the macro bindings' manual flags stay
-    /// untouched. No-op when the calorie field holds no valid
-    /// number: stale computed text is left alone rather than
-    /// wiped, and the placeholders fall back to the recommendation.
+    /// Recomputes every macro field from the current calorie
+    /// field, via the goal split (Patch 106, F18: macros are
+    /// locked to the split — only calories are editable).
+    /// Called only from the calorie field's binding (a user
+    /// edit), never from load/save/clear, which write the
+    /// @State directly. No-op when the calorie field holds no
+    /// valid number: stale computed text is left alone rather
+    /// than wiped, and the locked rows fall back to the
+    /// recommendation.
     private func applySplitComputedMacros() {
         guard let computed = splitComputedMacros else { return }
-        if !proteinManuallyEdited { proteinText = "\(computed.protein)" }
-        if !carbsManuallyEdited { carbsText = "\(computed.carbs)" }
-        if !fatManuallyEdited { fatText = "\(computed.fat)" }
+        proteinText = "\(computed.protein)"
+        carbsText = "\(computed.carbs)"
+        fatText = "\(computed.fat)"
     }
 
-    /// Calorie field binding: a user edit recomputes the
-    /// not-manually-set macro fields live. Programmatic writes
-    /// (load, save, clear) assign `calorieText` directly and do not
-    /// trigger a recompute.
+    /// Calorie field binding: a user edit recomputes the macro
+    /// fields live. Programmatic writes (load, save, clear)
+    /// assign `calorieText` directly and do not trigger a
+    /// recompute.
     private var calorieFieldBinding: Binding<String> {
         Binding(get: { calorieText }, set: { calorieText = $0; applySplitComputedMacros() })
-    }
-
-    /// Macro field bindings: typing in a field marks it manually
-    /// edited, so later calorie edits never overwrite it. Blank
-    /// fields keep showing the split-computed placeholder.
-    private var proteinFieldBinding: Binding<String> {
-        Binding(get: { proteinText }, set: { proteinText = $0; proteinManuallyEdited = true })
-    }
-
-    private var carbsFieldBinding: Binding<String> {
-        Binding(get: { carbsText }, set: { carbsText = $0; carbsManuallyEdited = true })
-    }
-
-    private var fatFieldBinding: Binding<String> {
-        Binding(get: { fatText }, set: { fatText = $0; fatManuallyEdited = true })
     }
 
     /// Macro ranges derived from the final calorie centre, used to
@@ -2966,24 +2904,14 @@ struct NutritionTargetsDetailView: View {
         return Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
     }
 
-    /// All four fields entered with valid numbers: saving uses
-    /// those explicit values directly and needs no derivation.
-    private var allFourEntered: Bool {
-        parsed(calorieText) != nil
-            && parsed(proteinText) != nil
-            && parsed(carbsText) != nil
-            && parsed(fatText) != nil
-    }
-
     private var canSave: Bool {
         if hasInvalid { return false }
         if allBlank { return hasOverride }
         guard parsed(calorieText) ?? recommendationCenter != nil else { return false }
-        // Saving can do nothing only when macros cannot be derived
-        // and were not all entered: with no weigh-in-derived weight,
-        // derived macros are unavailable, so at least one blank macro field
-        // leaves Save with nothing complete to write.
-        return allFourEntered || derivedMacros != nil
+        // Saving can do nothing only when macros cannot be derived:
+        // with no weigh-in-derived weight and no entered calories,
+        // derived macros are unavailable.
+        return derivedMacros != nil
     }
 
     private var saveHint: String? {
@@ -2991,8 +2919,8 @@ struct NutritionTargetsDetailView: View {
         if allBlank && !hasOverride {
             return "No override is set. Enter values above to set one, or complete your profile to see a recommendation."
         }
-        if !allBlank && derivedMacros == nil && calculationWeight == nil && !allFourEntered {
-            return "Enter all four values, or log your weight for a few days so the macros can be worked out from your rolling average."
+        if !allBlank && derivedMacros == nil && calculationWeight == nil {
+            return "Enter calories, or log your weight for a few days so the macros can be worked out from your rolling average."
         }
         if !allBlank && parsed(calorieText) == nil && recommendationCenter == nil {
             return "Log your weight for a few days to get a recommendation to override from."
@@ -3077,27 +3005,27 @@ struct NutritionTargetsDetailView: View {
                 placeholder: recommendationCenter.map { "\(cappedInt($0))" } ?? "e.g. 1720",
                 unit: "calories"
             )
-            overrideField(
+            // Patch 106 (F18): protein, carbs, and fat are locked
+            // to the goal split at the entered calories — display
+            // only, never typed.
+            overrideLockedField(
                 label: "Protein",
-                text: proteinFieldBinding,
-                placeholder: splitComputedMacros.map { "\($0.protein)" } ?? recommendationMacros.map { "\(cappedInt($0.protein))" } ?? "—",
+                value: splitComputedMacros.map { "\($0.protein)" } ?? recommendationMacros.map { "\(cappedInt($0.protein))" } ?? "—",
                 unit: "g"
             )
-            overrideField(
+            overrideLockedField(
                 label: "Carbs",
-                text: carbsFieldBinding,
-                placeholder: splitComputedMacros.map { "\($0.carbs)" } ?? recommendationMacros.map { "\(cappedInt($0.carbs))" } ?? "—",
+                value: splitComputedMacros.map { "\($0.carbs)" } ?? recommendationMacros.map { "\(cappedInt($0.carbs))" } ?? "—",
                 unit: "g"
             )
-            overrideField(
+            overrideLockedField(
                 label: "Fat",
-                text: fatFieldBinding,
-                placeholder: splitComputedMacros.map { "\($0.fat)" } ?? recommendationMacros.map { "\(cappedInt($0.fat))" } ?? "—",
+                value: splitComputedMacros.map { "\($0.fat)" } ?? recommendationMacros.map { "\(cappedInt($0.fat))" } ?? "—",
                 unit: "g"
             )
             // N-05/N-07 EXCLUDED (unavailable): hint-text styling
             // is left exactly as it was — do not restyle.
-            Text("Blank fields use the recommendation (or the value worked out from your calories). Leave every field blank to return to the recommendation.")
+            Text("Only calories can be changed — protein, carbs and fat follow your goal split automatically. Leave calories blank to return to the recommendation.")
                 .font(.system(size: PlatonType.sub))
                 .foregroundStyle(.secondary)
 
@@ -3226,6 +3154,18 @@ struct NutritionTargetsDetailView: View {
         }) {
             Text(isHolding ? "Keep holding…" : "Save Changes (Hold)")
                 .frame(maxWidth: .infinity)
+                // Patch 106 (F17): hold-progress cue — the bar
+                // fills left→right over the 0.8s hold; the save
+                // fires when it reaches full width.
+                .background(
+                    GeometryReader { geo in
+                        Rectangle()
+                            .fill(Color.white.opacity(0.35))
+                            .frame(width: isHolding ? geo.size.width : 0, height: 3)
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                            .animation(.linear(duration: isHolding ? 0.8 : 0.15), value: isHolding)
+                    }
+                )
         }
         .platonPrimary()
         .accessibilityLabel("Save changes")
@@ -3258,6 +3198,22 @@ struct NutritionTargetsDetailView: View {
     /// Patch 59 (N-03): one `.prow` per field — label left
     /// (shared `PlatonLabeledRow`, 16/600), `.pinput` field +
     /// `.punit` label right ("calories"/"g").
+    /// Locked macro row (Patch 106, F18): the value is computed
+    /// from the calories/split, never typed. Same `.prow` chrome
+    /// as `overrideField`, value as text instead of an input.
+    private func overrideLockedField(label: String, value: String, unit: String) -> some View {
+        prowRow {
+            PlatonLabeledRow(label: label) {
+                HStack(spacing: 7) {
+                    Text(value)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                    PlatonUnitPill(text: unit)
+                }
+            }
+        }
+    }
+
     private func overrideField(label: String, text: Binding<String>, placeholder: String, unit: String) -> some View {
         prowRow {
             PlatonLabeledRow(label: label) {
@@ -3274,39 +3230,23 @@ struct NutritionTargetsDetailView: View {
             clearOverride()
             return
         }
-        // All four values entered explicitly: use them directly.
-        // No derived macros and no weigh-in-derived weight are needed, so
-        // saving succeeds even with no profile/weight.
-        if let center = parsed(calorieText),
-           let protein = parsed(proteinText),
-           let carbs = parsed(carbsText),
-           let fat = parsed(fatText) {
-            profile.customCalorieCenter = center
-            profile.customProteinTop = protein
-            profile.customCarbsTop = carbs
-            profile.customFatTop = fat
-            try? modelContext.save()
-            calorieText = center.cleanNumber
-            proteinText = protein.cleanNumber
-            carbsText = carbs.cleanNumber
-            fatText = fat.cleanNumber
-            savedMessage = Self.savedMessageText
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            return
-        }
+        // Patch 106 (F18): only calories are overridable — the
+        // macros always follow the goal split at the entered
+        // calories (or the recommendation centre). Typed macro
+        // values are never read.
         guard let center = parsed(calorieText) ?? recommendationCenter,
               let derived = derivedMacros else {
             // Never return silently: the button is disabled in this
             // state, but a save attempt must still say why it
             // could not save.
-            savedMessage = "Could not save — enter all four values, or log your weight for a few days so the macros can be worked out from your rolling average."
+            savedMessage = "Could not save — enter calories, or log your weight for a few days so the macros can be worked out from your rolling average."
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             return
         }
         profile.customCalorieCenter = center
-        profile.customProteinTop = parsed(proteinText) ?? Double(derived.protein.upperBound)
-        profile.customCarbsTop = parsed(carbsText) ?? Double(derived.carbs.upperBound)
-        profile.customFatTop = parsed(fatText) ?? Double(derived.fat.upperBound)
+        profile.customProteinTop = Double(derived.protein.upperBound)
+        profile.customCarbsTop = Double(derived.carbs.upperBound)
+        profile.customFatTop = Double(derived.fat.upperBound)
         try? modelContext.save()
         calorieText = center.cleanNumber
         proteinText = (profile.customProteinTop ?? 0).cleanNumber
@@ -3325,9 +3265,6 @@ struct NutritionTargetsDetailView: View {
         proteinText = ""
         carbsText = ""
         fatText = ""
-        proteinManuallyEdited = false
-        carbsManuallyEdited = false
-        fatManuallyEdited = false
         try? modelContext.save()
         savedMessage = "Override cleared — the recommendation is used again."
         UINotificationFeedbackGenerator().notificationOccurred(.success)

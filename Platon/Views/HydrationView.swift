@@ -182,6 +182,9 @@ struct HydrationView: View {
 
     @State private var selectedDate = Date()
     @State private var drinksExpanded = false
+    // Patch 106 (F26): the day-jump calendar popover, opened by
+    // tapping the centre day label.
+    @State private var showDayJumpCalendar = false
     @State private var path: [HydrationPage] = []
     /// Reports pushed-ness to MainTabView (Patch 93.3): the
     /// floating tab bar hides on any pushed page. Defaults to
@@ -781,16 +784,34 @@ struct HydrationView: View {
             // there is no first panel going back.
             Spacer()
             // Centre label (Patch 76, H-08): the reference
-            // `.dlabel` is not tappable — plain text, no jump
-            // to today.
-            VStack(spacing: 1) {
-                Text(relativeDayLabel)
-                    .font(.system(size: PlatonType.body, weight: .bold))
-                    .tracking(-0.16)
-                    .foregroundStyle(PlatonColor.text)
-                Text(shortDayDate)
-                    .font(.system(size: PlatonType.footnote, weight: .semibold))
-                    .foregroundStyle(PlatonColor.muted)
+            // `.dlabel` is not tappable. Patch 106 (F26) makes
+            // it tappable: tapping opens the small day-jump
+            // calendar popover; the label itself is unchanged
+            // (relative day + short date), with a chevron-down
+            // affordance on the day line.
+            Button { showDayJumpCalendar = true } label: {
+                VStack(spacing: 1) {
+                    HStack(spacing: 3) {
+                        Text(relativeDayLabel)
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .tracking(-0.16)
+                            .foregroundStyle(PlatonColor.text)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                    Text(shortDayDate)
+                        .font(.system(size: PlatonType.footnote, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+            }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showDayJumpCalendar, attachmentAnchor: .point(.bottom), arrowEdge: .top) {
+                DayJumpCalendarPopover(selectedDate: selectedDate) { day in
+                    showDayJumpCalendar = false
+                    jumpToDay(day)
+                }
+                .presentationCompactAdaptation(.popover)
             }
             Spacer()
             Button { moveDay(by: 1) } label: {
@@ -819,6 +840,18 @@ struct HydrationView: View {
         let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: Calendar.current.startOfDay(for: moved)).day ?? 0
         guard days <= 0 else { return }
         selectedDate = moved
+    }
+
+    /// Patch 106 (F26): jump straight to a day picked in the
+    /// day-jump calendar popover. Same landing as a chevron tap:
+    /// normalized to start of day, never past today. The day's
+    /// entries follow automatically — `dayEntries` filters by
+    /// `selectedDate`, exactly as chevron taps do — and there is
+    /// no scroll proxy on this tab to reset.
+    private func jumpToDay(_ day: Date) {
+        let target = Calendar.current.startOfDay(for: day)
+        guard target <= Calendar.current.startOfDay(for: Date()) else { return }
+        selectedDate = target
     }
 
     /// Horizontal day-swipe (Patch 76, H-09): the reference

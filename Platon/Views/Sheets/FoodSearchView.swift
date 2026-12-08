@@ -1318,7 +1318,7 @@ private struct SearchResultRow: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .trailing, spacing: 1) {
-                        Text("\(item.calories.cleanNumber) Cal • \(item.protein.cleanNumber) P")
+                        Text("\(item.calories.macroWholeNumber) Cal • \(item.protein.macroWholeNumber) P")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(PlatonColor.text)

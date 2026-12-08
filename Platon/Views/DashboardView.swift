@@ -483,9 +483,9 @@ struct DashboardView: View {
         if selectedDayCalories > 0 || selectedDay.isSameDay(as: Date()) {
             if let target = calorieTarget {
                 let low = target - 50, high = target + 50
-                return "\(selectedDayCalories.cleanNumber) of \(low.cleanNumber)\u{2013}\(high.cleanNumber) kcal"
+                return "\(selectedDayCalories.macroWholeNumber) of \(low.macroWholeNumber)\u{2013}\(high.macroWholeNumber) kcal"
             }
-            if selectedDayCalories > 0 { return "\(selectedDayCalories.cleanNumber) kcal logged" }
+            if selectedDayCalories > 0 { return "\(selectedDayCalories.macroWholeNumber) kcal logged" }
             return ""
         }
         return selectedDay.dayStart < Date().dayStart ? "Not logged" : ""
@@ -1833,8 +1833,9 @@ private struct DayCircle: View {
         // nothing completed) fills salmon (`deleteFill`, the
         // same #ff8a73 as the Delete fills — second meaning
         // approved by the user Dec 2, 2026; see fix log).
-        // Rest days stay transparent ONLY when neither done
-        // nor missed. Plain days take surface-2, as before.
+        // Patch 106 (F33): rest days read exactly like plain
+        // days — neither done nor missed fills surface-2,
+        // whether rest or not.
         // Patch 93.3: the done fill rises from 16% to 32% —
         // the user found 16% too pale next to the solid
         // salmon, and asked for the green to be brought up
@@ -1844,15 +1845,12 @@ private struct DayCircle: View {
         if isToday { return Color.clear }
         if isDone { return PlatonColor.volt.opacity(0.32) }
         if isMissed { return PlatonColor.deleteFill }
-        if isRest { return Color.clear }
         return PlatonColor.surface2
     }
 
     private var ballTextColor: Color {
-        // Patch 78 (D-21): the reference cascade orders `.rest`
-        // AFTER `.today`, so rest wins for the numeral on a
-        // today+rest day (faint, not accent). Done+rest
-        // precedence (rest wins) was already correct.
+        // Patch 106 (F33): rest status never changes the
+        // numeral — only done/missed/today do.
         // Item 5: a missed day's numeral is WHITE — the same
         // white-on-`deleteFill` pairing as the swipe Delete
         // button (deliberately NOT `buttonInk`: dark ink in
@@ -1861,7 +1859,6 @@ private struct DayCircle: View {
         // with today or done, so the order against those two
         // is unreachable either way.
         if isMissed { return Color.white }
-        if isRest { return PlatonColor.muted }
         if isToday { return PlatonColor.accent }
         if isDone { return PlatonColor.volt }
         return PlatonColor.text

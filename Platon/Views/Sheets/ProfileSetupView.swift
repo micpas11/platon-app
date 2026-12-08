@@ -140,14 +140,6 @@ struct ProfileSetupView: View {
     /// not hand-edited.
     @State private var seededFingerprint: String?
     @State private var customEditedAfterSeed = false
-    /// Patch 100.11 (Patch 49 mirror): per-field hand-edit flags for
-    /// the custom-macro rows. A macro field the user has typed in is
-    /// never overwritten by the calorie-driven split recompute;
-    /// fields never typed in follow the split live, exactly like
-    /// the Settings nutrition-targets editor.
-    @State private var customProteinEdited = false
-    @State private var customCarbsEdited = false
-    @State private var customFatEdited = false
     /// Patch 31 (UM-18/UH-5): step-3 discard guard state.
     @State private var showStepThreeDiscardAlert = false
 
@@ -342,10 +334,9 @@ struct ProfileSetupView: View {
     /// the in-flow copy and the floating copy. The disabled
     /// state is applied per copy via `stepPrimaryDisabled`
     /// (the in-flow copy also hides while the keyboard is up).
-    /// On step 3 with no recommendation there is no in-flow
-    /// primary button — but there is also no field to focus,
-    /// so the keyboard (and the overlay) can never be up
-    /// there.
+    /// On step 3 with no recommendation, the manual path (F12)
+    /// renders the fields and the primary button in-flow, so the
+    /// keyboard (and the overlay) can be up there too.
     private var stepPrimaryButton: some View {
         Group {
             if step == 1 {
@@ -396,6 +387,34 @@ struct ProfileSetupView: View {
         .buttonStyle(.plain)
     }
 
+    /// Patch 106 (F20): converts the entered height drafts when
+    /// the step-1 length unit changes, so a typed number is never
+    /// stranded in the other unit's (now hidden) field. Formats
+    /// mirror `loadFromProfile` (feet whole, inches/cm 1 decimal).
+    /// No-op when the source field is blank or unparseable.
+    private func convertHeightDraft(toMetric: Bool) {
+        if toMetric {
+            let feet = Double(feetText.trimmingCharacters(in: .whitespaces)) ?? 0
+            let inches = Double(inchesText.trimmingCharacters(in: .whitespaces)) ?? 0
+            guard !feetText.trimmingCharacters(in: .whitespaces).isEmpty
+                    || !inchesText.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+            heightCmText = String(format: "%.1f", (feet * 12 + inches) * 2.54)
+        } else {
+            guard let cm = Double(heightCmText.trimmingCharacters(in: .whitespaces)), cm > 0 else { return }
+            let totalInches = cm / 2.54
+            feetText = String(Int(totalInches / 12))
+            inchesText = String(format: "%.1f", totalInches.truncatingRemainder(dividingBy: 12))
+        }
+    }
+
+    /// Patch 106 (F20): converts the entered weight draft when the
+    /// step-1 weight unit changes, via the shared Logic factors.
+    /// No-op when the field is blank or unparseable.
+    private func convertWeightDraft(toKilograms: Bool) {
+        guard let value = Double(weightText.trimmingCharacters(in: .whitespaces)), value > 0 else { return }
+        weightText = String(format: "%.1f", toKilograms ? lbsToKg(value) : kgToLbs(value))
+    }
+
     private var stepOne: some View {
         Group {
             // Web reference (first run): "Nothing is prefilled — sex,
@@ -407,6 +426,80 @@ struct ProfileSetupView: View {
                     .font(.system(size: PlatonType.sub))
                     .foregroundStyle(PlatonColor.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            // Patch 106 (F20): units + week start FIRST — they
+            // decide how the measurements below are entered
+            // (height mode, weight unit + conversion). Same
+            // option rows as Settings → Preferences, writing
+            // the stored profile immediately like Preferences
+            // does; entered drafts convert on switch so a typed
+            // number is never stranded in a hidden field.
+            PlatonCard {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    Text("Units & week start")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                    Text("These decide how you enter the measurements below.")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(PlatonColor.muted)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Weight")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.muted)
+                        mesoPctRow(
+                            labels: ["Pounds (lbs)", "Kilograms (kg)"],
+                            selectedIndex: profile.unitsWeight == .kilograms ? 1 : 0,
+                            onSelect: { index in
+                                let toMetric = index == 1
+                                convertWeightDraft(toKilograms: toMetric)
+                                profile.unitsWeight = toMetric ? .kilograms : .pounds
+                                try? modelContext.save()
+                            }
+                        )
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Length & measurements")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.muted)
+                        mesoPctRow(
+                            labels: ["Inches (in)", "Centimeters (cm)"],
+                            selectedIndex: profile.unitsLength == .centimeters ? 1 : 0,
+                            onSelect: { index in
+                                let toMetric = index == 1
+                                convertHeightDraft(toMetric: toMetric)
+                                profile.unitsLength = toMetric ? .centimeters : .inches
+                                try? modelContext.save()
+                            }
+                        )
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Distance")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.muted)
+                        mesoPctRow(
+                            labels: ["Miles (mi)", "Kilometers (km)"],
+                            selectedIndex: profile.unitsDistance == .kilometers ? 1 : 0,
+                            onSelect: { index in
+                                profile.unitsDistance = index == 1 ? .kilometers : .miles
+                                try? modelContext.save()
+                            }
+                        )
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Week starts on")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.muted)
+                        mesoPctRow(
+                            labels: ["Sunday", "Monday"],
+                            selectedIndex: profile.weekStart == .monday ? 1 : 0,
+                            onSelect: { index in
+                                profile.weekStart = index == 1 ? .monday : .sunday
+                                try? modelContext.save()
+                            }
+                        )
+                    }
+                }
             }
 
             PlatonCard {
@@ -951,10 +1044,10 @@ struct ProfileSetupView: View {
                         .foregroundStyle(PlatonColor.muted)
 
                     if useCustomMacros {
-                        customMacroRow(field: .calories, label: "Calories", text: $customCaloriesText, unit: "cal")
-                        customMacroRow(field: .protein, label: "Protein", text: $customProteinText, unit: "g")
-                        customMacroRow(field: .carbs, label: "Carbs", text: $customCarbsText, unit: "g")
-                        customMacroRow(field: .fat, label: "Fat", text: $customFatText, unit: "g")
+                        customMacroRow(label: "Calories", text: $customCaloriesText, unit: "cal")
+                        customLockedMacroRow(label: "Protein", text: customProteinText, unit: "g")
+                        customLockedMacroRow(label: "Carbs", text: customCarbsText, unit: "g")
+                        customLockedMacroRow(label: "Fat", text: customFatText, unit: "g")
                     }
                 }
                 .onAppear {
@@ -1002,6 +1095,30 @@ struct ProfileSetupView: View {
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(PlatonColor.muted)
                 }
+                // Patch 106 (F12): the manual path — without it
+                // this page was a dead end (notice only, no
+                // fields, no buttons). Calories are editable and
+                // the macros follow the goal split (F18 rule);
+                // saving writes the custom macros and finishes.
+                // `useCustomMacros` is forced on appear so the
+                // primary button reads "Save my macros" and
+                // `finishTargets()` takes the custom branch.
+                PlatonCard {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                        Text("Enter your calories — protein, carbs and fat follow your goal split automatically.")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(PlatonColor.muted)
+                        customMacroRow(label: "Calories", text: $customCaloriesText, unit: "cal")
+                        customLockedMacroRow(label: "Protein", text: customProteinText, unit: "g")
+                        customLockedMacroRow(label: "Carbs", text: customCarbsText, unit: "g")
+                        customLockedMacroRow(label: "Fat", text: customFatText, unit: "g")
+                    }
+                }
+                .onAppear { useCustomMacros = true }
+                stepPrimaryButton
+                    .disabled(stepPrimaryDisabled || isSetupKeyboardUp)
+                    .opacity(isSetupKeyboardUp ? 0 : 1)
+                    .accessibilityHidden(isSetupKeyboardUp)
                 // No skip/dismiss here in either mode: validation
                 // blocks reaching this step incomplete, and the
                 // toolbar chevron (or Cancel on step 1 in edit mode)
@@ -1010,14 +1127,7 @@ struct ProfileSetupView: View {
         }
     }
 
-    /// Which custom-macro row a binding edit came from, so the row
-    /// builder can recompute from the split (calories) or mark the
-    /// field hand-edited (macros). Patch 100.11.
-    private enum CustomMacroField {
-        case calories, protein, carbs, fat
-    }
-
-    /// One custom-macro field row, on the shared labeled row
+    /// The Calories custom-macro row, on the shared labeled row
     /// (Patch 31, UM-32). Patch 59 (F-03/F-05): `.pinput` field
     /// (84pt) + `.punit` pill. The shared `PlatonPInput` carries
     /// no focus callback, so the SM-2 hand-edit flag is kept by
@@ -1028,12 +1138,10 @@ struct ProfileSetupView: View {
     /// the flag. Typing — not focus — is now the trigger; a
     /// focus without typing leaves nothing to protect, so the
     /// outcome is unchanged.
-    /// Patch 100.11: the binding also carries the Patch 49 split
-    /// behavior from the Settings targets editor — editing Calories
-    /// recomputes every macro field the user has not typed in, and
-    /// typing in a macro field marks that field hand-edited so later
-    /// calorie edits never overwrite it.
-    private func customMacroRow(field: CustomMacroField, label: String, text: Binding<String>, unit: String) -> some View {
+    /// Patch 106 (F18/F12): only Calories is editable — the
+    /// macro rows are locked displays recomputed from the goal
+    /// split, so there are no per-macro hand-edit flags.
+    private func customMacroRow(label: String, text: Binding<String>, unit: String) -> some View {
         PlatonLabeledRow(label: label) {
             HStack(spacing: 7) {
                 PlatonPInput(text: Binding(
@@ -1042,18 +1150,29 @@ struct ProfileSetupView: View {
                         guard newValue != text.wrappedValue else { return }
                         customEditedAfterSeed = true
                         text.wrappedValue = newValue
-                        switch field {
-                        case .calories:
-                            applySplitComputedMacros()
-                        case .protein:
-                            customProteinEdited = true
-                        case .carbs:
-                            customCarbsEdited = true
-                        case .fat:
-                            customFatEdited = true
-                        }
+                        applySplitComputedMacros()
                     }
                 ))
+                PlatonUnitPill(text: unit)
+            }
+        }
+    }
+
+    /// One locked macro display row (Patch 106, F18/F12): the
+    /// split-derived value for the entered calories (or the
+    /// seeded value), never typed. Same `.pinput` + `.punit`
+    /// geometry as the editable row, value as text.
+    private func customLockedMacroRow(label: String, text: String, unit: String) -> some View {
+        PlatonLabeledRow(label: label) {
+            HStack(spacing: 7) {
+                // Patch 106 (F22): the displayed value ceilings to
+                // a whole number, so a fractional stored custom
+                // never shows a decimal here; the stored value
+                // itself is untouched.
+                Text(text.isEmpty ? "—" : (Double(text)?.macroWholeNumber ?? text))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+                    .frame(width: 84, alignment: .leading)
                 PlatonUnitPill(text: unit)
             }
         }
@@ -1159,18 +1278,19 @@ struct ProfileSetupView: View {
         return GoalMacroSplit.split(for: goal).macros(calories: cappedInt(calories))
     }
 
-    /// Recomputes every custom macro field the user has not typed in
-    /// from the current calorie field, via the goal split. Called
-    /// only from the Calories row's binding (a user edit), never
-    /// from seeding, which writes the @State directly. Writes the
-    /// @State directly so the per-field manual flags stay untouched.
-    /// No-op when the calorie field holds no valid number: stale
-    /// computed text is left alone rather than wiped.
+    /// Recomputes every custom macro field from the current
+    /// calorie field, via the goal split (Patch 106, F18/F12:
+    /// macros are locked to the split — only calories are
+    /// editable). Called only from the Calories row's binding
+    /// (a user edit), never from seeding, which writes the
+    /// @State directly. No-op when the calorie field holds no
+    /// valid number: stale computed text is left alone rather
+    /// than wiped.
     private func applySplitComputedMacros() {
         guard let computed = splitComputedMacros else { return }
-        if !customProteinEdited { customProteinText = "\(computed.protein)" }
-        if !customCarbsEdited { customCarbsText = "\(computed.carbs)" }
-        if !customFatEdited { customFatText = "\(computed.fat)" }
+        customProteinText = "\(computed.protein)"
+        customCarbsText = "\(computed.carbs)"
+        customFatText = "\(computed.fat)"
     }
 
     /// Prefills the custom fields from the recommendation (or from
@@ -1281,9 +1401,6 @@ struct ProfileSetupView: View {
             && profile.customFatTop != nil
         seededFingerprint = nil
         customEditedAfterSeed = false
-        customProteinEdited = false
-        customCarbsEdited = false
-        customFatEdited = false
     }
 
     // MARK: - Validation (assistant-chosen bounds)

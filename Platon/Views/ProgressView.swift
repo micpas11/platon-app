@@ -224,7 +224,7 @@ struct ProgressView: View {
     }
 
     private var nutritionPillText: String {
-        averageCalories.map { "\($0.cleanNumber) cal" } ?? "—"
+        averageCalories.map { "\($0.macroWholeNumber) cal" } ?? "—"
     }
 
     private var workoutsSummaryValue: String {
@@ -1025,10 +1025,10 @@ struct ProgressView: View {
                 tile(title: "Streak", value: "\(streak) days", subline: nil) {
                     showStreakPopover = true
                 }
-                tile(title: "Avg Calories", value: averageCalories.map { "\($0.cleanNumber) cal" } ?? "—", subline: "Per logged day") {
+                tile(title: "Avg Calories", value: averageCalories.map { "\($0.macroWholeNumber) cal" } ?? "—", subline: "Per logged day") {
                     showAvgCalPopover = true
                 }
-                tile(title: "Est. TDEE", value: estimatedTDEE.map { "\($0.cleanNumber) cal" } ?? "—", subline: tdeeBreakdown.map { $0.usedBlend ? "Blended" : "Picker-only" }) {
+                tile(title: "Est. TDEE", value: estimatedTDEE.map { "\($0.macroWholeNumber) cal" } ?? "—", subline: tdeeBreakdown.map { $0.usedBlend ? "Blended" : "Picker-only" }) {
                     showTDEEPopover = true
                 }
             }
@@ -2133,15 +2133,15 @@ struct ProgressView: View {
             if let breakdown = tdeeBreakdown, let profile {
                 Text(breakdown.usedBlend ? "Blended estimate" : "Picker-only estimate")
                     .font(.system(size: PlatonType.body, weight: .semibold))
-                breakdownRow("BMR (Mifflin-St Jeor)", "\(breakdown.bmr.cleanNumber) cal")
-                breakdownRow("Activity picker (\(profile.activityLevel.label))", "\(breakdown.pickerTDEE.cleanNumber) cal")
+                breakdownRow("BMR (Mifflin-St Jeor)", "\(breakdown.bmr.macroWholeNumber) cal")
+                breakdownRow("Activity picker (\(profile.activityLevel.label))", "\(breakdown.pickerTDEE.macroWholeNumber) cal")
                 if let measured = breakdown.measured {
-                    breakdownRow("Measured activity — logged cardio only (28 days, recency-weighted, active days only)", "\(measured.cleanNumber) cal/day")
+                    breakdownRow("Measured activity — logged cardio only (28 days, recency-weighted, active days only)", "\(measured.macroWholeNumber) cal/day")
                 } else {
                     Text("Fewer than 7 active days logged, so the picker value is used on its own.")
                         .font(.system(size: PlatonType.sub)).foregroundStyle(PlatonColor.muted)
                 }
-                breakdownRow("Estimated TDEE\(breakdown.usedBlend ? " (blended)" : " (picker-only)")", "\(breakdown.blended.cleanNumber) cal")
+                breakdownRow("Estimated TDEE\(breakdown.usedBlend ? " (blended)" : " (picker-only)")", "\(breakdown.blended.macroWholeNumber) cal")
                 Text(breakdown.usedBlend
                     ? "Blended estimate: Mifflin-St Jeor BMR × activity picker, blended 50/50 with measured activity — logged cardio calories only, recency-weighted over the last 28 days, active days only — and capped at ±15% of the picker value. No step data in this build."
                     : "Picker-only estimate: Mifflin-St Jeor BMR × activity picker, from what you entered in your profile. No step data in this build. With 7 or more active days of logged cardio in the last 28 days, the live estimate blends in measured activity instead.")
@@ -3439,7 +3439,7 @@ private struct CheckInPage: View {
                                     .font(.system(size: PlatonType.sub, weight: .semibold))
                                     .foregroundStyle(PlatonColor.muted)
                                 HStack(alignment: .firstTextBaseline, spacing: 0) {
-                                    Text("\(estimatedTDEE.cleanNumber)")
+                                    Text("\(estimatedTDEE.macroWholeNumber)")
                                         .font(.system(size: PlatonType.hero, weight: .bold))
                                         .tracking(-0.68)
                                         .monospacedDigit()

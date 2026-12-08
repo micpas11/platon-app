@@ -39,26 +39,36 @@ struct PelotonDetailView: View {
         return "Last synced: \(lastSyncAt.formatted(date: .abbreviated, time: .shortened))"
     }
 
-    /// The live Settings toggle. Sign-in and sync work only
-    /// while this is on (SH-1): turning Peloton off keeps the
-    /// sign-in tokens and imported rides, but blocks both
-    /// entry points until it is turned back on.
+    /// The in-page toggle (Patch 106, F15). Sign-in and sync
+    /// work only while this is on (SH-1): turning Peloton off
+    /// keeps the sign-in tokens and imported rides, but blocks
+    /// both entry points until it is turned back on.
     private var pelotonEnabled: Bool {
         profile.pelotonEnabled
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            // Patch 106 (F15): the on/off control lives here
+            // now — the Settings row no longer carries a toggle.
+            PlatonCard {
+                Toggle("Peloton sync", isOn: Binding(
+                    get: { profile.pelotonEnabled },
+                    set: { profile.pelotonEnabled = $0; try? modelContext.save() }
+                ))
+                .font(.system(size: PlatonType.body, weight: .semibold))
+            }
+
             if !pelotonEnabled {
-                // Disabled state (SH-1): Peloton is off in
-                // Settings. No sign-in, sync, or sign-out
-                // card is offered; tokens and imported rides
-                // are kept while it is off.
+                // Disabled state (SH-1): Peloton is off.
+                // No sign-in, sync, or sign-out card is offered;
+                // tokens and imported rides are kept while it
+                // is off.
                 PlatonCard {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         Text("Peloton is off")
                             .font(.system(size: PlatonType.title3, weight: .semibold))
-                        Text("Peloton sync is turned off in Settings. Turn it on in Settings → Peloton to sign in or sync. Your Peloton sign-in and imported workouts are kept while it is off.")
+                        Text("Peloton sync is turned off. Turn it on above to sign in or sync. Your Peloton sign-in and imported workouts are kept while it is off.")
                             .font(.system(size: PlatonType.body))
                     }
                 }

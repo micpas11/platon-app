@@ -33,7 +33,10 @@ struct NutritionView: View {
     /// Consumed/Remaining hero view, persisted like the Display
     /// Settings toggles below so the choice survives relaunch.
     @AppStorage("nutrition.display.showConsumed") private var showConsumed = true
-    @State private var expandedMeal: Meal?
+    // Patch 106 (F26): the day-jump calendar popover, opened by
+    // tapping the day pager's centre label.
+    @State private var showDayJumpCalendar = false
+    @State private var expandedMeals: Set<Meal> = []
     @State private var path: [NutritionPage] = []
     /// Reports pushed-ness to MainTabView (Patch 93.3): the
     /// floating tab bar hides on any pushed page. Defaults to
@@ -193,7 +196,7 @@ struct NutritionView: View {
             }
             .onAppear {
                 // Collapsed by default whenever the tab is opened.
-                expandedMeal = nil
+                expandedMeals = []
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
                 // Patch 100 (M33): the pager day is @State set
@@ -346,7 +349,7 @@ struct NutritionView: View {
     // type-checks each section separately.
 
     /// Calorie hero card (Patch 41, reference layout): huge number
-    /// + small "kcal" unit, the calorie bar, and the three macro
+    /// + small "Kcal" unit, the calorie bar, and the three macro
     /// columns inside this card. Values, the bar rule, and the
     /// remaining/over math are unchanged from the pre-Patch-41
     /// hero; only placement moved — the segmented control and
@@ -357,7 +360,7 @@ struct NutritionView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .lastTextBaseline, spacing: 4) {
                     if showConsumed {
-                        Text(calories.cleanNumber)
+                        Text(calories.macroWholeNumber)
                             .font(.system(size: PlatonType.hero, weight: .bold))
                             .tracking(-0.68)
                             .monospacedDigit()
@@ -367,17 +370,17 @@ struct NutritionView: View {
                             // logged/removed.
                             .contentTransition(.numericText())
                             .animation(PlatonMotion.spring, value: calories)
-                        Text("kcal")
+                        Text("Kcal")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
                     } else if let top = heroCalorieTop {
                         // Remaining headline mirrors Consumed mode
                         // (Patch 99): just the number + small
-                        // "kcal" — no "calories remaining"
+                        // "Kcal" — no "calories remaining"
                         // wording. Over the target the number
                         // reads 0 and the amber +N chip carries
                         // the overage.
-                        Text(max(top - calories, 0).cleanNumber)
+                        Text(max(top - calories, 0).macroWholeNumber)
                             .font(.system(size: PlatonType.hero, weight: .bold))
                             .tracking(-0.68)
                             .monospacedDigit()
@@ -386,7 +389,7 @@ struct NutritionView: View {
                             // value tracks `calories`.
                             .contentTransition(.numericText())
                             .animation(PlatonMotion.spring, value: calories)
-                        Text("kcal")
+                        Text("Kcal")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
                     } else if calorieRangeTop != nil {
@@ -437,7 +440,7 @@ struct NutritionView: View {
                         // Remaining mode is untouched (its 12pt comes
                         // from the macro row's top padding below).
                         // Patch 100: tabular numbers (beauty item 8).
-                        Text(remainingText(consumed: calories, top: top, unit: "calories"))
+                        Text(remainingText(consumed: calories, top: top, unit: "Kcal"))
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(PlatonColor.muted)
@@ -566,9 +569,10 @@ struct NutritionView: View {
 
     /// Day pager (Patch 41, reference form): white circular arrow
     /// buttons with "Today" (or the weekday name off today) bold
-    /// above the short date in grey. Arrows are the day-change
-    /// mechanism, as before; the old separate "Today" button is
-    /// gone with the old pager chrome.
+    /// above the short date in grey. Arrows change the day, as
+    /// before; Patch 106 (F26) also makes the centre label open
+    /// the day-jump calendar popover. The old separate "Today"
+    /// button is gone with the old pager chrome.
     private var dayPager: some View {
         HStack {
             // D7: `.navbtn` — 44pt surface circle, text chevron.
@@ -583,13 +587,32 @@ struct NutritionView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Previous day")
             Spacer()
-            VStack(spacing: 2) {
-                Text(dayPagerTitle)
-                    .font(.system(size: PlatonType.body, weight: .bold))
-                    .tracking(-0.16)
-                Text(selectedDate, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
-                    .font(.system(size: PlatonType.footnote, weight: .semibold))
-                    .foregroundStyle(PlatonColor.muted)
+            // Patch 106 (F26): the centre label is tappable — it
+            // opens the small day-jump calendar popover. The label
+            // itself is unchanged (day title + short date), with a
+            // chevron-down affordance on the title line.
+            Button { showDayJumpCalendar = true } label: {
+                VStack(spacing: 2) {
+                    HStack(spacing: 3) {
+                        Text(dayPagerTitle)
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .tracking(-0.16)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                    Text(selectedDate, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
+                        .font(.system(size: PlatonType.footnote, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+            }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showDayJumpCalendar) {
+                DayJumpCalendarPopover(selectedDate: selectedDate, allowFutureDays: true) { day in
+                    showDayJumpCalendar = false
+                    jumpToDay(day)
+                }
+                .presentationCompactAdaptation(.popover)
             }
             Spacer()
             Button { moveDay(by: 1) } label: {
@@ -715,9 +738,20 @@ struct NutritionView: View {
         }
     }
 
+    /// Patch 106 (F26): jump straight to a day picked in the
+    /// day-jump calendar popover. Same landing as a chevron tap:
+    /// normalized to start of day. Future days stay reachable,
+    /// as the chevrons allow — the popover is passed
+    /// `allowFutureDays: true`. The day's entries follow
+    /// automatically from `selectedDate`, exactly as chevron
+    /// taps do.
+    private func jumpToDay(_ day: Date) {
+        selectedDate = Calendar.current.startOfDay(for: day)
+    }
+
     private func mealCard(_ meal: Meal) -> some View {
         let mealEntries = entries(for: meal)
-        let isExpanded = expandedMeal == meal
+        let isExpanded = expandedMeals.contains(meal)
         // V-19 / Patch 67: outer spacing 0 — the head→items gap is
         // exactly the expanded block's 2pt top padding (`.meal-items`
         // padding 2px 0 10px, L941), with no stack gap added.
@@ -733,7 +767,7 @@ struct NutritionView: View {
             // and the label/chips area toggles expansion.
             HStack(spacing: 2) {
                 Button {
-                    expandedMeal = isExpanded ? nil : meal
+                    if isExpanded { expandedMeals.remove(meal) } else { expandedMeals.insert(meal) }
                 } label: {
                     // `.meal-toggle` gap 10px (L705); `.mt`
                     // tracking −0.01em = −0.16pt at 16pt (L708),
@@ -743,6 +777,10 @@ struct NutritionView: View {
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .tracking(-0.16)
                             .lineLimit(1)
+                            // Patch 106 (F29): the meal name never
+                            // truncates — it holds the priority and
+                            // the chips absorb the squeeze.
+                            .layoutPriority(1)
                         Spacer()
                         // Empty meals show no zero chips.
                         if !mealEntries.isEmpty, showCalChip || showProteinChip || showCarbsChip || showFatChip {
@@ -753,11 +791,8 @@ struct NutritionView: View {
                                 showCarbs: showCarbsChip,
                                 showFat: showFatChip
                             )
-                            // Patch 99: the chips keep their width in
-                            // this row instead of truncating — the
-                            // squeeze was layout, not font size, so
-                            // the chip text stays at the 11pt token.
-                            .layoutPriority(1)
+                            // Patch 106 (F29): no priority on the
+                            // chips — the meal name keeps its room.
                         }
                         Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                             .font(.system(size: 15))
@@ -794,7 +829,7 @@ struct NutritionView: View {
                 // the extra "N cal total" line is removed.
                 VStack(alignment: .leading, spacing: 9) {
                     if mealEntries.isEmpty {
-                        Text("Nothing logged in \(meal.label.lowercased()) yet.")
+                        Text("Nothing logged yet.")
                             .font(.system(size: PlatonType.body, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     } else {
@@ -1334,7 +1369,7 @@ private struct CopyMealsPage: View {
                         ForEach(items) { item in
                             cmItemRow(
                                 name: item.foodName,
-                                meta: "\(item.servingAmount.cleanNumber) \(item.servingUnit) · \(item.calories.cleanNumber) cal"
+                                meta: "\(item.servingAmount.cleanNumber) \(item.servingUnit) · \(item.calories.macroWholeNumber) cal"
                             )
                         }
                     }
@@ -2424,7 +2459,7 @@ private struct MacroColumn: View {
             // `small`, not part of the 16/700 value. Single-line
             // text, so the 1.15 line-height has no visible
             // effect; nowrap is the lineLimit below.
-            (Text(value.cleanNumber)
+            (Text(value.macroWholeNumber)
                 .font(.system(size: PlatonType.body, weight: .bold))
                 .monospacedDigit()
                 + Text("g")
@@ -2466,16 +2501,16 @@ private struct MealChips: View {
             // shared chip's default (ink at 0.15 opacity) is NOT
             // the reference pairing for any of these four.
             if showCalories {
-                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.calories }.cleanNumber) Cal", color: PlatonColor.linkLight, uppercase: false, background: PlatonColor.linkSoft)
+                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.calories }.macroWholeNumber) Cal", color: PlatonColor.linkLight, uppercase: false, background: PlatonColor.linkSoft)
             }
             if showProtein {
-                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.protein }.cleanNumber) P", color: PlatonColor.protein, uppercase: false, background: PlatonColor.macroProteinSoft)
+                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.protein }.macroWholeNumber) P", color: PlatonColor.protein, uppercase: false, background: PlatonColor.macroProteinSoft)
             }
             if showCarbs {
-                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.carbs }.cleanNumber) C", color: PlatonColor.carbs, uppercase: false, background: PlatonColor.macroCarbsSoft)
+                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.carbs }.macroWholeNumber) C", color: PlatonColor.carbs, uppercase: false, background: PlatonColor.macroCarbsSoft)
             }
             if showFat {
-                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.fat }.cleanNumber) F", color: PlatonColor.fat, uppercase: false, background: PlatonColor.macroFatSoft)
+                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.fat }.macroWholeNumber) F", color: PlatonColor.fat, uppercase: false, background: PlatonColor.macroFatSoft)
             }
         }
     }
@@ -2706,7 +2741,7 @@ private struct FoodRow: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 1) {
-                Text("\(entry.calories.cleanNumber) cal")
+                Text("\(entry.calories.macroWholeNumber) cal")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.text)
@@ -2779,8 +2814,13 @@ private struct DisplaySettingsPage: View {
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)
             Spacer()
-            Toggle(label, isOn: isOn)
+            // Patch 106 (F30): label-less toggle — the custom
+            // switch style renders Toggle's label, duplicating
+            // the row's own label. EmptyView label + an
+            // accessibility label keeps VoiceOver intact.
+            Toggle(isOn: isOn) { EmptyView() }
                 .labelsHidden()
+                .accessibilityLabel(label)
                 .platonPgSwitch()
         }
         .padding(.vertical, 13)
@@ -2997,11 +3037,11 @@ private struct FullBreakdownPage: View {
                     .foregroundStyle(PlatonColor.text)
                 Spacer()
                 if showWarn { breakdownWarnIcon }
-                (Text(consumed.cleanNumber)
+                (Text(consumed.macroWholeNumber)
                     .font(.system(size: PlatonType.sub, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.text)
-                    + Text(top.map { " / \($0.cleanNumber) \(unit)" } ?? " \(unit)")
+                    + Text(top.map { " / \($0.macroWholeNumber) \(unit)" } ?? " \(unit)")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.muted))
@@ -3023,7 +3063,7 @@ private struct FullBreakdownPage: View {
                     .foregroundStyle(PlatonColor.text)
                 Spacer()
                 if showWarn { breakdownWarnIcon }
-                (Text(consumed.cleanNumber)
+                (Text(consumed.macroWholeNumber)
                     .font(.system(size: PlatonType.sub, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.text)

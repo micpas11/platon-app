@@ -60,6 +60,14 @@ struct WorkoutPreviewView: View {
     /// list directly, skipping the day editor (and its
     /// name field) entirely.
     @State private var showDayPicker = false
+    /// Patch 106 (F9): the picker sheet's detent is pinned —
+    /// an unbound multi-detent sheet presented from inside
+    /// another sheet opened low and jumped to its resting
+    /// height on the first drag. The selection starts at the
+    /// intended resting height (.fraction(0.8)) and resets on
+    /// dismiss so every open starts there; dragging to .large
+    /// still works.
+    @State private var dayPickerDetent: PresentationDetent = .fraction(0.8)
     /// Patch 99.6: kebab-menu destinations, holding the index
     /// into `plan.exercises` (never a row id — rows are
     /// re-derived every evaluation).
@@ -339,7 +347,7 @@ struct WorkoutPreviewView: View {
         // show "Added". Patch 100 (M5): no `excludeCardio` —
         // the default (false) applies, so Cardio appears in
         // this fresh pick list.
-        .sheet(isPresented: $showDayPicker) {
+        .sheet(isPresented: $showDayPicker, onDismiss: { dayPickerDetent = .fraction(0.8) }) {
             PlatonSheet {
                 ExerciseBrowserView(
                     mode: .pick,
@@ -351,8 +359,9 @@ struct WorkoutPreviewView: View {
                         .union(session?.exercises.map(\.exerciseId) ?? [])
                 )
             }
-            // Patch 100: taller partial sheet.
-            .presentationDetents([.fraction(0.8), .large])
+            // Patch 100: taller partial sheet. Patch 106 (F9):
+            // detent pinned via selection (see dayPickerDetent).
+            .presentationDetents([.fraction(0.8), .large], selection: $dayPickerDetent)
             .presentationDragIndicator(.visible)
             .presentationBackgroundInteraction(.enabled)
         }

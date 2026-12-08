@@ -1267,7 +1267,7 @@ struct WorkoutView: View {
         let library = ExerciseLibrary.loadAll()
         let isDeloadWeek: Bool = {
             guard let profile, profile.mesocycleEnabled, let start = profile.mesocycleStartDate else { return false }
-            return phase(startDate: start, today: plan.date, hardWeeks: profile.mesocycleHardWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) == .deload
+            return phase(startDate: start, today: plan.date, hardWeeks: profile.mesocycleHardWeeks, deloadWeeks: profile.mesocycleDeloadWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) == .deload
         }()
         let setsPct = profile?.mesocycleDeloadSetsPct ?? 1
         return plan.exercises.map { programExercise in
@@ -1645,7 +1645,9 @@ struct WorkoutView: View {
                             // activity first, then Add workout
                             // (exactly two actions, no Open
                             // workout); any other day offers Add
-                            // activity first, then Open workout.
+                            // activity first, then Open workout
+                            // (today) / Preview workout (future
+                            // days, Patch 106 F10).
                             // The `.wk-actions` 12px top margin
                             // applies ALWAYS (with the container's
                             // 15px top padding above it).
@@ -1683,7 +1685,10 @@ struct WorkoutView: View {
                                         addActivityDay = plan.date
                                         showAddActivity = true
                                     }
-                                    WkActionButton(label: "Open workout", systemImage: "play.fill", imageSize: 12) {
+                                    // Patch 106 (F10): future days
+                                    // preview; only the current day
+                                    // opens the workout.
+                                    WkActionButton(label: Calendar.current.startOfDay(for: plan.date) > Calendar.current.startOfDay(for: Date()) ? "Preview workout" : "Open workout", systemImage: "play.fill", imageSize: 12) {
                                         // Patch 68: Open workout opens
                                         // the workout preview; the
                                         // preview's button opens the
@@ -2214,6 +2219,7 @@ struct WorkoutView: View {
         let isPrestart = calendar.startOfDay(for: start) > calendar.startOfDay(for: Date())
         let inDeload = phase(
             startDate: start, today: Date(), hardWeeks: profile.mesocycleHardWeeks,
+            deloadWeeks: profile.mesocycleDeloadWeeks,
             extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)
         ) == .deload
         return fatigueSuggestion(soreness: fatigueSoreness, sleepPoor: fatigueSleep == "Poor", inDeloadWeek: inDeload, isPrestart: isPrestart)
@@ -2319,6 +2325,11 @@ struct WorkoutView: View {
     /// concatenates.
     private func mesoCardState(profile: Profile) -> MesoCardState {
         let hardWeeks = profile.mesocycleHardWeeks
+        // Patch 106 (F14): the user-set base deload length, clamped
+        // like `phase()` clamps it. Every deload span in this card
+        // — dots, phase, totals — uses it plus the fatigue
+        // extensions; the old hardcoded 1-week base is gone.
+        let deloadWeeks = max(1, profile.mesocycleDeloadWeeks)
         let extraDeloadWeeks = max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)
         let repsPct = Int(profile.mesocycleDeloadRepsPct * 100)
         let setsPct = Int(profile.mesocycleDeloadSetsPct * 100)
@@ -2329,7 +2340,7 @@ struct WorkoutView: View {
             for index in 0..<max(0, hardWeeks) {
                 result.append(MesoDot(done: index < hardDone, now: hardNow == index, deload: false))
             }
-            for index in 0..<(1 + extraDeloadWeeks) {
+            for index in 0..<(deloadWeeks + extraDeloadWeeks) {
                 result.append(MesoDot(done: index < deloadDone, now: deloadNow == index, deload: true))
             }
             return result
@@ -2360,7 +2371,7 @@ struct WorkoutView: View {
         if dayOffset < 0 {
             return MesoCardState(
                 title: "Mesocycle — not started", pillText: "UPCOMING", pillKind: .open,
-                subline: "Cycle 1 begins \(startLabel) · \(hardWeeks) hard weeks, then a deload week",
+                subline: "Cycle 1 begins \(startLabel) · \(hardWeeks) hard weeks, then \(deloadWeeks == 1 ? "a deload week" : "a \(deloadWeeks)-week deload")",
                 dots: dots(hardDone: 0, hardNow: nil, deloadDone: 0, deloadNow: nil),
                 guidance: "Your cycle hasn't started yet — it begins \(startLabel)."
             )
@@ -2368,6 +2379,7 @@ struct WorkoutView: View {
         let weekIndex = dayOffset / 7
         let phaseNow = phase(
             startDate: start, today: today, hardWeeks: hardWeeks,
+            deloadWeeks: deloadWeeks,
             extraDeloadWeeks: extraDeloadWeeks
         )
         switch phaseNow {
@@ -2396,7 +2408,7 @@ struct WorkoutView: View {
                 guidance: "Peak week: push every set to failure — Max Effort on every set, and an AMRAP on each exercise's last set."
             )
         case .deload:
-            let totalDeloadWeeks = 1 + extraDeloadWeeks
+            let totalDeloadWeeks = deloadWeeks + extraDeloadWeeks
             let deloadIndex = weekIndex - hardWeeks
             let totalWeeks = hardWeeks + totalDeloadWeeks
             let continues = deloadIndex < totalDeloadWeeks - 1
@@ -2416,7 +2428,7 @@ struct WorkoutView: View {
             return MesoCardState(
                 title: "Mesocycle · Off", pillText: "OFF", pillKind: .open,
                 subline: "Hard weeks: \(hardWeeks) · Deload at \(weightPct)% weight, \(repsPct)% reps, \(setsPct)% sets",
-                dots: dots(hardDone: hardWeeks, hardNow: nil, deloadDone: 1 + extraDeloadWeeks, deloadNow: nil),
+                dots: dots(hardDone: hardWeeks, hardNow: nil, deloadDone: deloadWeeks + extraDeloadWeeks, deloadNow: nil),
                 guidance: nil
             )
         }
@@ -4084,7 +4096,7 @@ struct LiveWorkoutView: View {
     private func handleAddExercise(_ entry: ExerciseEntry) {
         let isDeloadWeek: Bool = {
             guard let profile, profile.mesocycleEnabled, let start = profile.mesocycleStartDate else { return false }
-            return phase(startDate: start, today: date, hardWeeks: profile.mesocycleHardWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) == .deload
+            return phase(startDate: start, today: date, hardWeeks: profile.mesocycleHardWeeks, deloadWeeks: profile.mesocycleDeloadWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) == .deload
         }()
         let setCount = isDeloadWeek
             ? deloadSetCount(programSets: 3, setsPct: profile?.mesocycleDeloadSetsPct ?? 1)
@@ -5101,7 +5113,7 @@ struct LiveWorkoutView: View {
     /// rule), shared by the guidance strip and the card badges.
     private func currentMesoPhase() -> CyclePhase? {
         guard let profile, profile.mesocycleEnabled, let start = profile.mesocycleStartDate else { return nil }
-        return phase(startDate: start, today: date, hardWeeks: profile.mesocycleHardWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0)
+        return phase(startDate: start, today: date, hardWeeks: profile.mesocycleHardWeeks, deloadWeeks: profile.mesocycleDeloadWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0)
     }
 
     /// One set row (W-33/W-34/W-37): the `.lset` container

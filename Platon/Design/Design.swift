@@ -2711,7 +2711,7 @@ struct PlatonSegmentControl<Value: Hashable>: View {
                         .padding(.horizontal, 16)
                         .frame(minHeight: 40)
                         .background(isActive ? PlatonColor.linkSoft2 : .clear)
-                        .foregroundStyle(isActive ? PlatonColor.linkLight : PlatonColor.muted)
+                        .foregroundStyle(isActive ? PlatonColor.accent : PlatonColor.muted)
                         .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -2952,6 +2952,21 @@ extension Double {
         guard isFinite else { return "—" }
         if let whole = Int(exactly: self) { return String(whole) }
         return String(format: "%.1f", self)
+    }
+
+    /// Patch 106 (F22): macro displays show whole numbers rounded
+    /// UP, never decimals. Display-only: stored values and CSV
+    /// keep full precision, and editable field texts keep
+    /// `cleanNumber` so a save never writes the rounded value.
+    /// Weights, servings, paces, and micronutrients keep
+    /// `cleanNumber`. Non-finite values show "—", like
+    /// `cleanNumber`; absurd magnitudes fall back to "—" rather
+    /// than trapping in Int(...).
+    var macroWholeNumber: String {
+        guard isFinite else { return "—" }
+        let ceiled = ceil(self)
+        guard ceiled < Double(Int.max), ceiled > Double(Int.min) else { return "—" }
+        return String(Int(ceiled))
     }
 }
 

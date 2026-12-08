@@ -36,15 +36,20 @@ public func barFill(value: Double, topOfRange: Double) -> Double {
 /// ("2508.82", "0.75") was deliberate formatting, but it diverged
 /// from `cleanNumber` on the same cards.
 private func barAmountText(_ value: Double) -> String {
-    value.cleanNumber
+    // Patch 106 (F22): macro amounts round UP to whole numbers.
+    // The difference is computed from unrounded values by the
+    // caller, then ceiled here for display only.
+    value.macroWholeNumber
 }
 
 /// Remaining/over text for a consumed amount against the top of its
 /// target range. Over the top: "<over> <unit> over". Under the top:
 /// "<remaining> <unit> remaining". Exactly at the top:
-/// "0 <unit> remaining". Amounts use `Double.cleanNumber` (whole or
-/// one decimal) via `barAmountText`, matching every other number
-/// on the Nutrition cards.
+/// "0 <unit> remaining". Amounts use `Double.macroWholeNumber`
+/// (whole, rounded up — Patch 106, F22) via `barAmountText`,
+/// computed from the unrounded difference, so consumed +
+/// remaining can read 1 off the top when both ceiling (flagged
+/// F22 decision: each number ceilings independently).
 public func remainingText(consumed: Double, top: Double, unit: String) -> String {
     if consumed > top {
         return "\(barAmountText(consumed - top)) \(unit) over"

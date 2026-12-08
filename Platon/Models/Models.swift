@@ -260,6 +260,11 @@ final class Profile {
     var mesocycleDeloadRepsPct: Double
     var mesocycleDeloadSetsPct: Double
     var mesocycleDeloadWeightPct: Double
+    /// User-set base deload length in weeks (Patch 106, F14).
+    /// Defaulted so existing on-device stores migrate without
+    /// a custom migration plan; 1 preserves the previous
+    /// fixed 1-week deload.
+    var mesocycleDeloadWeeks: Int = 1
     var mesocycleStartDate: Date?
     var unitsWeight: UnitPreference
     var unitsLength: UnitPreference
@@ -310,6 +315,7 @@ final class Profile {
          mesocycleDeloadRepsPct: Double = 0.60,
          mesocycleDeloadSetsPct: Double = 0.67,
          mesocycleDeloadWeightPct: Double = 1.0,
+         mesocycleDeloadWeeks: Int = 1,
          mesocycleStartDate: Date? = nil,
          unitsWeight: UnitPreference = .pounds,
          unitsLength: UnitPreference = .inches,
@@ -337,6 +343,7 @@ final class Profile {
         self.mesocycleDeloadRepsPct = mesocycleDeloadRepsPct
         self.mesocycleDeloadSetsPct = mesocycleDeloadSetsPct
         self.mesocycleDeloadWeightPct = mesocycleDeloadWeightPct
+        self.mesocycleDeloadWeeks = mesocycleDeloadWeeks
         self.mesocycleStartDate = mesocycleStartDate
         self.unitsWeight = unitsWeight
         self.unitsLength = unitsLength
