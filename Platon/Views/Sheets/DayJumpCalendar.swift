@@ -112,7 +112,7 @@ struct DayJumpCalendarPopover: View {
             Text("\(calendar.component(.day, from: day))")
                 .font(.system(size: PlatonType.sub, weight: isSelected || isToday ? .bold : .medium))
                 .monospacedDigit()
-                .foregroundStyle(isSelected ? PlatonColor.onAccent : (isDisabled ? PlatonColor.muted.opacity(0.5) : PlatonColor.text))
+                .foregroundStyle(isSelected ? PlatonColor.buttonInk : (isDisabled ? PlatonColor.muted.opacity(0.5) : PlatonColor.text))
                 .frame(width: 28, height: 28)
                 .background(isSelected ? PlatonColor.accent : Color.clear, in: Circle())
                 .overlay {
