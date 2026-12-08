@@ -91,22 +91,22 @@ struct SettingsView: View {
                     settingsRow(
                         icon: "person",
                         title: "Profile",
-                        subtitle: profileRowSubtitle(profile)
-                    , detail: .profile)
+                        subtitle: profileRowSubtitle(profile),
+                    detail: .profile)
 
                     // Patch 59 (S-01): Nutrition targets is 2nd
                     // (after Profile), Appearance 3rd.
                     settingsRow(
                         icon: "fork.knife",
                         title: "Nutrition targets",
-                        subtitle: nutritionSummary(profile)
-                    , detail: .nutrition)
+                        subtitle: nutritionSummary(profile),
+                    detail: .nutrition)
 
                     settingsRow(
                         icon: "paintpalette",
                         title: "Appearance",
-                        subtitle: "Liquid Glass \(appearance.label)"
-                    , detail: .appearance)
+                        subtitle: "Liquid Glass \(appearance.label)",
+                    detail: .appearance)
 
                     // Patch 67 (V-69): the row carries BOTH the
                     // shared `.meso-switch` toggle AND the chevron
@@ -120,8 +120,8 @@ struct SettingsView: View {
                         subtitle: profile.mesocycleEnabled
                             ? "\(profile.mesocycleHardWeeks) hard weeks · Deload \(Int(profile.mesocycleDeloadWeightPct * 100))% / \(Int(profile.mesocycleDeloadRepsPct * 100))% / \(Int(profile.mesocycleDeloadSetsPct * 100))%"
                             : "Off — advanced training blocks",
-                        showChevron: true
-                    , detail: .mesocycle)
+                        showChevron: true,
+                    detail: .mesocycle)
 
                     // Patch 67 (V-69): the row carries BOTH the
                     // shared `.meso-switch` toggle AND the chevron
@@ -132,26 +132,26 @@ struct SettingsView: View {
                         subtitle: profile.dexaEnabled
                             ? dexaSubtitle(profile)
                             : "Off — no countdown on the Dashboard",
-                        showChevron: true
-                    , detail: .dexa)
+                        showChevron: true,
+                    detail: .dexa)
 
                     settingsRow(
                         icon: "calendar.badge.checkmark",
                         title: "Check-in",
-                        subtitle: "Weekly check-in · \(weekdayName(profile.checkInWeekday))s"
-                    , detail: .checkin)
+                        subtitle: "Weekly check-in · \(weekdayName(profile.checkInWeekday))s",
+                    detail: .checkin)
 
                     settingsRow(
                         icon: "slider.horizontal.3",
                         title: "Preferences",
-                        subtitle: preferencesSummary(profile)
-                    , detail: .preferences)
+                        subtitle: preferencesSummary(profile),
+                    detail: .preferences)
 
                     settingsRow(
                         icon: "heart.fill",
                         title: "Apple Health",
                         subtitle: healthSubtitle(profile),
-                        detail: .health)
+                    detail: .health)
 
                     // Peloton sync is never automatic: turning the
                     // toggle off stops syncing, and turning it on
@@ -163,7 +163,7 @@ struct SettingsView: View {
                         icon: "bicycle",
                         title: "Peloton",
                         subtitle: pelotonSubtitle(profile),
-                    , detail: .peloton)
+                    detail: .peloton)
 
                     // Cycle tracking: only visible when sex == female.
                     if profile.sex == .female {
@@ -176,15 +176,15 @@ struct SettingsView: View {
                             subtitle: profile.cycleTrackingEnabled
                                 ? (profile.cycleDiscreetMode ? "On · Discreet" : "On")
                                 : "Off — period tracking",
-                            showChevron: true
-                        , detail: .cycle)
+                            showChevron: true,
+                        detail: .cycle)
                     }
 
                     settingsRow(
                         icon: "square.and.arrow.down",
                         title: "Export your data",
-                        subtitle: "Share your logged data as CSV files"
-                    , detail: .export)
+                        subtitle: "Share your logged data as CSV files",
+                    detail: .export)
                     })
                 }
 
