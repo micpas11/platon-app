@@ -435,6 +435,11 @@ struct ProfileSetupView: View {
             // the stored profile immediately like Preferences
             // does; entered drafts convert on switch so a typed
             // number is never stranded in a hidden field.
+            // Patch 106.3 (F39): first-run setup ONLY — the
+            // card must not appear when editing the profile
+            // from Settings; units stay editable there under
+            // Settings → Preferences.
+            if isFirstRun {
             PlatonCard {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     Text("Units & week start")
@@ -500,6 +505,7 @@ struct ProfileSetupView: View {
                         )
                     }
                 }
+            }
             }
 
             PlatonCard {
