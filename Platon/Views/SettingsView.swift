@@ -3047,7 +3047,7 @@ struct NutritionTargetsDetailView: View {
                 .disabled(!canSave || isTargetsKeyboardUp)
                 .opacity(isTargetsKeyboardUp ? 0 : 1)
                 .accessibilityHidden(isTargetsKeyboardUp)
-            Text("Press and hold to save directly, or tap and confirm, so an accidental tap cannot change your targets.")
+            Text("Press and hold or tap, then confirm, so an accidental tap cannot change your targets.")
                 .font(.system(size: PlatonType.sub))
                 .foregroundStyle(.secondary)
 
@@ -3147,7 +3147,9 @@ struct NutritionTargetsDetailView: View {
             // alternative to hold-to-save. A single tap does
             // NOT save directly — it shows a confirmation, so
             // an accidental tap still cannot change targets.
-            // Press-and-hold still saves directly, as before.
+            // Patch 106.4 (F41): the hold shows this same
+            // confirmation at its threshold; nothing saves
+            // without it.
             if canSave {
                 showSaveConfirmation = true
             }
@@ -3155,8 +3157,9 @@ struct NutritionTargetsDetailView: View {
             Text(isHolding ? "Keep holding…" : "Save Changes (Hold)")
                 .frame(maxWidth: .infinity)
                 // Patch 106 (F17): hold-progress cue — the bar
-                // fills left→right over the 0.8s hold; the save
-                // fires when it reaches full width.
+                // fills left→right over the 0.8s hold; the
+                // confirmation appears when it reaches full
+                // width (Patch 106.4, F41).
                 .background(
                     GeometryReader { geo in
                         Rectangle()
@@ -3169,11 +3172,17 @@ struct NutritionTargetsDetailView: View {
         }
         .platonPrimary()
         .accessibilityLabel("Save changes")
-        .accessibilityHint("Press and hold for 0.8 seconds to save directly, or tap once and confirm in the dialog that follows.")
+        .accessibilityHint("Press and hold for 0.8 seconds or tap once; either way, confirm in the dialog that follows.")
         .onLongPressGesture(minimumDuration: 0.8, pressing: { pressing in
             isHolding = pressing
         }) {
-            save()
+            // Patch 106.4 (F41): holding to the threshold shows
+            // the confirmation — it never saves directly. The
+            // popup appears the moment the hold completes,
+            // not on release.
+            if canSave {
+                showSaveConfirmation = true
+            }
         }
     }
 
