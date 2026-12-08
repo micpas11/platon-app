@@ -1166,8 +1166,9 @@ struct ProfileSetupView: View {
 
     /// One locked macro display row (Patch 106, F18/F12): the
     /// split-derived value for the entered calories (or the
-    /// seeded value), never typed. Same `.pinput` + `.punit`
-    /// geometry as the editable row, value as text.
+    /// seeded value), never typed. Same `.pinput` geometry as
+    /// the editable row, value as text; the unit is plain
+    /// text, not a `.punit` pill (Patch 106.5, F42).
     private func customLockedMacroRow(label: String, text: String, unit: String) -> some View {
         PlatonLabeledRow(label: label) {
             HStack(spacing: 7) {
@@ -1179,7 +1180,12 @@ struct ProfileSetupView: View {
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
                     .frame(width: 84, alignment: .leading)
-                PlatonUnitPill(text: unit)
+                // Patch 106.5 (F42): plain text, not a unit
+                // pill — a pill reads as editable, and these
+                // values cannot be changed.
+                Text(unit)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
             }
         }
     }

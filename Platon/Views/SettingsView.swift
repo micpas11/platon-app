@@ -3217,7 +3217,13 @@ struct NutritionTargetsDetailView: View {
                     Text(value)
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
-                    PlatonUnitPill(text: unit)
+                    // Patch 106.5 (F42): the unit is plain text,
+                    // not a unit pill — a pill here reads as an
+                    // editable field, and these values cannot
+                    // be changed.
+                    Text(unit)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
                 }
             }
         }
