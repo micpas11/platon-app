@@ -15,6 +15,60 @@ enum FoodSearchTab: String, CaseIterable {
     }
 }
 
+/// The food/drink list filter (Patch 116, F53). The dead
+/// "Smart" label + filter icon on the paired-foods header
+/// became the Menu this enum backs. Shared with the beverage
+/// picker (`BeverageSearchView`, HydrationView.swift), which
+/// offers the same four options with the same meanings.
+/// Session @State only — never persisted (flagged choice:
+/// the filter resets to Smart every time the sheet opens).
+enum FoodSearchFilter: String, CaseIterable {
+    case smart
+    case favorites
+    case custom
+    case all
+
+    var label: String {
+        switch self {
+        case .smart: return "Smart"
+        case .favorites: return "Favorites"
+        case .custom: return "Custom"
+        case .all: return "All"
+        }
+    }
+
+    /// The Menu row icon, as in the user's reference
+    /// screenshots: sparkles, star, grid, list.
+    var systemImage: String {
+        switch self {
+        case .smart: return "sparkles"
+        case .favorites: return "star"
+        case .custom: return "square.grid.2x2"
+        case .all: return "list.bullet"
+        }
+    }
+
+    /// Whether `item` passes this filter. Smart and All pass
+    /// everything: Smart is today's ordering, unfiltered, and
+    /// All is the same list without the Smart treatment. (The
+    /// two are kept as separate options because the reference
+    /// offers both; they render identically today.) Favorites
+    /// keeps only foods whose key is starred; Custom keeps
+    /// only user-created foods — source "Custom food", which
+    /// no bundled row carries, so the two sets never overlap
+    /// by construction.
+    func passes(_ item: FoodItem, favorites: Set<String>) -> Bool {
+        switch self {
+        case .smart, .all:
+            return true
+        case .favorites:
+            return favorites.contains(item.foodKey)
+        case .custom:
+            return item.source == "Custom food"
+        }
+    }
+}
+
 /// Food search: the single sheet of its flow, opened from a meal
 /// card's + button. Detail pages (Add Food, barcode, Describe,
 /// Quick Log, custom food, AI Scan) PUSH inside this view's one
@@ -110,6 +164,10 @@ struct FoodSearchView: View {
     @Query(sort: \FoodEntry.date, order: .reverse) private var recentEntries: [FoodEntry]
 
     @State private var tab: FoodSearchTab = .food
+    /// The active list filter (Patch 116, F53). Default Smart
+    /// (today's behaviour). Session-only: it resets every time
+    /// this sheet opens and is never persisted (flagged).
+    @State private var listFilter: FoodSearchFilter = .smart
     @State private var query = ""
     @State private var results: [FoodItem] = []
     @State private var searchTask: Task<Void, Never>?
@@ -199,6 +257,89 @@ struct FoodSearchView: View {
 
     private var favoriteKeys: [String] {
         favorites.map(\.foodKey)
+    }
+
+    // Patch 116 (F53): the active filter applied to every list
+    // on this sheet — paired foods, Recents, and typed search
+    // results. Filtering is render-time only: the search engine
+    // is untouched, so changing the filter never re-runs a
+    // search, and the Describe flow (which shares `results`)
+    // is unaffected. Smart/All pass everything; see
+    /// `FoodSearchFilter.passes`.
+    private var filteredPairedItems: [FoodItem] {
+        let favs = Set(favoriteKeys)
+        return pairedItems.filter { listFilter.passes($0, favorites: favs) }
+    }
+
+    private var filteredRecentItems: [FoodItem] {
+        let favs = Set(favoriteKeys)
+        return recentItems.filter { listFilter.passes($0, favorites: favs) }
+    }
+
+    private var filteredResults: [FoodItem] {
+        let favs = Set(favoriteKeys)
+        return results.filter { listFilter.passes($0, favorites: favs) }
+    }
+
+    /// The note under a browse header when the active filter
+    /// hides every row. Only reachable for Favorites/Custom:
+    /// Smart and All pass everything, so they can never empty
+    /// a non-empty list.
+    private var filterEmptyBrowseNote: String {
+        switch listFilter {
+        case .favorites:
+            return "No favorites yet. Tap the star on any food to save it here."
+        case .custom:
+            return "No custom foods yet."
+        case .smart, .all:
+            return ""
+        }
+    }
+
+    /// The list-filter control (Patch 116, F53): a Menu whose
+    /// label shows the ACTIVE filter name + the filter icon, as
+    /// in the reference screenshots (which show "Favorites"
+    /// with the icon when Favorites is active). One control,
+    /// used on the paired-foods header, the Recents header,
+    /// and the Search Results header — the state is sheet-wide,
+    /// so a choice made in one place applies everywhere. The
+    /// label keeps the old header's exact type and colour
+    /// (sub/semibold, muted); only the dead label became a
+    /// control, so the header geometry is unchanged.
+    private var filterControl: some View {
+        Menu {
+            Picker("Filter", selection: $listFilter) {
+                ForEach(FoodSearchFilter.allCases, id: \.self) { option in
+                    Label(option.label, systemImage: option.systemImage).tag(option)
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Text(listFilter.label)
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityLabel("Filter foods")
+    }
+
+    /// "Search Results" header (Patch 116, F53): the title +
+    /// the same filter control as the browse headers, as in
+    /// the reference screenshots. Sits above the results list,
+    /// outside the ScrollView, so it stays pinned while the
+    /// results scroll.
+    private var searchResultsHeader: some View {
+        HStack(spacing: 8) {
+            Text("Search Results")
+                .font(.system(size: PlatonType.body, weight: .bold))
+                .foregroundStyle(PlatonColor.text)
+            Spacer()
+            filterControl
+        }
     }
 
     /// Empty-state message for a non-empty query with no results.
@@ -581,7 +722,7 @@ struct FoodSearchView: View {
                         if !queuedItems.isEmpty {
                             selectedFoodsStrip
                         }
-                        if !queuedItems.isEmpty, trimmedQuery.isEmpty, !pairedItems.isEmpty {
+                        if !queuedItems.isEmpty, trimmedQuery.isEmpty, !filteredPairedItems.isEmpty {
                             pairedFoodsList
                         } else if trimmedQuery.isEmpty {
                             if recentItems.isEmpty {
@@ -641,6 +782,10 @@ struct FoodSearchView: View {
                             // hint branch above.
                             Spacer()
                         } else {
+                            // Patch 116: the Search Results header
+                            // (with the filter control) stays pinned
+                            // above the scrolling results.
+                            searchResultsHeader
                             foodResultsList
                         }
                     } else {
@@ -861,14 +1006,17 @@ struct FoodSearchView: View {
     /// search box is empty — "Often logged together" with the
     /// "Smart" treatment. The heading is the user's words:
     /// these are foods logged TOGETHER with the queued foods
-    /// (same meal instance), never meal-frequency. "Smart" is
-    /// a label, not a control: no filter sheet exists behind
-    /// it (flagged). The rows are the same `foodRow` (circle
-    /// toggles the queue), so a paired food joins the queue
-    /// the same way. This list renders only when `pairedItems`
-    /// is non-empty — with no co-occurrence data the section
-    /// hides entirely (no fallback, no empty-state text); the
-    /// caller falls through to the normal empty-query content.
+    /// (same meal instance), never meal-frequency. Patch 116
+    /// (F53): the "Smart" label + filter icon is now the real
+    /// filter control (`filterControl`): tapping it opens the
+    /// Smart / Favorites / Custom / All menu, and the label
+    /// shows the active filter. The rows are the same `foodRow`
+    /// (circle toggles the queue), so a paired food joins the
+    /// queue the same way. This list renders only when the
+    /// FILTERED paired rows are non-empty — with no
+    /// co-occurrence data, or with the active filter hiding
+    /// every row, the section hides entirely; the caller falls
+    /// through to the normal empty-query content.
     private var pairedFoodsList: some View {
         ScrollView {
             LazyVStack(spacing: 10) {
@@ -877,16 +1025,10 @@ struct FoodSearchView: View {
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .foregroundStyle(PlatonColor.text)
                     Spacer()
-                    Text("Smart")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
-                        .foregroundStyle(PlatonColor.muted)
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
-                        .foregroundStyle(PlatonColor.muted)
-                        .accessibilityHidden(true)
+                    filterControl
                 }
                 .padding(.top, 12)
-                ForEach(pairedItems, id: \.id) { item in
+                ForEach(filteredPairedItems, id: \.id) { item in
                     foodRow(item)
                 }
             }
@@ -905,10 +1047,24 @@ struct FoodSearchView: View {
                 // `.foodsec` margin-bottom is 14 (source L799).
                 // Compensate locally with −8 on the header —
                 // the shared header is NOT changed.
-                PlatonSectionHeader(title: "Recents")
+                // Patch 116 (F53): the Recents header carries the
+                // same filter control as the paired-foods header
+                // (trailing-view slot of the shared header — the
+                // shared component itself is untouched). When the
+                // active filter hides every recent, the header
+                // stays with a one-line note, so the control is
+                // never stranded out of reach.
+                PlatonSectionHeader(title: "Recents") {
+                    filterControl
+                }
                     .padding(.top, 12)
                     .padding(.bottom, -8)
-                ForEach(recentItems, id: \.id) { item in
+                if filteredRecentItems.isEmpty {
+                    Text(filterEmptyBrowseNote)
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+                ForEach(filteredRecentItems, id: \.id) { item in
                     foodRow(item)
                 }
             }
@@ -918,7 +1074,10 @@ struct FoodSearchView: View {
     private var foodResultsList: some View {
         ScrollView {
             LazyVStack(spacing: 10) {
-                ForEach(results, id: \.id) { item in
+                // Patch 116 (F53): rows are the filtered results;
+                // the engine output (`results`) is untouched, so
+                // the Describe flow sharing it is unaffected.
+                ForEach(filteredResults, id: \.id) { item in
                     foodRow(item)
                 }
                 // Patch 99: the create entry point also sits at
