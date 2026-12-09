@@ -83,19 +83,30 @@ struct ExportView: View {
                 // (the web prototype); native data persists on
                 // the device, so the session wording would be
                 // wrong here.
-                Text("One CSV file per section. Sections with no entries export headers only. Your data stays on your device; sharing sends the files only where you choose. Tap a row to select it, then share the selected files — or export everything at once below.")
+                Text("One CSV file per section. Sections with no entries export headers only. Your data stays on your device; sharing sends the files only where you choose. Tap a row to select it, then share the selected files below — or export everything at once.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)
+
+                // Patch 103.1: Export All sits at the top, right
+                // after the intro text; Share Selected stays in
+                // the footer below. Exactly one Export All
+                // button exists on this page.
+                Button("Export All") {
+                    selectedFilenames = Set(exportSections.map(\.filename))
+                    shareSections(exportSections)
+                }
+                .platonPrimary()
+                .disabled(isExporting)
 
                 // Patch 67 (V-81): each section is a `.set-row`
                 // BUTTON (min-height 56, 14/16, r18) with `.tn`
                 // 700/16 + `.td` muted 14/500. Patch 103: a row
                 // tap TOGGLES the section's selection (leading
                 // check circle, `.theme-check` look); sharing
-                // happens from Export All / Share Selected below
-                // (see `shareSections`), which restores the bulk
-                // share-all-in-one-tap convenience Patch 67
+                // happens from Export All above / Share Selected
+                // below (see `shareSections`), which restores the
+                // bulk share-all-in-one-tap convenience Patch 67
                 // flagged as gone.
                 ForEach(exportSections, id: \.filename) { section in
                     Button {
@@ -141,17 +152,10 @@ struct ExportView: View {
                     .disabled(isExporting)
                 }
 
-                // Patch 103: multi-select export actions. Export
-                // All selects every section and shares in one
-                // tap (the Patch 67 bulk convenience, restored);
-                // Share Selected shares only the checked rows.
-                Button("Export All") {
-                    selectedFilenames = Set(exportSections.map(\.filename))
-                    shareSections(exportSections)
-                }
-                .platonPrimary()
-                .disabled(isExporting)
-
+                // Patch 103: Share Selected shares only the
+                // checked rows. Export All lives at the top,
+                // right after the intro text (Patch 103.1) —
+                // it is not duplicated here.
                 Button {
                     shareSections(exportSections.filter { selectedFilenames.contains($0.filename) })
                 } label: {
@@ -232,7 +236,17 @@ struct ExportView: View {
         // back circle is the exit.
         .platonSheetTopChrome(title: "Export your data")
         .sheet(isPresented: $isSharePresented) {
-            ActivityView(activityItems: shareURLs)
+            // Patch 103.1: the completion handshake below is
+            // the ONLY dismissal path — the activity
+            // controller's own completion drives the binding
+            // false and always resets `isExporting`, so the
+            // sheet can never strand the page mid-presentation.
+            // Dismissing returns to this Export page; this page
+            // is never dismissed by the share flow.
+            ActivityView(activityItems: shareURLs) {
+                isExporting = false
+                isSharePresented = false
+            }
         }
         .alert("Export failed", isPresented: $showExportError) {
             Button("OK", role: .cancel) {}
@@ -412,7 +426,16 @@ struct ExportView: View {
     /// keeps the lazy-builder benefit: sharing two sections
     /// never builds the other fifteen.
     private func shareSections(_ sections: [ExportSection]) {
-        guard !isExporting, !sections.isEmpty else { return }
+        // Patch 103.1: the `!isSharePresented` term closes the
+        // re-entrancy window between the detached write task
+        // finishing (`isExporting` reset) and SwiftUI
+        // completing the sheet presentation — a second tap in
+        // that window used to spawn a second task that
+        // reassigned `shareURLs` and re-set the binding while a
+        // presentation was in flight. Both buttons share this
+        // path, so the guard covers Export All and Share
+        // Selected alike.
+        guard !isExporting, !isSharePresented, !sections.isEmpty else { return }
         isExporting = true
         let files = sections.map { ($0.filename, $0.buildCSV()) }
         Task.detached {
@@ -605,12 +628,69 @@ struct ExportView: View {
     }
 }
 
+/// Patch 103.1: the share sheet's dismissal handshake. The
+/// Patch 103 `ActivityView` had no Coordinator and no
+/// `completionWithItemsHandler`, so the sheet's dismissal was
+/// managed entirely by SwiftUI's implicit teardown, with
+/// nothing running when the activity controller finished or
+/// was cancelled. On the phone that configuration froze the
+/// app after Export All: the share sheet closed on its own,
+/// the stack fell back to the Dashboard, and touches stopped
+/// responding until a force-quit (user-confirmed Dec 6,
+/// ~9:03 PM — a hard hang, not a transient glitch). The exact
+/// internal UIKit/SwiftUI race cannot be proven from static
+/// code; what the code proves is the missing handshake plus
+/// a re-entrant presentation window (see `shareSections`), and
+/// a stuck presentation controller is the mechanism that
+/// blocks interaction indefinitely while leaving the root
+/// page visible. The Coordinator's
+/// `completionWithItemsHandler` is now the single dismissal
+/// path: it fires exactly once per presentation (guarded by
+/// `didComplete`), hops to the main actor, and drives the
+/// binding false + resets `isExporting`. The presenting page
+/// is never dismissed by this path, so dismissing the sheet
+/// always returns to the Export page.
 struct ActivityView: UIViewControllerRepresentable {
     let activityItems: [URL]
+    let onComplete: () -> Void
+
+    init(activityItems: [URL], onComplete: @escaping () -> Void) {
+        self.activityItems = activityItems
+        self.onComplete = onComplete
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onComplete: onComplete)
+    }
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, _, _, _ in
+            context.coordinator.complete()
+        }
+        return controller
     }
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+
+    final class Coordinator {
+        private let onComplete: () -> Void
+        private var didComplete = false
+
+        init(onComplete: @escaping () -> Void) {
+            self.onComplete = onComplete
+        }
+
+        /// Exactly-once, main-actor dismissal handshake. The
+        /// handler can arrive off the main thread, so hop
+        /// explicitly; the guard makes a second firing — or a
+        /// coordinator reused across presentations — a no-op.
+        func complete() {
+            guard !didComplete else { return }
+            didComplete = true
+            Task { @MainActor in
+                onComplete()
+            }
+        }
+    }
 }
