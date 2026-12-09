@@ -594,6 +594,19 @@ struct WeightChartView: View {
         }
     }
 
+    /// Y domain padded around the plotted values (F46). Charts
+    /// defaults to including zero, which flattens a 142–146 lb
+    /// series into a flat line at the top of the chart. Padding
+    /// is 25% of the plotted span, at least 1 lb each side, so
+    /// day-to-day changes register; trend values are included
+    /// so the Trend line is never clipped.
+    private var yDomain: ClosedRange<Double> {
+        let values = points.flatMap { [$0.weight, $0.trend].compactMap { $0 } }
+        guard let low = values.min(), let high = values.max() else { return 0...1 }
+        let pad = max((high - low) * 0.25, 1.0)
+        return max(0, low - pad)...(high + pad)
+    }
+
     /// The point the callout describes. Card: the latest reading
     /// on the selected day, or nothing (the original behavior).
     /// Analysis: the plotted entry nearest the touch (F36) — a
@@ -664,6 +677,7 @@ struct WeightChartView: View {
                         }
                         .frame(height: height)
                         .chartXSelection(value: $selectedDate)
+                        .chartYScale(domain: yDomain)
                         .chartYAxis {
                             AxisMarks(position: .leading) { _ in
                                 AxisGridLine(stroke: StrokeStyle(lineWidth: 1))
