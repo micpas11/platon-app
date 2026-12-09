@@ -2522,67 +2522,65 @@ private struct FoodRow: View {
     var onCopy: () -> Void
     var onDelete: () -> Void
 
-    /// D27: content-translate swipe, built NUTRITION-LOCAL. The
-    /// shared SwipeableRow keeps its overlay motion (its sole
-    /// other consumer relies on it), so this row owns its own
-    /// gesture: the content translates left (0.22s) to reveal
-    /// the actions beneath it, the reference `.swipe` motion.
-    /// Actions total 152pt (2× the shared 76pt swipe-action
-    /// width, Patch 91.4 — was a 148pt literal, 74pt buttons);
-    /// labels 12/600. Copy uses the SOLID
-    /// link colour (V-20 / Patch 67: `.swipe-act.copy` L988,
-    /// `background: var(--link)`, link-ink text — NOT the
-    /// `--link-bg` gradient); Delete is the shared
+    /// D27: content-translate swipe, built on the shared
+    /// `SwipeRowHost` (Patch 110, F21 — the row's own
+    /// `DragGesture` is gone; see `SwipeRowHost` for why).
+    /// The shared `SwipeableRow` keeps its overlay motion (its
+    /// sole other consumer relies on it), so this row does not
+    /// use it; the host's `translateContent` layout reproduces
+    /// this row's motion exactly: the content translates left
+    /// (0.22s) to reveal the actions beneath it, the reference
+    /// `.swipe` motion. Actions total 152pt (2× the shared
+    /// 76pt swipe-action width, Patch 91.4 — was a 148pt
+    /// literal, 74pt buttons); labels 12/600. Copy uses the
+    /// SOLID link colour (V-20 / Patch 67: `.swipe-act.copy`
+    /// L988, `background: var(--link)`, link-ink text — NOT
+    /// the `--link-bg` gradient); Delete is the shared
     /// `PlatonSwipeDeleteButton` (Patch 91.7), mirroring
-    /// Hydration's icon-over-label block exactly. N-01: this local
-    /// variant already translates the content exactly once and
-    /// does not use the shared SwipeableRow, so the shared
-    /// translate fix cannot double-translate it — left as-is.
+    /// Hydration's icon-over-label block exactly. N-01: this
+    /// row translates the content exactly once and does not
+    /// use the shared SwipeableRow, so the shared translate
+    /// fix cannot double-translate it.
     @State private var isOpen = false
-    /// Live drag offset (Patch 91.5): @State, NOT @GestureState —
-    /// the same fix as the Hydration rows. The revealed width is
-    /// a function of this value and `isOpen`; both must change
-    /// inside ONE animation transaction at release, or the
-    /// content takes two paths to its target (the reported
-    /// jumpy swipe). A @GestureState reset is framework-driven
-    /// and outside the `withAnimation` transaction.
-    @State private var dragOffset: CGFloat = 0
-
-    /// Direction lock (Patch 91.14, ported from Hydration's
-    /// 91.7): once vertical dominance is established, the drag
-    /// is vertical for the rest of the gesture and the slot
-    /// stays pinned shut — the early wobble must not jitter
-    /// the slot width while the ScrollView scrolls. Reset in
-    /// `onEnded` on every path; a system-cancelled gesture
-    /// skips `onEnded` and the next normally-ending drag
-    /// clears it (same edge as the Hydration rows).
-    @State private var verticalLocked = false
-
-    /// Swipe-commit flag (Patch 91.14, ported from Hydration's
-    /// 91.13): no sample may move the slot until horizontal
-    /// intent is COMMITTED — at least 24pt traveled and more
-    /// than twice as horizontal as vertical (the Hydration
-    /// values, quoted verbatim). Reset in `onEnded` on every
-    /// path; a system-cancelled gesture skips `onEnded` and
-    /// leaves it latched for one gesture (same edge as
-    /// `verticalLocked`) — that gesture degrades to the 91.11
-    /// behavior, then self-heals.
-    @State private var swipeCommitted = false
 
     /// Total swipe width (Patch 91.4): 2× the shared
     /// `PlatonLayout.swipeActionWidth`, so Copy and Delete are
     /// 76pt each — the one app-wide swipe-action width.
     private let actionsWidth: CGFloat = PlatonLayout.swipeActionWidth * 2
 
-    private var revealedWidth: CGFloat {
-        let raw = (isOpen ? actionsWidth : 0) - dragOffset
-        return min(actionsWidth, max(0, raw))
-    }
-
     var body: some View {
-        ZStack(alignment: .trailing) {
+        // Patch 110 (F21): the swipe engine is the shared
+        // hand-built UIKit `SwipeRowHost` (Design.swift). The
+        // actions below are the same SwiftUI views as before
+        // (Copy button + shared Delete block, same widths,
+        // colors, and callbacks); the content is the same
+        // `content` view. Tap-when-open closes, tap-when-closed
+        // opens the editor, exactly as before; the tap handler
+        // reads the settled `isOpen` state the host reports.
+        // No SwiftUI state is written during a drag. The
+        // 0.22s settle keeps no delay; the tap-close keeps no
+        // delay.
+        SwipeRowHost(
+            actionsWidth: actionsWidth,
+            layout: .translateContent,
+            settleRule: .food,
+            settleDuration: 0.22,
+            settleDelay: 0,
+            cornerRadius: PlatonLayout.radiusS,
+            isOpen: $isOpen
+        ) {
+            content
+                .onTapGesture {
+                    if isOpen {
+                        withAnimation(.easeOut(duration: 0.22)) { isOpen = false }
+                    } else {
+                        onTap()
+                    }
+                }
+        } actions: {
             // Actions sit BENEATH the content; the content
-            // translates away to reveal them.
+            // translates away to reveal them. The host sets
+            // this view's frame at the trailing edge.
             HStack(spacing: 0) {
                 Button("Copy", action: onCopy)
                     .frame(width: actionsWidth / 2)
@@ -2603,118 +2601,12 @@ private struct FoodRow: View {
                 PlatonSwipeDeleteButton(width: actionsWidth / 2, action: onDelete)
             }
             .frame(width: actionsWidth)
-            .disabled(!isOpen && dragOffset == 0)
-            content
-                .offset(x: -revealedWidth)
-                .onTapGesture {
-                    if isOpen {
-                        withAnimation(.easeOut(duration: 0.22)) { isOpen = false }
-                    } else {
-                        onTap()
-                    }
-                }
-                .gesture(
-                    DragGesture(minimumDistance: 12)
-                        .onChanged { value in
-                            // Direction lock (Patch 91.14, ported
-                            // from Hydration 91.7): once vertical
-                            // dominance is established, the drag is
-                            // vertical for the rest of the gesture
-                            // and the slot stays pinned shut — the
-                            // early wobble must not jitter the slot
-                            // width while the ScrollView scrolls. A
-                            // horizontal-first drag tracks exactly
-                            // as before.
-                            let t = value.translation
-                            if verticalLocked {
-                                dragOffset = 0
-                                return
-                            }
-                            if abs(t.height) > abs(t.width), abs(t.height) >= 12 {
-                                verticalLocked = true
-                                dragOffset = 0
-                                return
-                            }
-                            // Commit gate (Patch 91.14, ported from
-                            // Hydration 91.13): the slot must not
-                            // move on any sample until horizontal
-                            // intent is COMMITTED — at least 24pt
-                            // traveled and more than twice as
-                            // horizontal as vertical (the Hydration
-                            // values, quoted verbatim). The 91.11
-                            // per-sample gate let a fast flick's
-                            // first large diagonal sample peek the
-                            // slot, and the next vertical sample
-                            // snap it shut — layout churn under the
-                            // active pan (the Hydration residual
-                            // stick). Until commit, the offset stays
-                            // 0. After commit, tracking is
-                            // byte-identical to before; the
-                            // `onEnded` settle is unchanged, so a
-                            // sloppy swipe can at worst track late,
-                            // never fail to open.
-                            if !swipeCommitted {
-                                guard abs(t.width) >= 24, abs(t.width) > abs(t.height) * 2.0 else {
-                                    dragOffset = 0
-                                    return
-                                }
-                                swipeCommitted = true
-                            }
-                            // Decisive-horizontal gate (Patch 91.14,
-                            // ported from Hydration 91.11): only a
-                            // drag that is CLEARLY horizontal may
-                            // move the slot. The old bare
-                            // `|width| > |height|` test let
-                            // near-diagonal wobble peek the slot on
-                            // the first sample, then snap it shut
-                            // when the lock engaged — the row layout
-                            // churned under the ScrollView's active
-                            // pan (the first-touch stick). The 1.4
-                            // ratio is the Hydration day-swipe's own
-                            // threshold; swipe thresholds/settle are
-                            // untouched.
-                            dragOffset = abs(t.width) > abs(t.height) * 1.4 && abs(t.width) >= 12 ? t.width : 0
-                        }
-                        .onEnded { value in
-                            // Direction lock + commit flag reset on
-                            // EVERY end path (Patch 91.14, ported
-                            // from Hydration 91.7 / 91.13): the
-                            // guard below returns early for
-                            // vertical drags, and neither flag must
-                            // survive into the next gesture.
-                            verticalLocked = false
-                            swipeCommitted = false
-                            let drag = value.translation.width
-                            guard abs(drag) > abs(value.translation.height) else {
-                                // Park shut (Patch 91.14, ported
-                                // from Hydration 91.13): a committed
-                                // swipe whose finger returned near
-                                // the origin can end here with a
-                                // small nonzero offset; the slot
-                                // would otherwise sit visibly
-                                // peeked. No-op when the offset is
-                                // already 0.
-                                withAnimation(.easeOut(duration: 0.22)) { dragOffset = 0 }
-                                return
-                            }
-                            // Single-transaction settle (Patch
-                            // 91.5): the @State drag offset resets
-                            // to 0 INSIDE the same `withAnimation`
-                            // transaction as the open-state change
-                            // — the Hydration-row fix, applied
-                            // here. Threshold formula and 0.22s
-                            // curve unchanged; the translation is
-                            // now gated pre-commit (Patch 91.14),
-                            // where it was previously ungated.
-                            withAnimation(.easeOut(duration: 0.22)) {
-                                isOpen = (isOpen ? actionsWidth : 0) - value.translation.width > actionsWidth / 2
-                                dragOffset = 0
-                            }
-                        }
-                )
+            // Disabled while closed: the content covers the
+            // actions at every other moment, so no separate
+            // mid-drag gate is needed (the old `dragOffset`
+            // clause guarded a state that no longer exists).
+            .disabled(!isOpen)
         }
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
-        .background(RowScrollGate())
     }
 
     /// D4/D5/D6: padding 13/14, radius 14. Name 16/500;

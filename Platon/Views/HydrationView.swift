@@ -890,9 +890,9 @@ struct HydrationView: View {
 /// — the row is full-width (name at the left 14pt padding,
 /// amount at the right 14pt padding) and only grows the 76pt
 /// slot while dragging or open, tracking the finger via
-/// `revealedDeleteWidth` (the reference `.swipe .food` covers
-/// the full width at rest and translates by `DRINK_SWIPE_W = 76`
-/// only while swiping). The old UM-12 reserved-slot design kept
+/// the shared `SwipeRowHost` (Patch 110 — the grow-slot form,
+/// so the name/time block is never pushed out of bounds).
+/// The old UM-12 reserved-slot design kept
 /// a permanent 76pt dead band; it is gone. The name is
 /// single-line (truncating tail) so a long custom name can never
 /// wrap and jump the row height mid-gesture. The row sits on the
@@ -904,7 +904,7 @@ struct HydrationView: View {
 /// while Delete is open closes Delete instead of opening the
 /// editor — the only way to reach the editor is tapping a
 /// closed row. The whole pill is tappable (Patch 91): the tap
-/// lives on the outer row, not just the name/amount.
+/// lives on the hosted content, not just the name/amount.
 private struct HydrationRow: View {
     var entry: HydrationEntry
     var onTap: () -> Void
@@ -913,43 +913,6 @@ private struct HydrationRow: View {
     var onRequestDelete: () -> Void
 
     @State private var isDeleteOpen = false
-    /// Live drag offset (Patch 91.5): @State, NOT @GestureState.
-    /// The revealed width is a function of this value and
-    /// `isDeleteOpen`; both must change inside ONE animation
-    /// transaction at release, or the width takes two paths to
-    /// its target (the reported double take). A @GestureState
-    /// reset is framework-driven and outside the `withAnimation`
-    /// transaction — Patch 91.4 assumed otherwise, and the
-    /// phone disproved it. Resetting @State inside the
-    /// transaction is the fix. Edge: a system-cancelled gesture
-    /// skips `onEnded`, leaving a stale offset — the next
-    /// drag's first `onChanged` overwrites it, so it self-heals.
-    @State private var dragOffset: CGFloat = 0
-
-    /// Direction lock (Patch 91.7): once a drag proves vertical,
-    /// it stays vertical for the rest of the gesture. The slot
-    /// width must not jitter on the finger's early wobble while
-    /// the ScrollView is trying to scroll (the first-touch
-    /// stick: touches starting on rows stuck, touches on the
-    /// bare field scrolled at once). Reset in `onEnded` on every
-    /// path; a system-cancelled gesture skips `onEnded` (the
-    /// same edge as the stale dragOffset, Patch 91.5) and the
-    /// next normally-ending drag clears it.
-    @State private var verticalLocked = false
-
-    /// Swipe-commit flag (Patch 91.13): no sample may move the
-    /// slot until horizontal intent is COMMITTED (see the commit
-    /// gate in `onChanged`). The 91.11 per-sample gate still let
-    /// a fast flick's first large diagonal sample pass transiently
-    /// and peek the slot before the gesture's direction was
-    /// established — layout churn under the ScrollView's active
-    /// pan, worst on fast flicks to the extremes (the residual
-    /// stick after 91.11). Reset in `onEnded` on every path; a
-    /// system-cancelled gesture skips `onEnded` and leaves it
-    /// latched for one gesture (the same edge as
-    /// `verticalLocked`, Patch 91.7) — that gesture degrades to
-    /// exactly the 91.11 behavior, then self-heals.
-    @State private var swipeCommitted = false
 
     /// Swipe width (Patch 91.4): the shared
     /// `PlatonLayout.swipeActionWidth` — the one app-wide
@@ -957,19 +920,34 @@ private struct HydrationRow: View {
     /// picker-row slot, and the Nutrition buttons all use it.
     private let deleteWidth: CGFloat = PlatonLayout.swipeActionWidth
 
-    /// Width of the revealed Delete button: the open/closed state,
-    /// blended with the live drag so the button tracks the finger.
-    /// Never negative, never wider than the button itself.
-    private var revealedDeleteWidth: CGFloat {
-        let base = isDeleteOpen ? deleteWidth : 0
-        return min(deleteWidth, max(0, base - dragOffset))
-    }
-
     var body: some View {
-        // `.fs` / `.fp` margin-top 1px (v.126 L946/L949 — Patch
-        // 67, V-92): both stacks below space their two lines by
-        // 1pt, not 2pt. Nothing else on this row changes.
-        HStack(spacing: 0) {
+        // Patch 110 (F21): the swipe engine is the shared
+        // hand-built UIKit `SwipeRowHost` (Design.swift) — the
+        // row's SwiftUI `DragGesture` is gone (its recogniser
+        // arbitrated against the ScrollView below the SwiftUI
+        // layer and stuck vertical flicks through five gating
+        // rounds). The look is unchanged: `growSlot` layout —
+        // the Delete slot grows from zero width beside the
+        // content, the button keeps its full slot width and
+        // slides in from the trailing edge, clipped to the live
+        // slot width. Tap-when-open closes, tap-when-closed
+        // opens the editor, exactly as before; both tap
+        // handlers below read the settled `isDeleteOpen` state
+        // the host reports. No SwiftUI state is written during
+        // a drag. The 0.2s settle keeps its 0.05s delay; the
+        // tap-close keeps no delay.
+        SwipeRowHost(
+            actionsWidth: deleteWidth,
+            layout: .growSlot,
+            settleRule: .hydration,
+            settleDuration: 0.2,
+            settleDelay: 0.05,
+            cornerRadius: PlatonLayout.radiusS,
+            isOpen: $isDeleteOpen
+        ) {
+            // `.fs` / `.fp` margin-top 1px (v.126 L946/L949 — Patch
+            // 67, V-92): both stacks below space their two lines by
+            // 1pt, not 2pt. Nothing else on this row changes.
             HStack {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(entry.drinkName)
@@ -1000,16 +978,39 @@ private struct HydrationRow: View {
             .padding(.vertical, 13)
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity)
-            // No tap handler here (Patch 91): the whole-pill tap
-            // lives on the outer row below, so exactly one
-            // handler fires per tap.
-
+            // Surface fill (was the outer row's background): the
+            // host clips to the row shape, so the fill must live
+            // on the content — otherwise the slot area would show
+            // the card behind the row.
+            .background(PlatonColor.surfaceSolid)
+            // Whole-pill tap (Patch 91): the tap lives on the
+            // hosted content (with a matching content shape) so
+            // every part of the pill opens the editor — not just
+            // the name/amount. Tap-when-open still closes Delete
+            // instead. The delete slot's own tap below keeps its
+            // close behavior; both read the same state, so a tap
+            // on the slot while open only ever closes.
+            // Single animation path (Patch 91): the old
+            // `.animation(value: isDeleteOpen)` modifier animated
+            // every change a SECOND time on top of the explicit
+            // `withAnimation` blocks — the "double take" stutter.
+            // It is gone; all `isDeleteOpen` changes already run
+            // inside `withAnimation`, which is now the only path.
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if isDeleteOpen {
+                    withAnimation(.easeOut(duration: 0.2)) { isDeleteOpen = false }
+                } else {
+                    onTap()
+                }
+            }
+        } actions: {
             // Delete slot (Patch 76, H-06): zero width at rest,
             // so the content beside it is full-width; it grows to
             // the 76pt slot only while dragging or open, tracking
-            // `revealedDeleteWidth`.
+            // the host's revealed width. The host sets this
+            // view's frame; no width modifier here.
             Color.clear
-                .frame(width: revealedDeleteWidth)
                 .overlay(alignment: .trailing) {
                     // The one Delete block (Patch 91.7): the
                     // shared `PlatonSwipeDeleteButton` — trash
@@ -1034,158 +1035,6 @@ private struct HydrationRow: View {
                     }
                 }
         }
-        .background(PlatonColor.surfaceSolid, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
-        // Whole-pill tap (Patch 91): the tap lives on the outer
-        // row (with a matching content shape) so every part of
-        // the pill opens the editor — not just the name/amount.
-        // Tap-when-open still closes Delete instead. The delete
-        // slot's own tap below keeps its close behavior; both
-        // read the same state, so a tap on the slot while open
-        // only ever closes.
-        // Single animation path (Patch 91): the old
-        // `.animation(value: isDeleteOpen)` modifier animated
-        // every change a SECOND time on top of the explicit
-        // `withAnimation` blocks — the "double take" stutter.
-        // It is gone; all `isDeleteOpen` changes already run
-        // inside `withAnimation`, which is now the only path.
-        .contentShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
-        .onTapGesture {
-            if isDeleteOpen {
-                withAnimation(.easeOut(duration: 0.2)) { isDeleteOpen = false }
-            } else {
-                onTap()
-            }
-        }
-        // Simultaneous (Patch 45): a plain `.gesture` lost to the
-        // parent ScrollView's drag, so swiping a row scrolled the
-        // tab and Delete never appeared — the reported "delete
-        // doesn't exist". Recognizing alongside the scroll lets
-        // the row's drag track horizontal swipes while vertical
-        // scrolls still scroll (the width-only `onEnded` test
-        // ignores vertical drags, so a scroll never opens Delete).
-        .simultaneousGesture(
-            // Horizontal-dominant only (Patch 91): vertical pans
-            // must scroll cleanly (reference `.swipe .food`
-            // touch-action: pan-y, v.126 L995). The drag only
-            // tracks/opens Delete once horizontal movement
-            // dominates, so scrolling near the entries never
-            // peeks the Delete slot or fights the ScrollView.
-            DragGesture(minimumDistance: 12)
-                .onChanged { value in
-                    // Direction lock (Patch 91.7): once vertical
-                    // dominance is established, the drag is
-                    // vertical for the rest of the gesture and
-                    // the slot stays pinned shut — the early
-                    // wobble must not jitter the slot width
-                    // while the ScrollView scrolls. A
-                    // horizontal-first drag tracks exactly as
-                    // before.
-                    let t = value.translation
-                    // Patch 93.2 (structural scroll experiment):
-                    // write-on-change ONLY below — no @State write
-                    // fires when the value is unchanged, so a scroll
-                    // starting on a row cannot invalidate the row's
-                    // body on any sample. No threshold, ratio, or
-                    // value changes: the same values are written,
-                    // only never redundantly.
-                    if verticalLocked {
-                        if dragOffset != 0 { dragOffset = 0 }
-                        return
-                    }
-                    if abs(t.height) > abs(t.width), abs(t.height) >= 12 {
-                        verticalLocked = true
-                        if dragOffset != 0 { dragOffset = 0 }
-                        return
-                    }
-                    // Commit gate (Patch 91.13): the slot must not
-                    // move on any sample until horizontal intent is
-                    // COMMITTED — at least 24pt traveled and more
-                    // than twice as horizontal as vertical. The
-                    // 91.11 gate tested each sample in isolation, so
-                    // a fast flick's first large diagonal sample
-                    // (e.g. -30 wide, -18 high: 30 > 25.2) peeked
-                    // the slot 30pt, and the next vertical sample
-                    // snapped it shut via the lock — 0 → 30 → 0
-                    // churn at 120Hz under the active pan. The 24pt
-                    // / 2.0 values are assistant-chosen (2x the
-                    // gesture's 12pt minimumDistance and the
-                    // lock's 12pt floor; ~26.5° off horizontal vs
-                    // the 1.4 tracking ratio's ~35.5° — commit
-                    // strict, track lenient). Until commit, the
-                    // offset stays 0, which also clears a stale
-                    // offset left by a cancelled gesture on the
-                    // first sample. After commit, tracking is
-                    // byte-identical to 91.11; the `onEnded`
-                    // settle is unchanged, so a sloppy swipe can
-                    // at worst track late, never fail to open.
-                    if !swipeCommitted {
-                        guard abs(t.width) >= 24, abs(t.width) > abs(t.height) * 2.0 else {
-                            if dragOffset != 0 { dragOffset = 0 }
-                            return
-                        }
-                        swipeCommitted = true
-                    }
-                    // Decisive-horizontal gate (Patch 91.11): only a
-                    // drag that is CLEARLY horizontal may move the
-                    // slot. The old bare `|width| > |height|` test
-                    // let near-diagonal wobble peek the slot on the
-                    // first sample, then snap it shut when the lock
-                    // engaged — the row layout churned under the
-                    // ScrollView's active pan (the first-touch
-                    // stick). The 1.4 ratio is the day-swipe's own
-                    // threshold in this file (`daySwipeGesture`); a
-                    // scroll-intended drag never passes it, and
-                    // swipe thresholds/settle are untouched.
-                    let tracked = abs(t.width) > abs(t.height) * 1.4 && abs(t.width) >= 12 ? t.width : 0
-                    if dragOffset != tracked { dragOffset = tracked }
-                }
-                .onEnded { value in
-                    // Direction lock + commit flag reset on EVERY end
-                    // path (Patch 91.7 / 91.13): the guard below
-                    // returns early for vertical drags, and neither
-                    // flag must survive into the next gesture.
-                    verticalLocked = false
-                    swipeCommitted = false
-                    let drag = value.translation.width
-                    guard abs(drag) > abs(value.translation.height) else {
-                        // Park shut (Patch 91.13): a committed swipe
-                        // whose finger returned near the origin can
-                        // end here with a small nonzero offset; the
-                        // slot would otherwise sit visibly peeked.
-                        // No-op when the offset is already 0.
-                        withAnimation(.easeOut(duration: 0.2)) { dragOffset = 0 }
-                        return
-                    }
-                    // Single-transaction settle (Patch 91.5): the
-                    // drag offset is @State now, and its reset to
-                    // 0 runs INSIDE the same `withAnimation`
-                    // transaction as the open-state change, so the
-                    // width interpolates from its live value to
-                    // its target in one motion. The Patch 91.4
-                    // comment claimed the @GestureState reset
-                    // animated; the phone disproved it (the
-                    // double take persisted), because the
-                    // framework-driven reset is not part of this
-                    // transaction. Semantics unchanged: open
-                    // stays open unless dragged right past
-                    // halfway; closed opens only past halfway left.
-                    // Patch 93.3: a 0.05s delay on the settle
-                    // only — the slot glides a beat later instead
-                    // of popping the instant the finger lifts.
-                    // Thresholds, commit gate, and settle targets
-                    // are untouched; tap-closes keep no delay.
-                    withAnimation(.easeOut(duration: 0.2).delay(0.05)) {
-                        if isDeleteOpen {
-                            isDeleteOpen = drag <= deleteWidth / 2
-                        } else {
-                            isDeleteOpen = drag < -deleteWidth / 2
-                        }
-                        dragOffset = 0
-                    }
-                }
-        )
-        .background(RowScrollGate())
     }
 }
 
@@ -2205,43 +2054,15 @@ private struct DrinkRowView: View {
     /// horizontal-dominant drag. Single animation path (Patch
     /// 91): every `isDeleteOpen` change runs inside
     /// `withAnimation`; there is no `.animation(value:)` modifier.
-    /// The live drag offset is @State (Patch 91.5), mirroring
-    /// HydrationRow — a @GestureState reset is framework-driven
-    /// and outside the release transaction (the double take
-    /// Patch 91.4 failed to cure); @State reset inside the
-    /// transaction is the fix.
+    /// The drag itself is owned by the shared `SwipeRowHost`
+    /// (Patch 110, F21) — no drag offset state lives here.
     @State private var isDeleteOpen = false
-    @State private var dragOffset: CGFloat = 0
-
-    /// Direction lock (Patch 91.7): mirrors HydrationRow — once
-    /// a drag proves vertical, the slot stays pinned shut for
-    /// the rest of the gesture so the early wobble cannot jitter
-    /// the slot width while the ScrollView scrolls. Reset in
-    /// `onEnded` on every path.
-    @State private var verticalLocked = false
-
-    /// Swipe-commit flag (Patch 91.13): mirrors HydrationRow —
-    /// no sample may move the slot until horizontal intent is
-    /// COMMITTED (see the commit gate in `onChanged`). Same
-    /// cancelled-gesture latch edge as `verticalLocked`: one
-    /// gesture degrades to exactly the 91.11 behavior, then
-    /// self-heals.
-    @State private var swipeCommitted = false
 
     /// Delete slot width (Patch 91.4): the shared
     /// `PlatonLayout.swipeActionWidth` — the same Delete block as
     /// the main tab (user-directed, Dec 1, 2026), and the same
     /// width as every swipe-action button in the app.
     private let deleteWidth: CGFloat = PlatonLayout.swipeActionWidth
-
-    /// Width of the revealed Delete slot, blended with the live
-    /// drag so it tracks the finger (mirrors HydrationRow's
-    /// `revealedDeleteWidth`). Never negative, never wider than
-    /// the slot itself.
-    private var revealedDeleteWidth: CGFloat {
-        let base = isDeleteOpen ? deleteWidth : 0
-        return min(deleteWidth, max(0, base - dragOffset))
-    }
 
     /// Whether the drink has a usable default amount: invalid
     /// defaults open the detail page with an empty amount.
@@ -2255,15 +2076,26 @@ private struct DrinkRowView: View {
             // `.foodmain` (Patch 76, H-35): 10pt gap between the
             // text block and the meta block, 7pt vertical padding
             // on each stack (v.126 L775–776).
-            // Swipe-to-reveal Delete (Patch 91.1): the content
-            // HStack and the Delete slot share this outer stack,
+            // Swipe-to-reveal Delete (Patch 91.1, engine Patch
+            // 110, F21): the content HStack and the Delete slot
+            // are the shared `SwipeRowHost`'s content and actions,
             // mirroring HydrationRow (H-06 + Patch 91) — the slot
             // is zero-width at rest and grows only while dragging
             // or open, so the pill is never visible on load. The
             // reveal is a deliberate deviation: the reference
             // shows `.bev-del` on custom rows unconditionally
-            // (v.126 L1106/L34462).
-            HStack(spacing: 0) {
+            // (v.126 L1106/L34462). Bundled rows have no slot at
+            // all (`actionsWidth` 0), so a drag moves nothing —
+            // the host still gates vertical drags for scrolling.
+            SwipeRowHost(
+                actionsWidth: isCustom && drink != nil ? deleteWidth : 0,
+                layout: .growSlot,
+                settleRule: .hydration,
+                settleDuration: 0.2,
+                settleDelay: 0.05,
+                cornerRadius: PlatonLayout.radiusS,
+                isOpen: $isDeleteOpen
+            ) {
                 HStack(spacing: 10) {
                     // `.favbtn`: 36×44 hit area; starred = link color,
                     // unstarred = surface-3. Glyph size unchanged
@@ -2308,11 +2140,27 @@ private struct DrinkRowView: View {
                 .padding(.bottom, 11)
                 .padding(.leading, 8)
                 .padding(.trailing, 8)
+                // Surface fill (was the outer row's background):
+                // the host clips to the row shape, so the fill
+                // must live on the content.
+                .background(PlatonColor.surface)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    // Tap-when-open closes the reveal instead of
+                    // opening the detail page (mirrors HydrationRow):
+                    // the only way to reach the detail page is tapping
+                    // a closed row.
+                    if isDeleteOpen {
+                        withAnimation(.easeOut(duration: 0.2)) { isDeleteOpen = false }
+                    } else {
+                        onOpenDetail()
+                    }
+                }
+            } actions: {
                 // Delete slot (Patch 91.1; block rebuilt Patch
                 // 91.3): zero width at rest, so the content beside
                 // it is full-width; it grows to the 76pt slot only
-                // while dragging or open, tracking
-                // `revealedDeleteWidth` (mirrors HydrationRow,
+                // while dragging or open (mirrors HydrationRow,
                 // H-06). The block is the SAME Delete block as the
                 // main tab's swipe Delete (user-directed, Dec 1,
                 // 2026, correcting the 91.2 reading): trash icon
@@ -2323,10 +2171,10 @@ private struct DrinkRowView: View {
                 // picker/log arm inconsistency is unified. The
                 // reveal stays a deliberate deviation: the
                 // reference shows `.bev-del` on custom rows
-                // unconditionally (v.126 L1106/L34462).
+                // unconditionally (v.126 L1106/L34462). The host
+                // sets this view's frame; no width modifier here.
                 if isCustom, let drink {
                     Color.clear
-                        .frame(width: revealedDeleteWidth)
                         .overlay(alignment: .trailing) {
                             // The one Delete block (Patch 91.7):
                             // the shared `PlatonSwipeDeleteButton`,
@@ -2344,125 +2192,6 @@ private struct DrinkRowView: View {
                         .clipped()
                 }
             }
-            .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 18))
-            .contentShape(Rectangle())
-            .onTapGesture {
-                // Tap-when-open closes the reveal instead of
-                // opening the detail page (mirrors HydrationRow):
-                // the only way to reach the detail page is tapping
-                // a closed row.
-                if isDeleteOpen {
-                    withAnimation(.easeOut(duration: 0.2)) { isDeleteOpen = false }
-                } else {
-                    onOpenDetail()
-                }
-            }
-            // Simultaneous drag (Patch 91.1): mirrors HydrationRow
-            // (Patch 45 + Patch 91) — a plain `.gesture` loses to
-            // the parent ScrollView's drag. Recognizing alongside
-            // the scroll lets the row's drag track horizontal
-            // swipes while vertical scrolls still scroll: the
-            // horizontal-dominant gate (reference `.swipe .food`
-            // touch-action: pan-y, v.126 L995) means a scroll never
-            // opens Delete. Single animation path (Patch 91): all
-            // `isDeleteOpen` changes run inside `withAnimation`.
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 12)
-                    .onChanged { value in
-                        // Direction lock (Patch 91.7): mirrors
-                        // HydrationRow — a vertical-proven drag
-                        // pins the slot shut for the rest of the
-                        // gesture.
-                        let t = value.translation
-                        // Patch 93.2: write-on-change ONLY, mirroring
-                        // HydrationRow — no @State write fires when
-                        // the value is unchanged, so a scroll
-                        // starting on a picker row cannot invalidate
-                        // the row's body on any sample. No threshold,
-                        // ratio, or value changes.
-                        if verticalLocked {
-                            if dragOffset != 0 { dragOffset = 0 }
-                            return
-                        }
-                        if abs(t.height) > abs(t.width), abs(t.height) >= 12 {
-                            verticalLocked = true
-                            if dragOffset != 0 { dragOffset = 0 }
-                            return
-                        }
-                        // Commit gate (Patch 91.13): mirrors
-                        // HydrationRow — no sample moves the slot
-                        // until horizontal intent is COMMITTED
-                        // (≥24pt traveled, more than 2x as
-                        // horizontal as vertical). A fast flick's
-                        // first large diagonal sample passed the
-                        // 91.11 per-sample gate transiently and
-                        // peeked the slot before the lock snapped
-                        // it shut — the residual stick. Values
-                        // assistant-chosen (see HydrationRow).
-                        // Until commit the offset stays 0; after
-                        // commit, tracking is byte-identical to
-                        // 91.11 and the `onEnded` settle is
-                        // unchanged.
-                        if !swipeCommitted {
-                            guard abs(t.width) >= 24, abs(t.width) > abs(t.height) * 2.0 else {
-                                if dragOffset != 0 { dragOffset = 0 }
-                                return
-                            }
-                            swipeCommitted = true
-                        }
-                        // Decisive-horizontal gate (Patch 91.11):
-                        // mirrors HydrationRow — only a CLEARLY
-                        // horizontal drag may move the slot; the old
-                        // bare dominance test let near-diagonal
-                        // wobble peek then snap the slot under the
-                        // ScrollView's active pan (the first-touch
-                        // stick). Ratio 1.4 is the day-swipe's own
-                        // threshold; swipe thresholds/settle
-                        // untouched.
-                        let tracked = abs(t.width) > abs(t.height) * 1.4 && abs(t.width) >= 12 ? t.width : 0
-                        if dragOffset != tracked { dragOffset = tracked }
-                    }
-                    .onEnded { value in
-                        // Direction lock + commit flag reset on EVERY
-                        // end path (Patch 91.7 / 91.13): the guard
-                        // below returns early for vertical drags.
-                        verticalLocked = false
-                        swipeCommitted = false
-                        let drag = value.translation.width
-                        guard abs(drag) > abs(value.translation.height) else {
-                            // Park shut (Patch 91.13): mirrors
-                            // HydrationRow — a committed swipe
-                            // ending near the origin can leave a
-                            // small nonzero offset; no-op at 0.
-                            withAnimation(.easeOut(duration: 0.2)) { dragOffset = 0 }
-                            return
-                        }
-                        // Single-transaction settle (Patch 91.5):
-                        // mirrors HydrationRow — the @State drag
-                        // offset resets to 0 INSIDE the same
-                        // `withAnimation` transaction as the
-                        // open-state change, so the width
-                        // interpolates in one motion. The Patch
-                        // 91.4 @GestureState-reset claim is
-                        // disproved (see HydrationRow). Semantics
-                        // unchanged.
-                        // Patch 93.3: the same 0.05s settle delay
-                        // as HydrationRow, so both row types feel
-                        // identical. Thresholds, commit gate, and
-                        // settle targets untouched; tap-closes
-                        // keep no delay.
-                        withAnimation(.easeOut(duration: 0.2).delay(0.05)) {
-                            if isDeleteOpen {
-                                isDeleteOpen = drag <= deleteWidth / 2
-                            } else {
-                                isDeleteOpen = drag < -deleteWidth / 2
-                            }
-                            dragOffset = 0
-                        }
-                    }
-            )
-            .background(RowScrollGate())
             if logOz == nil {
                 // Patch 93.4: the old wording claimed the drink
                 // "cannot be logged" — false. Tapping the row

@@ -2,7 +2,6 @@ import SwiftUI
 import SwiftData
 import UIKit
 import CoreLocation
-import ObjectiveC
 
 // MARK: - Type scale (body 16pt base)
 
@@ -2366,201 +2365,470 @@ struct SwipeableRow<Content: View, Actions: View>: View {
     }
 }
 
-// MARK: - Row scroll gate (Patch 109, F21)
+// MARK: - Hand-built UIKit swipe rows (Patch 110, F21)
 
-/// UIKit-level scroll arbitration for the swipe rows (Patch 109,
-/// F21). The stick survived five SwiftUI gating rounds and a
-/// device measurement (Instruments Time Profiler, Run 2: main
-/// thread mostly idle, stacks = runloop + touch/gesture
-/// machinery, zero app render work), which together isolate the
-/// cause below the SwiftUI layer: each row's `DragGesture`
-/// installs a pan recogniser that participates in every
-/// row-start touch, and the enclosing `ScrollView`'s pan must
-/// arbitrate with it before scrolling begins. No SwiftUI-level
-/// gate can remove that participation while the recogniser
-/// exists, and `.swipeActions` would need a `List` restructure
-/// the user rejected. So this patch arbitrates at the UIKit
-/// level instead, with zero visual or behavior change:
+/// Layout mode for `SwipeRowHost`: how the revealed actions are
+/// exposed. Each live row keeps the motion it already had —
+/// the mode is caller-chosen so neither row's look changes.
 ///
-/// Mechanism: a clear, untappable `UIView` (same bridging
-/// pattern as `KeyboardOverlapReader`) rides in each live row's
-/// `.background`. On insertion and on layout it walks its
-/// superview chain up to the enclosing `UIScrollView`,
-/// collecting the `UIPanGestureRecognizer`s on the views in
-/// between — the row's `DragGesture` recogniser — and installs a
-/// forwarding delegate proxy on each. The proxy answers
-/// `gestureRecognizerShouldBegin` with NO only for a
-/// predominantly vertical drag (the app's own 12pt / 1.4×
-/// thresholds, reused, nothing new), so the row recogniser
-/// fails fast and the scroll view's pan takes the touch at
-/// once. Horizontal and undecidable drags defer to the
-/// original delegate, so the reveal, settle, tap, and
-/// simultaneous/exclusive semantics are exactly as before.
-///
-/// Fail-safe by construction: if the walk finds no pan
-/// recogniser (SwiftUI attached it somewhere unreachable from
-/// here), nothing is installed and the patch is inert — no
-/// crash, no behavior change. The proxy forwards every other
-/// delegate method to the original delegate with UIKit's
-/// defaults, and is retained by the recogniser itself (an
-/// associated object), so it lives exactly as long as the
-/// recogniser does and can never strand a nil delegate.
-/// Verification is phone-only: M134–M139 flicks free + reveal
-/// working proves the wiring; flicks still stuck + reveal
-/// working proves it inert (revert, and the attachment
-/// assumption was wrong); reveal broken proves proxy
-/// interference (revert at once).
-struct RowScrollGate: UIViewRepresentable {
-    func makeUIView(context: Context) -> RowScrollGateView {
-        RowScrollGateView()
-    }
-
-    func updateUIView(_ uiView: RowScrollGateView, context: Context) {
-        uiView.installGateIfNeeded()
-    }
+/// - `growSlot`: the content keeps its leading edge and
+///   shrinks as the action slot grows beside it (the Hydration
+///   rows' long-standing form).
+/// - `translateContent`: the actions sit fixed at the trailing
+///   edge beneath the content, and the content translates left
+///   to reveal them (the Nutrition `FoodRow` form).
+enum SwipeRowLayout {
+    case growSlot
+    case translateContent
 }
 
-/// The UIKit half of `RowScrollGate`: a clear, untappable view
-/// that fills its SwiftUI host (placed in `.background`, so its
-/// frame IS the row frame). It never intercepts touches; it
-/// only walks the hierarchy to find the row's pan recogniser.
-final class RowScrollGateView: UIView {
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .clear
-        isUserInteractionEnabled = false
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func didMoveToSuperview() {
-        super.didMoveToSuperview()
-        installGateIfNeeded()
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        installGateIfNeeded()
-    }
-
-    /// Walks from this view up to the enclosing `UIScrollView`,
-    /// collecting the pan recognisers on the views in between
-    /// (the row's `DragGesture` recogniser lives on one of
-    /// them), and gates each. Re-running is cheap and
-    /// idempotent: already-gated recognisers are skipped, and
-    /// recognisers attached after the first pass are picked up
-    /// on the next layout. If no scroll view or no pan
-    /// recogniser is found, this is a silent no-op.
-    func installGateIfNeeded() {
-        var view: UIView? = superview
-        var scrollView: UIScrollView?
-        var candidates: [UIPanGestureRecognizer] = []
-        while let current = view {
-            if let found = current as? UIScrollView {
-                scrollView = found
-                break
-            }
-            for recognizer in current.gestureRecognizers ?? [] {
-                if let pan = recognizer as? UIPanGestureRecognizer {
-                    candidates.append(pan)
-                }
-            }
-            view = current.superview
-        }
-        guard let scrollView else { return }
-        for pan in candidates where pan !== scrollView.panGestureRecognizer {
-            RowScrollGateDelegate.install(on: pan)
-        }
-    }
+/// Settle formula for `SwipeRowHost`, keyed to the row that
+/// already used it. Both formulas decide from the gesture's
+/// TOTAL translation and the settled open state; they differ
+/// only at the exact halfway tie, so each row keeps its own
+/// verbatim.
+///
+/// - `hydration`: from open, a rightward drag keeps the row
+///   open while `dx <= width / 2`; from closed, it opens only
+///   while `dx < -width / 2`.
+/// - `food`: open when the revealed width
+///   `(open ? width : 0) - dx` is strictly greater than
+///   `width / 2`.
+enum SwipeRowSettleRule {
+    case hydration
+    case food
 }
 
-/// Forwarding delegate proxy for one row pan recogniser. Every
-/// method except the direction gate below forwards to the
-/// recogniser's original delegate (SwiftUI's own arbitration)
-/// with UIKit's defaults, so simultaneous/exclusive semantics
-/// are preserved exactly. The proxy is retained by the
-/// recogniser itself via an associated object: it can never
-/// outlive the recogniser, and never strand it with a nil
-/// delegate.
-final class RowScrollGateDelegate: NSObject, UIGestureRecognizerDelegate {
-    private weak var originalDelegate: UIGestureRecognizerDelegate?
-    private static var associationKey: UInt8 = 0
+/// Hand-built UIKit swipe row (Patch 110, F21). The row's
+/// `DragGesture` is gone: SwiftUI's gesture installs no UIKit
+/// recogniser anywhere reachable (109.2/109.3 sweep evidence),
+/// so its arbitration against the enclosing `ScrollView` happened
+/// inside SwiftUI's black box and stuck vertical flicks through
+/// five gating rounds. This component owns the swipe end to end
+/// with ONE `UIPanGestureRecognizer` on a real `UIView`, so its
+/// delegate IS consulted and vertical drags fail fast.
+///
+/// Structure: the row's SwiftUI content and its SwiftUI action
+/// slot are hosted in two `UIHostingController`s inside one
+/// wrapper view. The slot sits BEHIND the content; the wrapper
+/// positions both imperatively (see `SwipeRowHostCoordinator`)
+/// and clips to the row shape. No SwiftUI state is written
+/// during a drag — the drag drives the layout directly, and
+/// only the settled open/closed state is reported back through
+/// the `isOpen` binding, so the row's tap handlers keep reading
+/// the settled state exactly as before. The slot buttons are
+/// the caller's own SwiftUI views, so the look, labels, icons,
+/// colors, and callbacks are unchanged by construction.
+///
+/// Arbitration: the pan's delegate answers
+/// `gestureRecognizerShouldBegin` with NO for a predominantly
+/// vertical drag (`|dy| >= 12` and `|dy| > |dx| * 1.4` — the
+/// app's own thresholds, reused verbatim), so the row pan fails
+/// before it begins and the scroll view's pan takes the touch.
+/// Anything else returns YES. No failure requirement is set
+/// against the scroll view's pan and the scroll view's
+/// recognisers and delegates are never touched: whichever pan
+/// begins first wins the touch under UIKit's standard
+/// simultaneous-recognition default, and a drag that proves
+/// vertical mid-gesture yields outright (see the lock branch in
+/// `handlePan`). The settle animation keeps each row's own
+/// duration and delay; the tap-to-close animation uses the
+/// same duration with no delay, as before.
+///
+/// This type is intentionally NOT private: the Hydration and
+/// Nutrition rows in other files construct it (the Patch 107
+/// lesson — a private shared component is invisible to its
+/// call sites).
+struct SwipeRowHost<Content: View, Actions: View>: UIViewRepresentable {
+    var actionsWidth: CGFloat
+    var layout: SwipeRowLayout
+    var settleRule: SwipeRowSettleRule
+    var settleDuration: TimeInterval
+    var settleDelay: TimeInterval
+    var cornerRadius: CGFloat
+    @Binding var isOpen: Bool
+    var content: Content
+    var actions: Actions
 
-    /// Installs the gate on one recogniser, unless it is
-    /// already gated. The original delegate is captured first
-    /// so forwarding preserves SwiftUI's arbitration.
-    static func install(on recognizer: UIPanGestureRecognizer) {
-        if recognizer.delegate is RowScrollGateDelegate { return }
-        let proxy = RowScrollGateDelegate(original: recognizer.delegate)
-        recognizer.delegate = proxy
-        objc_setAssociatedObject(
-            recognizer,
-            &associationKey,
-            proxy,
-            .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+    init(
+        actionsWidth: CGFloat,
+        layout: SwipeRowLayout,
+        settleRule: SwipeRowSettleRule,
+        settleDuration: TimeInterval,
+        settleDelay: TimeInterval,
+        cornerRadius: CGFloat,
+        isOpen: Binding<Bool>,
+        @ViewBuilder content: () -> Content,
+        @ViewBuilder actions: () -> Actions
+    ) {
+        self.actionsWidth = actionsWidth
+        self.layout = layout
+        self.settleRule = settleRule
+        self.settleDuration = settleDuration
+        self.settleDelay = settleDelay
+        self.cornerRadius = cornerRadius
+        self._isOpen = isOpen
+        self.content = content()
+        self.actions = actions()
+    }
+
+    func makeCoordinator() -> SwipeRowHostCoordinator {
+        SwipeRowHostCoordinator()
+    }
+
+    func makeUIView(context: Context) -> SwipeRowHostView {
+        let hostView = SwipeRowHostView()
+        context.coordinator.attach(to: hostView)
+        updateUIView(hostView, context: context)
+        return hostView
+    }
+
+    func updateUIView(_ uiView: SwipeRowHostView, context: Context) {
+        context.coordinator.update(
+            hostView: uiView,
+            content: AnyView(content),
+            actions: AnyView(actions),
+            actionsWidth: actionsWidth,
+            layout: layout,
+            settleRule: settleRule,
+            settleDuration: settleDuration,
+            settleDelay: settleDelay,
+            cornerRadius: cornerRadius,
+            isOpen: $isOpen
         )
     }
 
-    private init(original: UIGestureRecognizerDelegate?) {
-        self.originalDelegate = original
+    /// The row's height comes from its SwiftUI content: ask the
+    /// content hosting view for its fitting height at the
+    /// proposed width. A nil width proposal or a degenerate
+    /// fitting height falls back to SwiftUI's default sizing.
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: SwipeRowHostView, context: Context) -> CGSize? {
+        guard let width = proposal.width else { return nil }
+        let fitted = context.coordinator.contentHost.view.sizeThatFits(
+            CGSize(width: width, height: .greatestFiniteMagnitude)
+        )
+        guard fitted.height > 0 else { return nil }
+        return CGSize(width: width, height: fitted.height)
+    }
+}
+
+/// The wrapper view: a plain `UIView` whose children are
+/// positioned by its coordinator. It owns the row-shape clip
+/// (the hosted content's own clip moves with the content while
+/// translating, so the fixed wrapper clip is the binding one).
+final class SwipeRowHostView: UIView {
+    weak var layoutOwner: (any SwipeRowHostLayoutOwner)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layoutOwner?.layoutChildren(in: self)
+    }
+}
+
+/// Layout source for `SwipeRowHostView`: the coordinator owns
+/// the revealed width and positions the hosted children from
+/// it, so `layoutSubviews` stays a pure function of
+/// coordinator state.
+protocol SwipeRowHostLayoutOwner: AnyObject {
+    func layoutChildren(in hostView: SwipeRowHostView)
+}
+
+/// The UIKit half of `SwipeRowHost`: owns the two hosting
+/// controllers, the one pan recogniser, the drag gates, the
+/// settle animation, and the `isOpen` binding bridge.
+///
+/// The hosting controllers are type-erased (`AnyView` roots)
+/// on purpose: a generic coordinator would put the pan action
+/// and delegate methods on a generic `NSObject` subclass, which
+/// cannot be verified without a compiler on this machine. The
+/// erased roots are refreshed from the representable on every
+/// update; the wrapped views diff inside their hosting
+/// controllers exactly as they would unhosted.
+///
+/// State discipline: `revealedWidth` is the single layout
+/// truth. During a drag it is written directly from the pan
+/// handler and the wrapper lays out immediately — no SwiftUI
+/// state write, no body invalidation, no animation. On settle,
+/// the target open state is reported through the binding at
+/// decision time (matching the old `onEnded`, which flipped
+/// the open state inside its animation transaction) and the
+/// layout animates to the settled position. `currentOpen`
+/// mirrors the binding outside an interaction; while an
+/// interaction runs, the coordinator owns it.
+final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, SwipeRowHostLayoutOwner {
+    let contentHost = UIHostingController(rootView: AnyView(EmptyView()))
+    let actionsHost = UIHostingController(rootView: AnyView(EmptyView()))
+
+    private weak var hostView: SwipeRowHostView?
+    private let pan = UIPanGestureRecognizer()
+
+    private var actionsWidth: CGFloat = 0
+    private var layout: SwipeRowLayout = .translateContent
+    private var settleRule: SwipeRowSettleRule = .food
+    private var settleDuration: TimeInterval = 0.2
+    private var settleDelay: TimeInterval = 0
+    private var isOpenBinding: Binding<Bool>?
+
+    private var currentOpen = false
+    private var lastAppliedOpen: Bool?
+    private var revealedWidth: CGFloat = 0
+    private var isInteracting = false
+    private var animationToken = 0
+
+    private var gestureBaseOpen = false
+    private var verticalLocked = false
+    private var swipeCommitted = false
+
+    override init() {
+        super.init()
+        contentHost.view.backgroundColor = .clear
+        contentHost.view.isOpaque = false
+        actionsHost.view.backgroundColor = .clear
+        actionsHost.view.isOpaque = false
+        pan.addTarget(self, action: #selector(handlePan(_:)))
+        pan.delegate = self
     }
 
-    /// The gate itself. A predominantly vertical drag — past
-    /// the app's own 12pt floor and 1.4× ratio, the same numbers
-    /// the SwiftUI gates already use — fails the row recogniser
-    /// at once, so the scroll view's pan takes the touch without
-    /// waiting out the arbitration. Anything else defers to the
-    /// original delegate (SwiftUI's own decision), so horizontal
-    /// swipes reveal exactly as before.
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        if let pan = gestureRecognizer as? UIPanGestureRecognizer,
-           let host = pan.view {
-            let translation = pan.translation(in: host)
-            if abs(translation.y) >= 12,
-               abs(translation.y) > abs(translation.x) * 1.4 {
-                return false
+    func attach(to hostView: SwipeRowHostView) {
+        self.hostView = hostView
+        hostView.layoutOwner = self
+        hostView.clipsToBounds = true
+        // Actions first: behind the content.
+        hostView.addSubview(actionsHost.view)
+        hostView.addSubview(contentHost.view)
+        hostView.addGestureRecognizer(pan)
+        hostView.setNeedsLayout()
+    }
+
+    func update(
+        hostView: SwipeRowHostView,
+        content: AnyView,
+        actions: AnyView,
+        actionsWidth: CGFloat,
+        layout: SwipeRowLayout,
+        settleRule: SwipeRowSettleRule,
+        settleDuration: TimeInterval,
+        settleDelay: TimeInterval,
+        cornerRadius: CGFloat,
+        isOpen: Binding<Bool>
+    ) {
+        self.actionsWidth = actionsWidth
+        self.layout = layout
+        self.settleRule = settleRule
+        self.settleDuration = settleDuration
+        self.settleDelay = settleDelay
+        self.isOpenBinding = isOpen
+        hostView.layer.cornerRadius = cornerRadius
+        contentHost.rootView = content
+        actionsHost.rootView = actions
+        let open = isOpen.wrappedValue
+        // While a drag or settle animation runs, the coordinator
+        // owns the open state; a stray update carrying the stale
+        // pre-settle value must not clobber it.
+        if !isInteracting {
+            currentOpen = open
+        }
+        guard !isInteracting else { return }
+        if let applied = lastAppliedOpen, applied == open {
+            return
+        }
+        if lastAppliedOpen == nil {
+            // First layout: apply the settled position without
+            // animating (a row never animates in on appear).
+            lastAppliedOpen = open
+            revealedWidth = open ? actionsWidth : 0
+            hostView.setNeedsLayout()
+            return
+        }
+        // A SwiftUI-side open change (the tap-to-close path):
+        // animate the layout with the tap-close curve — the
+        // settle duration, no delay.
+        animateSettled(to: open, delay: 0)
+    }
+
+    // MARK: Layout
+
+    func layoutChildren(in hostView: SwipeRowHostView) {
+        let bounds = hostView.bounds
+        let revealed = revealedWidth
+        switch layout {
+        case .growSlot:
+            let contentWidth = max(0, bounds.width - revealed)
+            contentHost.view.frame = CGRect(x: 0, y: 0, width: contentWidth, height: bounds.height)
+            actionsHost.view.frame = CGRect(x: contentWidth, y: 0, width: revealed, height: bounds.height)
+            contentHost.view.transform = .identity
+        case .translateContent:
+            actionsHost.view.frame = CGRect(
+                x: bounds.width - actionsWidth, y: 0, width: actionsWidth, height: bounds.height
+            )
+            contentHost.view.frame = bounds
+            contentHost.view.transform = CGAffineTransform(translationX: -revealed, y: 0)
+        }
+    }
+
+    private func settledRevealed() -> CGFloat {
+        currentOpen ? actionsWidth : 0
+    }
+
+    private func applyRevealed(_ revealed: CGFloat) {
+        let clamped = min(actionsWidth, max(0, revealed))
+        guard clamped != revealedWidth else { return }
+        revealedWidth = clamped
+        hostView?.setNeedsLayout()
+        hostView?.layoutIfNeeded()
+    }
+
+    /// Animates the layout to a settled open/closed position.
+    /// The completion only clears the interaction flag for the
+    /// animation it started (a newer gesture invalidates the
+    /// token) and re-reports the state, which is a no-op when
+    /// the decision-time report already landed.
+    private func animateSettled(to open: Bool, delay: TimeInterval) {
+        animationToken += 1
+        let token = animationToken
+        lastAppliedOpen = open
+        isInteracting = true
+        let target = open ? actionsWidth : 0
+        UIView.animate(
+            withDuration: settleDuration,
+            delay: delay,
+            options: [.curveEaseOut, .beginFromCurrentState],
+            animations: {
+                self.revealedWidth = target
+                self.hostView?.setNeedsLayout()
+                self.hostView?.layoutIfNeeded()
+            },
+            completion: { [weak self] _ in
+                guard let self, token == self.animationToken else { return }
+                self.isInteracting = false
+                self.reportOpen(open)
+            }
+        )
+    }
+
+    /// Reports a settled open state to SwiftUI. The coordinator's
+    /// mirror updates synchronously so a gesture starting on the
+    /// next runloop turn reads the decided state; the binding
+    /// write hops to the next runloop turn (the in-tree
+    /// `KeyboardOverlapReader` precedent) so SwiftUI never sees
+    /// state change mid-update.
+    private func reportOpen(_ open: Bool) {
+        guard open != currentOpen else { return }
+        currentOpen = open
+        guard let binding = isOpenBinding else { return }
+        DispatchQueue.main.async {
+            if binding.wrappedValue != open {
+                binding.wrappedValue = open
             }
         }
-        return originalDelegate?.gestureRecognizerShouldBegin?(gestureRecognizer) ?? true
     }
 
-    func gestureRecognizer(
-        _ gestureRecognizer: UIGestureRecognizer,
-        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
-    ) -> Bool {
-        originalDelegate?.gestureRecognizer?(
-            gestureRecognizer,
-            shouldRecognizeSimultaneouslyWith: otherGestureRecognizer
-        ) ?? false
+    private func cancelInFlightAnimation() {
+        animationToken += 1
+        contentHost.view.layer.removeAllAnimations()
+        actionsHost.view.layer.removeAllAnimations()
+        hostView?.layer.removeAllAnimations()
     }
 
-    func gestureRecognizer(
-        _ gestureRecognizer: UIGestureRecognizer,
-        shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
-    ) -> Bool {
-        originalDelegate?.gestureRecognizer?(
-            gestureRecognizer,
-            shouldRequireFailureOf: otherGestureRecognizer
-        ) ?? false
+    // MARK: Arbitration
+
+    /// The gate the SwiftUI gesture could never provide: this
+    /// recogniser is ours and its delegate is consulted. A
+    /// predominantly vertical drag — past the app's own 12pt
+    /// floor and 1.4x ratio, the same numbers the old SwiftUI
+    /// gates used — fails the row pan before it begins, so the
+    /// scroll view's pan takes the touch at once. Anything
+    /// else, including a drag too small to judge yet, defers
+    /// (returns true) and is decided by the drag handler.
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
+              let view = pan.view else { return true }
+        let translation = pan.translation(in: view)
+        if abs(translation.y) >= 12,
+           abs(translation.y) > abs(translation.x) * 1.4 {
+            return false
+        }
+        return true
     }
 
-    func gestureRecognizer(
-        _ gestureRecognizer: UIGestureRecognizer,
-        shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
-    ) -> Bool {
-        originalDelegate?.gestureRecognizer?(
-            gestureRecognizer,
-            shouldBeRequiredToFailBy: otherGestureRecognizer
-        ) ?? false
-    }
+    // MARK: Drag handling
 
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        originalDelegate?.gestureRecognizer?(gestureRecognizer, shouldReceive: touch) ?? true
-    }
-
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
-        originalDelegate?.gestureRecognizer?(gestureRecognizer, shouldReceive: press) ?? true
+    /// The drag gates, ported verbatim in shape from the old
+    /// SwiftUI `onChanged` handlers: direction lock first, then
+    /// the 24pt / 2.0x commit gate, then 1.4x / 12pt tracking —
+    /// all on the gesture's TOTAL translation, exactly as the
+    /// `DragGesture` value reported it. The one addition is the
+    /// yield: when a drag proves vertical mid-gesture, the row
+    /// pan disables and re-enables itself, failing outright so
+    /// the scroll view owns the rest of the touch (the old code
+    /// could only pin the slot shut and leave the recogniser
+    /// competing). A cancelled gesture needs no flag reset here:
+    /// the flags are per-gesture locals, re-initialised in
+    /// `.began`, so the old cancelled-gesture latch edge is gone
+    /// by construction.
+    @objc func handlePan(_ pan: UIPanGestureRecognizer) {
+        guard let hostView else { return }
+        switch pan.state {
+        case .began:
+            cancelInFlightAnimation()
+            gestureBaseOpen = currentOpen
+            verticalLocked = false
+            swipeCommitted = false
+            isInteracting = true
+            applyRevealed(settledRevealed())
+        case .changed:
+            let translation = pan.translation(in: hostView)
+            if verticalLocked {
+                return
+            }
+            if abs(translation.y) > abs(translation.x), abs(translation.y) >= 12 {
+                verticalLocked = true
+                applyRevealed(settledRevealed())
+                isInteracting = false
+                pan.isEnabled = false
+                pan.isEnabled = true
+                return
+            }
+            if !swipeCommitted {
+                guard abs(translation.x) >= 24, abs(translation.x) > abs(translation.y) * 2.0 else {
+                    applyRevealed(settledRevealed())
+                    return
+                }
+                swipeCommitted = true
+            }
+            let tracked = abs(translation.x) > abs(translation.y) * 1.4 && abs(translation.x) >= 12
+                ? translation.x : 0
+            applyRevealed((gestureBaseOpen ? actionsWidth : 0) - tracked)
+        case .ended, .cancelled, .failed:
+            let translation = pan.translation(in: hostView)
+            let target: Bool
+            if abs(translation.x) <= abs(translation.y) {
+                // Vertical-dominant ending: park at the settled
+                // position, open state unchanged.
+                target = currentOpen
+            } else {
+                switch settleRule {
+                case .hydration:
+                    target = currentOpen
+                        ? translation.x <= actionsWidth / 2
+                        : translation.x < -actionsWidth / 2
+                case .food:
+                    target = (currentOpen ? actionsWidth : 0) - translation.x > actionsWidth / 2
+                }
+            }
+            // Report at decision time, as the old `onEnded` did,
+            // so taps during the settle animation read the
+            // settled state. A park uses no delay, matching the
+            // old park-shut branch; a real open/close uses the
+            // row's settle delay. (Capture the pre-report state
+            // first: `reportOpen` moves `currentOpen` to the
+            // target, so the comparison must precede it.)
+            let wasOpen = currentOpen
+            reportOpen(target)
+            animateSettled(to: target, delay: target == wasOpen ? 0 : settleDelay)
+        default:
+            break
+        }
     }
 }
 
