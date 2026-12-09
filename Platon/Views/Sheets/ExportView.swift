@@ -453,13 +453,21 @@ struct ExportView: View {
                     wroteAll = false
                 }
             }
+            // Patch 108: immutable snapshots for the MainActor
+            // hop — capturing the `var`s directly warned as
+            // references to captured vars in concurrently
+            // executing code (a Swift 6-mode error). Same
+            // values, same order; the 103.1 handshake below
+            // is untouched.
+            let finishedURLs = urls
+            let finishedWroteAll = wroteAll
             await MainActor.run {
                 isExporting = false
-                guard wroteAll, !urls.isEmpty else {
+                guard finishedWroteAll, !finishedURLs.isEmpty else {
                     showExportError = true
                     return
                 }
-                shareURLs = urls
+                shareURLs = finishedURLs
                 for section in sections {
                     downloadedFilenames.insert(section.filename)
                 }

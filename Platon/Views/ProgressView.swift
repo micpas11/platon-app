@@ -2361,7 +2361,9 @@ private struct CheckInPage: View {
     }
 
     private var verdict: CheckInVerdict {
-        guard !hasGapWeek, !isStaleOrPartial, datedWeeklyAverages.count >= 2, let profile, let target = targetRate else { return .notEnoughData }
+        // Patch 108: the `let profile` binding was unused (the
+        // verdict needs only the averages and targetRate).
+        guard !hasGapWeek, !isStaleOrPartial, datedWeeklyAverages.count >= 2, let target = targetRate else { return .notEnoughData }
         let last = datedWeeklyAverages[datedWeeklyAverages.count - 1]
         let prior = datedWeeklyAverages[datedWeeklyAverages.count - 2]
         return checkInVerdict(

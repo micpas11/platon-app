@@ -386,7 +386,7 @@ struct SettingsView: View {
     /// `DashboardView` (`openNotificationSettings`).
     private func openLocationSettings() {
         guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-        _ = UIApplication.shared.open(url)
+        UIApplication.shared.open(url)
     }
 
     /// One `.theme-opt` check-in day row (Patch 67, V-71): surface

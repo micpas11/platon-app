@@ -82,6 +82,13 @@ targets:
         CODE_SIGN_STYLE: Manual
         DEVELOPMENT_TEAM: ""
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        # Patch 108: mirror the static Info.plist's
+        # UIRequiresFullScreen so the build-settings-level
+        # checks (orientations / launch) can see the app
+        # requires full screen. Same value already in
+        # Platon/Info.plist; no behavior change. Project
+        # regeneration required for this to take effect.
+        INFOPLIST_KEY_UIRequiresFullScreen: YES
         # Launch screen: a REAL LaunchScreen.storyboard, named here.
         # History: Patch 8 only REMOVED an empty UILaunchStoryboardName
         # and relied on the empty UILaunchScreen dict in Info.plist — iOS

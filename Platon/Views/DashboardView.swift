@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import SwiftData
 import UIKit
@@ -1452,7 +1453,7 @@ private struct DailyWeighInSheet: View {
     /// Settings, where notifications can be re-enabled.
     private func openNotificationSettings() {
         guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-        _ = UIApplication.shared.open(url)
+        UIApplication.shared.open(url)
     }
 
     /// Patch 100 (M48): begin direct entry, seeding the

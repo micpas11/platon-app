@@ -908,7 +908,11 @@ enum PlatonSolarCalculation {
 /// shifts sunrise/sunset by seconds, and keeps the stored
 /// coordinates vague.
 final class PlatonSolarLocationProvider: NSObject, ObservableObject, CLLocationManagerDelegate {
-    @Published private(set) var authorizationStatus: CLAuthorizationStatus
+    // Patch 108: default overwritten in init, before any
+    // observer can attach (the static `authorizationStatus()`
+    // is deprecated since iOS 14; the instance property
+    // cannot be read before super.init).
+    @Published private(set) var authorizationStatus: CLAuthorizationStatus = .notDetermined
 
     /// Called once per granted location fix. The caller saves
     /// the coordinates on device; this provider never stores,
@@ -918,8 +922,9 @@ final class PlatonSolarLocationProvider: NSObject, ObservableObject, CLLocationM
     private let manager = CLLocationManager()
 
     override init() {
-        authorizationStatus = CLLocationManager.authorizationStatus()
         super.init()
+        // Patch 108: instance property (see above).
+        authorizationStatus = manager.authorizationStatus
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyThreeKilometers
     }
@@ -2900,7 +2905,7 @@ struct PlatonPopStartButtonStyle: ButtonStyle {
 }
 
 extension Button {
-    func platonPopStart() -> some View { buttonStyle(PlatonPopStartButtonStyle()) }
+    @MainActor func platonPopStart() -> some View { buttonStyle(PlatonPopStartButtonStyle()) }
 }
 
 /// A bar whose fill is value / top-of-range, plus one contrasting
@@ -3106,7 +3111,16 @@ enum PlatonTargets {
         }
         guard let center = calorieCenter(profile: profile, weightLbs: weightLbs, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay),
               let weight = weightLbs else { return nil }
-        return Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
+        let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
+        // Patch 108: construct the (protein:carbs:fat:) tuple
+        // explicitly — returning the Logic tuple directly
+        // triggered an implicit-reordering deprecation warning.
+        // Labels stay attached to the same values; no math change.
+        return (
+            protein: ranges.protein,
+            carbs: ranges.carbs,
+            fat: ranges.fat
+        )
     }
     /// Picker-only recommendation helpers: the computed values from
     /// the profile alone, bypassing the `custom*` override fields
