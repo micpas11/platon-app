@@ -1791,9 +1791,20 @@ private struct BeverageSearchView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \CustomDrink.name) private var customDrinks: [CustomDrink]
+    /// Drink-log history (Patch 117): for the Previously Logged
+    /// section and the log-count boost. Newest first, matching
+    /// the food sheet's `recentEntries` ordering.
+    @Query(sort: \HydrationEntry.date, order: .reverse) private var hydrationHistory: [HydrationEntry]
 
     @AppStorage("platonFavoriteDrinkNames") private var favoriteNamesJSON = "[]"
     @State private var query = ""
+    /// The active list filter (Patch 117, F53 drinks parity):
+    /// the same four options as the food menu, session-only.
+    /// It applies to TYPED searches only — the idle picker has
+    /// no header to host the control (decided Patch 76, H-26),
+    /// so the full catalogue shows unfiltered until a query is
+    /// typed. Flagged boundary (see the Patch 117 companion).
+    @State private var drinkFilter: FoodSearchFilter = .smart
 
     private var favoriteNames: [String] { decodeFavoriteDrinkNames(favoriteNamesJSON) }
 
@@ -1857,11 +1868,16 @@ private struct BeverageSearchView: View {
             // database, so they keep the old substring filter
             // over name + kind + brand + category.
             let q = trimmedQuery.lowercased()
-            let searched = DrinkCatalog.searchDrinks(trimmedQuery, favorites: favoriteSet)
+            // Patch 117: the log-count boost (drink name → times
+            // logged) rides the engine's reserved hook; favorites
+            // stay pinned first inside each tier.
+            let searched = DrinkCatalog.searchDrinks(trimmedQuery, favorites: favoriteSet, boost: drinkBoostCounts)
             let matchingCustoms = customRows.filter { ($0.name + " " + $0.kind + " " + ($0.brand ?? "") + " " + ($0.category ?? "")).lowercased().contains(q) }
             rows = searched.map(bundledPickerRow) + matchingCustoms
         }
-        let filtered = rows
+        // Patch 117: the filter applies to typed searches only
+        // (see `drinkFilter`); the idle list stays unfiltered.
+        let filtered = trimmedQuery.isEmpty ? rows : rows.filter { drinkFilter.passesDrink(name: $0.name, isCustom: $0.isCustom, favorites: favoriteSet) }
         let customNames = Set(filtered.filter(\.isCustom).map { $0.name.lowercased() })
         var seenCustomNames: Set<String> = []
         let deduped = filtered.filter { row in
@@ -1884,6 +1900,157 @@ private struct BeverageSearchView: View {
             if lFav != rFav { return lFav }
             return lhs.offset < rhs.offset
         }.map(\.element)
+    }
+
+    /// Log-count boost map for the drink engine (Patch 117):
+    /// drink name → times logged, whole history. Names are the
+    /// drink identity (favorites are name-keyed too).
+    private var drinkBoostCounts: [String: Int] {
+        var counts: [String: Int] = [:]
+        for entry in hydrationHistory {
+            counts[entry.drinkName, default: 0] += 1
+        }
+        return counts
+    }
+
+    /// Names ever logged (Patch 117, F54 drinks parity).
+    private var previouslyLoggedDrinkNames: Set<String> {
+        Set(hydrationHistory.map(\.drinkName))
+    }
+
+    /// The drink-picker filter control (Patch 117): the same
+    /// Menu as the food menu's `filterControl`, duplicated
+    /// locally — the food control is private to its view, and
+    /// this picker needs its own binding. Same labels, icons,
+    /// type, and colour.
+    private var drinkFilterControl: some View {
+        Menu {
+            Picker("Filter", selection: $drinkFilter) {
+                ForEach(FoodSearchFilter.allCases, id: \.self) { option in
+                    Label(option.label, systemImage: option.systemImage).tag(option)
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Text(drinkFilter.label)
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityLabel("Filter beverages")
+    }
+
+    /// "Results" header with the filter control (Patch 117):
+    /// the existing `sectionHeader` row (kept, so its values
+    /// and stacking compensation are unchanged) with the
+    /// filter Menu at the trailing edge.
+    private var drinkResultsHeader: some View {
+        HStack {
+            sectionHeader("Results")
+            drinkFilterControl
+        }
+    }
+
+    /// In-list section label for the picker (Patch 117): the
+    /// sheet's section title type, pinned to the leading edge.
+    private func drinkSectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: PlatonType.body, weight: .bold))
+            .tracking(-0.24)
+            .foregroundStyle(PlatonColor.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Empty-picker note (Patch 117): filter-aware, with the
+    /// search-plan guidance on the second line. The first line
+    /// keeps the reference wording ("No beverages match that
+    /// search."). No "search online" option: drinks are
+    /// bundled-only, and the create-custom button below stays
+    /// the add-custom path.
+    private var emptyDrinksNote: String {
+        switch drinkFilter {
+        case .favorites:
+            return "No favorite beverages match that search.\nCheck the spelling, try fewer words, or try a different filter."
+        case .custom:
+            return "No custom beverages match that search.\nCheck the spelling, try fewer words, or try a different filter."
+        case .smart, .all:
+            return "No beverages match that search.\nCheck the spelling, or try fewer words."
+        }
+    }
+
+    /// One picker row (Patch 117): extracted so the Previously
+    /// Logged / Other Results sections share the exact row
+    /// construction the flat list used. `.foodrow` rows stack
+    /// at 10pt (D-04); Lazy (Patch 93.1, H1): rows build as
+    /// scrolled — the LazyVStacks below preserve that.
+    private func drinkRow(_ row: PickerDrink) -> some View {
+        DrinkRowView(
+            name: row.name,
+            defaultOz: row.defaultOz,
+            isCustom: row.isCustom,
+            drink: row.drink,
+            isStarred: row.isStarred,
+            subtitle: row.subtitle,
+            onStar: { toggleStar(row.name) },
+            onRequestDelete: { drink in
+                // Immediate delete (Patch 76, H-24; arm removed
+                // Patch 91.3): tapping the Delete block deletes
+                // at once, with no confirmation — the reference
+                // has no dialog.
+                modelContext.delete(drink)
+                try? modelContext.save()
+            },
+            onOpenDetail: { onOpenDrink(row.name, row.defaultOz, row.isCustom, row.category) }
+        )
+    }
+
+    /// The picker list, sectioned while searching (Patch 117,
+    /// F54 drinks parity). Reads a single `visibleDrinks`
+    /// evaluation: the uncapped drink search is expensive, and
+    /// the empty check, the sections, and the rows must all
+    /// read the same evaluation. (The create-custom-drink gate
+    /// below evaluates it once more, as before.) Idle (no query): the flat list, no
+    /// sections, no header — exactly as before. Searching:
+    /// Previously Logged first (when any), then Other Results
+    /// (heading only when the first section is present), else
+    /// the empty note when nothing matches.
+    private var drinkResultsList: some View {
+        let drinks = visibleDrinks
+        let logged = previouslyLoggedDrinkNames
+        let prev: [PickerDrink] = trimmedQuery.isEmpty ? [] : drinks.filter { logged.contains($0.name) }
+        let rest: [PickerDrink] = trimmedQuery.isEmpty ? drinks : drinks.filter { !logged.contains($0.name) }
+        return Group {
+            if drinks.isEmpty {
+                sheetNote(emptyDrinksNote)
+            } else if trimmedQuery.isEmpty {
+                LazyVStack(spacing: 10) {
+                    ForEach(drinks) { row in
+                        drinkRow(row)
+                    }
+                }
+            } else {
+                LazyVStack(spacing: 10) {
+                    if !prev.isEmpty {
+                        drinkSectionHeader("Previously Logged")
+                        ForEach(prev) { row in
+                            drinkRow(row)
+                        }
+                    }
+                    if !rest.isEmpty {
+                        if !prev.isEmpty {
+                            drinkSectionHeader("Other Results")
+                        }
+                        ForEach(rest) { row in
+                            drinkRow(row)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private func toggleStar(_ name: String) {
@@ -1954,42 +2121,15 @@ private struct BeverageSearchView: View {
 
                 // Single list (Patch 76, H-26): no section
                 // headers when idle (the "Quick picks" head is a
-                // decided removal); "Results" while searching.
+                // decided removal); "Results" + the filter
+                // control while searching (Patch 117).
                 if !trimmedQuery.isEmpty {
-                    sectionHeader("Results")
+                    drinkResultsHeader
                 }
-                if visibleDrinks.isEmpty {
-                    sheetNote("No beverages match that search.")
-                } else {
-                    // `.foodrow` rows stack at 10pt (D-04).
-                    // Lazy (Patch 93.1, H1): with the 7,539-row
-                    // catalogue, the eager VStack built every
-                    // row before first paint and froze the
-                    // picker. Rows now build as scrolled.
-                    LazyVStack(spacing: 10) {
-                        ForEach(visibleDrinks) { row in
-                            DrinkRowView(
-                                name: row.name,
-                                defaultOz: row.defaultOz,
-                                isCustom: row.isCustom,
-                                drink: row.drink,
-                                isStarred: row.isStarred,
-                                subtitle: row.subtitle,
-                                onStar: { toggleStar(row.name) },
-                                onRequestDelete: { drink in
-                                    // Immediate delete (Patch 76,
-                                    // H-24; arm removed Patch 91.3):
-                                    // tapping the Delete block deletes
-                                    // at once, with no confirmation —
-                                    // the reference has no dialog.
-                                    modelContext.delete(drink)
-                                    try? modelContext.save()
-                                },
-                                onOpenDetail: { onOpenDrink(row.name, row.defaultOz, row.isCustom, row.category) }
-                            )
-                        }
-                    }
-                }
+                // Patch 117: the sectioned list / empty note
+                // (the list reads a single `visibleDrinks`
+                // evaluation).
+                drinkResultsList
 
                 // "+ Create custom drink" (Patch 85): it lives
                 // INSIDE the scroll content, right after the list

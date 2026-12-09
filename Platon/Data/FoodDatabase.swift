@@ -411,21 +411,19 @@ public enum FoodDatabase {
     ///   Matching is token-based (word order does not matter)
     ///   and folded, so "chicken breast grilled" finds "Grilled
     ///   Chicken Breast" and "cafe" finds "Café".
-    /// - `boost`: reserved recency/frequency boost hook for the
-    ///   follow-up search patch (an optional log-count map, or an
-    ///   ordering-hook parameter with a default of no boost, per
-    ///   the approved search plan). Accepted so the follow-up
-    ///   adds boosting with zero schema changes and no call-site
-    ///   churn; currently unused on purpose. Do not implement the
-    ///   boost here.
+    /// - `boost`: recency/frequency boost (Patch 117): an
+    ///   optional log-count map, foodKey → times logged. Within
+    ///   a tier, favorites stay pinned first; boosted rows then
+    ///   sort by log count, highest first, before the
+    ///   often-logged order. Nil (or a map that misses a row)
+    ///   means no boost for that row, and the pre-117 ordering
+    ///   is exactly preserved.
     public static func search(
         _ query: String,
         favorites: Set<String>,
         oftenLogged: [String],
         boost: [String: Int]? = nil
     ) -> [FoodItem] {
-        // `boost` is intentionally unused: see the parameter doc.
-        _ = boost
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             return emptyQueryResults(favorites: favorites, oftenLogged: oftenLogged)
@@ -434,7 +432,7 @@ public enum FoodDatabase {
         guard !folded.isEmpty else { return [] }
         let tokens = foldedQueryTokens(folded)
         return BundledSQLiteStore.withDatabase { db in
-            tieredFoodSearch(db: db, foldedQuery: folded, tokens: tokens, favorites: favorites, oftenLogged: oftenLogged)
+            tieredFoodSearch(db: db, foldedQuery: folded, tokens: tokens, favorites: favorites, oftenLogged: oftenLogged, boost: boost)
         } ?? []
     }
 
@@ -681,15 +679,16 @@ public enum FoodDatabase {
     /// (see `tieredFoodSearch`), ordered exactly as
     /// `tokenMatchingItems` ordered it: favorites first, then
     /// generics, then often-logged order, then alphabetical.
-    /// `boost` is the reserved recency/frequency hook (see
-    /// `search`); currently unused on purpose.
+    /// `boost` is the recency/frequency hook (see `search`):
+    /// log-count map, applied after favorites, before the
+    /// generic tier. Callers that pass none keep the pre-117
+    /// order exactly.
     public static func searchByTokens(
         _ query: String,
         favorites: Set<String>,
         oftenLogged: [String],
         boost: [String: Int]? = nil
     ) -> [FoodItem] {
-        _ = boost
         let folded = foldedSearchText(query.trimmingCharacters(in: .whitespacesAndNewlines))
         let tokens = foldedQueryTokens(folded)
         guard !tokens.isEmpty else { return [] }
@@ -718,6 +717,11 @@ public enum FoodDatabase {
                 let aFav = favorites.contains($0.foodKey)
                 let bFav = favorites.contains($1.foodKey)
                 if aFav != bFav { return aFav }
+                // Patch 117 boost: log-count map, highest first,
+                // after favorites, before the generic tier.
+                let aBoost = boost?[$0.foodKey] ?? 0
+                let bBoost = boost?[$1.foodKey] ?? 0
+                if aBoost != bBoost { return aBoost > bBoost }
                 let aGeneric = isGenericFood($0)
                 let bGeneric = isGenericFood($1)
                 if aGeneric != bGeneric { return aGeneric }
@@ -1076,7 +1080,8 @@ extension FoodDatabase {
         foldedQuery: String,
         tokens: [String],
         favorites: Set<String>,
-        oftenLogged: [String]
+        oftenLogged: [String],
+        boost: [String: Int]?
     ) -> [FoodItem] {
         let oftenIndex: [String: Int] = Dictionary(
             oftenLogged.enumerated().map { ($0.element, $0.offset) },
@@ -1091,6 +1096,13 @@ extension FoodDatabase {
                 let aFav = favorites.contains(foodKeyForRow(barcode: $0.barcode, source: $0.source, name: $0.name))
                 let bFav = favorites.contains(foodKeyForRow(barcode: $1.barcode, source: $1.source, name: $1.name))
                 if aFav != bFav { return aFav }
+                // Patch 117 boost: log-count map, highest first,
+                // after favorites, before often-logged order. A
+                // missing key counts as zero, so callers that
+                // pass no boost get the pre-117 order exactly.
+                let aBoost = boost?[foodKeyForRow(barcode: $0.barcode, source: $0.source, name: $0.name)] ?? 0
+                let bBoost = boost?[foodKeyForRow(barcode: $1.barcode, source: $1.source, name: $1.name)] ?? 0
+                if aBoost != bBoost { return aBoost > bBoost }
                 let aOften = oftenIndex[$0.name] ?? Int.max
                 let bOften = oftenIndex[$1.name] ?? Int.max
                 if aOften != bOften { return aOften < bOften }
@@ -1550,17 +1562,18 @@ enum DrinkCatalog {
     /// fuzzy tier is the only bounded fetch (rank-capped, as for
     /// foods). Within a tier: favorites first, then bundle
     /// (rowid) order — the picker's offset order, not
-    /// alphabetical. `boost` is the reserved recency/frequency
-    /// hook (see `FoodDatabase.search`); currently unused.
+    /// alphabetical. `boost` is the recency/frequency hook
+    /// (see `FoodDatabase.search`): log-count map keyed by
+    /// drink name, applied after favorites, before bundle
+    /// order. Callers that pass none keep the pre-117 order.
     static func searchDrinks(_ query: String, favorites: Set<String>, boost: [String: Int]? = nil) -> [Row] {
-        _ = boost
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return loadAllDrinks() }
         let folded = foldedSearchText(trimmed)
         guard !folded.isEmpty else { return [] }
         let tokens = foldedQueryTokens(folded)
         return BundledSQLiteStore.withDatabase { db in
-            tieredDrinkSearch(db: db, foldedQuery: folded, tokens: tokens, favorites: favorites)
+            tieredDrinkSearch(db: db, foldedQuery: folded, tokens: tokens, favorites: favorites, boost: boost)
         } ?? []
     }
 
@@ -1648,7 +1661,8 @@ enum DrinkCatalog {
         db: OpaquePointer,
         foldedQuery: String,
         tokens: [String],
-        favorites: Set<String>
+        favorites: Set<String>,
+        boost: [String: Int]?
     ) -> [Row] {
         var seen = Set<Int64>()
         var ordered: [Row] = []
@@ -1662,6 +1676,12 @@ enum DrinkCatalog {
                 let aFav = favorites.contains($0.row.name)
                 let bFav = favorites.contains($1.row.name)
                 if aFav != bFav { return aFav }
+                // Patch 117 boost: log-count map keyed by drink
+                // name, highest first, after favorites, before
+                // bundle order. A missing key counts as zero.
+                let aBoost = boost?[$0.row.name] ?? 0
+                let bBoost = boost?[$1.row.name] ?? 0
+                if aBoost != bBoost { return aBoost > bBoost }
                 if rankOrdered, $0.rank != $1.rank { return $0.rank < $1.rank }
                 return $0.rowid < $1.rowid
             }

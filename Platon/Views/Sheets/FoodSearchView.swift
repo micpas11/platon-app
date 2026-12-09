@@ -67,6 +67,19 @@ enum FoodSearchFilter: String, CaseIterable {
             return item.source == "Custom food"
         }
     }
+
+    /// Drink-picker version of `passes` (Patch 117): favorites
+    /// are name-keyed stars, Custom is the custom-drink flag.
+    func passesDrink(name: String, isCustom: Bool, favorites: Set<String>) -> Bool {
+        switch self {
+        case .smart, .all:
+            return true
+        case .favorites:
+            return favorites.contains(name)
+        case .custom:
+            return isCustom
+        }
+    }
 }
 
 /// Food search: the single sheet of its flow, opened from a meal
@@ -281,6 +294,48 @@ struct FoodSearchView: View {
         return results.filter { listFilter.passes($0, favorites: favs) }
     }
 
+    // Patch 117 (F54): the typed-results split. A result is
+    // "previously logged" when its foodKey appears anywhere in
+    // the user's entry history, or its name was ever logged
+    // (the name fallback covers Quick Log entries, which store
+    // no foodKey, and live-lookup foods with no bundled row —
+    // the same name-matching the Recents list already uses,
+    // with the same same-name-variant caveat). Ordering inside
+    // each section is the filtered results order, so tier
+    // order, favorites, and the Patch 117 boost are preserved.
+    private var splitFilteredResults: (previouslyLogged: [FoodItem], others: [FoodItem]) {
+        let keys = Set(recentEntries.compactMap(\.foodKey))
+        let names = Set(recentEntries.map(\.foodName))
+        var prev: [FoodItem] = []
+        var rest: [FoodItem] = []
+        for item in filteredResults {
+            if keys.contains(item.foodKey) || names.contains(item.name) {
+                prev.append(item)
+            } else {
+                rest.append(item)
+            }
+        }
+        return (prev, rest)
+    }
+
+    private var previouslyLoggedResults: [FoodItem] {
+        splitFilteredResults.previouslyLogged
+    }
+
+    private var otherResults: [FoodItem] {
+        splitFilteredResults.others
+    }
+
+    /// In-list section label ("Previously Logged" / "Other
+    /// Results"): the sheet's section title type, pinned to the
+    /// leading edge; the list spacing carries the gaps.
+    private func resultsSectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: PlatonType.body, weight: .bold))
+            .foregroundStyle(PlatonColor.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     /// The note under a browse header when the active filter
     /// hides every row. Only reachable for Favorites/Custom:
     /// Smart and All pass everything, so they can never empty
@@ -345,8 +400,34 @@ struct FoodSearchView: View {
     /// Empty-state message for a non-empty query with no results.
     /// Bundled-only (Patch 115): there is no live lookup to wait
     /// for or fail, so the message never hedges.
+    /// Patch 117: filter-aware — under Favorites/Custom the
+    /// message names the filter, so an emptied list never reads
+    /// as if the food did not exist at all.
     private var emptyResultsMessage: String {
-        "No foods found for \"\(query)\"."
+        switch listFilter {
+        case .favorites:
+            return "No favorite foods found for \"\(query)\"."
+        case .custom:
+            return "No custom foods found for \"\(query)\"."
+        case .smart, .all:
+            return "No foods found for \"\(query)\"."
+        }
+    }
+
+    /// Helpful empty-state guidance (Patch 117, approved search
+    /// plan): shown under "No Results" for every empty query,
+    /// under any filter. It points at the Barcode tile above
+    /// for barcode lookup and at the create-custom button
+    /// below — never at a text web search, which stays severed.
+    private var searchEmptyGuidance: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Check the spelling, or try fewer words.")
+            Text("You can also scan the barcode with the Barcode tile above.")
+            Text("Still can't find it? Add it as a custom food below.")
+        }
+        .font(.system(size: PlatonType.sub))
+        .foregroundStyle(PlatonColor.muted)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var oftenLoggedNames: [String] {
@@ -737,12 +818,22 @@ struct FoodSearchView: View {
                             } else {
                                 recentsList
                             }
-                        } else if results.isEmpty {
+                        } else if filteredResults.isEmpty {
+                            // Patch 117: the Search Results header
+                            // stays above the empty state, so the
+                            // filter control is reachable when the
+                            // active filter hides every result.
+                            // (Under Smart this branch is identical
+                            // to the old `results.isEmpty` branch.)
+                            searchResultsHeader
                             // Patch 100 Delta 3 (beauty #11):
                             // avatar form. The custom-food entry
                             // point below is the existing action
                             // — no destination invented.
                             PlatonEmptyState(icon: "philosopher", title: "No Results", message: emptyResultsMessage)
+                            // Patch 117: helpful empty-state
+                            // guidance (approved search plan).
+                            searchEmptyGuidance
                             // No bundled or custom match: offer the
                             // custom-food entry point, prefilled
                             // with the searched name (UM-11 / P-20
@@ -1074,11 +1165,26 @@ struct FoodSearchView: View {
     private var foodResultsList: some View {
         ScrollView {
             LazyVStack(spacing: 10) {
-                // Patch 116 (F53): rows are the filtered results;
-                // the engine output (`results`) is untouched, so
-                // the Describe flow sharing it is unaffected.
-                ForEach(filteredResults, id: \.id) { item in
-                    foodRow(item)
+                // Patch 117 (F54): previously logged matches
+                // first, under their own heading, then the rest.
+                // The "Other Results" heading shows only when the
+                // Previously Logged section is present; with no
+                // previously logged matches the list renders flat,
+                // as before. The create-custom entry stays at the
+                // bottom of the whole list, after both sections.
+                if !previouslyLoggedResults.isEmpty {
+                    resultsSectionHeader("Previously Logged")
+                    ForEach(previouslyLoggedResults, id: \.id) { item in
+                        foodRow(item)
+                    }
+                }
+                if !otherResults.isEmpty {
+                    if !previouslyLoggedResults.isEmpty {
+                        resultsSectionHeader("Other Results")
+                    }
+                    ForEach(otherResults, id: \.id) { item in
+                        foodRow(item)
+                    }
                 }
                 // Patch 99: the create entry point also sits at
                 // the bottom of the results — a search whose
@@ -1202,6 +1308,17 @@ struct FoodSearchView: View {
         results = []
         let favoriteSet = Set(favoriteKeys)
         let often = oftenLoggedNames
+        // Patch 117: log-count boost map for the search engine
+        // (foodKey → times logged, whole history). Snapshot on
+        // the main thread like `often` and the customs below:
+        // the detached search never touches @Query state.
+        // Entries with no stored foodKey (Quick Log) cannot
+        // boost — their names still feed `oftenLoggedNames`.
+        var boostCounts: [String: Int] = [:]
+        for entry in recentEntries {
+            guard let key = entry.foodKey, !key.isEmpty else { continue }
+            boostCounts[key, default: 0] += 1
+        }
         // Custom foods live in SwiftData, not the bundled database:
         // snapshot them on the main thread (small N) so the detached
         // search below never touches @Query state.
@@ -1213,7 +1330,7 @@ struct FoodSearchView: View {
         // guard discards searches overtaken by a newer search.
         Task {
             let found = await Task.detached(priority: .userInitiated) {
-                FoodDatabase.search(searched, favorites: favoriteSet, oftenLogged: often)
+                FoodDatabase.search(searched, favorites: favoriteSet, oftenLogged: often, boost: boostCounts)
             }.value
             guard generation == searchGeneration, searched == trimmedQuery else { return }
             // Merge the custom foods matching the query so foods
