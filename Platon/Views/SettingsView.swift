@@ -3139,38 +3139,31 @@ struct NutritionTargetsDetailView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             isTargetsKeyboardUpByNotification = false
         }
-        // Patch 105: the floating copy of the Save button plus
-        // the Done pill, offset to sit directly above the
-        // keyboard — the reported overlap plus a 12pt gap —
-        // with the page margin on the sides. Both exist only
-        // while the keyboard is up; with the keyboard down the
-        // in-flow button is the only one. `.offset` (not
-        // padding) carries the lift, so only the buttons' own
-        // rects are tappable. No toolbar of any kind — the
-        // Patch 91.7 ban stands.
+        // Patch 105: the floating pills, offset to sit directly
+        // above the keyboard — the reported overlap plus a 12pt
+        // gap — with the page margin on the sides. Patch 118.1
+        // (F55): the floating stack is the Done pill only; the
+        // floating Save copy was removed, so while typing only
+        // Done shows and the in-flow Save returns when Done
+        // dismisses the keyboard. The stack exists only while
+        // the keyboard is up. `.offset` (not padding) carries
+        // the lift, so only the button's own rect is tappable.
+        // No toolbar of any kind — the Patch 91.7 ban stands.
         .overlay(alignment: .bottom) {
             if isFloatingTargetsPillsVisible {
-                // Patch 114 (F51): the floating stack carries the
-                // recommendation action as its own full-width row
-                // above Save + Done, so no floating pill ever
-                // covers the in-flow recommendation button (the
-                // F40 overlap). The in-flow copy hides while the
-                // keyboard is up — see its modifiers above.
-                // Patch 114.1: the floating recommendation pill
-                // uses the opaque fill, and the stack shows only
-                // on the combined keyboard signal.
-                VStack(spacing: 10) {
-                    if hasOverride {
-                        Button("Use the recommendation instead") {
-                            clearOverride()
-                        }
-                        .buttonStyle(PfSkipButtonStyle(opaqueBackground: true))
-                    }
-                    HStack(alignment: .bottom, spacing: 10) {
-                        saveChangesButton
-                            .disabled(!canSave)
-                        targetsDonePill
-                    }
+                // Patch 118.1 (F55): while typing — the keyboard
+                // is up, which is the only time this stack
+                // exists — the floating stack shows only the
+                // Done pill. The Save copy and the
+                // recommendation action stay in-flow: both hide
+                // while the keyboard is up (see their modifiers
+                // above) and return when Done dismisses it, so
+                // no floating pill covers the rows mid-page.
+                // The 114/114.1 gate, lift, and shared reader
+                // are untouched.
+                HStack(alignment: .bottom, spacing: 10) {
+                    Spacer()
+                    targetsDonePill
                 }
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(targetsKeyboardLift + 12))
@@ -3184,11 +3177,10 @@ struct NutritionTargetsDetailView: View {
 
     /// The "Save Changes (Hold)" button (Patch 105): the tap
     /// alternative, hold-to-save gesture, styling, and
-    /// accessibility wording, shared verbatim between the
-    /// in-flow copy and the floating copy. The disabled state
-    /// is applied per copy (the in-flow copy also hides while
-    /// the keyboard is up); the confirmation alert lives on
-    /// the outer view.
+    /// accessibility wording for the in-flow copy. Patch 118.1
+    /// (F55) removed the floating copy — while the keyboard is
+    /// up only the Done pill floats. The confirmation alert
+    /// lives on the outer view.
     ///
     /// Patch 118 (F52): two changes. (1) The hold-progress bar
     /// now overlays the whole pill instead of living in the
