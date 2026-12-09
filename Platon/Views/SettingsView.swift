@@ -2696,7 +2696,14 @@ struct NutritionTargetsDetailView: View {
     @State private var isHolding = false
     @State private var savedMessage: String?
     @State private var loaded = false
-    @State private var showSaveConfirmation = false
+    // Patch 118 (F52): the hold threshold is driven by an explicit
+    // timer (see beginHold/completeHold below), not by the
+    // long-press gesture's `performing` closure — on the phone,
+    // holding past 0.8s did nothing and the alert appeared only
+    // on release, via the tap path (Dec 9 device evidence).
+    @State private var holdTask: Task<Void, Never>?
+    @State private var holdDidSave = false
+    @State private var targetsAlert: TargetsSaveAlert?
 
     /// Patch 105: keyboard lift state, mirroring Patch 104.3's
     /// `AddFoodView` wiring — the shared
@@ -2735,6 +2742,32 @@ struct NutritionTargetsDetailView: View {
     /// Patch 31 (SN-5c): the saved message has ONE source — the two
     /// `save()` success sites below both use it.
     private static let savedMessageText = "Saved — your override is now used on the Nutrition tab."
+
+    /// Patch 118 (F52): the two save popups share one alert site
+    /// on the outer view — the tap path's Save/Cancel dialog, and
+    /// the hold path's confirmation-only popup. The hold never
+    /// presents the Save/Cancel dialog: the hold is the
+    /// confirmation.
+    private enum TargetsSaveAlert {
+        case confirmOverride
+        case holdSaved
+    }
+
+    /// Patch 118 (F52): the alert title follows the pending popup
+    /// kind — the tap path asks, the hold path confirms.
+    private var targetsAlertTitle: LocalizedStringKey {
+        switch targetsAlert {
+        case .confirmOverride: return "Save this override?"
+        case .holdSaved: return "Confirmed"
+        case nil: return ""
+        }
+    }
+
+    /// Patch 118 (F52): the hold-to-save duration — the single
+    /// source for the progress-bar animation, the long-press
+    /// gesture, and the hold timer, so the bar and the
+    /// threshold can never drift apart.
+    private static let holdToSaveDuration: TimeInterval = 0.8
 
     private var hasOverride: Bool {
         profile.customCalorieCenter != nil
@@ -2990,7 +3023,7 @@ struct NutritionTargetsDetailView: View {
                 .disabled(!canSave || isFloatingTargetsPillsVisible)
                 .opacity(isFloatingTargetsPillsVisible ? 0 : 1)
                 .accessibilityHidden(isFloatingTargetsPillsVisible)
-            Text("Press and hold or tap, then confirm, so an accidental tap cannot change your targets.")
+            Text("Press and hold to save, or tap and then confirm, so an accidental tap cannot change your targets.")
                 .font(.system(size: PlatonType.sub))
                 .foregroundStyle(.secondary)
                 // Patch 114.1: hidden with the pills it sits
@@ -3048,11 +3081,36 @@ struct NutritionTargetsDetailView: View {
         // outer view, so it presents whether the tap came from
         // the in-flow button or the floating copy (moved
         // verbatim from the button chain).
-        .alert("Save this override?", isPresented: $showSaveConfirmation) {
-            Button("Save") { save() }
-            Button("Cancel", role: .cancel) {}
+        // Patch 118 (F52): one alert site for BOTH save paths.
+        // The tap path shows the Save/Cancel confirmation; the
+        // hold path shows a confirmation-only popup ("Confirmed"
+        // + the saved message, one OK button) — never a
+        // Save/Cancel question, because the hold is the
+        // confirmation. A second `.alert` modifier on this same
+        // view would not reliably present, so the kind enum
+        // above is the single source of truth.
+        .alert(targetsAlertTitle, isPresented: Binding(
+            get: { targetsAlert != nil },
+            set: { if !$0 { targetsAlert = nil } }
+        )) {
+            switch targetsAlert {
+            case .confirmOverride:
+                Button("Save") { save() }
+                Button("Cancel", role: .cancel) {}
+            case .holdSaved:
+                Button("OK") { holdDidSave = false }
+            case nil:
+                Button("OK") {}
+            }
         } message: {
-            Text("Your nutrition targets on the Nutrition tab will use these values.")
+            switch targetsAlert {
+            case .confirmOverride:
+                Text("Your nutrition targets on the Nutrition tab will use these values.")
+            case .holdSaved:
+                Text(savedMessage ?? Self.savedMessageText)
+            case nil:
+                EmptyView()
+            }
         }
         // Patch 105: the keyboard's overlap with this page and
         // whether the keyboard is up at all, reported by
@@ -3131,49 +3189,116 @@ struct NutritionTargetsDetailView: View {
     /// is applied per copy (the in-flow copy also hides while
     /// the keyboard is up); the confirmation alert lives on
     /// the outer view.
+    ///
+    /// Patch 118 (F52): two changes. (1) The hold-progress bar
+    /// now overlays the whole pill instead of living in the
+    /// label's background — the old placement measured the
+    /// text frame, so the bar struck through the label. (2)
+    /// The threshold is driven by an explicit timer started
+    /// on press-down, not by the long-press gesture's
+    /// `performing` closure, which does not fire on the phone
+    /// in this Button + onLongPressGesture configuration
+    /// (Dec 9 device evidence: holding past 0.8s did nothing;
+    /// the alert appeared only on release, via the tap path).
+    /// The timer and the gesture's `performing` closure both
+    /// call `completeHold()`; its guard lets exactly one save
+    /// happen per press.
     private var saveChangesButton: some View {
         Button(action: {
             // Patch 31 (UM-19, assistant-chosen): the tap
             // alternative to hold-to-save. A single tap does
             // NOT save directly — it shows a confirmation, so
             // an accidental tap still cannot change targets.
-            // Patch 106.4 (F41): the hold shows this same
-            // confirmation at its threshold; nothing saves
-            // without it.
-            if canSave {
-                showSaveConfirmation = true
+            // Patch 118 (F52): suppressed when this press
+            // already saved via the hold, so releasing after
+            // a completed hold never raises the Save/Cancel
+            // dialog the hold just replaced.
+            if canSave, !holdDidSave {
+                targetsAlert = .confirmOverride
             }
         }) {
             Text(isHolding ? "Keep holding…" : "Save Changes (Hold)")
                 .frame(maxWidth: .infinity)
-                // Patch 106 (F17): hold-progress cue — the bar
-                // fills left→right over the 0.8s hold; the
-                // confirmation appears when it reaches full
-                // width (Patch 106.4, F41).
-                .background(
-                    GeometryReader { geo in
-                        Rectangle()
-                            .fill(Color.white.opacity(0.35))
-                            .frame(width: isHolding ? geo.size.width : 0, height: 3)
-                            .frame(maxHeight: .infinity, alignment: .bottom)
-                            .animation(.linear(duration: isHolding ? 0.8 : 0.15), value: isHolding)
-                    }
-                )
         }
         .platonPrimary()
-        .accessibilityLabel("Save changes")
-        .accessibilityHint("Press and hold for 0.8 seconds or tap once; either way, confirm in the dialog that follows.")
-        .onLongPressGesture(minimumDuration: 0.8, pressing: { pressing in
-            isHolding = pressing
-        }) {
-            // Patch 106.4 (F41): holding to the threshold shows
-            // the confirmation — it never saves directly. The
-            // popup appears the moment the hold completes,
-            // not on release.
-            if canSave {
-                showSaveConfirmation = true
+        // Patch 118 (F52): the hold-progress bar, overlaying
+        // the pill itself. The bar measures the pill frame
+        // (GeometryReader over the whole button), fills
+        // left→right over the hold duration, and sits flush
+        // with the pill's bottom edge, clipped to the capsule
+        // so its ends follow the pill's curve — clear of the
+        // label at every point of the hold. Hit testing stays
+        // with the button.
+        .overlay {
+            GeometryReader { geo in
+                Rectangle()
+                    .fill(Color.white.opacity(0.35))
+                    .frame(width: isHolding ? geo.size.width : 0, height: 3)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .animation(.linear(duration: isHolding ? Self.holdToSaveDuration : 0.15), value: isHolding)
             }
+            .clipShape(Capsule())
+            .allowsHitTesting(false)
         }
+        .accessibilityLabel("Save changes")
+        .accessibilityHint("Press and hold for 0.8 seconds to save, or tap once and confirm in the dialog that follows.")
+        .onLongPressGesture(minimumDuration: Self.holdToSaveDuration, pressing: { pressing in
+            // Patch 118 (F52): the `pressing` callback is the
+            // half of this gesture that provably fires on the
+            // phone (the label and bar already tracked it) —
+            // it starts the threshold timer on press-down and
+            // cancels it on release. The threshold itself is
+            // the timer's job, not the gesture's.
+            if pressing {
+                beginHold()
+            } else {
+                cancelHold()
+            }
+        }) {
+            // Patch 118 (F52): kept as the second threshold
+            // path — on a device where the gesture does fire,
+            // this completes the hold; where it does not, the
+            // timer already did. `completeHold()` lets only
+            // the first call through.
+            completeHold()
+        }
+    }
+
+    /// Patch 118 (F52): press-lifecycle helpers for
+    /// hold-to-save. `beginHold` runs on press-down; it arms
+    /// the threshold timer. `cancelHold` runs on release and
+    /// stands the timer down. `completeHold` is the single
+    /// threshold entry point for both the timer and the
+    /// gesture's `performing` closure — the `holdDidSave`
+    /// guard lets exactly one of them save per press.
+    private func beginHold() {
+        holdDidSave = false
+        isHolding = true
+        holdTask?.cancel()
+        holdTask = Task {
+            try? await Task.sleep(nanoseconds: UInt64(Self.holdToSaveDuration * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await MainActor.run { completeHold() }
+        }
+    }
+
+    private func cancelHold() {
+        isHolding = false
+        holdTask?.cancel()
+        holdTask = nil
+        // NOTE: `holdDidSave` is deliberately NOT reset here.
+        // The tap action fires after release, and if the reset
+        // ran before it, a completed hold would raise the
+        // Save/Cancel dialog on release. It resets on the next
+        // press-down and when the hold confirmation is
+        // acknowledged instead.
+    }
+
+    private func completeHold() {
+        guard canSave, !holdDidSave else { return }
+        holdDidSave = true
+        save()
+        targetsAlert = .holdSaved
     }
 
     /// The floating Done pill (Patch 105): capsule styling
