@@ -49,6 +49,7 @@ struct ProgressView: View {
     @State private var weightExpanded = false
     @State private var nutritionExpanded = false
     @State private var workoutsExpanded = false
+    @State private var recoveryExpanded = false
     @State private var path: [ProgressPage] = []
     /// The check-in record being edited via its history-row
     /// pencil (Patch 93.4), if any. Nil for a fresh check-in
@@ -585,15 +586,16 @@ struct ProgressView: View {
                 tileInfoDialogs
             }
             .onAppear {
-                // Collapsed-by-default on return (P-05): the three
-                // sections start collapsed whenever the tab is
-                // opened, and re-collapse when returning to it.
+                // Collapsed-by-default on return (P-05): the
+                // collapsible sections start collapsed whenever the
+                // tab is opened, and re-collapse when returning to it.
                 // Assistant-chosen scope, flagged: onAppear also
                 // fires when returning from a pushed page inside
                 // this tab, so a section collapses then too.
                 weightExpanded = false
                 nutritionExpanded = false
                 workoutsExpanded = false
+                recoveryExpanded = false
             }
             .navigationDestination(for: ProgressPage.self) { page in
                 switch page {
@@ -975,73 +977,90 @@ struct ProgressView: View {
     /// below): it writes the same stored flag the Settings
     /// Apple Health row owns. Gating is unchanged: this
     /// section renders only when Health sync is on.
+    /// Patch 111 (F49): collapsed by default — the header
+    /// toggles the grid + Apple Health row, like the
+    /// summary cards above and the Drinks log.
     private var recoverySection: some View {
         PlatonCard {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 8) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(PlatonColor.linkSoft)
-                            .frame(width: 40, height: 40)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(PlatonColor.glassLine, lineWidth: 1)
-                            )
-                        Image(systemName: "heart.fill")
-                            .font(.system(size: 25))
-                            .foregroundStyle(PlatonColor.accent)
+                // Patch 111 (F49): the whole header row toggles.
+                // No sibling buttons on this header — the only
+                // action is the toggle itself.
+                Button {
+                    recoveryExpanded.toggle()
+                } label: {
+                    HStack(spacing: 8) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(PlatonColor.linkSoft)
+                                .frame(width: 40, height: 40)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .stroke(PlatonColor.glassLine, lineWidth: 1)
+                                )
+                            Image(systemName: "heart.fill")
+                                .font(.system(size: 25))
+                                .foregroundStyle(PlatonColor.accent)
+                        }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("RECOVERY")
+                                .font(.system(size: PlatonType.footnote, weight: .bold))
+                                .tracking(0.72)
+                                .foregroundStyle(PlatonColor.muted)
+                            Text("From Apple Health, when connected")
+                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .lineSpacing(12 * 0.3)
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: recoveryExpanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(PlatonColor.faint)
                     }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("RECOVERY")
-                            .font(.system(size: PlatonType.footnote, weight: .bold))
-                            .tracking(0.72)
-                            .foregroundStyle(PlatonColor.muted)
-                        Text("From Apple Health, when connected")
-                            .font(.system(size: PlatonType.footnote, weight: .medium))
-                            .lineSpacing(12 * 0.3)
-                            .foregroundStyle(PlatonColor.muted)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12) {
-                    recoveryTile(title: "Sleep", value: "—")
-                    recoveryTile(title: "Resting HR", value: "—")
-                    recoveryTile(title: "HRV", value: "—")
-                    recoveryTile(title: "Steps", value: "—")
-                }
-                .padding(.top, 12)
-                // Enable row (D24, `.pg-sync`): the switch writes the
-                // same stored flag the Settings Apple Health row owns
-                // (write + save, no authorization request here — the
-                // Settings row owns authorization; this build imports
-                // no Health data either way). Gating is unchanged:
-                // this section renders only when Health sync is on.
-                HStack(spacing: 15) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 13)
-                            .fill(PlatonColor.surfaceSecondary)
-                            .frame(width: 46, height: 46)
-                        Image(systemName: "heart.fill")
-                            .font(.system(size: PlatonType.title2))
-                            .foregroundStyle(PlatonColor.danger)
+                .buttonStyle(.plain)
+                .contentShape(Rectangle())
+                if recoveryExpanded {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12) {
+                        recoveryTile(title: "Sleep", value: "—")
+                        recoveryTile(title: "Resting HR", value: "—")
+                        recoveryTile(title: "HRV", value: "—")
+                        recoveryTile(title: "Steps", value: "—")
                     }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Apple Health")
-                            .font(.system(size: PlatonType.body, weight: .bold))
-                        Text("Sleep, resting heart rate, HRV, and steps")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
+                    .padding(.top, 12)
+                    // Enable row (D24, `.pg-sync`): the switch writes the
+                    // same stored flag the Settings Apple Health row owns
+                    // (write + save, no authorization request here — the
+                    // Settings row owns authorization; this build imports
+                    // no Health data either way). Gating is unchanged:
+                    // this section renders only when Health sync is on.
+                    HStack(spacing: 15) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 13)
+                                .fill(PlatonColor.surfaceSecondary)
+                                .frame(width: 46, height: 46)
+                            Image(systemName: "heart.fill")
+                                .font(.system(size: PlatonType.title2))
+                                .foregroundStyle(PlatonColor.danger)
+                        }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Apple Health")
+                                .font(.system(size: PlatonType.body, weight: .bold))
+                            Text("Sleep, resting heart rate, HRV, and steps")
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                        // Patch 93.4: no toggle here. The section only
+                        // renders while sync is ON, so the switch could
+                        // only ever turn sync OFF — and flipping it off
+                        // unmounted the section (and the switch) with
+                        // no way back from this tab. Sync is managed
+                        // in Settings, where the control already
+                        // exists; this header stays a label.
+                        Spacer()
                     }
-                    // Patch 93.4: no toggle here. The section only
-                    // renders while sync is ON, so the switch could
-                    // only ever turn sync OFF — and flipping it off
-                    // unmounted the section (and the switch) with
-                    // no way back from this tab. Sync is managed
-                    // in Settings, where the control already
-                    // exists; this header stays a label.
-                    Spacer()
+                    .padding(.top, 12)
                 }
-                .padding(.top, 12)
             }
         }
     }
