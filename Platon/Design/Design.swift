@@ -2517,8 +2517,8 @@ final class RowScrollGateDelegate: NSObject, UIGestureRecognizerDelegate {
         if let pan = gestureRecognizer as? UIPanGestureRecognizer,
            let host = pan.view {
             let translation = pan.translation(in: host)
-            if abs(translation.height) >= 12,
-               abs(translation.height) > abs(translation.width) * 1.4 {
+            if abs(translation.y) >= 12,
+               abs(translation.y) > abs(translation.x) * 1.4 {
                 return false
             }
         }
