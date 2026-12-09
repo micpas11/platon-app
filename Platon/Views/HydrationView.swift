@@ -409,6 +409,11 @@ struct HydrationView: View {
                                         .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                // Patch 110.2 (F48): hit shape INSIDE the label — the
+                                // Button-level contentShape did not make the Spacer gap
+                                // tappable on the phone; the label itself must hit-test
+                                // as one full rectangle.
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             // Patch 91.8: 8pt of extra top inset so

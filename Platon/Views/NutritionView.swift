@@ -824,6 +824,11 @@ struct NutritionView: View {
                         .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // Patch 110.2 (F48): hit shape INSIDE the label — the
+                // Button-level contentShape did not make the Spacer gap
+                // tappable on the phone; the label itself must hit-test
+                // as one full rectangle.
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .padding(.vertical, 5)
@@ -1350,6 +1355,9 @@ private struct CopyMealsPage: View {
                     }
                     .padding(.vertical, 8)
                     .frame(minHeight: 44)
+                    // Patch 110.2 (F48): same inside-label hit shape as the
+                    // main meal header — the Spacer gap must toggle too.
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 // `.cm-radio` (L2786–2794): 27px ring + 13px link
