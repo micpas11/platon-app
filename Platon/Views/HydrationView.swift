@@ -375,7 +375,7 @@ struct HydrationView: View {
                     // Drinks log, collapsed by default. Header row
                     // (reference form): "Drinks" + count + chevron
                     // toggles the list; the white circle "+" beside
-                    // it is a SIBLING button (not nested in the
+                    // it is an OVERLAY button (not nested in the
                     // toggle label) opening the same Add Beverage
                     // page the old full-width button opened.
                     // Gaps are the code's (Patch 58):
@@ -386,44 +386,31 @@ struct HydrationView: View {
                     // explicit gaps, not a uniform VStack spacing.
                     PlatonCard {
                         VStack(alignment: .leading, spacing: 0) {
-                            HStack(spacing: 8) {
-                                Button {
-                                    drinksExpanded.toggle()
-                                } label: {
-                                    HStack(spacing: 8) {
-                                        Text("Drinks")
-                                            .font(.system(size: PlatonType.body, weight: .bold))
-                                            .tracking(-0.24)
-                                            .foregroundStyle(PlatonColor.text)
-                                        Image(systemName: drinksExpanded ? "chevron.up" : "chevron.down")
-                                            .font(.system(size: PlatonType.sub))
-                                            .foregroundStyle(PlatonColor.faint)
-                                        Spacer()
-                                    }
+                            // Patch 110.1 (F48): the whole pill toggles. The toggle
+                            // Button's label spans the full header row and the "+"
+                            // lives in an overlay above it, so every tap on the pill
+                            // toggles except taps on the "+" circle itself.
+                            Button {
+                                drinksExpanded.toggle()
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Text("Drinks")
+                                        .font(.system(size: PlatonType.body, weight: .bold))
+                                        .tracking(-0.24)
+                                        .foregroundStyle(PlatonColor.text)
+                                    Image(systemName: drinksExpanded ? "chevron.up" : "chevron.down")
+                                        .font(.system(size: PlatonType.sub))
+                                        .foregroundStyle(PlatonColor.faint)
+                                    Spacer()
+                                    // Patch 110.1: clear spacer reserving the "+" circle's
+                                    // space, so the label layout is unchanged now the "+"
+                                    // lives in the overlay below.
+                                    Color.clear
+                                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                                 }
-                                .buttonStyle(.plain)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                Button { path.append(.beverages(date: selectedDate)) } label: {
-                                    ZStack {
-                                        Circle()
-                                            .fill(PlatonColor.surfaceSecondary)
-                                            .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
-                                            .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
-                                        Image(systemName: "plus")
-                                            // 19pt glyph (Patch 91.9): the reference
-                                            // `.hyd-add-btn` SVG is 19×19 (L3433);
-                                            // the old 16pt body glyph read smaller
-                                            // than the meal `+` glyph in the same
-                                            // 36pt circle.
-                                            .font(.system(size: 19, weight: .semibold))
-                                            .foregroundStyle(PlatonColor.accent)
-                                    }
-                                    .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Add a drink")
                             }
+                            .buttonStyle(.plain)
                             // Patch 91.8: 8pt of extra top inset so
                             // the 36pt "+" circle reads clearly
                             // inside the card instead of creeping
@@ -447,6 +434,30 @@ struct HydrationView: View {
                             // pixel-identical, and the 91.8 corner
                             // clearance is untouched in both states.
                             .padding(.bottom, drinksExpanded ? 0 : 8)
+                            .contentShape(Rectangle())
+                            .overlay(alignment: .topTrailing) {
+                                Button { path.append(.beverages(date: selectedDate)) } label: {
+                                    ZStack {
+                                        Circle()
+                                            .fill(PlatonColor.surfaceSecondary)
+                                            .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                                            .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                                        Image(systemName: "plus")
+                                            // 19pt glyph (Patch 91.9): the reference
+                                            // `.hyd-add-btn` SVG is 19×19 (L3433);
+                                            // the old 16pt body glyph read smaller
+                                            // than the meal `+` glyph in the same
+                                            // 36pt circle.
+                                            .font(.system(size: 19, weight: .semibold))
+                                            .foregroundStyle(PlatonColor.accent)
+                                    }
+                                    .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Add a drink")
+                                .padding(.top, 8)
+                            }
 
                             if drinksExpanded {
                                 if dayEntries.isEmpty {

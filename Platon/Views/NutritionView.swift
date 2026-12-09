@@ -760,60 +760,76 @@ struct NutritionView: View {
             // padding 5px 0 (no horizontal padding). The chevron
             // lives INSIDE `.meal-toggle` after the chips (L3244),
             // not as a sibling between the toggle and the + button.
-            // The + button stays a sibling of the toggle: a + tap
+            // The + button stays an overlay over the toggle: a + tap
             // must open search without toggling expansion.
             // Reference order is label/chips, chevron indicator,
             // then the + button; the chevron is a plain indicator,
             // and the label/chips area toggles expansion.
-            HStack(spacing: 2) {
-                Button {
-                    if isExpanded { expandedMeals.remove(meal) } else { expandedMeals.insert(meal) }
-                } label: {
-                    // `.meal-toggle` gap 10px (L705); `.mt`
-                    // tracking −0.01em = −0.16pt at 16pt (L708),
-                    // nowrap.
-                    HStack(spacing: 10) {
-                        Text(meal.label)
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                            .tracking(-0.16)
-                            .lineLimit(1)
-                            // Patch 106 (F29): the meal name never
-                            // truncates — it holds the priority and
-                            // the chips absorb the squeeze.
-                            .layoutPriority(1)
-                        Spacer()
-                        // Empty meals show no zero chips.
-                        if !mealEntries.isEmpty, showCalChip || showProteinChip || showCarbsChip || showFatChip {
-                            MealChips(
-                                entries: mealEntries,
-                                showCalories: showCalChip,
-                                showProtein: showProteinChip,
-                                showCarbs: showCarbsChip,
-                                showFat: showFatChip
-                            )
-                            // Patch 106 (F29): no priority on the
-                            // chips — the meal name keeps its room.
-                        }
-                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 15))
-                            .foregroundStyle(PlatonColor.faint)
-                            // Patch 91.10: breathing room between the
-                            // chevron and the + circle. The reference
-                            // quotes exactly 2px (`.meal-head` gap,
-                            // L703) and the outer HStack mirrored it,
-                            // so the chevron sat 2pt from the circle.
-                            // Deliberate deviation, user-directed:
-                            // +8pt trailing padding on the chevron
-                            // glyph only (assistant-chosen value) —
-                            // 10pt chevron-to-circle. Inside the
-                            // toggle button, so both tap targets are
-                            // unchanged: the toggle still spans the
-                            // full width, the + stays 36pt at the
-                            // card inset, row height unchanged.
-                            .padding(.trailing, 8)
+            // Patch 110.1 (F48): the whole meal header toggles. The toggle
+            // Button's label spans the full header row and the "+" lives in
+            // an overlay above it, so every tap on the header toggles except
+            // taps on the "+" circle itself, which open search only.
+            Button {
+                if isExpanded { expandedMeals.remove(meal) } else { expandedMeals.insert(meal) }
+            } label: {
+                // `.meal-toggle` gap 10px (L705); `.mt`
+                // tracking −0.01em = −0.16pt at 16pt (L708),
+                // nowrap.
+                HStack(spacing: 10) {
+                    Text(meal.label)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .tracking(-0.16)
+                        .lineLimit(1)
+                        // Patch 106 (F29): the meal name never
+                        // truncates — it holds the priority and
+                        // the chips absorb the squeeze.
+                        .layoutPriority(1)
+                    Spacer()
+                    // Empty meals show no zero chips.
+                    if !mealEntries.isEmpty, showCalChip || showProteinChip || showCarbsChip || showFatChip {
+                        MealChips(
+                            entries: mealEntries,
+                            showCalories: showCalChip,
+                            showProtein: showProteinChip,
+                            showCarbs: showCarbsChip,
+                            showFat: showFatChip
+                        )
+                        // Patch 106 (F29): no priority on the
+                        // chips — the meal name keeps its room.
                     }
+                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 15))
+                        .foregroundStyle(PlatonColor.faint)
+                        // Patch 91.10: breathing room between the
+                        // chevron and the + circle. The reference
+                        // quotes exactly 2px (`.meal-head` gap,
+                        // L703) and the outer HStack mirrored it,
+                        // so the chevron sat 2pt from the circle.
+                        // Deliberate deviation, user-directed:
+                        // +8pt trailing padding on the chevron
+                        // glyph only (assistant-chosen value) —
+                        // 10pt chevron-to-circle. Inside the
+                        // toggle button, so both tap targets are
+                        // unchanged: the toggle still spans the
+                        // full width, the + stays 36pt at the
+                        // card inset, row height unchanged.
+                        // Patch 110.1: the 2pt outer gap is gone with the
+                        // sibling HStack (the + is now an overlay), so the 8pt
+                        // trailing padding is dropped — the 10pt gap is now the
+                        // inner 10pt spacing alone, unchanged on screen.
+                    // Patch 110.1: clear spacer reserving the "+" circle's
+                    // space, so the label layout is unchanged now the "+"
+                    // lives in the overlay below.
+                    Color.clear
+                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                 }
-                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, 5)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .overlay(alignment: .trailing) {
                 Button {
                     searchMeal = meal
                 } label: {
@@ -822,8 +838,6 @@ struct NutritionView: View {
                 .buttonStyle(NutMealAddButtonStyle())
                 .accessibilityLabel("Add food to \(meal.label)")
             }
-            .padding(.vertical, 5)
-            .frame(minHeight: 44)
             if isExpanded {
                 // D25: expanded items padding 2/0/10, row gap 9;
                 // the extra "N cal total" line is removed.
