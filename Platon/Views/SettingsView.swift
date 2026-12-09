@@ -2172,14 +2172,19 @@ func mesoPctRow(labels: [String], selectedIndex: Int?, onSelect: @escaping (Int)
 /// the shared secondary style renders accent text and Design
 /// is owned by another worker; geometry matches the shared
 /// button exactly, only the text color differs.
+/// Patch 114.1: `opaqueBackground` for the floating copy only —
+/// the translucent surface fill let page text behind it show
+/// through (Dec 9 screenshot); the in-flow copy keeps it.
 private struct PfSkipButtonStyle: ButtonStyle {
+    var opaqueBackground = false
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: PlatonType.body, weight: .bold))
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
             .frame(maxWidth: .infinity, minHeight: 52)
-            .background(configuration.isPressed ? PlatonColor.surface2 : PlatonColor.surface)
+            .background(opaqueBackground ? PlatonColor.surfaceSolid : (configuration.isPressed ? PlatonColor.surface2 : PlatonColor.surface))
             .foregroundStyle(PlatonColor.text)
             .clipShape(Capsule())
             .opacity(configuration.isPressed ? 0.8 : 1)
@@ -2703,6 +2708,24 @@ struct NutritionTargetsDetailView: View {
     @State private var targetsKeyboardHeight: CGFloat = 0
     @State private var isTargetsKeyboardUp = false
 
+    /// Patch 114.1: the second keyboard signal, from UIKit's
+    /// keyboard notifications (see the `.onReceive` pair below).
+    /// The layout-guide gate above can stick true after the
+    /// keyboard dismisses — Dec 9 screenshot: keyboard down,
+    /// floating pills still visible mid-page. `WillHide` fires
+    /// on every dismissal, including the Done pill's
+    /// resignFirstResponder, even when no layout pass follows.
+    @State private var isTargetsKeyboardUpByNotification = false
+
+    /// The floating pills show only while BOTH keyboard signals
+    /// agree the keyboard is up. A stuck-true guide alone can
+    /// no longer strand them on screen with the keyboard down,
+    /// and the in-flow pills/hint below hide on this same
+    /// signal, so exactly one copy is ever visible.
+    private var isFloatingTargetsPillsVisible: Bool {
+        isTargetsKeyboardUp && isTargetsKeyboardUpByNotification
+    }
+
     /// The floating pills' lift: the reported overlap, with
     /// the same 0.5pt threshold Patch 104.3 uses.
     private var targetsKeyboardLift: CGFloat {
@@ -2962,12 +2985,21 @@ struct NutritionTargetsDetailView: View {
                 // keyboard is the live one. The confirmation
                 // alert lives on the outer view (see the body
                 // chain), so it presents from either copy.
-                .disabled(!canSave || isTargetsKeyboardUp)
-                .opacity(isTargetsKeyboardUp ? 0 : 1)
-                .accessibilityHidden(isTargetsKeyboardUp)
+                // Patch 114.1: gated on the combined keyboard
+                // signal, so a stuck guide cannot hide it.
+                .disabled(!canSave || isFloatingTargetsPillsVisible)
+                .opacity(isFloatingTargetsPillsVisible ? 0 : 1)
+                .accessibilityHidden(isFloatingTargetsPillsVisible)
             Text("Press and hold or tap, then confirm, so an accidental tap cannot change your targets.")
                 .font(.system(size: PlatonType.sub))
                 .foregroundStyle(.secondary)
+                // Patch 114.1: hidden with the pills it sits
+                // between while the floating stack is live — the
+                // stack is bottom-aligned to this content, so it
+                // lands on this text, and the translucent pill
+                // let it show through. Stays in layout, no jump.
+                .opacity(isFloatingTargetsPillsVisible ? 0 : 1)
+                .accessibilityHidden(isFloatingTargetsPillsVisible)
 
             if hasOverride {
                 // Patch 67 (V-83): `.pf-skip` (governing
@@ -2987,10 +3019,11 @@ struct NutritionTargetsDetailView: View {
                 // one, and this copy stays in the layout (no
                 // content-size jump) but invisible and
                 // untappable, so the floating Save + Done row can
-                // never cover it.
-                .disabled(isTargetsKeyboardUp)
-                .opacity(isTargetsKeyboardUp ? 0 : 1)
-                .accessibilityHidden(isTargetsKeyboardUp)
+                // never cover it. Patch 114.1: gated on the
+                // combined keyboard signal, like the Save button.
+                .disabled(isFloatingTargetsPillsVisible)
+                .opacity(isFloatingTargetsPillsVisible ? 0 : 1)
+                .accessibilityHidden(isFloatingTargetsPillsVisible)
             }
 
             if let savedMessage {
@@ -3026,9 +3059,11 @@ struct NutritionTargetsDetailView: View {
         // `KeyboardOverlapReader` (AddFoodView.swift) from
         // UIKit's keyboard layout guide — no frame measurement,
         // no coordinate-space assumption. Visibility is driven
-        // by keyboard-up (see `isTargetsKeyboardUp`): the
-        // container shrinks to the keyboard's top edge, so the
-        // overlap alone reads zero once the keyboard settles.
+        // by keyboard-up (see `isFloatingTargetsPillsVisible`,
+        // Patch 114.1: the guide signal AND the notification
+        // signal must agree): the container shrinks to the
+        // keyboard's top edge, so the overlap alone reads zero
+        // once the keyboard settles.
         // Host note: this fixed VStack is the scroll content of
         // the parent `NutritionDetailPage`'s ScrollView — the
         // reader and the overlay share this view's frame, so the
@@ -3036,6 +3071,16 @@ struct NutritionTargetsDetailView: View {
         // fields still need a scroll to reach, which is a
         // separate layout question (flagged, not redesigned).
         .background(KeyboardOverlapReader(overlap: $targetsKeyboardHeight, isKeyboardUp: $isTargetsKeyboardUp))
+        // Patch 114.1 (F51 follow-up): the second keyboard
+        // signal for the combined gate above. The shared reader
+        // itself is untouched — this view only — so every other
+        // Patch 105 surface keeps its existing behavior.
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            isTargetsKeyboardUpByNotification = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            isTargetsKeyboardUpByNotification = false
+        }
         // Patch 105: the floating copy of the Save button plus
         // the Done pill, offset to sit directly above the
         // keyboard — the reported overlap plus a 12pt gap —
@@ -3046,19 +3091,22 @@ struct NutritionTargetsDetailView: View {
         // rects are tappable. No toolbar of any kind — the
         // Patch 91.7 ban stands.
         .overlay(alignment: .bottom) {
-            if isTargetsKeyboardUp {
+            if isFloatingTargetsPillsVisible {
                 // Patch 114 (F51): the floating stack carries the
                 // recommendation action as its own full-width row
                 // above Save + Done, so no floating pill ever
                 // covers the in-flow recommendation button (the
                 // F40 overlap). The in-flow copy hides while the
                 // keyboard is up — see its modifiers above.
+                // Patch 114.1: the floating recommendation pill
+                // uses the opaque fill, and the stack shows only
+                // on the combined keyboard signal.
                 VStack(spacing: 10) {
                     if hasOverride {
                         Button("Use the recommendation instead") {
                             clearOverride()
                         }
-                        .buttonStyle(PfSkipButtonStyle())
+                        .buttonStyle(PfSkipButtonStyle(opaqueBackground: true))
                     }
                     HStack(alignment: .bottom, spacing: 10) {
                         saveChangesButton
