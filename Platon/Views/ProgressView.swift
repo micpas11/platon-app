@@ -198,6 +198,15 @@ struct ProgressView: View {
     /// `.pg-sec-big small` (14/600 muted) — "day"/"days" and
     /// "session"/"sessions" with the reference's
     /// singular/plural rule.
+    /// Days with logged foods: distinct calendar days in
+    /// `foodEntries`. Restored in Patch 107.3 — the definition
+    /// moved into `AnalysisMicroTile` with the F37 extraction
+    /// and is private there, so the summary card needs its own
+    /// copy: same computation, ProgressView's own query.
+    private var microLoggedDaysCount: Int {
+        Set(foodEntries.map(\.date.dayStart)).count
+    }
+
     private var nutritionSummaryValue: String {
         "\(microLoggedDaysCount)"
     }
@@ -1703,6 +1712,19 @@ private struct StepGoalDetailView: View {
         guard let selectedSteps else { return "No steps logged for this day yet." }
         let remaining = goal - selectedSteps
         return remaining > 0 ? "\(grouped(remaining)) steps to your goal" : "Goal reached"
+    }
+
+    /// Thousands-separated integers from a Double value (step
+    /// counts, goals). Restored in Patch 107.3 — the original
+    /// private helper was dropped in the F37 extraction while
+    /// the step card's two call sites remained. Same
+    /// implementation as `analysisGroupedInteger`.
+    private func groupedInteger(_ value: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en-US")
+        formatter.numberStyle = .decimal
+        formatter.maximumFractionDigits = 0
+        return formatter.string(from: NSNumber(value: value)) ?? "\(cappedInt(value))"
     }
 
     /// Thousands-separated integers, mirroring ProgressView's
