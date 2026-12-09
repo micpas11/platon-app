@@ -472,9 +472,9 @@ struct SettingsView: View {
         case .mesocycle:
             // MesocycleDetailView owns its own ScrollView + margin
             // + clearance + field background (Patch 31, UM-17), so
-            // this branch pushes it bare — the same view the
-            // Workout tab pushes. Its Done commits the draft
-            // and exits via its own dismiss (Patch 35: the old
+            // this branch pushes it bare. Patch 113: auto-save —
+            // every control writes through, so there is no Done
+            // and Back is a plain dismiss (Patch 35: the old
             // onDone/onBack closures popped a path array bound to
             // no NavigationStack, so they were dead).
             MesocycleDetailView(profile: profile)
@@ -2263,10 +2263,9 @@ private struct NutritionDetailPage: View {
     }
 }
 
-// MARK: - Shared Mesocycle detail (Settings row + Workout-tab entry)
+// MARK: - Shared Mesocycle detail (Settings row)
 
-/// ONE shared Mesocycle detail page, used by both the Settings row
-/// and the Workout-tab mesocycle block. Sections follow the web
+/// ONE shared Mesocycle detail page, used by the Settings row. Sections follow the web
 /// Mesocycle page minus Templates (removed in Patch 93.4 — every
 /// chip applied the same defaults): "Mesocycle on" toggle, Cycle
 /// rows (hard weeks, deload length, start date), Deload week
@@ -2275,29 +2274,27 @@ private struct NutritionDetailPage: View {
 /// 67% sets); the deload/peak math lives in Mesocycle.swift and
 /// is untouched.
 ///
-/// SEMANTICS (unified, web pattern — one gating/save pattern for
-/// both entry points, superseding the two divergent pre-Patch-24
-/// sheets):
-/// - The page edits a DRAFT (@State copies taken when the page
-///   opens). Nothing is written while editing: the profile is
-///   touched only by `commit()`.
-/// - Done commits the draft and exits (via `onDone`, or the
-///   environment dismiss when no callback is given). Back with
-///   unsaved draft changes shows a discard confirmation (Patch 31,
-///   UM-18); Back with no changes, and the edge swipe-back gesture,
-///   discard the draft with no write. There is no Cancel button on
-///   a pushed page: the back chevron is Cancel.
+/// SEMANTICS (Patch 113, auto-save — the standing Dec 8 rule:
+/// settings-type changes save as they are made, no second
+/// button; Nutrition targets is the only exception):
+/// - Every control writes straight through to the profile
+///   (`Binding(get:set:)` + `modelContext.save()`, the pattern
+///   the Health/Cycle/Preferences pages already use). There is
+///   no draft, no Done button, no discard guard: Back just
+///   leaves, and the edge swipe-back cannot strand anything
+///   because nothing is ever unsaved.
 /// - The ScrollView + margin + clearance + field background live
 ///   inside this view (Patch 31, UM-17): callers push it bare.
 /// - The toggle gates the Cycle and Deload sections: they show
-///   only while the draft is on, with the explainer text when
-///   off. The Templates section and the toggle always show.
-/// - On Done, disabling writes ONLY the enabled flag (a stored
+///   only while mesocycle is on, with the explainer text when
+///   off.
+/// - Disabling writes ONLY the enabled flag (a stored
 ///   start date and cycle values are kept, so re-enabling
-///   resumes the same cycle). Enabling writes the draft values
-///   and the draft start date (initialised from the stored start,
-///   or today when none), normalised to start-of-day by
-///   `mesocycleCommittedStartDate` in Mesocycle.swift.
+///   resumes the same cycle). Enabling also writes the start
+///   date (the stored start, or today when none), normalised
+///   to start-of-day by `mesocycleCommittedStartDate` in
+///   Mesocycle.swift — the same normalization the old
+///   `commit()` performed.
 /// - Templates were removed in Patch 93.4 (see the body):
 ///   no per-template values or Profile field exist, so the
 ///   chips could only reset the draft to the standing
@@ -2310,89 +2307,51 @@ private struct NutritionDetailPage: View {
 ///   (Mesocycle.swift), so dates, dots, and deload scaling all
 ///   follow it.
 struct MesocycleDetailView: View {
+    /// Patch 113 (auto-save): no draft, no Done button, no
+    /// discard guard. Every control below binds straight
+    /// through to this profile and saves on change.
     var profile: Profile
-    /// Called after a successful Done commit. When nil, the
-    /// environment dismiss is used (pops a push / dismisses a
-    /// sheet). Callers that own a navigation path pass a pop.
-    var onDone: (() -> Void)? = nil
-    /// Called when Back is tapped with no unsaved draft (or after
-    /// discarding). When nil, the environment dismiss is used.
-    /// Callers that own a navigation path pass the same pop they
-    /// pass for `onDone`. Patch 31 (UM-18): Back needs its own
-    /// exit path so the discard guard can run before leaving.
-    var onBack: (() -> Void)? = nil
 
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
 
-    @State private var enabled: Bool
-    @State private var hardWeeks: Int
-    @State private var deloadWeeks: Int
-    @State private var startDate: Date
-    @State private var deloadWeightPct: Double
-    @State private var deloadRepsPct: Double
-    @State private var deloadSetsPct: Double
-    @State private var showDiscardAlert = false
-    @State private var didSyncLiveEnabled = false
-
-    /// Draft snapshot taken at init, for the discard guard: the
-    /// draft is dirty when any draft value differs from what the
-    /// page opened with.
-    private let initialEnabled: Bool
-    private let initialHardWeeks: Int
-    private let initialDeloadWeeks: Int
-    private let initialStartDate: Date
-    private let initialDeloadWeightPct: Double
-    private let initialDeloadRepsPct: Double
-    private let initialDeloadSetsPct: Double
-
-    init(profile: Profile, onDone: (() -> Void)? = nil, onBack: (() -> Void)? = nil) {
-        self.profile = profile
-        self.onDone = onDone
-        self.onBack = onBack
-        let initialStart = profile.mesocycleStartDate ?? Date()
-        initialEnabled = profile.mesocycleEnabled
-        initialHardWeeks = profile.mesocycleHardWeeks
-        initialDeloadWeeks = profile.mesocycleDeloadWeeks
-        initialStartDate = initialStart
-        initialDeloadWeightPct = profile.mesocycleDeloadWeightPct
-        initialDeloadRepsPct = profile.mesocycleDeloadRepsPct
-        initialDeloadSetsPct = profile.mesocycleDeloadSetsPct
-        _enabled = State(initialValue: profile.mesocycleEnabled)
-        _hardWeeks = State(initialValue: profile.mesocycleHardWeeks)
-        _deloadWeeks = State(initialValue: profile.mesocycleDeloadWeeks)
-        _startDate = State(initialValue: initialStart)
-        _deloadWeightPct = State(initialValue: profile.mesocycleDeloadWeightPct)
-        _deloadRepsPct = State(initialValue: profile.mesocycleDeloadRepsPct)
-        _deloadSetsPct = State(initialValue: profile.mesocycleDeloadSetsPct)
+    /// Write-through toggle binding: enabling also writes the
+    /// start date (the stored start, or today when none),
+    /// normalised to start-of-day — the same normalization the
+    /// old `commit()` performed. Disabling writes ONLY the flag,
+    /// keeping stored values/start so re-enabling resumes the
+    /// same cycle.
+    private var enabledBinding: Binding<Bool> {
+        Binding(
+            get: { profile.mesocycleEnabled },
+            set: { newValue in
+                profile.mesocycleEnabled = newValue
+                if newValue {
+                    profile.mesocycleStartDate = mesocycleCommittedStartDate(
+                        enabled: true,
+                        storedStartDate: profile.mesocycleStartDate,
+                        draftStartDate: profile.mesocycleStartDate ?? Date()
+                    )
+                }
+                try? modelContext.save()
+            }
+        )
     }
 
-    /// True when the draft differs from the values the page opened
-    /// with (the discard guard's trigger).
-    private var isDirty: Bool {
-        enabled != initialEnabled
-            || hardWeeks != initialHardWeeks
-            || deloadWeeks != initialDeloadWeeks
-            || startDate != initialStartDate
-            || deloadWeightPct != initialDeloadWeightPct
-            || deloadRepsPct != initialDeloadRepsPct
-            || deloadSetsPct != initialDeloadSetsPct
-    }
-
-    private func backTapped() {
-        if isDirty {
-            showDiscardAlert = true
-        } else {
-            exitWithoutSaving()
-        }
-    }
-
-    private func exitWithoutSaving() {
-        if let onBack {
-            onBack()
-        } else {
-            dismiss()
-        }
+    /// Write-through start-date binding: the picker displays
+    /// `stored ?? today` without writing; picking a date writes
+    /// it start-of-day-normalised.
+    private var startDateBinding: Binding<Date> {
+        Binding(
+            get: { profile.mesocycleStartDate ?? Date() },
+            set: { newValue in
+                profile.mesocycleStartDate = mesocycleCommittedStartDate(
+                    enabled: true,
+                    storedStartDate: profile.mesocycleStartDate,
+                    draftStartDate: newValue
+                )
+                try? modelContext.save()
+            }
+        )
     }
 
     /// Deload % groups as `.meso-pct` buttons (M-06): the
@@ -2409,7 +2368,7 @@ struct MesocycleDetailView: View {
     }
 
     /// 0-based index of the current cycle week for the
-    /// `.meso-dots` strip, derived from the draft via the
+    /// `.meso-dots` strip, derived from the stored values via the
     /// shared `phase()` math: -1 before the start date (no
     /// current week), `hardWeeks + deloadWeeks` once the cycle
     /// is over (every week done). A deload week reports its
@@ -2417,7 +2376,9 @@ struct MesocycleDetailView: View {
     /// current dot tracks multi-week deloads.
     private var mesoCurrentWeekIndex: Int {
         let today = Date().dayStart
-        let start = startDate.dayStart
+        let start = (profile.mesocycleStartDate ?? Date()).dayStart
+        let hardWeeks = profile.mesocycleHardWeeks
+        let deloadWeeks = profile.mesocycleDeloadWeeks
         if start > today { return -1 }
         switch phase(startDate: start, today: today, hardWeeks: hardWeeks, deloadWeeks: deloadWeeks) {
         case .build(let week): return week - 1
@@ -2436,8 +2397,8 @@ struct MesocycleDetailView: View {
     /// already state the cycle position in text.
     private var mesoDots: some View {
         HStack(spacing: 7) {
-            ForEach(0..<(hardWeeks + deloadWeeks), id: \.self) { index in
-                let isDeload = index >= hardWeeks
+            ForEach(0..<(profile.mesocycleHardWeeks + profile.mesocycleDeloadWeeks), id: \.self) { index in
+                let isDeload = index >= profile.mesocycleHardWeeks
                 let isDone = index < mesoCurrentWeekIndex
                 let isNow = index == mesoCurrentWeekIndex
                 let fill: Color = isDone ? PlatonColor.volt
@@ -2479,9 +2440,9 @@ struct MesocycleDetailView: View {
             // the values directly and honestly. The first
             // section heading moves to the toggle row.
             // Patch 59 (M-03): `.meso-toggle-row` + shared switch.
-            mesoToggleRow(label: "Mesocycle on", isOn: $enabled)
+            mesoToggleRow(label: "Mesocycle on", isOn: enabledBinding)
 
-            if enabled {
+            if profile.mesocycleEnabled {
                 setSectionHeading("Cycle")
                 // Patch 59 (M-04) / Patch 67 (V-84): labeled
                 // `.prow` + two 40×40 circle steppers + 20/700
@@ -2495,7 +2456,8 @@ struct MesocycleDetailView: View {
                         Spacer()
                         HStack(spacing: 14) {
                             Button {
-                                hardWeeks = max(1, hardWeeks - 1)
+                                profile.mesocycleHardWeeks = max(1, profile.mesocycleHardWeeks - 1)
+                                try? modelContext.save()
                             } label: {
                                 Image(systemName: "minus")
                                     .font(.system(size: PlatonType.title3, weight: .bold))
@@ -2506,14 +2468,15 @@ struct MesocycleDetailView: View {
                                     .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
                             }
                             .buttonStyle(.plain)
-                            .disabled(hardWeeks <= 1)
+                            .disabled(profile.mesocycleHardWeeks <= 1)
                             .accessibilityLabel("One fewer hard week")
-                            Text("\(hardWeeks)")
+                            Text("\(profile.mesocycleHardWeeks)")
                                 .font(.system(size: PlatonType.title2, weight: .bold))
                                 .monospacedDigit()
                                 .frame(minWidth: 30)
                             Button {
-                                hardWeeks = min(12, hardWeeks + 1)
+                                profile.mesocycleHardWeeks = min(12, profile.mesocycleHardWeeks + 1)
+                                try? modelContext.save()
                             } label: {
                                 Image(systemName: "plus")
                                     .font(.system(size: PlatonType.title3, weight: .bold))
@@ -2524,7 +2487,7 @@ struct MesocycleDetailView: View {
                                     .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
                             }
                             .buttonStyle(.plain)
-                            .disabled(hardWeeks >= 12)
+                            .disabled(profile.mesocycleHardWeeks >= 12)
                             .accessibilityLabel("One more hard week")
                         }
                     }
@@ -2540,7 +2503,8 @@ struct MesocycleDetailView: View {
                         Spacer()
                         HStack(spacing: 14) {
                             Button {
-                                deloadWeeks = max(1, deloadWeeks - 1)
+                                profile.mesocycleDeloadWeeks = max(1, profile.mesocycleDeloadWeeks - 1)
+                                try? modelContext.save()
                             } label: {
                                 Image(systemName: "minus")
                                     .font(.system(size: PlatonType.title3, weight: .bold))
@@ -2551,14 +2515,15 @@ struct MesocycleDetailView: View {
                                     .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
                             }
                             .buttonStyle(.plain)
-                            .disabled(deloadWeeks <= 1)
+                            .disabled(profile.mesocycleDeloadWeeks <= 1)
                             .accessibilityLabel("One fewer deload week")
-                            Text("\(deloadWeeks)")
+                            Text("\(profile.mesocycleDeloadWeeks)")
                                 .font(.system(size: PlatonType.title2, weight: .bold))
                                 .monospacedDigit()
                                 .frame(minWidth: 30)
                             Button {
-                                deloadWeeks = min(4, deloadWeeks + 1)
+                                profile.mesocycleDeloadWeeks = min(4, profile.mesocycleDeloadWeeks + 1)
+                                try? modelContext.save()
                             } label: {
                                 Image(systemName: "plus")
                                     .font(.system(size: PlatonType.title3, weight: .bold))
@@ -2569,7 +2534,7 @@ struct MesocycleDetailView: View {
                                     .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
                             }
                             .buttonStyle(.plain)
-                            .disabled(deloadWeeks >= 4)
+                            .disabled(profile.mesocycleDeloadWeeks >= 4)
                             .accessibilityLabel("One more deload week")
                         }
                     }
@@ -2582,7 +2547,7 @@ struct MesocycleDetailView: View {
                     // Patch 67 (V-85): label "Cycle start"
                     // (mesocycle panel L4496).
                     PlatonLabeledRow(label: "Cycle start") {
-                        DatePicker("", selection: $startDate, displayedComponents: .date)
+                        DatePicker("", selection: startDateBinding, displayedComponents: .date)
                             .labelsHidden()
                             .datePickerStyle(.compact)
                             .font(.system(size: PlatonType.body, weight: .semibold))
@@ -2591,8 +2556,8 @@ struct MesocycleDetailView: View {
                 // Patch 59 (M-07): the two end-date rows are KEPT
                 // — the user explicitly requested them Nov 30
                 // (Patch 48). Intentional, not a divergence.
-                if let hardEnd = mesocycleHardTrainingEndDate(startDate: startDate, hardWeeks: hardWeeks),
-                   let deloadEnd = mesocycleDeloadEndDate(startDate: startDate, hardWeeks: hardWeeks, deloadWeeks: deloadWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) {
+                if let hardEnd = mesocycleHardTrainingEndDate(startDate: profile.mesocycleStartDate ?? Date(), hardWeeks: profile.mesocycleHardWeeks),
+                   let deloadEnd = mesocycleDeloadEndDate(startDate: profile.mesocycleStartDate ?? Date(), hardWeeks: profile.mesocycleHardWeeks, deloadWeeks: profile.mesocycleDeloadWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) {
                     prowRow {
                         HStack {
                             Text("Hard training ends")
@@ -2630,21 +2595,30 @@ struct MesocycleDetailView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Reps — % of usual")
                             .font(.system(size: PlatonType.body, weight: .semibold))
-                        deloadPctRow(options: mesocycleDeloadRepChipOptions, selection: $deloadRepsPct)
+                        deloadPctRow(options: mesocycleDeloadRepChipOptions, selection: Binding(
+                            get: { profile.mesocycleDeloadRepsPct },
+                            set: { profile.mesocycleDeloadRepsPct = $0; try? modelContext.save() }
+                        ))
                     }
                 }
                 prowRow {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Sets — % of usual")
                             .font(.system(size: PlatonType.body, weight: .semibold))
-                        deloadPctRow(options: mesocycleDeloadSetsChipOptions, selection: $deloadSetsPct)
+                        deloadPctRow(options: mesocycleDeloadSetsChipOptions, selection: Binding(
+                            get: { profile.mesocycleDeloadSetsPct },
+                            set: { profile.mesocycleDeloadSetsPct = $0; try? modelContext.save() }
+                        ))
                     }
                 }
                 prowRow {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Weight — % of usual")
                             .font(.system(size: PlatonType.body, weight: .semibold))
-                        deloadPctRow(options: mesocycleDeloadWeightChipOptions, selection: $deloadWeightPct)
+                        deloadPctRow(options: mesocycleDeloadWeightChipOptions, selection: Binding(
+                            get: { profile.mesocycleDeloadWeightPct },
+                            set: { profile.mesocycleDeloadWeightPct = $0; try? modelContext.save() }
+                        ))
                     }
                 }
             } else {
@@ -2656,70 +2630,17 @@ struct MesocycleDetailView: View {
         }
         // Patch 31 (UM-17): the ScrollView + margin + clearance
         // live INSIDE this shared view (single owner), so the
-        // Settings push and the Workout-tab push carry identical
-        // chrome. Callers push this view bare. Patch 73 (SH-02):
-        // the custom "Back"+"Done" toolbar pair is replaced by
-        // the shared `.sheet-top` chrome — the guarded back
-        // action and the committing Done move into the bar, with
-        // the same behaviour.
-        .platonSheetTopChrome(title: "Mesocycle", onBack: backTapped) {
-            Button("Done") {
-                commit()
-                if let onDone {
-                    onDone()
-                } else {
-                    dismiss()
-                }
-            }
-            .font(.system(size: PlatonType.body, weight: .semibold))
-            .foregroundStyle(PlatonColor.accent)
-            .frame(minHeight: 36)
-        }
-        // Patch 31 (UM-18, assistant-chosen): Back with unsaved
-        // draft changes asks before discarding. Done stays: it
-        // commits the draft, so it is not sheet chrome. The edge
-        // swipe-back gesture cannot be intercepted in SwiftUI and
-        // still discards without asking — device-only to confirm
-        // (D-06); the Back button is the guarded path.
-        .alert("Discard unsaved changes?", isPresented: $showDiscardAlert) {
-            Button("Discard changes", role: .destructive) {
-                exitWithoutSaving()
-            }
-            Button("Keep editing", role: .cancel) {}
-        } message: {
-            Text("Your mesocycle edits have not been saved.")
-        }
-        .onAppear {
-            // Patch 31 (SM-1): the detail reads the LIVE enabled
-            // value at presentation, not a stale snapshot — the
-            // row toggle may have changed it since this view was
-            // last created. Draft edits after this sync are the
-            // user's; only the first appear re-syncs.
-            if !didSyncLiveEnabled {
-                enabled = profile.mesocycleEnabled
-                didSyncLiveEnabled = true
-            }
-        }
+        // Settings push carries identical chrome. Callers push
+        // this view bare. Patch 73 (SH-02): the custom
+        // "Back"+"Done" toolbar pair is replaced by the shared
+        // `.sheet-top` chrome. Patch 113 (auto-save): no
+        // trailing Done and no guarded back action — every
+        // control saves on change, so Back is a plain dismiss
+        // and the edge swipe-back has nothing to discard.
+        .platonSheetTopChrome(title: "Mesocycle")
         // Owned by this shared view, not by each call site: the
         // chrome lives inside the view (Patch 73, SH-02), so
         // every push carries the same `.sheet-top` bar.
-    }
-
-    private func commit() {
-        profile.mesocycleEnabled = enabled
-        if enabled {
-            profile.mesocycleHardWeeks = hardWeeks
-            profile.mesocycleDeloadWeeks = deloadWeeks
-            profile.mesocycleDeloadWeightPct = deloadWeightPct
-            profile.mesocycleDeloadRepsPct = deloadRepsPct
-            profile.mesocycleDeloadSetsPct = deloadSetsPct
-            profile.mesocycleStartDate = mesocycleCommittedStartDate(
-                enabled: true,
-                storedStartDate: profile.mesocycleStartDate,
-                draftStartDate: startDate
-            )
-        }
-        try? modelContext.save()
     }
 }
 
