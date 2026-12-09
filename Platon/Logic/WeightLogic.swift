@@ -363,3 +363,37 @@ public func weightConfidence(
         recencyDays: recencyDays
     )
 }
+
+/// Trend series (Patch 107, F35/F36): the prototype's `pgTrend`
+/// centered moving average over the plotted points, one point per
+/// weigh-in entry in order (not per-day aggregates). Window 5, or 9
+/// when more than 60 points; at the ends the average uses the
+/// available neighbors only. One point in gives that point back;
+/// empty in gives empty out. No smoothing artifacts are invented.
+public func trendSeries(values: [Double]) -> [Double] {
+    guard !values.isEmpty else { return [] }
+    let window = values.count > 60 ? 9 : 5
+    let half = window / 2
+    return values.indices.map { index in
+        let lower = max(0, index - half)
+        let upper = min(values.count - 1, index + half)
+        let slice = values[lower...upper]
+        return slice.reduce(0, +) / Double(slice.count)
+    }
+}
+
+/// Sparkline sampling (Patch 107, F35): the prototype's `pgSpark`
+/// sampling — every `step`-th point, `step = max(1, floor(n/12))`,
+/// so the result holds at most 12 points. The first point is always
+/// included; the last point is appended when sampling skipped it,
+/// so the sparkline always ends at the latest value.
+public func sparklineSample(_ values: [Double], maxPoints: Int = 12) -> [Double] {
+    guard maxPoints >= 1, !values.isEmpty else { return [] }
+    guard values.count > maxPoints else { return values }
+    let step = max(1, values.count / maxPoints)
+    var sampled = stride(from: 0, to: values.count, by: step).map { values[$0] }
+    if sampled.last != values.last {
+        sampled.append(values.last!)
+    }
+    return sampled
+}
