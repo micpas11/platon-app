@@ -181,6 +181,19 @@ struct PlatonApp: App {
                 // boundary crossed while backgrounded is picked
                 // up without waiting for the next tick.
                 now = Date()
+                // Patch 115: one-time favorites migration for the
+                // SQLite catalogues (runs once; no-ops when
+                // already migrated or when the database is
+                // unavailable). Skipped on the in-memory store
+                // fallback so the on-disk favorites migrate on
+                // a later healthy launch instead of against a
+                // throwaway store. See BundledDatabaseMigration
+                // (FoodDatabase.swift) for the rules.
+                if !isInMemoryOnly {
+                    Task { @MainActor in
+                        BundledDatabaseMigration.runIfNeeded(container: sharedModelContainer)
+                    }
+                }
                 // Launch screen: ~1.2s, once per launch. Tap skips it.
                 // Reduced motion: plain fade only (no scale / draw motion).
                 let delay: TimeInterval = reduceMotion ? 0.6 : 1.2

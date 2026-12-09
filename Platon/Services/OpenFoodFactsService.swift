@@ -1,6 +1,9 @@
 import Foundation
 
-/// Live lookup against the Open Food Facts public search API.
+/// Live barcode lookup against Open Food Facts. Barcode-only
+/// (Patch 115): live TEXT search was removed — the bundled
+/// SQLite database is the only text-search path, and this
+/// service is reachable only from the barcode flow.
 /// Never fabricates results: on any failure (network, non-2xx
 /// HTTP status, unparseable response) callers fall back to the
 /// bundled `FoodDatabase` and show the honest message "Live lookup
@@ -8,10 +11,8 @@ import Foundation
 ///
 /// Two failure kinds are kept distinct: `.unavailable` (the
 /// lookup could not run) vs `.notFound` (the lookup ran and the
-/// product/search genuinely has no match), so barcode lookup can
-/// say "not found" instead of conflating it with "unavailable".
-/// Search callers distinguish the same two states from the
-/// result itself (failure vs empty success), as before.
+/// product genuinely has no match), so barcode lookup can say
+/// "not found" instead of conflating it with "unavailable".
 ///
 /// Assumption (reported to the parent agent): `FoodItem.id` is a `String`.
 /// If the data-layer sibling types it differently, this construction
@@ -22,18 +23,16 @@ enum OpenFoodFactsService {
         case notFound
     }
 
-    private static let searchBase = "https://world.openfoodfacts.org/cgi/search.pl"
     private static let productBase = "https://world.openfoodfacts.org/api/v0/product"
     /// User-Agent identifying the app, as Open Food Facts requires.
     /// No contact URL is claimed: none is published for this app.
     private static let userAgent = "Platon/1.0"
     /// Dedicated session with a bounded request timeout: the
-    /// shared session's 60s default left searches hanging on a
-    /// slow lookup for a full minute. 15s is assistant-chosen
-    /// (flagged): the search endpoint routinely answers in a few
+    /// shared session's 60s default left barcode lookups hanging
+    /// on a slow lookup for a full minute. 15s is assistant-chosen
+    /// (flagged): the product endpoint routinely answers in a few
     /// seconds when healthy, and a stalled lookup must never hold
-    /// the results list hostage — the bundled results are already
-    /// shown by then.
+    /// the barcode page hostage.
     private static let session: URLSession = {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 15
@@ -56,31 +55,6 @@ enum OpenFoodFactsService {
         return (200..<300).contains(http.statusCode)
     }
 
-    static func search(_ query: String) async -> Result<[FoodItem], LookupError> {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return .success([]) }
-        var components = URLComponents(string: searchBase)
-        components?.queryItems = [
-            URLQueryItem(name: "search_terms", value: trimmed),
-            URLQueryItem(name: "json", value: "1"),
-            // 50 results: 20 was thin once products without a usable
-            // name are dropped in parsing. `fields` keeps the payload
-            // to what parsing reads, so the response is smaller and
-            // faster; an endpoint that ignores it just returns the
-            // full document, which parsing already tolerates.
-            URLQueryItem(name: "page_size", value: "50"),
-            URLQueryItem(name: "fields", value: "code,product_name,product_name_en,brands,nutriments"),
-        ]
-        guard let url = components?.url else { return .failure(.unavailable) }
-        do {
-            let (data, response) = try await session.data(for: request(for: url))
-            guard isSuccessResponse(response) else { return .failure(.unavailable) }
-            guard let items = parseSearch(data: data) else { return .failure(.unavailable) }
-            return .success(items)
-        } catch {
-            return .failure(.unavailable)
-        }
-    }
 
     static func lookupBarcode(_ barcode: String) async -> Result<FoodItem, LookupError> {
         let code = barcode.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -111,23 +85,6 @@ enum OpenFoodFactsService {
     // change this service must not make alone; until then the
     // Full Breakdown view carries an honest partial-data caption.)
 
-    private static func parseSearch(data: Data) -> [FoodItem]? {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let products = json["products"] as? [[String: Any]] else { return nil }
-        // Dedupe repeated products in one response by trimmed
-        // barcode, keeping the first occurrence; barcode-less
-        // products are kept here and deduped by the caller.
-        var seenBarcodes = Set<String>()
-        var kept: [FoodItem] = []
-        for product in products {
-            guard let item = parseProductDictionary(product, barcode: nil) else { continue }
-            if let barcode = item.barcode?.trimmingCharacters(in: .whitespacesAndNewlines), !barcode.isEmpty {
-                guard seenBarcodes.insert(barcode).inserted else { continue }
-            }
-            kept.append(item)
-        }
-        return kept
-    }
 
     private static func parseProduct(data: Data, barcode: String) -> FoodItem? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -162,8 +119,23 @@ enum OpenFoodFactsService {
         // Requiring `product_name` alone silently dropped those
         // results; fall back to the English name before giving up.
         // No name in either field means no usable result.
-        guard let name = nonEmptyString(product["product_name"])
+        // Patch 115 (F25): names and brands are ASCII-normalized
+        // with the harvest rule (`asciiNormalizedText` — NFKD +
+        // explicit Ø/ß/æ/œ map, case and punctuation kept), so a
+        // live-resolved "Café" stores as "Cafe" like the bundled
+        // rows. Display text only: the favorite key for these
+        // items is the barcode, so normalization cannot detach
+        // a barcode-keyed favorite.
+        guard let rawName = nonEmptyString(product["product_name"])
             ?? nonEmptyString(product["product_name_en"]) else { return nil }
+        let name = asciiNormalizedText(rawName)
+        guard !name.isEmpty else { return nil }
+        let brand: String? = {
+            guard let raw = product["brands"] as? String,
+                  !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            let normalized = asciiNormalizedText(raw)
+            return normalized.isEmpty ? nil : normalized
+        }()
         let nutriments = product["nutriments"] as? [String: Any] ?? [:]
         func number(_ key: String) -> Double? {
             if let value = nutriments[key] as? Double { return value }
@@ -174,7 +146,7 @@ enum OpenFoodFactsService {
         return FoodItem(
             id: UUID().uuidString,
             name: name,
-            brand: product["brands"] as? String,
+            brand: brand,
             serving: 100,
             servingUnit: "g",
             // Calories/protein default to 0: FoodItem requires them.

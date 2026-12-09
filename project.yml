@@ -48,6 +48,8 @@ targets:
         buildPhase: resources
       - path: Platon/Resources/foods.json
         buildPhase: resources
+      - path: Platon/Resources/foods.sqlite
+        buildPhase: resources
       - path: Platon/Resources/thumbnailMap.json
         buildPhase: resources
       - path: Platon/Resources/Legal

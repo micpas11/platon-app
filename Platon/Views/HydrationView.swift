@@ -2,17 +2,18 @@ import SwiftUI
 import SwiftData
 import UIKit
 
-/// One entry of `beverages.json`, the single source for the drink
-/// catalogue. The JSON shape is an array of objects with `name`,
-/// `defaultAmountOz`, `unit` (all "oz" in the bundled file), and
-/// `category` (the subline shown under the name, e.g. "Water").
-/// Patch 93 adds the optional `brand` (absent on the ten original
-/// entries, which decode as nil and display exactly as before).
-/// The bundled file holds the ten reference default drinks
-/// (Patch 76 restores the five removed by Patch 46): anything
-/// beyond those, people create themselves as custom drinks. No
-/// personal-plan drinks are in the file: every name is a
-/// generic drink.
+/// One entry of the bundled drink catalogue. Patch 115: the
+/// catalogue itself now lives in the SQLite database
+/// (`foods.sqlite`, `drinks` table) and loads through
+/// `DrinkCatalog` (FoodDatabase.swift); this struct documents
+/// the `beverages.json` shape it used to decode, retained
+/// because the JSON file stays in the bundle untouched and the
+/// shape is unit-tested (`beverageCatalogEntries`). The ten
+/// original entries survive only as the hard-coded fallback
+/// (`fallbackBundledDrinks`) for a missing database. `category`
+/// is the subline shown under the name (e.g. "Water"); `brand`
+/// is absent on the ten original entries, which decode as nil
+/// and display exactly as before.
 struct BeverageCatalogEntry: Decodable {
     var name: String
     var defaultAmountOz: Double
@@ -39,23 +40,24 @@ func beverageCatalogEntries(from data: Data) -> [(name: String, amountOz: Double
 }
 
 private enum BeverageCatalog {
-    /// Loads `beverages.json` from the bundle. Falls back to the
-    /// hard-coded list (the same ten reference defaults) only when the
-    /// resource is missing, undecodable, or yields no usable entries.
-    /// The JSON values are truth when loadable.
+    /// Loads the bundled drink catalogue from the SQLite
+    /// database (Patch 115). Falls back to the hard-coded list
+    /// (the same ten reference defaults) only when the database
+    /// is unavailable or yields no usable entries. The database
+    /// values are truth when loadable. `beverages.json` stays in
+    /// the bundle untouched, but nothing reads it anymore (see
+    /// the Patch 115 companion); `beverageCatalogEntries` below
+    /// is retained for its tests.
     static func load() -> [(name: String, amountOz: Double, category: String?, brand: String?)] {
-        if let url = Bundle.main.url(forResource: "beverages", withExtension: "json"),
-           let data = try? Data(contentsOf: url) {
-            let loaded = beverageCatalogEntries(from: data)
-            if !loaded.isEmpty { return loaded }
-        }
+        let loaded = DrinkCatalog.loadAllDrinks()
+        if !loaded.isEmpty { return loaded }
         return fallbackBundledDrinks
     }
 }
 
 /// Fallback drink list (the same ten reference defaults as
-/// `beverages.json`), used only when `beverages.json` cannot be
-/// loaded or decoded.
+/// `beverages.json`), used only when the SQLite database is
+/// unavailable (Patch 115).
 private let fallbackBundledDrinks: [(name: String, amountOz: Double, category: String?, brand: String?)] = [
     ("Water bottle", 10, "Water", nil),
     ("Water", 12, "Water", nil),
@@ -74,7 +76,7 @@ private let fallbackBundledDrinks: [(name: String, amountOz: Double, category: S
 /// local copy, so the ml factor cannot drift between files.
 
 /// Bundled generic drinks (not the user's personal plan drinks),
-/// loaded from `beverages.json` with the fallback above.
+/// loaded from the SQLite database (Patch 115) with the fallback above.
 private let bundledDrinks: [(name: String, amountOz: Double, category: String?, brand: String?)] = BeverageCatalog.load()
 
 // MARK: - Favorite drinks
@@ -1762,10 +1764,11 @@ private struct PickerDrink: Identifiable {
     /// custom drinks (their brand, when set, is already `kind`).
     var brand: String?
     /// Row subtitle (Patch 93): the brand when a bundled drink
-    /// carries one, else `kind`. Searching still uses name +
-    /// kind + brand + category (see `visibleDrinks`), so a
-    /// category search still finds branded drinks of that
-    /// category.
+    /// carries one, else `kind`. Searching covers name + kind +
+    /// brand + category (see `visibleDrinks`: FTS tiers for
+    /// bundled rows, the same substring haystack for custom
+    /// rows), so a category search still finds branded drinks
+    /// of that category.
     var subtitle: String? {
         if let brand, !brand.isEmpty { return brand }
         return kind.isEmpty ? nil : kind
@@ -1806,14 +1809,16 @@ private struct BeverageSearchView: View {
     }
 
     /// The single merged drink list (Patch 76, H-25/H-26/H-27):
-    /// bundled catalogue rows + custom drinks in one list,
-    /// filtered on name + kind + brand + category (Patch 93:
-    /// brand and category text, so a brand search finds branded
-    /// drinks and a category search still finds them), favorites first with otherwise
-    /// stable order (the reference `renderDrinkList` sort, v.126
-    /// L34435–34437 — re-sorted on every render, including after
-    /// a star toggle). Custom drinks carry kind "Custom" or their
-    /// brand (Patch 91.1).
+    /// bundled catalogue rows + custom drinks in one list. A
+    /// typed query runs the tiered FTS5 drink search for bundled
+    /// rows (Patch 115) and the name + kind + brand + category
+    /// substring filter for custom rows (Patch 93: brand and
+    /// category text, so a brand search finds branded drinks
+    /// and a category search still finds them); favorites first
+    /// with otherwise stable order (the reference `renderDrinkList`
+    /// sort, v.126 L34435–34437 — re-sorted on every render,
+    /// including after a star toggle). Custom drinks carry kind
+    /// "Custom" or their brand (Patch 91.1).
     /// DEDUPE (Patch 91.1): a custom drink hides the catalogue
     /// row of the same name (custom wins; comparison is
     /// case-insensitive), and duplicate customs collapse to one
@@ -1835,19 +1840,28 @@ private struct BeverageSearchView: View {
         // 7,539-row catalogue per evaluation), which froze
         // the picker the moment Patch 93 grew the catalogue.
         let favoriteSet = Set(decodeFavoriteDrinkNames(favoriteNamesJSON))
-        let q = trimmedQuery.lowercased()
-        var rows: [PickerDrink] = bundledDrinks.map {
-            PickerDrink(id: "bundled-\($0.name)|\($0.brand ?? "")", name: $0.name, defaultOz: $0.amountOz, kind: $0.category ?? "", isCustom: false, drink: nil, category: $0.category, brand: $0.brand, isStarred: favoriteSet.contains($0.name))
+        func bundledPickerRow(_ drink: (name: String, amountOz: Double, category: String?, brand: String?)) -> PickerDrink {
+            PickerDrink(id: "bundled-\(drink.name)|\(drink.brand ?? "")", name: drink.name, defaultOz: drink.amountOz, kind: drink.category ?? "", isCustom: false, drink: nil, category: drink.category, brand: drink.brand, isStarred: favoriteSet.contains(drink.name))
         }
-        rows += customDrinks.map {
+        let customRows: [PickerDrink] = customDrinks.map {
             PickerDrink(id: "custom-\(ObjectIdentifier($0))", name: $0.name, defaultOz: $0.defaultAmountOz, kind: customDrinkKind($0), isCustom: true, drink: $0, category: nil, brand: nil, isStarred: favoriteSet.contains($0.name))
         }
-        let filtered: [PickerDrink]
-        if q.isEmpty {
-            filtered = rows
+        let rows: [PickerDrink]
+        if trimmedQuery.isEmpty {
+            rows = bundledDrinks.map(bundledPickerRow) + customRows
         } else {
-            filtered = rows.filter { ($0.name + " " + $0.kind + " " + ($0.brand ?? "") + " " + ($0.category ?? "")).lowercased().contains(q) }
+            // Patch 115: bundled rows come from the tiered FTS5
+            // drink search (same folded/tiered ranking as the
+            // food search), not from filtering the whole
+            // catalogue in memory. Custom drinks are not in the
+            // database, so they keep the old substring filter
+            // over name + kind + brand + category.
+            let q = trimmedQuery.lowercased()
+            let searched = DrinkCatalog.searchDrinks(trimmedQuery, favorites: favoriteSet)
+            let matchingCustoms = customRows.filter { ($0.name + " " + $0.kind + " " + ($0.brand ?? "") + " " + ($0.category ?? "")).lowercased().contains(q) }
+            rows = searched.map(bundledPickerRow) + matchingCustoms
         }
+        let filtered = rows
         let customNames = Set(filtered.filter(\.isCustom).map { $0.name.lowercased() })
         var seenCustomNames: Set<String> = []
         let deduped = filtered.filter { row in

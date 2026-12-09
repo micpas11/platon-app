@@ -37,15 +37,21 @@ sign-in and sync until you turn it back on.
 
 ## Open Food Facts lookup (optional)
 
-When you search for a food, describe a food, or scan a barcode
-in the app, the search text or barcode you entered is sent to
-Open Food Facts (world.openfoodfacts.org) so it can return
+When you scan a barcode in the app, the barcode you entered is
+sent to Open Food Facts (world.openfoodfacts.org) so it can return
 matching product information. No account is needed for this
 lookup, and the app sends nothing else about you with the
 request. Product information is only stored on your device if
 you log the food. If the lookup is unavailable, the app falls
 back to its built-in food database, which is stored on the
 device.
+
+The built-in food and drink database is derived from Open Food
+Facts data: © Open Food Facts contributors, shared under the
+Open Database License (ODbL). The database is shared under the
+same terms. You can read the licence at
+https://opendatacommons.org/licenses/odbl/ and find the source
+data at https://world.openfoodfacts.org/data.
 
 ## Apple Health
 
@@ -65,9 +71,8 @@ leaves your device.
 We do not share or sell your data, because we do not receive it,
 except as described above: Peloton receives the sign-in details
 and workout requests you choose to send when you use Peloton
-sync, and Open Food Facts receives the search terms and
-barcodes you choose to look up. There are no other third-party
-recipients.
+sync, and Open Food Facts receives the barcodes you choose to
+look up. There are no other third-party recipients.
 
 ## Data export and deletion
 
