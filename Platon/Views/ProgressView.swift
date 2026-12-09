@@ -506,7 +506,11 @@ struct ProgressView: View {
                         Button {
                             path.append(.progressEntries)
                         } label: {
-                            ProgressFlatTile(fill: PlatonColor.surface, verticalPadding: 14, horizontalPadding: 16) {
+                            // Patch 112.1 (F50): PlatonCard, matching
+                            // the summary cards — the flat surface fill
+                            // read as a different color. Content verbatim;
+                            // PlatonCard pads 14/16 itself.
+                            PlatonCard {
                                 HStack(spacing: 12) {
                                     ZStack {
                                         RoundedRectangle(cornerRadius: 12)
@@ -532,8 +536,11 @@ struct ProgressView: View {
                                     .lineLimit(1)
                                     Spacer()
                                     Image(systemName: "chevron.right")
-                                        .font(.system(size: PlatonType.sub, weight: .semibold))
-                                        .foregroundStyle(PlatonColor.muted)
+                                        // Patch 112.1 (F50): faint
+                                        // 17pt/medium, matching the
+                                        // summary-card chevrons.
+                                        .font(.system(size: 17, weight: .medium))
+                                        .foregroundStyle(PlatonColor.faint)
                                 }
                             }
                         }
@@ -556,12 +563,21 @@ struct ProgressView: View {
                     } else {
                         VStack(spacing: 14) {
                             ForEach(checkIns) { record in
-                                    ProgressFlatTile(fill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
+                                    // Patch 112.1 (F50): PlatonCard,
+                                    // matching the summary cards — the flat
+                                    // surface fill read as a different
+                                    // color. Content verbatim; PlatonCard
+                                    // pads 14/16 itself (was 16/16).
+                                    PlatonCard {
                                         VStack(alignment: .leading, spacing: 2) {
                                             HStack(spacing: 10) {
                                                 Text("Check-in · \(record.weekStartDate, style: .date)")
-                                                    .font(.system(size: PlatonType.body, weight: .semibold))
-                                                    .foregroundStyle(PlatonColor.muted)
+                                                    // Patch 112.1 (F50): title in
+                                                    // the default text color, bold —
+                                                    // like the Progress Photos title.
+                                                    // The all-muted title is what made
+                                                    // the tile read gray.
+                                                    .font(.system(size: PlatonType.body, weight: .bold))
                                                 Spacer()
                                                 Button { editingCheckInRecord = record; path.append(.checkIn) } label: {
                                                     Image(systemName: "pencil")
@@ -939,7 +955,11 @@ struct ProgressView: View {
         return Button {
             path.append(.stepGoal)
         } label: {
-            ProgressFlatTile(fill: PlatonColor.surface, verticalPadding: 14, horizontalPadding: 16) {
+            // Patch 112.1 (F50): PlatonCard, matching the summary
+            // cards — the flat surface fill read as a different
+            // color. Content verbatim; PlatonCard pads 14/16
+            // itself, so no double padding.
+            PlatonCard {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 12) {
                         ZStack {
@@ -968,8 +988,10 @@ struct ProgressView: View {
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .monospacedDigit()
                         Image(systemName: "chevron.right")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                            .foregroundStyle(PlatonColor.muted)
+                            // Patch 112.1 (F50): faint 17pt/medium,
+                            // matching the summary-card chevrons.
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(PlatonColor.faint)
                     }
                     PlatonBar(value: Double(todaySteps), topOfRange: Double(goal), fillColor: PlatonColor.accent, height: 6)
                 }
