@@ -184,14 +184,24 @@ struct ProgressView: View {
     /// the nutrition pill is a per-logged-day average, the
     /// workouts pill counts all-time records — so the labels
     /// state the true scopes.
-    /// The weight big value keeps its unit at big size: the
-    /// reference sets `pg-wt-big` to `fmtWt` text ("143.6
-    /// lbs") with no `<small>` — only Nutrition and Workouts
-    /// use `<small>` units. (Native "lb" spelling and the
+    /// Patch 112 (F50): the big value is the number only and
+    /// the unit renders as the shared `<small>` unit
+    /// (sub/semibold muted) like Nutrition and Workouts.
+    /// The reference set `pg-wt-big` to `fmtWt` text ("143.6
+    /// lbs") with no `<small>` — the one documented
+    /// deviation, unified here per the user's "how would
+    /// Apple do it" direction (veto-flagged in the
+    /// companion). (Native "lb" spelling and the
     /// rolling-average value are pre-existing and untouched
     /// by the V-57 header fix; see report.)
     private var weightSummaryValue: String {
-        rollingAverage.map { "\($0.cleanNumber) lb" } ?? "—"
+        rollingAverage.map { $0.cleanNumber } ?? "—"
+    }
+
+    /// The hero unit, nil when there is no average so the
+    /// empty state still reads bare "—" with no dangling unit.
+    private var weightSummaryUnit: String? {
+        rollingAverage == nil ? nil : "lb"
     }
 
     private var weightSummarySubline: String {
@@ -445,12 +455,11 @@ struct ProgressView: View {
                         eyebrow: "WEIGHT",
                         systemImage: "scalemass",
                         value: weightSummaryValue,
+                        unit: weightSummaryUnit,
                         subline: weightSummarySubline,
                         sideSubline: "last 14 days",
                         pillText: weightChangePillText,
                         pillSystemImage: nil,
-                        pillColor: PlatonColor.accent,
-                        pillKind: .delta,
                         isExpanded: $weightExpanded
                     ) {
                         weightSection
@@ -464,7 +473,6 @@ struct ProgressView: View {
                         sideSubline: "Daily average",
                         pillText: nutritionPillText,
                         pillSystemImage: nil,
-                        pillColor: PlatonColor.calories,
                         isExpanded: $nutritionExpanded
                     ) {
                         nutritionSection
@@ -478,8 +486,6 @@ struct ProgressView: View {
                         sideSubline: "All time",
                         pillText: workoutsPillText,
                         pillSystemImage: "trophy.fill",
-                        pillColor: PlatonColor.accent,
-                        pillKind: .gold,
                         isExpanded: $workoutsExpanded
                     ) {
                         workoutsSection
@@ -511,7 +517,9 @@ struct ProgressView: View {
                                                     .stroke(PlatonColor.glassLine, lineWidth: 1)
                                             )
                                         Image(systemName: "camera")
-                                            .font(.system(size: PlatonType.title2))
+                                            // Patch 112 (F50): 25pt tile glyph,
+                                            // matching the summary-card tiles.
+                                            .font(.system(size: 25))
                                             .foregroundStyle(PlatonColor.accent)
                                     }
                                     VStack(alignment: .leading, spacing: 1) {
@@ -668,7 +676,6 @@ struct ProgressView: View {
         sideSubline: String,
         pillText: String,
         pillSystemImage: String?,
-        pillColor: Color,
         pillKind: ProgressPillKind = .plain,
         isExpanded: Binding<Bool>,
         @ViewBuilder content: () -> Content
@@ -944,7 +951,9 @@ struct ProgressView: View {
                                         .stroke(PlatonColor.glassLine, lineWidth: 1)
                                 )
                             Image(systemName: "figure.walk")
-                                .font(.system(size: PlatonType.title2))
+                                // Patch 112 (F50): 25pt tile glyph,
+                                // matching the summary-card tiles.
+                                .font(.system(size: 25))
                                 .foregroundStyle(PlatonColor.accent)
                         }
                         (Text(countText)
@@ -1014,7 +1023,9 @@ struct ProgressView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         Image(systemName: recoveryExpanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: PlatonType.sub))
+                            // Patch 112 (F50): 17pt/medium, matching
+                            // the summary-card chevrons.
+                            .font(.system(size: 17, weight: .medium))
                             .foregroundStyle(PlatonColor.faint)
                     }
                 }
