@@ -236,12 +236,14 @@ func analysisMonthlyCountingSets(sessions: [WorkoutSession], today: Date = Date(
     let calendar = Calendar.current
     let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: today)) ?? today.dayStart
     guard let nextMonth = calendar.date(byAdding: .month, value: 1, to: monthStart) else { return 0 }
-    return sessions
-        .filter { $0.date >= monthStart && $0.date < nextMonth }
-        .flatMap { $0.exercises }
-        .flatMap { $0.sets }
-        .filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }
-        .count
+    // Patch 107.4: broken into separately-typed steps — the
+    // chained filter/flatMap/filter/count expression timed out
+    // the type checker. Same result: completed working/drop
+    // sets in the current calendar month.
+    let monthSessions: [WorkoutSession] = sessions.filter { $0.date >= monthStart && $0.date < nextMonth }
+    let monthExercises: [LoggedExercise] = monthSessions.flatMap { $0.exercises }
+    let monthSets: [LoggedSet] = monthExercises.flatMap { $0.sets }
+    return monthSets.filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }.count
 }
 
 // MARK: - Personal records (Q4, recommended default)
@@ -1515,7 +1517,13 @@ struct AdherenceCalendarView: View {
 
     private var weekdayHeaders: [String] {
         let symbols = calendar.shortWeekdaySymbols
-        let rotated = Array(symbols[firstWeekdayNumber - 1...]) + Array(symbols[..<firstWeekdayNumber - 1])
+        // Patch 107.4: broken into separately-typed steps — the
+        // Array-slice concatenation timed out the type checker.
+        // Same rotation: week-start-first weekday symbols.
+        let startIndex = firstWeekdayNumber - 1
+        let head: [String] = Array(symbols[startIndex...])
+        let tail: [String] = Array(symbols[..<startIndex])
+        let rotated = head + tail
         return rotated.map { $0.uppercased() }
     }
 

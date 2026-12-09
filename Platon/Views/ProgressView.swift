@@ -4,6 +4,19 @@ import Charts
 import PhotosUI
 import UIKit
 
+/// Thousands-separated integers from a Double value (step counts,
+/// goals). Patch 107.4: file-scope so every type in this file can
+/// use it — 107.3 restored it as a private member of the
+/// step-goal detail view, which the step card in `ProgressView`
+/// cannot see. Same implementation as `analysisGroupedInteger`.
+func groupedInteger(_ value: Double) -> String {
+    let formatter = NumberFormatter()
+    formatter.locale = Locale(identifier: "en-US")
+    formatter.numberStyle = .decimal
+    formatter.maximumFractionDigits = 0
+    return formatter.string(from: NSNumber(value: value)) ?? "\(cappedInt(value))"
+}
+
 /// Destinations inside the Progress tab's single NavigationStack.
 /// The goal, micro-settings, check-in, step-goal, progress
 /// entries, and progress entry form pages are defined in this
@@ -1714,21 +1727,9 @@ private struct StepGoalDetailView: View {
         return remaining > 0 ? "\(grouped(remaining)) steps to your goal" : "Goal reached"
     }
 
-    /// Thousands-separated integers from a Double value (step
-    /// counts, goals). Restored in Patch 107.3 — the original
-    /// private helper was dropped in the F37 extraction while
-    /// the step card's two call sites remained. Same
-    /// implementation as `analysisGroupedInteger`.
-    private func groupedInteger(_ value: Double) -> String {
-        let formatter = NumberFormatter()
-        formatter.locale = Locale(identifier: "en-US")
-        formatter.numberStyle = .decimal
-        formatter.maximumFractionDigits = 0
-        return formatter.string(from: NSNumber(value: value)) ?? "\(cappedInt(value))"
-    }
-
-    /// Thousands-separated integers, mirroring ProgressView's
-    /// `groupedInteger` (private there, so repeated here).
+    /// Thousands-separated integers, mirroring the file-scope
+    /// `groupedInteger` (Double version; this Int version lives
+    /// here for the step-goal detail view).
     private func grouped(_ value: Int) -> String {
         let formatter = NumberFormatter()
         formatter.locale = Locale(identifier: "en-US")
