@@ -1082,7 +1082,7 @@ extension FoodDatabase {
             oftenLogged.enumerated().map { ($0.element, $0.offset) },
             uniquingKeysWith: { first, _ in first }
         )
-        let favoriteBarcodes = favorites.filter { !$0.contains(":") }
+        let favoriteBarcodes = Array(favorites.filter { !$0.contains(":") })
         var seen = Set<Int64>()
         var ordered: [LightFoodRow] = []
 
