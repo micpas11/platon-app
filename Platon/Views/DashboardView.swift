@@ -45,6 +45,11 @@ struct DashboardView: View {
     var tabBarHidden: Binding<Bool> = .constant(false)
 
     @State private var selectedDay: Date = Date()
+    /// Patch 107.2 (F47): weeks stepped from the current week
+    /// (0 = current, negative = past). Forward stepping caps at
+    /// the current week; resets wherever the selection resets
+    /// to today.
+    @State private var weekOffset = 0
     @State private var showProfileSetup = false
     @State private var setupOffered = false
 
@@ -88,7 +93,8 @@ struct DashboardView: View {
 
     private var weekDays: [Date] {
         let calendar = Calendar.current
-        let start = calendar.startOfWeek(for: Date(), weekStart: profile?.weekStart ?? .monday)
+        let anchor = calendar.date(byAdding: .day, value: weekOffset * 7, to: Date()) ?? Date()
+        let start = calendar.startOfWeek(for: anchor, weekStart: profile?.weekStart ?? .monday)
         return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
     }
 
@@ -99,6 +105,27 @@ struct DashboardView: View {
             return "\(firstLabel) – \(last.formatted(.dateTime.day()))"
         }
         return "\(firstLabel) – \(last.formatted(.dateTime.month(.abbreviated).day()))"
+    }
+
+    /// Patch 107.2 (F47): the strip title follows the stepped
+    /// week — "This week" only for the current one.
+    private var weekTitle: String {
+        if weekOffset == 0 { return "This week" }
+        if weekOffset == -1 { return "Last week" }
+        guard let first = weekDays.first else { return "This week" }
+        return "Week of \(first.formatted(.dateTime.month(.abbreviated).day()))"
+    }
+
+    /// Patch 107.2 (F47): step the strip a week at a time,
+    /// carrying the selection with it (same weekday) so the
+    /// checklist follows. Forward stepping never passes the
+    /// current week.
+    private func stepWeek(by delta: Int) {
+        guard weekOffset + delta <= 0 else { return }
+        weekOffset += delta
+        if let shifted = Calendar.current.date(byAdding: .day, value: delta * 7, to: selectedDay) {
+            selectedDay = shifted
+        }
     }
 
     /// The active training program, if one is saved (same rule
@@ -820,7 +847,32 @@ struct DashboardView: View {
             // here — the reference puts it between the checklist
             // head and the rows.
             VStack(spacing: 0) {
-                PlatonSectionHeader(title: "This week", trailing: weekRangeLabel)
+                // Patch 107.2 (F47): the range label flanked by
+                // week-stepping chevrons (trailing-view header
+                // overload). The forward chevron is muted and
+                // disabled on the current week.
+                PlatonSectionHeader(title: weekTitle) {
+                    HStack(spacing: 8) {
+                        Button { stepWeek(by: -1) } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.accent)
+                                .frame(minWidth: 32, minHeight: 32)
+                        }
+                        .buttonStyle(.plain)
+                        Text(weekRangeLabel)
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                        Button { stepWeek(by: 1) } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(weekOffset == 0 ? PlatonColor.muted : PlatonColor.accent)
+                                .frame(minWidth: 32, minHeight: 32)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(weekOffset == 0)
+                    }
+                }
                 HStack(spacing: 4) {
                     ForEach(weekDays, id: \.self) { day in
                         let state = weekDayState(for: day)
@@ -869,7 +921,7 @@ struct DashboardView: View {
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
                         Spacer()
-                        PlatonBackToTodayButton { selectedDay = Date() }
+                        PlatonBackToTodayButton { selectedDay = Date(); weekOffset = 0 }
                     }
                     .padding(.vertical, 9)
                     .padding(.horizontal, 12)
@@ -1023,12 +1075,14 @@ struct DashboardView: View {
                 // is unaffected: it captured its day at
                 // presentation (Patch 93.3).
                 selectedDay = Date()
+                weekOffset = 0
             }
             .onAppear {
                 // UM-1: reset the week-view selection to today on
                 // every return to the Dashboard tab, so a stale
                 // selected day never survives a tab switch.
                 selectedDay = Date()
+                weekOffset = 0
                 greetingTick = Date()
                 // First run with no profile data: offer setup once.
                 // Patch 44: temporarily disabled (see

@@ -1319,6 +1319,23 @@ struct PlatonChip: View {
 struct PlatonSectionHeader: View {
     let title: String
     var trailing: String?
+    /// Custom trailing view (Patch 107.2, F47): AnyView-erased so
+    /// the String-trailing call sites are untouched.
+    var trailingView: AnyView?
+
+    init(title: String, trailing: String? = nil) {
+        self.title = title
+        self.trailing = trailing
+        self.trailingView = nil
+    }
+
+    /// Trailing-view initializer (Patch 107.2, F47): same
+    /// `.card-head` spec; the view replaces the faint label.
+    init<Content: View>(title: String, @ViewBuilder trailing: () -> Content) {
+        self.title = title
+        self.trailing = nil
+        self.trailingView = AnyView(trailing())
+    }
 
     var body: some View {
         // Patch 59 (D-34): `.card-head` — title 16pt/700 with
@@ -1331,7 +1348,9 @@ struct PlatonSectionHeader: View {
                 .font(.system(size: PlatonType.body, weight: .bold))
                 .tracking(-0.24)
             Spacer()
-            if let trailing {
+            if let trailingView {
+                trailingView
+            } else if let trailing {
                 Text(trailing)
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
