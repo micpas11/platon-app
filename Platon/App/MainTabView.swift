@@ -72,6 +72,12 @@ struct MainTabView: View {
         .onReceive(NotificationCenter.default.publisher(for: .platonWeighInReminderOpened)) { _ in
             selection = 2
         }
+        // Patch 119 (P1): the check-in flow's "Review Food Logs"
+        // posts this after dismissing itself; select the
+        // Nutrition tab (tag 1) on receipt.
+        .onReceive(NotificationCenter.default.publisher(for: .platonOpenNutritionTab)) { _ in
+            selection = 1
+        }
         // Patch 80: re-assert on every foreground return, matching
         // the Dashboard's greeting re-check. Never prompts.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in

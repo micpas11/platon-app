@@ -56,4 +56,8 @@ extension Notification.Name {
     /// Posted when the user taps the weigh-in reminder notification.
     /// MainTabView selects the Dashboard tab on receipt.
     static let platonWeighInReminderOpened = Notification.Name("platon.weighInReminderOpened")
+    /// Posted by the check-in flow's "Review Food Logs" button
+    /// (Patch 119, P1) after the flow dismisses itself.
+    /// MainTabView selects the Nutrition tab on receipt.
+    static let platonOpenNutritionTab = Notification.Name("platon.openNutritionTab")
 }

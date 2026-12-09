@@ -27,6 +27,7 @@ private enum ProgressPage: Hashable {
     case progressEntryForm(PersistentIdentifier?)
     case microSettings
     case checkIn
+    case checkInFlow
     case stepGoal
     case weightAnalysis
     case nutritionAnalysis
@@ -429,7 +430,7 @@ struct ProgressView: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("Weekly check-in due")
                                     .font(.system(size: PlatonType.title3, weight: .semibold))
-                                Button("Open check-in") { editingCheckInRecord = nil; path.append(.checkIn) }
+                                Button("Open check-in") { editingCheckInRecord = nil; path.append(.checkInFlow) }
                                     .platonPrimary()
                             }
                         }
@@ -441,7 +442,7 @@ struct ProgressView: View {
                                 Text("Your check-in day this week has passed. You can still enter this week's check-in late.")
                                     .font(.system(size: PlatonType.sub))
                                     .foregroundStyle(PlatonColor.muted)
-                                Button("Enter check-in late") { editingCheckInRecord = nil; path.append(.checkIn) }
+                                Button("Enter check-in late") { editingCheckInRecord = nil; path.append(.checkInFlow) }
                                     .platonPrimary()
                             }
                         }
@@ -642,6 +643,22 @@ struct ProgressView: View {
                 case .checkIn:
                     CheckInPage(profile: profile, datedWeeklyAverages: datedWeeklyAverages, weighInDates: weighIns.map(\.date), estimatedTDEE: estimatedTDEE, editingRecord: editingCheckInRecord)
                         .platonSheetTopChrome(title: "Weekly check-in")
+                case .checkInFlow:
+                    // Patch 119 (P1): the rebuilt three-screen
+                    // flow for FRESH check-ins. The flow applies
+                    // its own per-step chrome (Back returns to
+                    // the summary from later steps), so this
+                    // branch pushes it bare. Editing a recorded
+                    // check-in still uses `.checkIn` above.
+                    CheckInFlowView(
+                        profile: profile,
+                        datedWeeklyAverages: datedWeeklyAverages,
+                        weighInDates: weighIns.map(\.date),
+                        foodEntries: foodEntries,
+                        estimatedTDEE: estimatedTDEE,
+                        tdeeUsedBlend: tdeeBreakdown?.usedBlend ?? false,
+                        currentCalorieCenter: profile.flatMap { PlatonTargets.calorieCenter(profile: $0, weightLbs: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:]) }
+                    )
                 case .stepGoal:
                     StepGoalDetailView(profile: profile)
                         .platonSheetTopChrome(title: "Daily Step Goal")
@@ -1284,6 +1301,9 @@ enum ProgressPillKind {
     /// `.pg-pill.gold` (L2067): amber 15% background, amber
     /// text — the Workouts pill.
     case gold
+    /// Danger pill (Patch 119, P1): danger 15% background,
+    /// danger text — the check-in flow's LOW / OFF PACE pills.
+    case danger
 }
 
 /// `.pg-pill` / `.pg-delta` / `.pg-pill.gold` (D7): 11pt/700,
@@ -1310,11 +1330,13 @@ struct ProgressPill: View {
         .background(
             kind == .delta ? PlatonColor.volt.opacity(0.15)
             : kind == .gold ? PlatonColor.amber.opacity(0.15)
+            : kind == .danger ? PlatonColor.danger.opacity(0.15)
             : PlatonColor.surfaceSecondary
         )
         .foregroundStyle(
             kind == .delta ? PlatonColor.volt
             : kind == .gold ? PlatonColor.amber
+            : kind == .danger ? PlatonColor.danger
             : PlatonColor.text
         )
         .clipShape(Capsule())
