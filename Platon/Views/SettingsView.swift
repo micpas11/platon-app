@@ -2981,6 +2981,16 @@ struct NutritionTargetsDetailView: View {
                     clearOverride()
                 }
                 .buttonStyle(PfSkipButtonStyle())
+                // Patch 114 (F51): hidden while the keyboard is up,
+                // mirroring the in-flow Save button above — the
+                // floating copy in the overlay below is the live
+                // one, and this copy stays in the layout (no
+                // content-size jump) but invisible and
+                // untappable, so the floating Save + Done row can
+                // never cover it.
+                .disabled(isTargetsKeyboardUp)
+                .opacity(isTargetsKeyboardUp ? 0 : 1)
+                .accessibilityHidden(isTargetsKeyboardUp)
             }
 
             if let savedMessage {
@@ -3037,10 +3047,24 @@ struct NutritionTargetsDetailView: View {
         // Patch 91.7 ban stands.
         .overlay(alignment: .bottom) {
             if isTargetsKeyboardUp {
-                HStack(alignment: .bottom, spacing: 10) {
-                    saveChangesButton
-                        .disabled(!canSave)
-                    targetsDonePill
+                // Patch 114 (F51): the floating stack carries the
+                // recommendation action as its own full-width row
+                // above Save + Done, so no floating pill ever
+                // covers the in-flow recommendation button (the
+                // F40 overlap). The in-flow copy hides while the
+                // keyboard is up — see its modifiers above.
+                VStack(spacing: 10) {
+                    if hasOverride {
+                        Button("Use the recommendation instead") {
+                            clearOverride()
+                        }
+                        .buttonStyle(PfSkipButtonStyle())
+                    }
+                    HStack(alignment: .bottom, spacing: 10) {
+                        saveChangesButton
+                            .disabled(!canSave)
+                        targetsDonePill
+                    }
                 }
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(targetsKeyboardLift + 12))
