@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 import UIKit
 import CoreLocation
+import ObjectiveC
 
 // MARK: - Type scale (body 16pt base)
 
@@ -2362,6 +2363,204 @@ struct SwipeableRow<Content: View, Actions: View>: View {
                     }
                 }
         )
+    }
+}
+
+// MARK: - Row scroll gate (Patch 109, F21)
+
+/// UIKit-level scroll arbitration for the swipe rows (Patch 109,
+/// F21). The stick survived five SwiftUI gating rounds and a
+/// device measurement (Instruments Time Profiler, Run 2: main
+/// thread mostly idle, stacks = runloop + touch/gesture
+/// machinery, zero app render work), which together isolate the
+/// cause below the SwiftUI layer: each row's `DragGesture`
+/// installs a pan recogniser that participates in every
+/// row-start touch, and the enclosing `ScrollView`'s pan must
+/// arbitrate with it before scrolling begins. No SwiftUI-level
+/// gate can remove that participation while the recogniser
+/// exists, and `.swipeActions` would need a `List` restructure
+/// the user rejected. So this patch arbitrates at the UIKit
+/// level instead, with zero visual or behavior change:
+///
+/// Mechanism: a clear, untappable `UIView` (same bridging
+/// pattern as `KeyboardOverlapReader`) rides in each live row's
+/// `.background`. On insertion and on layout it walks its
+/// superview chain up to the enclosing `UIScrollView`,
+/// collecting the `UIPanGestureRecognizer`s on the views in
+/// between — the row's `DragGesture` recogniser — and installs a
+/// forwarding delegate proxy on each. The proxy answers
+/// `gestureRecognizerShouldBegin` with NO only for a
+/// predominantly vertical drag (the app's own 12pt / 1.4×
+/// thresholds, reused, nothing new), so the row recogniser
+/// fails fast and the scroll view's pan takes the touch at
+/// once. Horizontal and undecidable drags defer to the
+/// original delegate, so the reveal, settle, tap, and
+/// simultaneous/exclusive semantics are exactly as before.
+///
+/// Fail-safe by construction: if the walk finds no pan
+/// recogniser (SwiftUI attached it somewhere unreachable from
+/// here), nothing is installed and the patch is inert — no
+/// crash, no behavior change. The proxy forwards every other
+/// delegate method to the original delegate with UIKit's
+/// defaults, and is retained by the recogniser itself (an
+/// associated object), so it lives exactly as long as the
+/// recogniser does and can never strand a nil delegate.
+/// Verification is phone-only: M134–M139 flicks free + reveal
+/// working proves the wiring; flicks still stuck + reveal
+/// working proves it inert (revert, and the attachment
+/// assumption was wrong); reveal broken proves proxy
+/// interference (revert at once).
+struct RowScrollGate: UIViewRepresentable {
+    func makeUIView(context: Context) -> RowScrollGateView {
+        RowScrollGateView()
+    }
+
+    func updateUIView(_ uiView: RowScrollGateView, context: Context) {
+        uiView.installGateIfNeeded()
+    }
+}
+
+/// The UIKit half of `RowScrollGate`: a clear, untappable view
+/// that fills its SwiftUI host (placed in `.background`, so its
+/// frame IS the row frame). It never intercepts touches; it
+/// only walks the hierarchy to find the row's pan recogniser.
+final class RowScrollGateView: UIView {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func didMoveToSuperview() {
+        super.didMoveToSuperview()
+        installGateIfNeeded()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        installGateIfNeeded()
+    }
+
+    /// Walks from this view up to the enclosing `UIScrollView`,
+    /// collecting the pan recognisers on the views in between
+    /// (the row's `DragGesture` recogniser lives on one of
+    /// them), and gates each. Re-running is cheap and
+    /// idempotent: already-gated recognisers are skipped, and
+    /// recognisers attached after the first pass are picked up
+    /// on the next layout. If no scroll view or no pan
+    /// recogniser is found, this is a silent no-op.
+    func installGateIfNeeded() {
+        var view: UIView? = superview
+        var scrollView: UIScrollView?
+        var candidates: [UIPanGestureRecognizer] = []
+        while let current = view {
+            if let found = current as? UIScrollView {
+                scrollView = found
+                break
+            }
+            for recognizer in current.gestureRecognizers ?? [] {
+                if let pan = recognizer as? UIPanGestureRecognizer {
+                    candidates.append(pan)
+                }
+            }
+            view = current.superview
+        }
+        guard let scrollView else { return }
+        for pan in candidates where pan !== scrollView.panGestureRecognizer {
+            RowScrollGateDelegate.install(on: pan)
+        }
+    }
+}
+
+/// Forwarding delegate proxy for one row pan recogniser. Every
+/// method except the direction gate below forwards to the
+/// recogniser's original delegate (SwiftUI's own arbitration)
+/// with UIKit's defaults, so simultaneous/exclusive semantics
+/// are preserved exactly. The proxy is retained by the
+/// recogniser itself via an associated object: it can never
+/// outlive the recogniser, and never strand it with a nil
+/// delegate.
+final class RowScrollGateDelegate: NSObject, UIGestureRecognizerDelegate {
+    private weak var originalDelegate: UIGestureRecognizerDelegate?
+    private static var associationKey: UInt8 = 0
+
+    /// Installs the gate on one recogniser, unless it is
+    /// already gated. The original delegate is captured first
+    /// so forwarding preserves SwiftUI's arbitration.
+    static func install(on recognizer: UIPanGestureRecognizer) {
+        if recognizer.delegate is RowScrollGateDelegate { return }
+        let proxy = RowScrollGateDelegate(original: recognizer.delegate)
+        recognizer.delegate = proxy
+        objc_setAssociatedObject(
+            recognizer,
+            &associationKey,
+            proxy,
+            .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+        )
+    }
+
+    private init(original: UIGestureRecognizerDelegate?) {
+        self.originalDelegate = original
+    }
+
+    /// The gate itself. A predominantly vertical drag — past
+    /// the app's own 12pt floor and 1.4× ratio, the same numbers
+    /// the SwiftUI gates already use — fails the row recogniser
+    /// at once, so the scroll view's pan takes the touch without
+    /// waiting out the arbitration. Anything else defers to the
+    /// original delegate (SwiftUI's own decision), so horizontal
+    /// swipes reveal exactly as before.
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if let pan = gestureRecognizer as? UIPanGestureRecognizer,
+           let host = pan.view {
+            let translation = pan.translation(in: host)
+            if abs(translation.height) >= 12,
+               abs(translation.height) > abs(translation.width) * 1.4 {
+                return false
+            }
+        }
+        return originalDelegate?.gestureRecognizerShouldBegin?(gestureRecognizer) ?? true
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        originalDelegate?.gestureRecognizer?(
+            gestureRecognizer,
+            shouldRecognizeSimultaneouslyWith: otherGestureRecognizer
+        ) ?? false
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        originalDelegate?.gestureRecognizer?(
+            gestureRecognizer,
+            shouldRequireFailureOf: otherGestureRecognizer
+        ) ?? false
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        originalDelegate?.gestureRecognizer?(
+            gestureRecognizer,
+            shouldBeRequiredToFailBy: otherGestureRecognizer
+        ) ?? false
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        originalDelegate?.gestureRecognizer?(gestureRecognizer, shouldReceive: touch) ?? true
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
+        originalDelegate?.gestureRecognizer?(gestureRecognizer, shouldReceive: press) ?? true
     }
 }
 

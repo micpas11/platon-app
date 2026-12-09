@@ -1185,6 +1185,7 @@ private struct HydrationRow: View {
                     }
                 }
         )
+        .background(RowScrollGate())
     }
 }
 
@@ -2461,6 +2462,7 @@ private struct DrinkRowView: View {
                         }
                     }
             )
+            .background(RowScrollGate())
             if logOz == nil {
                 // Patch 93.4: the old wording claimed the drink
                 // "cannot be logged" — false. Tapping the row

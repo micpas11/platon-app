@@ -2714,6 +2714,7 @@ private struct FoodRow: View {
                 )
         }
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .background(RowScrollGate())
     }
 
     /// D4/D5/D6: padding 13/14, radius 14. Name 16/500;
