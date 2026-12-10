@@ -9,9 +9,9 @@ import UniformTypeIdentifiers
 ///
 /// Pushed page (PATCH24-MENU): no own NavigationStack — the caller
 /// presents this inside its flow's single NavigationStack. The
-/// system share sheet is the only remaining modal here (see the
-/// `.sheet` below): UIActivityViewController has no push
-/// equivalent and is a share action, not a menu.
+/// system share sheet is presented from UIKit directly (see
+/// `presentShareSheet`, Patch 122): UIActivityViewController
+/// has no push equivalent and is a share action, not a menu.
 struct ExportView: View {
     @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
     @Query(sort: \FoodEntry.date) private var foodEntries: [FoodEntry]
@@ -40,8 +40,6 @@ struct ExportView: View {
     // context, on the main actor, and saves once per import.
     @Environment(\.modelContext) private var modelContext
 
-    @State private var shareURLs: [URL] = []
-    @State private var isSharePresented = false
     @State private var showExportError = false
     /// Patch 100: import picker / summary / error state. The
     /// summary text is the per-file added/updated/skipped
@@ -235,19 +233,6 @@ struct ExportView: View {
         // (UM-22) — this is a pushed page, so the chrome bar's
         // back circle is the exit.
         .platonSheetTopChrome(title: "Export your data")
-        .sheet(isPresented: $isSharePresented) {
-            // Patch 103.1: the completion handshake below is
-            // the ONLY dismissal path — the activity
-            // controller's own completion drives the binding
-            // false and always resets `isExporting`, so the
-            // sheet can never strand the page mid-presentation.
-            // Dismissing returns to this Export page; this page
-            // is never dismissed by the share flow.
-            ActivityView(activityItems: shareURLs) {
-                isExporting = false
-                isSharePresented = false
-            }
-        }
         .alert("Export failed", isPresented: $showExportError) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -420,22 +405,19 @@ struct ExportView: View {
     /// detached task, so no SwiftData model is touched off the
     /// main actor. Any failed write shows the export-failed
     /// alert instead of a partial share sheet (all or nothing,
-    /// matching the old single-file wording); successful
-    /// writes mark every shared section downloaded, rewriting
-    /// their `.td` lines. Building only the given sections
-    /// keeps the lazy-builder benefit: sharing two sections
-    /// never builds the other fifteen.
+    /// matching the old single-file wording); when the share
+    /// sheet completes, every shared section is marked
+    /// downloaded, rewriting their `.td` lines. Building only
+    /// the given sections keeps the lazy-builder benefit:
+    /// sharing two sections never builds the other fifteen.
     private func shareSections(_ sections: [ExportSection]) {
-        // Patch 103.1: the `!isSharePresented` term closes the
-        // re-entrancy window between the detached write task
-        // finishing (`isExporting` reset) and SwiftUI
-        // completing the sheet presentation — a second tap in
-        // that window used to spawn a second task that
-        // reassigned `shareURLs` and re-set the binding while a
-        // presentation was in flight. Both buttons share this
-        // path, so the guard covers Export All and Share
-        // Selected alike.
-        guard !isExporting, !isSharePresented, !sections.isEmpty else { return }
+        // Patch 122: `isExporting` stays true from the tap
+        // until the activity controller's completion fires, so
+        // this guard is the only re-entrancy protection — a
+        // second tap while the sheet is up is ignored, and
+        // there is no SwiftUI sheet binding anywhere in the
+        // presentation path (see `presentShareSheet`).
+        guard !isExporting, !sections.isEmpty else { return }
         isExporting = true
         let files = sections.map { ($0.filename, $0.buildCSV()) }
         Task.detached {
@@ -457,23 +439,93 @@ struct ExportView: View {
             // hop — capturing the `var`s directly warned as
             // references to captured vars in concurrently
             // executing code (a Swift 6-mode error). Same
-            // values, same order; the 103.1 handshake below
-            // is untouched.
+            // values, same order.
             let finishedURLs = urls
             let finishedWroteAll = wroteAll
+            let finishedSections = sections
             await MainActor.run {
-                isExporting = false
                 guard finishedWroteAll, !finishedURLs.isEmpty else {
+                    isExporting = false
                     showExportError = true
                     return
                 }
-                shareURLs = finishedURLs
-                for section in sections {
-                    downloadedFilenames.insert(section.filename)
-                }
-                isSharePresented = true
+                // `isExporting` stays true until the activity
+                // controller's completion fires (see
+                // `presentShareSheet`); the downloaded marking
+                // happens there, not here.
+                presentShareSheet(urls: finishedURLs, sections: finishedSections)
             }
         }
+    }
+
+    /// Patch 122: presents the share sheet from UIKit
+    /// directly — no SwiftUI `.sheet` anywhere in this path.
+    /// The old presentation (Patch 103 `ActivityView`
+    /// representable inside `.sheet`, plus the Patch 103.1
+    /// Coordinator/completion handshake) froze the app after
+    /// Export All on the phone: the sheet closed, the stack
+    /// fell back to the Dashboard with the tab bar gone, and
+    /// touches stopped responding until a force-quit
+    /// (user-confirmed Dec 6 and again Dec 10, on BOTH the
+    /// clean Configurator-installed keeper build and an Xcode
+    /// debug build — cross-install reproduction, so the
+    /// presentation path itself is the fault, not the install).
+    /// The 103.1 handshake did not fix it. The failure mode is
+    /// a double dismissal: SwiftUI's sheet teardown and
+    /// UIKit's own dismissal of the activity controller unwind
+    /// the view-controller hierarchy too far. Presenting from
+    /// the topmost view controller removes the fragile pattern
+    /// entirely: UIKit owns the presentation and the dismissal,
+    /// and no SwiftUI binding participates in either. The
+    /// completion handler is the single teardown path — it
+    /// dismisses via the presenter, resets `isExporting`, and
+    /// marks the shared sections downloaded, all on the main
+    /// actor. Dismissing always returns to this Export page;
+    /// this page is never dismissed by the share flow.
+    /// iPhone-only: no iPad popover source configuration is
+    /// needed (the app is iPhone-only and the activity
+    /// controller presents full-screen on iPhone).
+    @MainActor
+    private func presentShareSheet(urls: [URL], sections: [ExportSection]) {
+        let controller = UIActivityViewController(activityItems: urls, applicationActivities: nil)
+        let presenter = Self.topViewController()
+        controller.completionWithItemsHandler = { _, _, _, _ in
+            Task { @MainActor in
+                // UIKit normally dismisses the controller
+                // before this handler fires; the explicit
+                // dismiss is belt-and-braces for the case
+                // where it is still presented, and a no-op
+                // when it is not.
+                presenter?.dismiss(animated: true, completion: nil)
+                self.isExporting = false
+                for section in sections {
+                    self.downloadedFilenames.insert(section.filename)
+                }
+            }
+        }
+        guard let presenter else {
+            // No presenting view controller (no key window):
+            // never strand the page with `isExporting` stuck
+            // true — report the failure instead.
+            isExporting = false
+            showExportError = true
+            return
+        }
+        presenter.present(controller, animated: true, completion: nil)
+    }
+
+    /// The topmost view controller in the key window's chain,
+    /// following `presentedViewController` links. Main actor
+    /// only: window-scene access must stay on the main thread.
+    @MainActor
+    private static func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow) else { return nil }
+        var top = window.rootViewController
+        while let presented = top?.presentedViewController {
+            top = presented
+        }
+        return top
     }
 
     // MARK: - Patch 100: CSV import
@@ -636,69 +688,7 @@ struct ExportView: View {
     }
 }
 
-/// Patch 103.1: the share sheet's dismissal handshake. The
-/// Patch 103 `ActivityView` had no Coordinator and no
-/// `completionWithItemsHandler`, so the sheet's dismissal was
-/// managed entirely by SwiftUI's implicit teardown, with
-/// nothing running when the activity controller finished or
-/// was cancelled. On the phone that configuration froze the
-/// app after Export All: the share sheet closed on its own,
-/// the stack fell back to the Dashboard, and touches stopped
-/// responding until a force-quit (user-confirmed Dec 6,
-/// ~9:03 PM — a hard hang, not a transient glitch). The exact
-/// internal UIKit/SwiftUI race cannot be proven from static
-/// code; what the code proves is the missing handshake plus
-/// a re-entrant presentation window (see `shareSections`), and
-/// a stuck presentation controller is the mechanism that
-/// blocks interaction indefinitely while leaving the root
-/// page visible. The Coordinator's
-/// `completionWithItemsHandler` is now the single dismissal
-/// path: it fires exactly once per presentation (guarded by
-/// `didComplete`), hops to the main actor, and drives the
-/// binding false + resets `isExporting`. The presenting page
-/// is never dismissed by this path, so dismissing the sheet
-/// always returns to the Export page.
-struct ActivityView: UIViewControllerRepresentable {
-    let activityItems: [URL]
-    let onComplete: () -> Void
-
-    init(activityItems: [URL], onComplete: @escaping () -> Void) {
-        self.activityItems = activityItems
-        self.onComplete = onComplete
-    }
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onComplete: onComplete)
-    }
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        let controller = UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
-        controller.completionWithItemsHandler = { _, _, _, _ in
-            context.coordinator.complete()
-        }
-        return controller
-    }
-
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
-
-    final class Coordinator {
-        private let onComplete: () -> Void
-        private var didComplete = false
-
-        init(onComplete: @escaping () -> Void) {
-            self.onComplete = onComplete
-        }
-
-        /// Exactly-once, main-actor dismissal handshake. The
-        /// handler can arrive off the main thread, so hop
-        /// explicitly; the guard makes a second firing — or a
-        /// coordinator reused across presentations — a no-op.
-        func complete() {
-            guard !didComplete else { return }
-            didComplete = true
-            Task { @MainActor in
-                onComplete()
-            }
-        }
-    }
-}
+/// Patch 122: the SwiftUI `.sheet` + `ActivityView`
+/// representable presentation is gone (see
+/// `presentShareSheet` for the evidence chain). Nothing
+/// below this line references it.
