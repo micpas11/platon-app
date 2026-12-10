@@ -1552,10 +1552,19 @@ struct FoodSearchView: View {
             results = []
             return
         }
-        // Patch 99: clear the previous query's results before
-        // the new search lands, so stale hits never sit on
-        // screen under the new query with no indication.
-        results = []
+        // Patch 120.2 (F56): do NOT clear the previous query's
+        // results here. Patch 99 cleared them so stale hits never
+        // sat on screen — but the clear flashed the "No Results"
+        // empty state on every keystroke while the debounced
+        // search ran, and the sheet card jumped up and back with
+        // each swing. Michael's call (Dec 9) overrides Patch 99:
+        // the old results stay visible until the new ones land.
+        // The generation guard at the landing assignment still
+        // discards searches overtaken by a newer search, so a
+        // stale landing can never overwrite fresher results.
+        // Accepted tradeoff: a genuinely-empty new query briefly
+        // shows the previous query's results (~0.3s debounce)
+        // before the empty state lands.
         let favoriteSet = Set(favoriteKeys)
         let often = oftenLoggedNames
         // Patch 117: log-count boost map for the search engine
