@@ -267,9 +267,13 @@ struct AddFoodView: View {
                     }
                 }
                 // "Listed serving" line: EXCLUDED (§10) — wording
-                // and styling left exactly as they were.
-                Text(listedServingText)
-                    .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
+                // and styling left exactly as they were. Patch 120
+                // (N-33): shown for custom foods only — database
+                // foods carry the serving in the facts below.
+                if food.source == "Custom food" {
+                    Text(listedServingText)
+                        .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
+                }
 
                 // 4-stat grid: 4 columns, gap 8, centred, margin
                 // 22/0/6 (12pt stack gap + 10pt top / 6pt
@@ -303,7 +307,28 @@ struct AddFoodView: View {
                             .focused($amountFocused)
                         Menu {
                             ForEach(units, id: \.self) { unit in
-                                Button(unit) { selectedUnit = unit }
+                                Button(unit) {
+                                    // Patch 120 (Q4): Hydration-style
+                                    // reconversion — switching to a unit
+                                    // that converts reconverts the amount
+                                    // through the scale engine; an
+                                    // unparseable amount or a unit with
+                                    // no scale keeps the text and
+                                    // switches the unit only.
+                                    if let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)),
+                                       let converted = reconvertedAmount(
+                                           amount: amount,
+                                           fromUnit: selectedUnit,
+                                           toUnit: unit,
+                                           serving: effectiveFood.serving,
+                                           servingUnit: effectiveFood.servingUnit,
+                                           servingWeightGrams: effectiveFood.servingWeightGrams,
+                                           unitWeightsGrams: effectiveFood.unitWeightsGrams
+                                       ) {
+                                        amountText = trim2String(converted)
+                                    }
+                                    selectedUnit = unit
+                                }
                             }
                         } label: {
                             PlatonUnitPill(text: selectedUnit)
@@ -324,19 +349,19 @@ struct AddFoodView: View {
                         .foregroundStyle(PlatonColor.muted)
                 }
 
-                // Meal selector, EDIT ONLY (the fresh-add meal
-                // was already chosen by the + button — the
-                // reference shows the Meal row for all adds,
-                // flagged). Chevron meal-title selector, no
-                // segmented picker: `.prow` + `.mealpick`
-                // button (surface-2, radius 10, link 700,
-                // padding 10/14) with the CSS chevron
-                // (8x8, 2.2px, 45deg, 0.75 opacity, 7pt gap,
-                // rendered with the SF chevron — device-only).
-                // Tapping opens the meal choice as a menu; no
-                // new meal-picker page is invented.
-                if existingEntry != nil {
-                    HStack(spacing: 12) {
+                // Meal selector (Patch 120, N-09): shown for ALL
+                // adds, not edit-only — the reference shows the
+                // Meal row for fresh adds too. The fresh-add meal
+                // was already chosen by the + button, but the row
+                // lets it be changed here before logging.
+                // Chevron meal-title selector, no segmented
+                // picker: `.prow` + `.mealpick` button (surface-2,
+                // radius 10, link 700, padding 10/14) with the CSS
+                // chevron (8x8, 2.2px, 45deg, 0.75 opacity, 7pt
+                // gap, rendered with the SF chevron —
+                // device-only). Tapping opens the meal choice as
+                // a menu; no new meal-picker page is invented.
+                HStack(spacing: 12) {
                         Text("Meal")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
@@ -365,7 +390,6 @@ struct AddFoodView: View {
                     .padding(.vertical, 14)
                     .background(PlatonColor.surface)
                     .clipShape(RoundedRectangle(cornerRadius: 18))
-                }
 
                 // Facts: heading margin 24/0/2 (12pt stack gap +
                 // 12pt top / 2pt bottom padding); rows flex
@@ -396,7 +420,10 @@ struct AddFoodView: View {
                         factRow(label: "Barcode", value: barcode)
                     }
                     if !food.source.isEmpty {
-                        factRow(label: "Source", value: food.source)
+                        // Patch 120 (N-33): custom foods read "My
+                        // foods" here — the database source label
+                        // ("Custom food") is not user-facing copy.
+                        factRow(label: "Source", value: food.source == "Custom food" ? "My foods" : food.source)
                     }
                 }
 
@@ -506,9 +533,11 @@ struct AddFoodView: View {
     /// `save()`, one `.platonPrimary()` style (verified-clean in
     /// the audit: primary geometry, 44pt capsule). In pick mode
     /// the label reads "Add item": nothing is logged to the meal
-    /// — the portion joins the meal under construction.
+    /// — the portion joins the meal under construction. Patch
+    /// 120 (N-09): a fresh add reads "Log Item" (the reference
+    /// label), an edit reads "Save Changes".
     private var saveButton: some View {
-        Button(existingEntry == nil ? (onPick != nil ? "Add item" : "Add to \(selectedMeal.label)") : "Save changes") {
+        Button(existingEntry == nil ? (onPick != nil ? "Add item" : "Log Item") : "Save Changes") {
             save()
         }
         .platonPrimary()

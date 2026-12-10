@@ -6,8 +6,10 @@ import SwiftData
 ///
 /// The bundled database has no `id` field: `id` is derived on decode —
 /// the barcode when present, otherwise `"name|brand"`.
-/// `servingWeightGrams` is `nil` for bundled entries; the app fills it
-/// in only for user-created custom foods.
+/// `servingWeightGrams` is the weight in grams of one serving when the
+/// source could determine it (Patch 115 harvest: 413,400 of 500,000
+/// bundled rows carry it); `nil` means the source listed no serving
+/// weight, never a guess.
 public struct FoodItem: Codable, Identifiable, Hashable {
     public var id: String
     public var name: String

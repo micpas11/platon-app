@@ -60,6 +60,50 @@ public func remainingText(consumed: Double, top: Double, unit: String) -> String
     return "0 \(unit) remaining"
 }
 
+/// Patch 120 (Q4, Hydration-style reconversion): when the user switches
+/// between two units that DO convert, the amount is reconverted through the
+/// same scale engine that prices the portion, instead of the number being
+/// carried over unchanged. The new amount is the old amount's scale value
+/// divided by one new unit's scale value (i.e. the pivot is listed servings,
+/// exactly as `scaleForAmount` prices a quantity). Returns `nil` when the
+/// two units are the same or either unit has no scale — callers keep the
+/// text untouched and switch the unit only, which is the pre-120 behavior.
+/// Never guesses: a unit with no conversion data yields `nil`, never a
+/// fabricated value.
+public func reconvertedAmount(
+    amount: Double,
+    fromUnit: String,
+    toUnit: String,
+    serving: Double,
+    servingUnit: String,
+    servingWeightGrams: Double?,
+    unitWeightsGrams: [String: Double]? = nil
+) -> Double? {
+    guard fromUnit != toUnit else { return nil }
+    // The same call shape `scaledSavedMealItem` uses: the
+    // per-unit mass weight is passed explicitly so the mass
+    // branch pivots directly; household/volume units fall
+    // through to their own branches inside `scaleForAmount`.
+    guard let fromScale = scaleForAmount(
+        amount: amount,
+        selectedUnit: fromUnit,
+        serving: serving,
+        servingUnit: servingUnit,
+        servingWeightGrams: servingWeightGrams,
+        gramsPerUnit: gramsPerMassUnit(fromUnit),
+        unitWeightsGrams: unitWeightsGrams
+    ), let toScale = scaleForAmount(
+        amount: 1,
+        selectedUnit: toUnit,
+        serving: serving,
+        servingUnit: servingUnit,
+        servingWeightGrams: servingWeightGrams,
+        gramsPerUnit: gramsPerMassUnit(toUnit),
+        unitWeightsGrams: unitWeightsGrams
+    ), toScale > 0 else { return nil }
+    return fromScale / toScale
+}
+
 // MARK: - Unit conversions
 
 /// Pounds to kilograms (1 lb = 0.45359237 kg).
