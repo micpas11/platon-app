@@ -823,14 +823,10 @@ struct FoodSearchView: View {
                     }
 
                     if tab == .food || isPickMode {
-                        // Patch 120.1: the "Create custom food"
-                        // row no longer sits at the top of the
-                        // food pane (Patch 120, N-17). Per
-                        // Michael (Dec 9), it renders at the
-                        // bottom of the typed-search results
-                        // list and the no-results empty state
-                        // only, once a query is typed — never
-                        // in the empty-query browse state.
+                        // Patch 120 (N-17): the "Create custom
+                        // food" row at the top of the food pane,
+                        // after the tabs and before the content.
+                        createCustomRow
                         // Patch 92.1 (F1/F2): the strip shows
                         // whenever anything is queued. The
                         // paired list shows ONLY while the
@@ -920,14 +916,6 @@ struct FoodSearchView: View {
                                     .frame(maxWidth: .infinity)
                             }
                             .platonCompactSecondary()
-                            // Patch 120.1: the "Create custom
-                            // food" row at the bottom of the
-                            // empty state too, below the
-                            // prefilled button above — the
-                            // prefilled button is untouched
-                            // (coexistence is veto-flagged in
-                            // the 120.1 companion).
-                            createCustomRow
                             // Patch 99: pin the empty state to the
                             // top — same mid-screen float as the
                             // hint branch above.
@@ -1119,20 +1107,15 @@ struct FoodSearchView: View {
         .padding(.top, 8)
     }
 
-    /// Patch 120 (N-17), repositioned by Patch 120.1: the
-    /// "Create custom food" row — the reference `.createcustom`
-    /// row — now renders at the BOTTOM of the typed-search
-    /// results list and the no-results empty state, only once
-    /// a query is typed (never in the empty-query browse
-    /// state, never in the Describe list). The form opens
-    /// EMPTY (the reference `openCustomForm(null)`); the
-    /// prefilled no-results button stays as the prefilled
-    /// entry point (coexistence veto-flagged in the 120.1
-    /// companion). The 26px gradient plus circle uses the
+    /// Patch 120 (N-17): the "Create custom food" row at the
+    /// top of the food pane (after the tabs, before the
+    /// content) — the reference `.createcustom` row. The form
+    /// opens EMPTY (the reference `openCustomForm(null)`); the
+    /// prefilled no-results button below stays as the prefilled
+    /// entry point. The 26px gradient plus circle uses the
     /// app's primary-button gradient (nearest shared token —
-    /// the reference gradient is unquoted). The 6pt top
-    /// padding now gaps the row from the last result above
-    /// it (previously the 18pt top-of-pane margin).
+    /// the reference gradient is unquoted). Margin-top 18 =
+    /// the 12pt stack gap + 6pt here.
     private var createCustomRow: some View {
         Button {
             pushDestination(.customFood(initialName: "", openAddFoodAfterSave: true))
@@ -1436,21 +1419,21 @@ struct FoodSearchView: View {
                         foodRow(item)
                     }
                 }
-                // Patch 120.1: the "Create custom food" row
-                // (Patch 120, N-17) takes the bottom-of-list
-                // slot, replacing the Patch 99 compact button
-                // — one create affordance at the bottom of the
-                // results, opening the form EMPTY, as the row
-                // did at the top. A search whose results are
-                // not what was wanted must not dead-end. No
-                // live-lookup gate: the row shows after any
-                // typed search. The prefilled no-results
-                // button in the empty branch is untouched
-                // (coexistence veto-flagged in the 120.1
-                // companion). In pick mode the bottom slot
-                // previously prefilled the query; it now
-                // opens empty, like the row always did.
-                createCustomRow
+                // Patch 99: the create entry point also sits at
+                // the bottom of the results — a search whose
+                // results are not what was wanted must not
+                // dead-end. No live-lookup gate here: the user
+                // asked for it after any search. Same
+                // destination and styling as the no-results
+                // button above; pick-mode behavior is preserved
+                // by the destination itself.
+                Button {
+                    pushDestination(.customFood(initialName: trimmedQuery, openAddFoodAfterSave: true))
+                } label: {
+                    Text("+ Create custom food")
+                        .frame(maxWidth: .infinity)
+                }
+                .platonCompactSecondary()
             }
         }
     }
