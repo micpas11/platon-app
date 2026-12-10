@@ -477,10 +477,12 @@ struct ExportView: View {
     /// the topmost view controller removes the fragile pattern
     /// entirely: UIKit owns the presentation and the dismissal,
     /// and no SwiftUI binding participates in either. The
-    /// completion handler is the single teardown path — it
-    /// dismisses via the presenter, resets `isExporting`, and
-    /// marks the shared sections downloaded, all on the main
-    /// actor. Dismissing always returns to this Export page;
+    /// completion handler does state work only — it resets
+    /// `isExporting` and marks the shared sections
+    /// downloaded, all on the main actor — and must never
+    /// dismiss anything itself (Patch 122.1: the explicit
+    /// dismiss here over-unwound the stack on the Save path).
+    /// Dismissing always returns to this Export page;
     /// this page is never dismissed by the share flow.
     /// iPhone-only: no iPad popover source configuration is
     /// needed (the app is iPhone-only and the activity
@@ -491,12 +493,15 @@ struct ExportView: View {
         let presenter = Self.topViewController()
         controller.completionWithItemsHandler = { _, _, _, _ in
             Task { @MainActor in
-                // UIKit normally dismisses the controller
-                // before this handler fires; the explicit
-                // dismiss is belt-and-braces for the case
-                // where it is still presented, and a no-op
-                // when it is not.
-                presenter?.dismiss(animated: true, completion: nil)
+                // Patch 122.1: UIKit owns dismissal of the
+                // activity controller in every path (Cancel,
+                // Save, activity pick) — the handler does
+                // state work only. The explicit dismiss that
+                // was here over-unwound the UIKit stack on
+                // the Save path (the Files picker presents
+                // a second controller on top), stranding
+                // `dashboardPath` while the stack showed
+                // the Dashboard root.
                 self.isExporting = false
                 for section in sections {
                     self.downloadedFilenames.insert(section.filename)
