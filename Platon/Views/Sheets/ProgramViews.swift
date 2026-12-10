@@ -1574,23 +1574,7 @@ struct ProgramsView: View {
                         ProgramWeekEditorView(program: program)
                     }
                 }
-                .alert("Delete this program?", isPresented: $showDeleteConfirm) {
-                    Button("Delete", role: .destructive) {
-                        if let program = programToDelete {
-                            let wasActive = program.isActive
-                            modelContext.delete(program)
-                            try? modelContext.save()
-                            if wasActive, let next = programs.first(where: { $0.id != program.id }) {
-                                next.isActive = true
-                                try? modelContext.save()
-                            }
-                        }
-                        programToDelete = nil
-                    }
-                    Button("Cancel", role: .cancel) { programToDelete = nil }
-                } message: {
-                    Text("If this was the active program, the newest remaining program becomes active.")
-                }
+
                 // Patch 73 (SH-02): the shared `.sheet-top` chrome
                 // (36pt back circle + centered title), with the
                 // committing Done in the trailing slot (Mesocycle
@@ -1603,6 +1587,48 @@ struct ProgramsView: View {
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.accent)
                         .frame(minHeight: 36)
+                }
+                // Patch 126 (P10): the delete confirm is a custom
+                // centered dialog, not a system alert.
+                .overlay {
+                    if showDeleteConfirm {
+                        PlatonPopDialog(title: "Delete this program?", onClose: {
+                            programToDelete = nil
+                            showDeleteConfirm = false
+                        }) {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text("If this was the active program, the newest remaining program becomes active.")
+                                    .font(.system(size: PlatonType.body))
+                                    .lineSpacing(16 * 0.55)
+                                    .padding(.top, 8)
+                                Button("Delete") {
+                                    showDeleteConfirm = false
+                                    if let program = programToDelete {
+                                        let wasActive = program.isActive
+                                        modelContext.delete(program)
+                                        try? modelContext.save()
+                                        if wasActive, let next = programs.first(where: { $0.id != program.id }) {
+                                            next.isActive = true
+                                            try? modelContext.save()
+                                        }
+                                    }
+                                    programToDelete = nil
+                                }
+                                .platonPopStart()
+                                .padding(.top, 14)
+                                Button("Cancel") {
+                                    programToDelete = nil
+                                    showDeleteConfirm = false
+                                }
+                                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.text)
+                                    .padding(11)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                                    .padding(.top, 14)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1691,7 +1717,7 @@ struct ProgramsView: View {
 
     /// Patch 100.10: the program-card ⋯ menu — Edit and Delete
     /// only (Activate stays on the card). Delete keeps the
-    /// existing confirm alert; Edit opens the week editor.
+    /// existing confirm dialog; Edit opens the week editor.
     private func programMenuCard(_ program: TrainingProgram) -> some View {
         PgmMenuCard {
             PgmMenuPopoverRow(title: "Edit", icon: "pencil") {
@@ -4151,20 +4177,8 @@ struct AccessoryWorkoutsView: View {
                 .navigationDestination(isPresented: $showWizard) {
                     ProgramSetupWizardView(isPushed: true) { _ in }
                 }
-                // W-18: left untouched — the delete confirmation
-                // conversion is queued as its own follow-up patch.
-                .alert("Delete this accessory workout?", isPresented: $showDeleteConfirm) {
-                    Button("Delete", role: .destructive) {
-                        if let routine = routineToDelete, let host = hostProgram {
-                            var routines = host.accessoryRoutines
-                            routines.removeAll { $0.id == routine.id }
-                            host.accessoryRoutines = routines
-                            try? modelContext.save()
-                        }
-                        routineToDelete = nil
-                    }
-                    Button("Cancel", role: .cancel) { routineToDelete = nil }
-                }
+                // W-18: the delete confirmation conversion is
+                // this patch's dialog (Patch 126, P10).
                 // Patch 73 (SH-02): the shared `.sheet-top` chrome,
                 // with the Done in the trailing slot (Mesocycle
                 // pattern). `paintsField: false`: this view is
@@ -4174,6 +4188,42 @@ struct AccessoryWorkoutsView: View {
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.accent)
                         .frame(minHeight: 36)
+                }
+                // Patch 126 (P10): the delete confirm is a custom
+                // centered dialog above the chrome, not a system
+                // alert.
+                .overlay {
+                    if showDeleteConfirm {
+                        PlatonPopDialog(title: "Delete this accessory workout?", onClose: {
+                            routineToDelete = nil
+                            showDeleteConfirm = false
+                        }) {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Button("Delete") {
+                                    showDeleteConfirm = false
+                                    if let routine = routineToDelete, let host = hostProgram {
+                                        var routines = host.accessoryRoutines
+                                        routines.removeAll { $0.id == routine.id }
+                                        host.accessoryRoutines = routines
+                                        try? modelContext.save()
+                                    }
+                                    routineToDelete = nil
+                                }
+                                .platonPopStart()
+                                .padding(.top, 14)
+                                Button("Cancel") {
+                                    routineToDelete = nil
+                                    showDeleteConfirm = false
+                                }
+                                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.text)
+                                    .padding(11)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                                    .padding(.top, 14)
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -2536,22 +2536,31 @@ private struct SavedMealsManagePage: View {
                 }
             }
         .platonPushedPage()
-        .alert(
-                    "Delete this saved meal?",
-                    isPresented: Binding(
-                        get: { mealPendingDelete != nil },
-                        set: { if !$0 { mealPendingDelete = nil } }
-                    ),
-                    presenting: mealPendingDelete
-                ) { meal in
-                    Button("Delete", role: .destructive) {
-                        onDelete(meal)
-                        mealPendingDelete = nil
+        .overlay {
+            if let meal = mealPendingDelete {
+                PlatonPopDialog(title: "Delete this saved meal?", onClose: { mealPendingDelete = nil }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("“\(meal.name)” will be removed. Foods already logged from it are kept.")
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("Delete") {
+                            mealPendingDelete = nil
+                            onDelete(meal)
+                        }
+                        .platonPopStart()
+                        .padding(.top, 14)
+                        Button("Cancel") { mealPendingDelete = nil }
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .padding(11)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                            .padding(.top, 14)
                     }
-                    Button("Cancel", role: .cancel) { mealPendingDelete = nil }
-                } message: { meal in
-                    Text("“\(meal.name)” will be removed. Foods already logged from it are kept.")
                 }
+            }
+        }
     }
 }
 
@@ -2597,10 +2606,20 @@ private struct RenameSavedMealPage: View {
                 .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         .platonPushedPage()
-        .alert("A saved meal with that name already exists", isPresented: $showDuplicateNameAlert) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text("Choose a different name so saved meals stay distinguishable in the relog list.")
+        .overlay {
+            if showDuplicateNameAlert {
+                PlatonPopDialog(title: "A saved meal with that name already exists", onClose: { showDuplicateNameAlert = false }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Choose a different name so saved meals stay distinguishable in the relog list.")
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("OK") { showDuplicateNameAlert = false }
+                            .platonPopStart()
+                            .padding(.top, 14)
+                    }
+                }
+            }
         }
     }
 }

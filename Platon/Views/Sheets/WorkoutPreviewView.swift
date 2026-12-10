@@ -449,24 +449,7 @@ struct WorkoutPreviewView: View {
                 }
             }
         }
-        // Remove confirms first, mirroring the live view's
-        // remove alert (title + message verbatim).
-        .alert("Remove this exercise?", isPresented: Binding(
-            get: { removePlanIndex != nil },
-            set: { if !$0 { removePlanIndex = nil } }
-        )) {
-            Button("Remove", role: .destructive) {
-                if let index = removePlanIndex {
-                    onRemovePlanExercise?(index)
-                }
-                removePlanIndex = nil
-            }
-            Button("Cancel", role: .cancel) {
-                removePlanIndex = nil
-            }
-        } message: {
-            Text("The exercise and all its sets will be removed from this workout.")
-        }
+
         // Patch 99.10: session-row destinations. Edit
         // resizes the recorded sets; the superset picker
         // groups recorded rows without moving them.
@@ -508,7 +491,7 @@ struct WorkoutPreviewView: View {
             }
         }
         // Session Remove confirms first, mirroring the
-        // plan remove alert — the copy names the finished
+        // plan remove dialog — the copy names the finished
         // workout, since the recorded row is what goes.
         // Patch 100 (M27): confirming also removes the
         // matching plan row (see `matchingPlanIndex`), so
@@ -519,31 +502,76 @@ struct WorkoutPreviewView: View {
         // address independent arrays, so neither index is
         // shifted by the other removal. Plan-menu Remove is
         // untouched (M30: plan row only, recorded row stays).
-        .alert("Remove this exercise?", isPresented: Binding(
-            get: { removeSessionIndex != nil },
-            set: { if !$0 { removeSessionIndex = nil } }
-        )) {
-            Button("Remove", role: .destructive) {
-                if let index = removeSessionIndex {
-                    let planIndex = matchingPlanIndex(forSessionIndex: index)
-                    onRemoveSessionExercise?(index)
-                    if let planIndex {
-                        onRemovePlanExercise?(planIndex)
+
+        .sheet(isPresented: $showWarmup) { warmupSheet }
+        // Patch 126 (P10): the two Remove confirms as custom
+        // centered dialogs (title + message verbatim, mirroring
+        // the live view), above the sheets. One grouped overlay:
+        // the plan and session removes are mutually exclusive.
+        .overlay {
+            if let planIndex = removePlanIndex {
+                PlatonPopDialog(title: "Remove this exercise?", onClose: { removePlanIndex = nil }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("The exercise and all its sets will be removed from this workout.")
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("Remove") {
+                            onRemovePlanExercise?(planIndex)
+                            removePlanIndex = nil
+                        }
+                        .platonPopStart()
+                        .padding(.top, 14)
+                        Button("Cancel") { removePlanIndex = nil }
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .padding(11)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                            .padding(.top, 14)
                     }
                 }
-                removeSessionIndex = nil
-            }
-            Button("Cancel", role: .cancel) {
-                removeSessionIndex = nil
-            }
-        } message: {
-            if let index = removeSessionIndex, matchingPlanIndex(forSessionIndex: index) != nil {
-                Text("The recorded exercise and all its sets will be removed from this finished workout, and the matching exercise will be removed from the day's plan so it cannot return.")
-            } else {
-                Text("The recorded exercise and all its sets will be removed from this finished workout.")
+            } else if let sessionIndex = removeSessionIndex {
+                PlatonPopDialog(title: "Remove this exercise?", onClose: { removeSessionIndex = nil }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        // Patch 100 (M27): confirming also removes the
+                        // matching plan row (see `matchingPlanIndex`), so
+                        // the whole entry goes and the old exercise cannot
+                        // resurrect from the plan fallback. The match is
+                        // resolved BEFORE either callback runs, from the
+                        // unmutated plan/session state.
+                        if matchingPlanIndex(forSessionIndex: sessionIndex) != nil {
+                            Text("The recorded exercise and all its sets will be removed from this finished workout, and the matching exercise will be removed from the day's plan so it cannot return.")
+                                .font(.system(size: PlatonType.body))
+                                .lineSpacing(16 * 0.55)
+                                .padding(.top, 8)
+                        } else {
+                            Text("The recorded exercise and all its sets will be removed from this finished workout.")
+                                .font(.system(size: PlatonType.body))
+                                .lineSpacing(16 * 0.55)
+                                .padding(.top, 8)
+                        }
+                        Button("Remove") {
+                            let planIndex = matchingPlanIndex(forSessionIndex: sessionIndex)
+                            onRemoveSessionExercise?(sessionIndex)
+                            if let planIndex {
+                                onRemovePlanExercise?(planIndex)
+                            }
+                            removeSessionIndex = nil
+                        }
+                        .platonPopStart()
+                        .padding(.top, 14)
+                        Button("Cancel") { removeSessionIndex = nil }
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .padding(11)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                            .padding(.top, 14)
+                    }
+                }
             }
         }
-        .sheet(isPresented: $showWarmup) { warmupSheet }
     }
 
     // MARK: - Header (`.wo-head`)
@@ -764,7 +792,7 @@ struct WorkoutPreviewView: View {
     /// exercise already sits in a group (the live view's
     /// wording); grouping and ungrouping are exclusive, as
     /// in the live menu. Remove confirms first, mirroring
-    /// the live view's remove alert. The kebab is a plain
+    /// the live view's remove dialog. The kebab is a plain
     /// Button opening the reference-style popover
     /// (`previewMenuOverlay`): the 99.6 SwiftUI `Menu` never
     /// presented on-device, and the 99.8 bottom card looked
@@ -802,7 +830,7 @@ struct WorkoutPreviewView: View {
     /// corner. A tap anywhere outside the card dismisses
     /// it; each action clears the menu first, then triggers
     /// the existing destination state — the live view's
-    /// exact sequencing, including Remove's alert. Patch
+    /// exact sequencing, including Remove's dialog. Patch
     /// 99.10: the same overlay carries the session menu
     /// for a recorded row with no plan match, anchored by
     /// its session index.

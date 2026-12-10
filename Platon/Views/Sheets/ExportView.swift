@@ -233,29 +233,56 @@ struct ExportView: View {
         // (UM-22) — this is a pushed page, so the chrome bar's
         // back circle is the exit.
         .platonSheetTopChrome(title: "Export your data")
-        .alert("Export failed", isPresented: $showExportError) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("No files could be written. Nothing was shared — try again.")
-        }
         // Patch 100: the CSV importer, the per-file import
-        // summary, and the import-failure alert. The summary
-        // alert and the error alert never show together: a run
+        // summary, and the import-failure dialog. The summary
+        // dialog and the error dialog never show together: a run
         // where every file failed or was unknown reports as an
         // error; a run where at least one file imported reports
         // the summary, with the failed lines included in it.
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.commaSeparatedText], allowsMultipleSelection: true) { result in
             handleImportResult(result)
         }
-        .alert("Import complete", isPresented: $showImportSummary) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(importSummaryText)
-        }
-        .alert("Import failed", isPresented: $showImportError) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(importErrorText)
+        // Patch 126 (P10): the export/import result dialogs —
+        // one grouped overlay (the three results never show
+        // together), custom centered dialogs, not system alerts.
+        .overlay {
+            if showExportError {
+                PlatonPopDialog(title: "Export failed", onClose: { showExportError = false }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("No files could be written. Nothing was shared — try again.")
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("OK") { showExportError = false }
+                            .platonPopStart()
+                            .padding(.top, 14)
+                    }
+                }
+            } else if showImportSummary {
+                PlatonPopDialog(title: "Import complete", onClose: { showImportSummary = false }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(importSummaryText)
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("OK") { showImportSummary = false }
+                            .platonPopStart()
+                            .padding(.top, 14)
+                    }
+                }
+            } else if showImportError {
+                PlatonPopDialog(title: "Import failed", onClose: { showImportError = false }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(importErrorText)
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("OK") { showImportError = false }
+                            .platonPopStart()
+                            .padding(.top, 14)
+                    }
+                }
+            }
         }
     }
 
@@ -404,7 +431,7 @@ struct ExportView: View {
     /// the plain `(filename, csv)` pairs cross into the
     /// detached task, so no SwiftData model is touched off the
     /// main actor. Any failed write shows the export-failed
-    /// alert instead of a partial share sheet (all or nothing,
+    /// dialog instead of a partial share sheet (all or nothing,
     /// matching the old single-file wording); when the share
     /// sheet completes, every shared section is marked
     /// downloaded, rewriting their `.td` lines. Building only

@@ -290,14 +290,6 @@ struct ProfileSetupView: View {
             // scroll-drag, tapping another field, Back/Cancel,
             // or the step buttons.
         }
-        .alert("Discard macro changes?", isPresented: $showStepThreeDiscardAlert) {
-            Button("Discard changes", role: .destructive) {
-                step = 2
-            }
-            Button("Keep editing", role: .cancel) {}
-        } message: {
-            Text("Your profile and macro edits have not been saved yet. Going back discards the step 3 choice; your step 1 and 2 entries stay in the form.")
-        }
         // Patch 105: the floating copy of the current step's
         // primary action plus the Done pill, offset to sit
         // directly above the keyboard — the reported overlap
@@ -325,6 +317,34 @@ struct ProfileSetupView: View {
         // Patch 105: the lift animates with a fixed 0.25s
         // ease-out, matching Patch 104.3.
         .animation(.easeOut(duration: 0.25), value: setupKeyboardLift)
+        // Patch 126 (P10): the step-3 discard confirm is a
+        // custom centered dialog above the floating pills, not
+        // a system alert.
+        .overlay {
+            if showStepThreeDiscardAlert {
+                PlatonPopDialog(title: "Discard macro changes?", onClose: { showStepThreeDiscardAlert = false }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Your profile and macro edits have not been saved yet. Going back discards the step 3 choice; your step 1 and 2 entries stay in the form.")
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("Discard changes") {
+                            showStepThreeDiscardAlert = false
+                            step = 2
+                        }
+                        .platonPopStart()
+                        .padding(.top, 14)
+                        Button("Keep editing") { showStepThreeDiscardAlert = false }
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .padding(11)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                            .padding(.top, 14)
+                    }
+                }
+            }
+        }
     }
 
     /// The current step's primary action (Patch 105): step 1

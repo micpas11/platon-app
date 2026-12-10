@@ -244,24 +244,33 @@ struct CycleTrackingView: View {
         .sheet(isPresented: $showLogSheet) {
             CycleLogSheet(initialDate: editingStart ?? Date(), replacingDate: editingStart)
         }
-        .alert(
-            "Delete this logged start?",
-            isPresented: Binding(
-                get: { pendingDeleteStart != nil },
-                set: { if !$0 { pendingDeleteStart = nil } }
-            ),
-            presenting: pendingDeleteStart
-        ) { start in
-            Button("Delete", role: .destructive) {
-                if let state = cycleState {
-                    state.periodStarts = state.periodStarts.filter { !$0.isSameDay(as: start) }
-                    try? modelContext.save()
+        .overlay {
+            if let start = pendingDeleteStart {
+                PlatonPopDialog(title: "Delete this logged start?", onClose: { pendingDeleteStart = nil }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("The logged start on \(start.formatted(date: .abbreviated, time: .omitted)) will be removed. This cannot be undone.")
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("Delete") {
+                            if let state = cycleState {
+                                state.periodStarts = state.periodStarts.filter { !$0.isSameDay(as: start) }
+                                try? modelContext.save()
+                            }
+                            pendingDeleteStart = nil
+                        }
+                        .platonPopStart()
+                        .padding(.top, 14)
+                        Button("Cancel") { pendingDeleteStart = nil }
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .padding(11)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                            .padding(.top, 14)
+                    }
                 }
-                pendingDeleteStart = nil
             }
-            Button("Cancel", role: .cancel) { pendingDeleteStart = nil }
-        } message: { start in
-            Text("The logged start on \(start.formatted(date: .abbreviated, time: .omitted)) will be removed. This cannot be undone.")
         }
     }
 

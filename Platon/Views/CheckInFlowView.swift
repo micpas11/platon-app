@@ -367,10 +367,20 @@ struct CheckInFlowView: View {
                 }
             }
         }
-        .alert("About this recommendation", isPresented: $showConfidenceInfo) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(confidenceInfoText)
+        .overlay {
+            if showConfidenceInfo {
+                PlatonPopDialog(title: "About this recommendation", onClose: { showConfidenceInfo = false }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(confidenceInfoText)
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("OK") { showConfidenceInfo = false }
+                            .platonPopStart()
+                            .padding(.top, 14)
+                    }
+                }
+            }
         }
     }
 
@@ -863,14 +873,31 @@ private struct CheckInManualTargetsSheet: View {
                     dismiss()
                 }
             }, paintsField: false) { EmptyView() }
-            .alert("Discard unsaved changes?", isPresented: $showDiscardAlert) {
-                Button("Discard changes", role: .destructive) {
-                    dirty = false
-                    dismiss()
+            .overlay {
+                if showDiscardAlert {
+                    PlatonPopDialog(title: "Discard unsaved changes?", onClose: { showDiscardAlert = false }) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("Your nutrition override edits have not been saved.")
+                                .font(.system(size: PlatonType.body))
+                                .lineSpacing(16 * 0.55)
+                                .padding(.top, 8)
+                            Button("Discard changes") {
+                                showDiscardAlert = false
+                                dirty = false
+                                dismiss()
+                            }
+                            .platonPopStart()
+                            .padding(.top, 14)
+                            Button("Keep editing") { showDiscardAlert = false }
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
+                                .padding(11)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                                .padding(.top, 14)
+                        }
+                    }
                 }
-                Button("Keep editing", role: .cancel) {}
-            } message: {
-                Text("Your nutrition override edits have not been saved.")
             }
             .onDisappear { dirty = false }
         }

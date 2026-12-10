@@ -2255,14 +2255,31 @@ private struct NutritionDetailPage: View {
         }) {
             EmptyView()
         }
-        .alert("Discard unsaved changes?", isPresented: $showDiscardAlert) {
-            Button("Discard changes", role: .destructive) {
-                dirty = false
-                dismiss()
+        .overlay {
+            if showDiscardAlert {
+                PlatonPopDialog(title: "Discard unsaved changes?", onClose: { showDiscardAlert = false }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Your nutrition override edits have not been saved.")
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("Discard changes") {
+                            showDiscardAlert = false
+                            dirty = false
+                            dismiss()
+                        }
+                        .platonPopStart()
+                        .padding(.top, 14)
+                        Button("Keep editing") { showDiscardAlert = false }
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .padding(11)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                            .padding(.top, 14)
+                    }
+                }
             }
-            Button("Keep editing", role: .cancel) {}
-        } message: {
-            Text("Your nutrition override edits have not been saved.")
         }
         .onDisappear { dirty = false }
     }
@@ -2743,7 +2760,7 @@ struct NutritionTargetsDetailView: View {
     /// `save()` success sites below both use it.
     private static let savedMessageText = "Saved — your override is now used on the Nutrition tab."
 
-    /// Patch 118 (F52): the two save popups share one alert site
+    /// Patch 118 (F52): the two save popups share one dialog site
     /// on the outer view — the tap path's Save/Cancel dialog, and
     /// the hold path's confirmation-only popup. The hold never
     /// presents the Save/Cancel dialog: the hold is the
@@ -2753,9 +2770,9 @@ struct NutritionTargetsDetailView: View {
         case holdSaved
     }
 
-    /// Patch 118 (F52): the alert title follows the pending popup
+    /// Patch 118 (F52): the dialog title follows the pending popup
     /// kind — the tap path asks, the hold path confirms.
-    private var targetsAlertTitle: LocalizedStringKey {
+    private var targetsAlertTitle: String {
         switch targetsAlert {
         case .confirmOverride: return "Save this override?"
         case .holdSaved: return "Confirmed"
@@ -3016,7 +3033,7 @@ struct NutritionTargetsDetailView: View {
                 // while the keyboard is up, so the content size
                 // never jumps; the floating copy above the
                 // keyboard is the live one. The confirmation
-                // alert lives on the outer view (see the body
+                // dialog lives on the outer view (see the body
                 // chain), so it presents from either copy.
                 // Patch 114.1: gated on the combined keyboard
                 // signal, so a stuck guide cannot hide it.
@@ -3081,37 +3098,15 @@ struct NutritionTargetsDetailView: View {
         // outer view, so it presents whether the tap came from
         // the in-flow button or the floating copy (moved
         // verbatim from the button chain).
-        // Patch 118 (F52): one alert site for BOTH save paths.
+        // Patch 118 (F52): one dialog site for BOTH save paths.
         // The tap path shows the Save/Cancel confirmation; the
         // hold path shows a confirmation-only popup ("Confirmed"
         // + the saved message, one OK button) — never a
         // Save/Cancel question, because the hold is the
-        // confirmation. A second `.alert` modifier on this same
+        // confirmation. A second dialog overlay on this same
         // view would not reliably present, so the kind enum
         // above is the single source of truth.
-        .alert(targetsAlertTitle, isPresented: Binding(
-            get: { targetsAlert != nil },
-            set: { if !$0 { targetsAlert = nil } }
-        )) {
-            switch targetsAlert {
-            case .confirmOverride:
-                Button("Save") { save() }
-                Button("Cancel", role: .cancel) {}
-            case .holdSaved:
-                Button("OK") { holdDidSave = false }
-            case nil:
-                Button("OK") {}
-            }
-        } message: {
-            switch targetsAlert {
-            case .confirmOverride:
-                Text("Your nutrition targets on the Nutrition tab will use these values.")
-            case .holdSaved:
-                Text(savedMessage ?? Self.savedMessageText)
-            case nil:
-                EmptyView()
-            }
-        }
+
         // Patch 105: the keyboard's overlap with this page and
         // whether the keyboard is up at all, reported by
         // `KeyboardOverlapReader` (AddFoodView.swift) from
@@ -3173,13 +3168,57 @@ struct NutritionTargetsDetailView: View {
         // Patch 105: the lift animates with a fixed 0.25s
         // ease-out, matching Patch 104.3.
         .animation(.easeOut(duration: 0.25), value: targetsKeyboardLift)
+        // Patch 126 (P10): the save confirmation is a custom
+        // centered dialog above the floating pills, not a system
+        // alert. One dialog site for both save paths (see the
+        // TargetsSaveAlert enum): the tap path asks Save/Cancel,
+        // the hold path confirms only.
+        .overlay {
+            if let kind = targetsAlert {
+                PlatonPopDialog(title: targetsAlertTitle, onClose: { targetsAlert = nil }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        switch kind {
+                        case .confirmOverride:
+                            Text("Your nutrition targets on the Nutrition tab will use these values.")
+                                .font(.system(size: PlatonType.body))
+                                .lineSpacing(16 * 0.55)
+                                .padding(.top, 8)
+                            Button("Save") {
+                                save()
+                                targetsAlert = nil
+                            }
+                            .platonPopStart()
+                            .padding(.top, 14)
+                            Button("Cancel") { targetsAlert = nil }
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
+                                .padding(11)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                                .padding(.top, 14)
+                        case .holdSaved:
+                            Text(savedMessage ?? Self.savedMessageText)
+                                .font(.system(size: PlatonType.body))
+                                .lineSpacing(16 * 0.55)
+                                .padding(.top, 8)
+                            Button("OK") {
+                                holdDidSave = false
+                                targetsAlert = nil
+                            }
+                            .platonPopStart()
+                            .padding(.top, 14)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// The "Save Changes (Hold)" button (Patch 105): the tap
     /// alternative, hold-to-save gesture, styling, and
     /// accessibility wording for the in-flow copy. Patch 118.1
     /// (F55) removed the floating copy — while the keyboard is
-    /// up only the Done pill floats. The confirmation alert
+    /// up only the Done pill floats. The confirmation dialog
     /// lives on the outer view.
     ///
     /// Patch 118 (F52): two changes. (1) The hold-progress bar

@@ -940,8 +940,8 @@ struct WorkoutView: View {
     /// as the day editor does.
 
     /// Removes one plan exercise (menu Remove, after its
-    /// confirmation alert). The superset-link repair mirrors
-    /// the live view's remove alert: a previous exercise's
+    /// confirmation dialog). The superset-link repair mirrors
+    /// the live view's remove dialog: a previous exercise's
     /// forward link must not silently re-point at the next
     /// exercise once this one is gone.
     private func removePlanExercise(at index: Int, date: Date) {
@@ -3519,7 +3519,7 @@ struct LiveWorkoutView: View {
     /// once, on first appearance.
     @State private var didSeedExercises = false
     /// The exercises as seeded, for Review mode only (Patch
-    /// 93.4): Cancel's discard alert must compare against what
+    /// 93.4): Cancel's discard dialog must compare against what
     /// the recorded session held, not merely whether any data
     /// is present — the recorded data itself always counts as
     /// "entered". Nil for new sessions.
@@ -3692,61 +3692,6 @@ struct LiveWorkoutView: View {
                 // also corrects for time spent backgrounded).
                 restoreRestCountdownIfNeeded()
             }
-            .alert("Discard this workout?", isPresented: $showDiscardAlert) {
-                Button("Discard", role: .destructive) { dismiss() }
-                Button("Keep editing", role: .cancel) {}
-            } message: {
-                Text("Your entered sets and edits will be lost.")
-            }
-            .alert("Delete this set?", isPresented: $showDeleteSetAlert) {
-                Button("Delete", role: .destructive) {
-                    if let exerciseIndex = pendingDeleteExerciseIndex,
-                       let setIndex = pendingDeleteSetIndex,
-                       exerciseIndex < exercises.count,
-                       setIndex < exercises[exerciseIndex].sets.count {
-                        exercises[exerciseIndex].sets.remove(at: setIndex)
-                    }
-                    pendingDeleteExerciseIndex = nil
-                    pendingDeleteSetIndex = nil
-                }
-                Button("Cancel", role: .cancel) {
-                    pendingDeleteExerciseIndex = nil
-                    pendingDeleteSetIndex = nil
-                }
-            } message: {
-                Text("This set will be removed from the workout.")
-            }
-            .alert("Remove this exercise?", isPresented: $showRemoveExerciseAlert) {
-                Button("Remove", role: .destructive) {
-                    if let index = removeExerciseIndex, index < exercises.count {
-                        exercises.remove(at: index)
-                        // Repair the superset link: if the previous
-                        // exercise was supersetted with the removed
-                        // one, it must not silently re-point at the
-                        // next exercise. Clearing it is the honest
-                        // fix; removing the last exercise needs no
-                        // fix-up (its flag is meaningless there).
-                        if index > 0 {
-                            exercises[index - 1].isSupersetWithNext = false
-                        }
-                    }
-                    removeExerciseIndex = nil
-                }
-                Button("Cancel", role: .cancel) {
-                    removeExerciseIndex = nil
-                }
-            } message: {
-                Text("The exercise and all its sets will be removed from this workout.")
-            }
-            .alert("Finish with no completed sets?", isPresented: $showEmptyFinishAlert) {
-                Button("Finish anyway") {
-                    confirmedEmptyFinish = true
-                    finish()
-                }
-                Button("Keep editing", role: .cancel) {}
-            } message: {
-                Text("No set is ticked complete. Finishing still saves the workout and counts it as a completion.")
-            }
             .onAppear {
                 // Seed once (Patch 93.4): `onAppear` re-fires on
                 // return from pushed sub-pages, so the old
@@ -3839,6 +3784,133 @@ struct LiveWorkoutView: View {
             .overlay { setTypePopOverlay }
             .overlay { effortPopOverlay }
             .overlay { restPickerOverlay }
+            // Patch 126 (P10): the four live-workout confirms as
+            // custom centered dialogs, above the rest/effort
+            // pops. One grouped overlay: the four conditions are
+            // mutually exclusive in practice (one user action
+            // raises one), matching the single-alert behavior.
+            .overlay {
+                if showDiscardAlert {
+                    PlatonPopDialog(title: "Discard this workout?", onClose: { showDiscardAlert = false }) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("Your entered sets and edits will be lost.")
+                                .font(.system(size: PlatonType.body))
+                                .lineSpacing(16 * 0.55)
+                                .padding(.top, 8)
+                            Button("Discard") {
+                                showDiscardAlert = false
+                                dismiss()
+                            }
+                            .platonPopStart()
+                            .padding(.top, 14)
+                            Button("Keep editing") { showDiscardAlert = false }
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
+                                .padding(11)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                                .padding(.top, 14)
+                        }
+                    }
+                } else if showDeleteSetAlert {
+                    PlatonPopDialog(title: "Delete this set?", onClose: {
+                        pendingDeleteExerciseIndex = nil
+                        pendingDeleteSetIndex = nil
+                        showDeleteSetAlert = false
+                    }) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("This set will be removed from the workout.")
+                                .font(.system(size: PlatonType.body))
+                                .lineSpacing(16 * 0.55)
+                                .padding(.top, 8)
+                            Button("Delete") {
+                                showDeleteSetAlert = false
+                                if let exerciseIndex = pendingDeleteExerciseIndex,
+                                   let setIndex = pendingDeleteSetIndex,
+                                   exerciseIndex < exercises.count,
+                                   setIndex < exercises[exerciseIndex].sets.count {
+                                    exercises[exerciseIndex].sets.remove(at: setIndex)
+                                }
+                                pendingDeleteExerciseIndex = nil
+                                pendingDeleteSetIndex = nil
+                            }
+                            .platonPopStart()
+                            .padding(.top, 14)
+                            Button("Cancel") {
+                                pendingDeleteExerciseIndex = nil
+                                pendingDeleteSetIndex = nil
+                                showDeleteSetAlert = false
+                            }
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
+                                .padding(11)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                                .padding(.top, 14)
+                        }
+                    }
+                } else if showRemoveExerciseAlert {
+                    PlatonPopDialog(title: "Remove this exercise?", onClose: { removeExerciseIndex = nil; showRemoveExerciseAlert = false }) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("The exercise and all its sets will be removed from this workout.")
+                                .font(.system(size: PlatonType.body))
+                                .lineSpacing(16 * 0.55)
+                                .padding(.top, 8)
+                            Button("Remove") {
+                                showRemoveExerciseAlert = false
+                                if let index = removeExerciseIndex, index < exercises.count {
+                                    exercises.remove(at: index)
+                                    // Repair the superset link: if the previous
+                                    // exercise was supersetted with the removed
+                                    // one, it must not silently re-point at the
+                                    // next exercise. Clearing it is the honest
+                                    // fix; removing the last exercise needs no
+                                    // fix-up (its flag is meaningless there).
+                                    if index > 0 {
+                                        exercises[index - 1].isSupersetWithNext = false
+                                    }
+                                }
+                                removeExerciseIndex = nil
+                            }
+                            .platonPopStart()
+                            .padding(.top, 14)
+                            Button("Cancel") {
+                                removeExerciseIndex = nil
+                                showRemoveExerciseAlert = false
+                            }
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
+                                .padding(11)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                                .padding(.top, 14)
+                        }
+                    }
+                } else if showEmptyFinishAlert {
+                    PlatonPopDialog(title: "Finish with no completed sets?", onClose: { showEmptyFinishAlert = false }) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("No set is ticked complete. Finishing still saves the workout and counts it as a completion.")
+                                .font(.system(size: PlatonType.body))
+                                .lineSpacing(16 * 0.55)
+                                .padding(.top, 8)
+                            Button("Finish anyway") {
+                                showEmptyFinishAlert = false
+                                confirmedEmptyFinish = true
+                                finish()
+                            }
+                            .platonPopStart()
+                            .padding(.top, 14)
+                            Button("Keep editing") { showEmptyFinishAlert = false }
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
+                                .padding(11)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                                .padding(.top, 14)
+                        }
+                    }
+                }
+            }
         }
         .onDisappear {
             // Cover dismissal ONLY: this modifier sits on the
@@ -5319,7 +5391,7 @@ struct LiveWorkoutView: View {
     /// `.ldel` (W-33): an 18×44 faint x-mark, rendered only
     /// when more than one set exists (the reference renders an
     /// empty span for the last set). The delete-confirmation
-    /// alert flow is unchanged.
+    /// dialog flow is unchanged.
     private func deleteCell(exerciseIndex: Int, setIndex: Int) -> some View {
         Group {
             if exercises[exerciseIndex].sets.count > 1 {
@@ -5684,7 +5756,7 @@ struct LiveWorkoutView: View {
         guard !didFinish else { return }
         // An empty finish (zero completed sets) needs explicit
         // confirmation — see finishNeedsEmptyConfirmation.
-        // didFinish stays false while the alert is up, so the
+        // didFinish stays false while the dialog is up, so the
         // confirmed retry re-enters here.
         if finishNeedsEmptyConfirmation(exercises: exercises, confirmedEmptyFinish: confirmedEmptyFinish) {
             showEmptyFinishAlert = true
@@ -6345,14 +6417,37 @@ private struct NotesHistoryView: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: "Notes history")
-        .alert("Delete this note?", isPresented: $showDeleteAlert) {
-            Button("Delete", role: .destructive) {
-                if let index = pendingDeleteIndex { deleteNote(at: index) }
-                pendingDeleteIndex = nil
+        .overlay {
+            if showDeleteAlert {
+                PlatonPopDialog(title: "Delete this note?", onClose: {
+                    pendingDeleteIndex = nil
+                    showDeleteAlert = false
+                }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("The note will be removed. The recorded session and its sets are kept.")
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("Delete") {
+                            showDeleteAlert = false
+                            if let index = pendingDeleteIndex { deleteNote(at: index) }
+                            pendingDeleteIndex = nil
+                        }
+                        .platonPopStart()
+                        .padding(.top, 14)
+                        Button("Cancel") {
+                            pendingDeleteIndex = nil
+                            showDeleteAlert = false
+                        }
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .padding(11)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                            .padding(.top, 14)
+                    }
+                }
             }
-            Button("Cancel", role: .cancel) { pendingDeleteIndex = nil }
-        } message: {
-            Text("The note will be removed. The recorded session and its sets are kept.")
         }
     }
 

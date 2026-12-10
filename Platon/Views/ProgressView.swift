@@ -3168,11 +3168,30 @@ private struct ProgressEntryFormView: View {
                 }
             }
         }
-        .alert("Delete this entry?", isPresented: $showDeleteConfirm) {
-            Button("Delete", role: .destructive) { deleteEntry() }
-            Button("Cancel", role: .cancel) { }
-        } message: {
-            Text("The saved photos and measurements will be removed.")
+        .overlay {
+            if showDeleteConfirm {
+                PlatonPopDialog(title: "Delete this entry?", onClose: { showDeleteConfirm = false }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("The saved photos and measurements will be removed.")
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("Delete") {
+                            showDeleteConfirm = false
+                            deleteEntry()
+                        }
+                        .platonPopStart()
+                        .padding(.top, 14)
+                        Button("Cancel") { showDeleteConfirm = false }
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .padding(11)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                            .padding(.top, 14)
+                    }
+                }
+            }
         }
     }
 
