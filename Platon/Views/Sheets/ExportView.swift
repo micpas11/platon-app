@@ -4,8 +4,9 @@ import UIKit
 // Patch 100: UTType.commaSeparatedText for the CSV file importer.
 import UniformTypeIdentifiers
 
-/// Data export: one CSV per section, shared with the system share sheet.
-/// Headers only when a section is empty.
+/// Data export: Export All writes one merged CSV with every
+/// section (Patch 127); Share Selected shares individual CSVs
+/// per section. Headers only when a section is empty.
 ///
 /// Pushed page (PATCH24-MENU): no own NavigationStack — the caller
 /// presents this inside its flow's single NavigationStack. The
@@ -81,7 +82,7 @@ struct ExportView: View {
                 // (the web prototype); native data persists on
                 // the device, so the session wording would be
                 // wrong here.
-                Text("One CSV file per section. Sections with no entries export headers only. Your data stays on your device; sharing sends the files only where you choose. Tap a row to select it, then share the selected files below — or export everything at once.")
+                Text("Export All writes one CSV file with every section, in order — each section keeps its own header row, and sections with no entries export headers only. Your data stays on your device; sharing sends the file only where you choose. Tap a row to select it, then share just the selected sections as individual CSV files below — or export everything at once.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)
@@ -92,7 +93,7 @@ struct ExportView: View {
                 // button exists on this page.
                 Button("Export All") {
                     selectedFilenames = Set(exportSections.map(\.filename))
-                    shareSections(exportSections)
+                    shareMergedExport()
                 }
                 .platonPrimary()
                 .disabled(isExporting)
@@ -198,7 +199,7 @@ struct ExportView: View {
                 Text("Import from CSV")
                     .font(.system(size: PlatonType.body, weight: .bold))
                     .tracking(-0.24)
-                Text("Import merges into your existing data: entries for a day you already have update that day, everything else is added, and nothing is deleted. Choose CSV files exported by Platón — files are matched by name, and unknown files are skipped.")
+                Text("Import merges into your existing data: entries for a day you already have update that day, everything else is added, and nothing is deleted. Choose CSV files exported by Platón — individual files are matched by name, and the single merged export file is recognized by its contents, so it imports even if renamed. Unknown files are skipped.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)
@@ -427,7 +428,7 @@ struct ExportView: View {
     /// (the strings are read from the `@Query` models), then
     /// writes the files off the main thread (Patch 31, UN-3f)
     /// with a progress state, and presents ONE share sheet for
-    /// all of them — the multi-select / Export All path. Only
+    /// all of them — the Share Selected path. Only
     /// the plain `(filename, csv)` pairs cross into the
     /// detached task, so no SwiftData model is touched off the
     /// main actor. Any failed write shows the export-failed
@@ -481,6 +482,54 @@ struct ExportView: View {
                 // `presentShareSheet`); the downloaded marking
                 // happens there, not here.
                 presentShareSheet(urls: finishedURLs, sections: finishedSections)
+            }
+        }
+    }
+
+    /// Patch 127: Export All writes ONE merged CSV file with
+    /// every section (see `CSVExportService.mergedCSV`), shares
+    /// that single file, and marks every section downloaded on
+    /// completion. Same shape as `shareSections`: the merged
+    /// string is built on the main actor (the strings are read
+    /// from the `@Query` models), the single file is written
+    /// off the main thread, and a failed write shows the
+    /// export-failed dialog instead of a partial share (all or
+    /// nothing). The presentation path is untouched — the same
+    /// `presentShareSheet` (Patch 122, state-only handler per
+    /// Patch 122.1) presents the one URL, and passing all
+    /// sections is what marks every row downloaded.
+    private func shareMergedExport() {
+        // Same re-entrancy protection as `shareSections`: the
+        // guard is the only one, and `isExporting` stays true
+        // until the activity controller's completion fires.
+        guard !isExporting else { return }
+        isExporting = true
+        let files = exportSections.map { ($0.filename, $0.buildCSV()) }
+        let merged = CSVExportService.mergedCSV(files)
+        let allSections = exportSections
+        Task.detached {
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent(CSVExportService.mergedExportFilename)
+            var wroteFile = true
+            do {
+                try merged.write(to: url, atomically: true, encoding: .utf8)
+            } catch {
+                wroteFile = false
+            }
+            // Patch 108: immutable snapshot for the MainActor
+            // hop — same pattern as `shareSections`.
+            let finishedWroteFile = wroteFile
+            await MainActor.run {
+                guard finishedWroteFile else {
+                    isExporting = false
+                    showExportError = true
+                    return
+                }
+                // `isExporting` stays true until the activity
+                // controller's completion fires (see
+                // `presentShareSheet`); the downloaded marking
+                // happens there, not here.
+                presentShareSheet(urls: [url], sections: allSections)
             }
         }
     }
@@ -686,6 +735,37 @@ struct ExportView: View {
             guard let data = try? Data(contentsOf: url),
                   let text = String(data: data, encoding: .utf8) else {
                 failedLines.append("\(filename): could not be read.")
+                continue
+            }
+            // Patch 127: a merged export file is detected by
+            // its section markers, never by its name, so it
+            // imports even renamed. Each chunk feeds the
+            // existing per-section importer unchanged; unknown
+            // sections and malformed chunks are reported on
+            // their own lines and never block the rest.
+            let mergedChunks: [CSVImportService.MergedChunk]?
+            do {
+                mergedChunks = try CSVImportService.splitMergedSections(text)
+            } catch {
+                failedLines.append("\(filename): could not be parsed — \(error.localizedDescription)")
+                continue
+            }
+            if let chunks = mergedChunks {
+                for chunk in chunks {
+                    switch chunk {
+                    case .section(let sectionFilename, let rows):
+                        guard let counts = importRows(rows, filename: sectionFilename) else {
+                            failedLines.append("\(filename): [\(sectionFilename)] skipped — unknown section.")
+                            continue
+                        }
+                        if counts.inserted > 0 || counts.updated > 0 {
+                            didChange = true
+                        }
+                        lines.append("\(filename): [\(sectionFilename)] \(counts.inserted) added, \(counts.updated) updated, \(counts.skipped) skipped.")
+                    case .malformed(let sectionFilename, let message):
+                        failedLines.append("\(filename): [\(sectionFilename)] could not be imported — \(message)")
+                    }
+                }
                 continue
             }
             let rows: [[String: String]]

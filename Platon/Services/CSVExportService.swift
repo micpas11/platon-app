@@ -58,6 +58,36 @@ enum CSVExportService {
         ]
     }
 
+    // MARK: - Patch 127: merged single-file export
+
+    /// The section-marker line prefix in a merged export file.
+    /// One marker line opens each section: `###SECTION:<filename>`
+    /// on its own line, followed by that section's CSV text
+    /// byte-identical to its per-section file (header row first,
+    /// headers-only when empty). The prefix cannot collide with
+    /// a real data row: every section row carries comma-separated
+    /// fields, and no stored value is ever this exact line — the
+    /// import side detects markers at the parsed-row level (see
+    /// `CSVImportService.splitMergedSections`), so a marker-like
+    /// string inside a quoted field is field content, never a
+    /// boundary. The one theoretical exception is a stored
+    /// favorite-food key literally equal to a marker line; see
+    /// the Patch 127 companion.
+    static let mergedSectionMarkerPrefix = "###SECTION:"
+
+    /// The single file Export All shares: every section merged
+    /// into one CSV, in `exportFiles` order.
+    static let mergedExportFilename = "platon-export.csv"
+
+    /// Builds the merged export: each file's CSV text, preceded
+    /// by its marker line, sections joined with "\n" and no
+    /// trailing newline, no blank lines between sections.
+    static func mergedCSV(_ files: [(filename: String, csv: String)]) -> String {
+        files
+            .map { "\(mergedSectionMarkerPrefix)\($0.filename)\n\($0.csv)" }
+            .joined(separator: "\n")
+    }
+
     // MARK: - Sections
 
     static func weighInsCSV(_ weighIns: [WeighIn]) -> String {
@@ -731,6 +761,17 @@ enum CSVImportService {
     /// unterminated quoted field, no header) throws — it never
     /// crashes and never invents data.
     static func parseRows(_ text: String) throws -> [[String: String]] {
+        try dictionaries(from: parseRawRows(text))
+    }
+
+    /// The same RFC 4180 parse as `parseRows`, but returning
+    /// the raw field rows (header row first) instead of
+    /// header-keyed dictionaries. Split out of `parseRows`
+    /// (Patch 127) so the merged-file splitter can walk rows
+    /// and detect section markers at the parsed-row level —
+    /// a marker-like line inside a quoted field stays field
+    /// content and is never mistaken for a boundary.
+    static func parseRawRows(_ text: String) throws -> [[String]] {
         let source = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
         let chars = Array(source)
         var rows: [[String]] = []
@@ -834,6 +875,17 @@ enum CSVImportService {
             }
         }
 
+        return rows
+    }
+
+    /// Maps raw parsed rows to header-keyed dictionaries: the
+    /// first row is the header (first occurrence wins for a
+    /// repeated name); later rows map by header name, "" for
+    /// missing fields, extra fields dropped; blank rows produce
+    /// nothing. Split out of `parseRows` (Patch 127) so the
+    /// merged-file splitter can reuse the header mapping per
+    /// section chunk without re-parsing.
+    static func dictionaries(from rows: [[String]]) throws -> [[String: String]] {
         guard let headerRow = rows.first else {
             throw CSVImportError.emptyFile
         }
@@ -859,6 +911,83 @@ enum CSVImportService {
             result.append(dict)
         }
         return result
+    }
+
+    // MARK: - Patch 127: merged single-file import
+
+    /// One section of a merged export file: either parsed rows
+    /// ready for the existing per-section importer, or a
+    /// malformed chunk the caller reports instead of dropping.
+    enum MergedChunk {
+        case section(filename: String, rows: [[String: String]])
+        case malformed(filename: String, message: String)
+    }
+
+    /// The section filename named by a marker row, or nil when
+    /// the row is not a marker: exactly one field, the
+    /// `###SECTION:` prefix, and a non-empty (whitespace-trimmed)
+    /// remainder. Data rows never match: every section row
+    /// carries comma-separated fields, and the only
+    /// single-column section (favorite foods) holds food keys,
+    /// never this prefix.
+    private static func markerFilename(from row: [String]) -> String? {
+        guard row.count == 1,
+              row[0].hasPrefix(CSVExportService.mergedSectionMarkerPrefix) else { return nil }
+        let name = row[0]
+            .dropFirst(CSVExportService.mergedSectionMarkerPrefix.count)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : String(name)
+    }
+
+    /// Splits a merged export file (Patch 127) into its
+    /// sections, or returns nil when the text is not a merged
+    /// file. Detection is by content, never by filename: a
+    /// merged file is one whose FIRST parsed row is a section
+    /// marker (a legacy single-section CSV starts with its
+    /// multi-column header, never a marker). Rows are walked
+    /// at the parsed-row level, so quoted newlines inside a
+    /// field can never fake a boundary. A chunk with no rows
+    /// after its marker, or whose header mapping fails, comes
+    /// back `.malformed` with its message — the caller reports
+    /// it and keeps the other chunks. A whole-file parse
+    /// failure (unterminated quoted field) still throws, like
+    /// today's single-file import.
+    static func splitMergedSections(_ text: String) throws -> [MergedChunk]? {
+        let rawRows = try parseRawRows(text)
+        guard let firstFilename = rawRows.first.flatMap(markerFilename(from:)) else {
+            return nil
+        }
+        var chunks: [MergedChunk] = []
+        var currentFilename = firstFilename
+        var currentRows: [[String]] = []
+        func finishChunk() {
+            if currentRows.isEmpty {
+                chunks.append(.malformed(
+                    filename: currentFilename,
+                    message: "The section has no header row."))
+            } else {
+                do {
+                    chunks.append(.section(
+                        filename: currentFilename,
+                        rows: try dictionaries(from: currentRows)))
+                } catch {
+                    chunks.append(.malformed(
+                        filename: currentFilename,
+                        message: error.localizedDescription))
+                }
+            }
+            currentRows = []
+        }
+        for row in rawRows.dropFirst() {
+            if let filename = markerFilename(from: row) {
+                finishChunk()
+                currentFilename = filename
+            } else {
+                currentRows.append(row)
+            }
+        }
+        finishChunk()
+        return chunks
     }
 
     // MARK: Field parsing helpers
