@@ -2892,7 +2892,7 @@ private struct ProgressEntryPhotoView: View {
 
 /// Add / edit progress entry form (Patch 102): the reference's
 /// "Add Progress" page. Photos come from the photo library
-/// (PhotosPicker — no camera capture in v1), the entry date
+/// (PhotosPicker library pick + camera capture, Patch 124), the entry date
 /// caps at today, and body fat comes from the Visual slider
 /// (generated comparison images) or the Measurements estimator
 /// (U.S. Navy formula). Editing reuses the same form; Delete
@@ -2926,6 +2926,11 @@ private struct ProgressEntryFormView: View {
     @State private var showPicker = false
     @State private var pickerItem: PhotosPickerItem?
     @State private var pickerSlot = 0
+    /// Patch 124: the slot's source choice (camera vs library)
+    /// and the camera sheet. The dialog only picks the source;
+    /// each source keeps its own presentation.
+    @State private var showPhotoSourceDialog = false
+    @State private var showCamera = false
     @State private var showDeleteConfirm = false
 
     /// Patch 105: keyboard lift state, mirroring Patch 104.3's
@@ -2961,16 +2966,28 @@ private struct ProgressEntryFormView: View {
             return isFemale ? .measurements : .visual
         }())
         _sliderPercent = State(initialValue: editingSet?.bodyFatPct ?? 25)
+        // Patch 124: field texts are DISPLAY units — the
+        // profile's length preference. Stored tape values stay
+        // inches, so an inches value converts to centimetres
+        // for display; a stored "cm" value (CSV import) is
+        // honoured as centimetres and converted to inches
+        // first, so the display conversion is never applied
+        // twice.
+        let metricLength = profile?.unitsLength == .centimeters
         func tapeNumber(_ site: String) -> String {
             guard let tape = editingSet?.tapeMeasurements.first(where: { $0.site == site }) else { return "" }
-            return ((tape.first + tape.second) / 2).cleanNumber
+            let average = (tape.first + tape.second) / 2
+            let inches = tape.unit == "cm" ? cmToInches(average) : average
+            return (metricLength ? inchesToCm(inches) : inches).cleanNumber
         }
         _waistText = State(initialValue: tapeNumber("Waist"))
         _neckText = State(initialValue: tapeNumber("Neck"))
         _heightText = State(initialValue: {
             let fromTape = tapeNumber("Height")
             if !fromTape.isEmpty { return fromTape }
-            if editingSet == nil, let inches = profile?.heightInches { return inches.cleanNumber }
+            if editingSet == nil, let inches = profile?.heightInches {
+                return (metricLength ? inchesToCm(inches) : inches).cleanNumber
+            }
             return ""
         }())
         _hipText = State(initialValue: tapeNumber("Hip"))
@@ -2978,11 +2995,27 @@ private struct ProgressEntryFormView: View {
 
     private var isFemale: Bool { profile?.sex == .female }
 
+    /// Patch 124: the estimator follows the profile's length
+    /// preference — centimetres when Units is metric, inches
+    /// otherwise. No in-estimator toggle: the global Units
+    /// preference drives display everywhere else in the app,
+    /// and stored tape values stay inches either way.
+    private var useMetricLength: Bool { profile?.unitsLength == .centimeters }
+
+    /// A field's display text parsed back to the inches the
+    /// Navy formula and the stored tape values use. Metric
+    /// entries convert at this boundary; imperial entries
+    /// pass through unchanged.
+    private func inchesValue(_ text: String) -> Double? {
+        guard let value = Double(text.trimmingCharacters(in: .whitespaces)) else { return nil }
+        return useMetricLength ? cmToInches(value) : value
+    }
+
     private var navyEstimate: Double? {
-        guard let waist = Double(waistText.trimmingCharacters(in: .whitespaces)),
-              let neck = Double(neckText.trimmingCharacters(in: .whitespaces)),
-              let height = Double(heightText.trimmingCharacters(in: .whitespaces)) else { return nil }
-        let hip = isFemale ? Double(hipText.trimmingCharacters(in: .whitespaces)) : nil
+        guard let waist = inchesValue(waistText),
+              let neck = inchesValue(neckText),
+              let height = inchesValue(heightText) else { return nil }
+        let hip = isFemale ? inchesValue(hipText) : nil
         return navyBodyFatPercent(waist: waist, neck: neck, height: height, hip: hip, isFemale: isFemale)
     }
 
@@ -3021,9 +3054,6 @@ private struct ProgressEntryFormView: View {
                 photoSlotTile(index: 1, label: "Side")
                 photoSlotTile(index: 2, label: "Back")
             }
-            Text("Photos come from your photo library — camera capture isn't in this build yet.")
-                .font(.system(size: PlatonType.footnote, weight: .medium))
-                .foregroundStyle(PlatonColor.muted)
             Text("Body Fat Estimation Methods")
                 .font(.system(size: PlatonType.title2, weight: .bold))
                 .padding(.top, 6)
@@ -3102,6 +3132,28 @@ private struct ProgressEntryFormView: View {
         // ease-out, matching Patch 104.3.
         .animation(.easeOut(duration: 0.25), value: progressFormKeyboardLift)
         .photosPicker(isPresented: $showPicker, selection: $pickerItem, matching: .images, photoLibrary: .shared())
+        // Patch 124: the slot's source choice — camera (when the
+        // device has one) or the photo library. The dialog only
+        // picks the source; each source keeps its own
+        // presentation, and the picked image lands in the slot
+        // through the same slotImages/slotNewData path.
+        .confirmationDialog(
+            "Add a photo",
+            isPresented: $showPhotoSourceDialog,
+            titleVisibility: .visible
+        ) {
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                Button("Take Photo") { showCamera = true }
+            }
+            Button("Choose from Library") { showPicker = true }
+            Button("Cancel", role: .cancel) { }
+        }
+        .sheet(isPresented: $showCamera) {
+            ProgressCameraPicker { image in
+                slotImages[pickerSlot] = image
+                slotNewData[pickerSlot] = image.jpegData(compressionQuality: 0.85)
+            }
+        }
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
             let slot = pickerSlot
@@ -3182,9 +3234,10 @@ private struct ProgressEntryFormView: View {
     }
 
     /// Measurements estimator: typeable waist / neck / height
-    /// (+ hip for women), all inches, with the live Navy
-    /// estimate below — or the honest prompt when the inputs
-    /// cannot produce one.
+    /// (+ hip for women), in the profile's length unit
+    /// (centimetres when Units is metric, inches otherwise),
+    /// with the live Navy estimate below — or the honest prompt
+    /// when the inputs cannot produce one.
     private var measurementsSection: some View {
         VStack(spacing: 12) {
             measurementField(label: "Waist", text: $waistText)
@@ -3213,7 +3266,7 @@ private struct ProgressEntryFormView: View {
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .frame(width: 64, alignment: .leading)
             PlatonTextInput(placeholder: "—", text: text, keyboardType: .decimalPad)
-            Text("in")
+            Text(useMetricLength ? "cm" : "in")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
         }
@@ -3227,7 +3280,7 @@ private struct ProgressEntryFormView: View {
         ZStack(alignment: .topTrailing) {
             Button {
                 pickerSlot = index
-                showPicker = true
+                showPhotoSourceDialog = true
             } label: {
                 ZStack {
                     RoundedRectangle(cornerRadius: 12)
@@ -3300,7 +3353,10 @@ private struct ProgressEntryFormView: View {
         let fields: [(String, String)] = [("Waist", waistText), ("Neck", neckText), ("Height", heightText)]
             + (isFemale ? [("Hip", hipText)] : [])
         for (site, text) in fields {
-            if let value = Double(text.trimmingCharacters(in: .whitespaces)), value > 0 {
+            // Patch 124: field texts are display units — a
+            // metric entry converts back to the stored inches
+            // here, so the stored unit stays "in" either way.
+            if let value = inchesValue(text), value > 0 {
                 // One entered reading: first == second, so the
                 // average is exactly the entered value. No
                 // second reading is invented.
@@ -3335,5 +3391,55 @@ private struct ProgressEntryFormView: View {
         modelContext.delete(set)
         try? modelContext.save()
         dismiss()
+    }
+}
+
+/// Patch 124: the camera source for the Progress entry photo
+/// slots. A thin `UIImagePickerController` wrapper — no
+/// editing, no cropping, photo only — mirroring the library
+/// pick: the picked image lands in the slot through the same
+/// `slotImages` / `slotNewData` path and the same JPEG
+/// re-encode at save time. Dismissal is owned by the sheet
+/// binding: the coordinator dismisses through the
+/// representable's presentation mode — one dismissal path,
+/// never both. The Take Photo choice is offered only when
+/// the device has a camera (`isSourceTypeAvailable`), so the
+/// Simulator keeps the library-only flow.
+private struct ProgressCameraPicker: UIViewControllerRepresentable {
+    var onPick: (UIImage) -> Void
+
+    @Environment(\.presentationMode) private var presentationMode
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.allowsEditing = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        private let parent: ProgressCameraPicker
+
+        init(_ parent: ProgressCameraPicker) {
+            self.parent = parent
+        }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            if let image = info[.originalImage] as? UIImage {
+                parent.onPick(image)
+            }
+            parent.presentationMode.wrappedValue.dismiss()
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.presentationMode.wrappedValue.dismiss()
+        }
     }
 }
