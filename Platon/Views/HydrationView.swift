@@ -1800,10 +1800,17 @@ private struct BeverageSearchView: View {
     @State private var query = ""
     /// The active list filter (Patch 117, F53 drinks parity):
     /// the same four options as the food menu, session-only.
-    /// It applies to TYPED searches only — the idle picker has
-    /// no header to host the control (decided Patch 76, H-26),
-    /// so the full catalogue shows unfiltered until a query is
-    /// typed. Flagged boundary (see the Patch 117 companion).
+    /// Patch 121 (F58): it applies to the IDLE (browse) list
+    /// only — typed searches are always unfiltered. The
+    /// control shows on the browse list the moment the picker
+    /// opens (`drinkBrowseHeader`) and hides while searching.
+    /// Patch 117 had it backwards (typed-only, because the
+    /// idle picker had no header to host the control —
+    /// decided Patch 76, H-26); Patch 121 adds the
+    /// title-less browse header row to host it. Under
+    /// Favorites / Custom the browse list shows only the
+    /// matching rows on open; under Smart / All it shows the
+    /// full catalogue, as before.
     @State private var drinkFilter: FoodSearchFilter = .smart
 
     private var favoriteNames: [String] { decodeFavoriteDrinkNames(favoriteNamesJSON) }
@@ -1875,9 +1882,18 @@ private struct BeverageSearchView: View {
             let matchingCustoms = customRows.filter { ($0.name + " " + $0.kind + " " + ($0.brand ?? "") + " " + ($0.category ?? "")).lowercased().contains(q) }
             rows = searched.map(bundledPickerRow) + matchingCustoms
         }
-        // Patch 117: the filter applies to typed searches only
-        // (see `drinkFilter`); the idle list stays unfiltered.
-        let filtered = trimmedQuery.isEmpty ? rows : rows.filter { drinkFilter.passesDrink(name: $0.name, isCustom: $0.isCustom, favorites: favoriteSet) }
+        // Patch 117: the filter applied to typed searches only
+        // (see `drinkFilter`); the idle list stayed unfiltered.
+        // Patch 121 (F58): INVERTED — the filter applies to the
+        // idle (browse) list only and never to typed results.
+        // Typed searches are always unfiltered; the control
+        // shows on the browse list the moment the picker opens
+        // and hides while searching. This supersedes the Dec 9
+        // F53 drinks-parity decision for the search half; the
+        // browse scope stands. The selection persists (session
+        // @State), so leaving a search restores the filtered
+        // browse view.
+        let filtered = trimmedQuery.isEmpty ? rows.filter { drinkFilter.passesDrink(name: $0.name, isCustom: $0.isCustom, favorites: favoriteSet) } : rows
         let customNames = Set(filtered.filter(\.isCustom).map { $0.name.lowercased() })
         var seenCustomNames: Set<String> = []
         let deduped = filtered.filter { row in
@@ -1922,7 +1938,9 @@ private struct BeverageSearchView: View {
     /// Menu as the food menu's `filterControl`, duplicated
     /// locally — the food control is private to its view, and
     /// this picker needs its own binding. Same labels, icons,
-    /// type, and colour.
+    /// type, and colour. Patch 121 (F58): hosted by the browse
+    /// header only — never on the Results header during a
+    /// search.
     private var drinkFilterControl: some View {
         Menu {
             Picker("Filter", selection: $drinkFilter) {
@@ -1944,15 +1962,72 @@ private struct BeverageSearchView: View {
         .accessibilityLabel("Filter beverages")
     }
 
-    /// "Results" header with the filter control (Patch 117):
-    /// the existing `sectionHeader` row (kept, so its values
-    /// and stacking compensation are unchanged) with the
-    /// filter Menu at the trailing edge.
+    /// "Results" header (Patch 117): the existing
+    /// `sectionHeader` row (kept, so its values and stacking
+    /// compensation are unchanged). Patch 121 (F58): the
+    /// filter Menu is GONE from this header — the control
+    /// lives on the browse header only and never shows
+    /// during a search.
     private var drinkResultsHeader: some View {
+        sectionHeader("Results")
+    }
+
+    /// Browse-list header row (Patch 121, F58): the filter
+    /// control at the trailing edge, with NO title — the idle
+    /// picker keeps its decided no-headers look (Patch 76,
+    /// H-26: the "Quick picks" head is a decided removal), so
+    /// the row is only the control, right-aligned. It renders
+    /// while the search box is empty, the moment the picker
+    /// opens. (Veto-flagged placement: a title-less trailing
+    /// row, rather than a titled section header.)
+    private var drinkBrowseHeader: some View {
         HStack {
-            sectionHeader("Results")
+            Spacer()
             drinkFilterControl
         }
+    }
+
+    /// "Create custom drink" row (Patch 121, F57): the drink
+    /// mirror of the food sheet's `createCustomRow` (Patch
+    /// 120.1) — same 26px gradient circle + accent label on a
+    /// surface card. The food row is private to its view, so
+    /// this is a local duplicate (flagged duplication — the
+    /// two rows must stay in step by hand). It opens the same
+    /// empty create form as the "+ Create custom drink"
+    /// button (`onCreateCustomDrink` → `.newDrink`, which
+    /// takes no prefill — the drink form always opens empty).
+    /// It renders at the bottom of typed results and in the
+    /// no-results empty state, after the existing button —
+    /// mirroring the food empty state's button-then-row order
+    /// — and never while the search box is empty. The
+    /// existing gated button is untouched; the two stacked
+    /// affordances in the empty state are veto-flagged,
+    /// exactly as on the food side (120.1).
+    private var createCustomDrinkRow: some View {
+        Button {
+            onCreateCustomDrink()
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(PlatonGradient.primaryButton)
+                        .frame(width: 26, height: 26)
+                    Image(systemName: "plus")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(PlatonColor.buttonInk)
+                }
+                Text("Create custom drink")
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .foregroundStyle(PlatonColor.accent)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .background(PlatonColor.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 6)
     }
 
     /// In-list section label for the picker (Patch 117): the
@@ -1965,20 +2040,33 @@ private struct BeverageSearchView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Empty-picker note (Patch 117): filter-aware, with the
-    /// search-plan guidance on the second line. The first line
-    /// keeps the reference wording ("No beverages match that
-    /// search."). No "search online" option: drinks are
-    /// bundled-only, and the create-custom button below stays
-    /// the add-custom path.
+    /// Empty-picker note for a typed search with no matches
+    /// (Patch 117): the first line keeps the reference wording
+    /// ("No beverages match that search."), with the
+    /// search-plan guidance on the second line. No "search
+    /// online" option: drinks are bundled-only, and the
+    /// create-custom button below stays the add-custom path.
+    /// Patch 121 (F58): filter-unaware — typed searches are
+    /// never filtered now, so no match always means the
+    /// beverage is not in the catalogue. (Patch 117's
+    /// filter-aware wording is gone with the filtering.)
     private var emptyDrinksNote: String {
+        "No beverages match that search.\nCheck the spelling, or try fewer words."
+    }
+
+    /// The note under the browse header when the active filter
+    /// hides every idle row (Patch 121, F58 — the idle list is
+    /// filtered now, so this branch is reachable). Mirrors the
+    /// food sheet's `filterEmptyBrowseNote`. Only reachable
+    /// for Favorites/Custom: Smart and All pass everything.
+    private var filterEmptyDrinkNote: String {
         switch drinkFilter {
         case .favorites:
-            return "No favorite beverages match that search.\nCheck the spelling, try fewer words, or try a different filter."
+            return "No favorite beverages yet. Tap the star on any beverage to save it here."
         case .custom:
-            return "No custom beverages match that search.\nCheck the spelling, try fewer words, or try a different filter."
+            return "No custom beverages yet."
         case .smart, .all:
-            return "No beverages match that search.\nCheck the spelling, or try fewer words."
+            return ""
         }
     }
 
@@ -2012,12 +2100,16 @@ private struct BeverageSearchView: View {
     /// F54 drinks parity). Reads a single `visibleDrinks`
     /// evaluation: the uncapped drink search is expensive, and
     /// the empty check, the sections, and the rows must all
-    /// read the same evaluation. (The create-custom-drink gate
-    /// below evaluates it once more, as before.) Idle (no query): the flat list, no
-    /// sections, no header — exactly as before. Searching:
+    /// read the same evaluation. (The create-custom-drink
+    /// gates below evaluate it once more each, as before.)
+    /// Idle (no query): the flat list, no sections, no section
+    /// header — exactly as before (the browse filter row
+    /// renders in the body, outside this list). Searching:
     /// Previously Logged first (when any), then Other Results
     /// (heading only when the first section is present), else
-    /// the empty note when nothing matches.
+    /// the empty note when nothing matches. Patch 121 (F57):
+    /// the create-custom row closes the typed list, after both
+    /// sections.
     private var drinkResultsList: some View {
         let drinks = visibleDrinks
         let logged = previouslyLoggedDrinkNames
@@ -2025,7 +2117,12 @@ private struct BeverageSearchView: View {
         let rest: [PickerDrink] = trimmedQuery.isEmpty ? drinks : drinks.filter { !logged.contains($0.name) }
         return Group {
             if drinks.isEmpty {
-                sheetNote(emptyDrinksNote)
+                // Patch 121 (F58): the idle list is filtered
+                // now, so an empty idle list means the filter
+                // hid every row — the browse note, not the
+                // search note. A typed empty list is always a
+                // genuine no-match (typed results unfiltered).
+                sheetNote(trimmedQuery.isEmpty ? filterEmptyDrinkNote : emptyDrinksNote)
             } else if trimmedQuery.isEmpty {
                 LazyVStack(spacing: 10) {
                     ForEach(drinks) { row in
@@ -2048,6 +2145,11 @@ private struct BeverageSearchView: View {
                             drinkRow(row)
                         }
                     }
+                    // Patch 121 (F57): the create-custom row at
+                    // the bottom of the typed results, after
+                    // both sections — the drink mirror of the
+                    // food sheet's bottom-of-list row.
+                    createCustomDrinkRow
                 }
             }
         }
@@ -2121,9 +2223,16 @@ private struct BeverageSearchView: View {
 
                 // Single list (Patch 76, H-26): no section
                 // headers when idle (the "Quick picks" head is a
-                // decided removal); "Results" + the filter
-                // control while searching (Patch 117).
-                if !trimmedQuery.isEmpty {
+                // decided removal). Patch 121 (F58): the filter
+                // control shows on the idle browse list the
+                // moment the picker opens (`drinkBrowseHeader`,
+                // control only, no title), and the plain
+                // "Results" header shows while searching — the
+                // control never appears during a search, and
+                // typed results are unfiltered.
+                if trimmedQuery.isEmpty {
+                    drinkBrowseHeader
+                } else {
                     drinkResultsHeader
                 }
                 // Patch 117: the sectioned list / empty note
@@ -2165,6 +2274,19 @@ private struct BeverageSearchView: View {
                     }
                     .buttonStyle(HydrationCreateDrinkButtonStyle())
                     .padding(.top, 18)
+                }
+                // Patch 121 (F57): the create-custom row in the
+                // no-results empty state, AFTER the existing
+                // "+ Create custom drink" button above —
+                // mirroring the food empty state's
+                // button-then-row order (Patch 120.1). Same
+                // gate as the button (typed search, no
+                // matches): the row never shows while the
+                // search box is empty. A further `visibleDrinks`
+                // evaluation, like the gate above — same cost
+                // class, empty-state only.
+                if !trimmedQuery.isEmpty && visibleDrinks.isEmpty {
+                    createCustomDrinkRow
                 }
 
             }

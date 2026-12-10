@@ -292,13 +292,23 @@ struct FoodSearchView: View {
         describeExpanded && !describeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    // Patch 116 (F53): the active filter applied to every list
-    // on this sheet — paired foods, Recents, and typed search
-    // results. Filtering is render-time only: the search engine
-    // is untouched, so changing the filter never re-runs a
-    // search. (The Describe flow has its own unfiltered list —
-    // Patch 117 settled Describe as unfiltered.) Smart/All pass
-    // everything; see `FoodSearchFilter.passes`.
+    // Patch 116 (F53): the active filter applied to the
+    // BROWSE lists only — paired foods and Recents. Filtering
+    // is render-time only: the search engine is untouched, so
+    // changing the filter never re-runs a search. (The
+    // Describe flow has its own unfiltered list — Patch 117
+    // settled Describe as unfiltered.)
+    // Patch 121 (F58): typed search results are NOT filtered.
+    // The filter control used to sit on the Search Results
+    // header and `filteredResults` hid typed matches that
+    // failed the active filter; the user ordered the control
+    // off the search state entirely ("it shouldn't show
+    // during search") and the filtering off typed results
+    // ("the filter shouldn't apply to the results"). This
+    // supersedes the Dec 9 F53 decision (filter applies to
+    // browse + search) for the search half; the browse scope
+    // stands. Smart/All pass everything; see
+    // `FoodSearchFilter.passes`.
     private var filteredPairedItems: [FoodItem] {
         let favs = Set(favoriteKeys)
         return pairedItems.filter { listFilter.passes($0, favorites: favs) }
@@ -309,11 +319,6 @@ struct FoodSearchView: View {
         return recentItems.filter { listFilter.passes($0, favorites: favs) }
     }
 
-    private var filteredResults: [FoodItem] {
-        let favs = Set(favoriteKeys)
-        return results.filter { listFilter.passes($0, favorites: favs) }
-    }
-
     // Patch 117 (F54): the typed-results split. A result is
     // "previously logged" when its foodKey appears anywhere in
     // the user's entry history, or its name was ever logged
@@ -321,14 +326,18 @@ struct FoodSearchView: View {
     // no foodKey, and live-lookup foods with no bundled row —
     // the same name-matching the Recents list already uses,
     // with the same same-name-variant caveat). Ordering inside
-    // each section is the filtered results order, so tier
-    // order, favorites, and the Patch 117 boost are preserved.
-    private var splitFilteredResults: (previouslyLogged: [FoodItem], others: [FoodItem]) {
+    // each section is the results order, so tier order,
+    // favorites, and the Patch 117 boost are preserved.
+    // Patch 121 (F58): the split runs over the UNFILTERED
+    // `results` — the filter never touches typed results now,
+    // so the partition is history-based only, orthogonal to
+    // the browse filter.
+    private var splitResults: (previouslyLogged: [FoodItem], others: [FoodItem]) {
         let keys = Set(recentEntries.compactMap(\.foodKey))
         let names = Set(recentEntries.map(\.foodName))
         var prev: [FoodItem] = []
         var rest: [FoodItem] = []
-        for item in filteredResults {
+        for item in results {
             if keys.contains(item.foodKey) || names.contains(item.name) {
                 prev.append(item)
             } else {
@@ -339,11 +348,11 @@ struct FoodSearchView: View {
     }
 
     private var previouslyLoggedResults: [FoodItem] {
-        splitFilteredResults.previouslyLogged
+        splitResults.previouslyLogged
     }
 
     private var otherResults: [FoodItem] {
-        splitFilteredResults.others
+        splitResults.others
     }
 
     /// In-list section label ("Previously Logged" / "Other
@@ -375,12 +384,15 @@ struct FoodSearchView: View {
     /// label shows the ACTIVE filter name + the filter icon, as
     /// in the reference screenshots (which show "Favorites"
     /// with the icon when Favorites is active). One control,
-    /// used on the paired-foods header, the Recents header,
-    /// and the Search Results header — the state is sheet-wide,
-    /// so a choice made in one place applies everywhere. The
-    /// label keeps the old header's exact type and colour
-    /// (sub/semibold, muted); only the dead label became a
-    /// control, so the header geometry is unchanged.
+    /// used on the paired-foods header and the Recents header
+    /// — the browse lists, where the filter applies. Patch 121
+    /// (F58) removed it from the Search Results header: the
+    /// control never shows during a search. The state is
+    /// sheet-wide, so a choice made in one browse place
+    /// applies to the other. The label keeps the old header's
+    /// exact type and colour (sub/semibold, muted); only the
+    /// dead label became a control, so the header geometry is
+    /// unchanged.
     private var filterControl: some View {
         Menu {
             Picker("Filter", selection: $listFilter) {
@@ -402,12 +414,17 @@ struct FoodSearchView: View {
         .accessibilityLabel("Filter foods")
     }
 
-    /// "Search Results" header (Patch 116, F53): the title +
-    /// the same filter control as the browse headers, as in
-    /// the reference screenshots. Sits above the results list,
-    /// outside the ScrollView, so it stays pinned while the
-    /// results scroll. Patch 120 (N-15): the list-head sub
-    /// "From your food database" under the title.
+    /// "Search Results" header (Patch 116, F53): the title,
+    /// pinned above the results list, outside the ScrollView,
+    /// so it stays put while the results scroll. Patch 120
+    /// (N-15): the list-head sub "From your food database"
+    /// under the title. Patch 121 (F58): the filter control is
+    /// GONE from this header — the control lives on the browse
+    /// headers only and never shows during a search. The
+    /// header is the plain title + sub; the browse headers
+    /// below keep `filterControl` with the active-filter
+    /// label, so the control is reachable exactly where the
+    /// filter applies.
     private var searchResultsHeader: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
@@ -419,25 +436,19 @@ struct FoodSearchView: View {
                     .foregroundStyle(PlatonColor.muted)
             }
             Spacer()
-            filterControl
         }
     }
 
     /// Empty-state message for a non-empty query with no results.
     /// Bundled-only (Patch 115): there is no live lookup to wait
     /// for or fail, so the message never hedges.
-    /// Patch 117: filter-aware — under Favorites/Custom the
-    /// message names the filter, so an emptied list never reads
-    /// as if the food did not exist at all.
+    /// Patch 121 (F58): filter-unaware — typed results are
+    /// never filtered now, so an empty typed list always means
+    /// the food is not in the database, never that the active
+    /// filter hid it. (Patch 117's filter-aware wording is
+    /// gone with the filtering.)
     private var emptyResultsMessage: String {
-        switch listFilter {
-        case .favorites:
-            return "No favorite foods found for \"\(query)\"."
-        case .custom:
-            return "No custom foods found for \"\(query)\"."
-        case .smart, .all:
-            return "No foods found for \"\(query)\"."
-        }
+        "No foods found for \"\(query)\"."
     }
 
     /// Helpful empty-state guidance (Patch 117, approved search
@@ -870,13 +881,14 @@ struct FoodSearchView: View {
                             } else {
                                 recentsList
                             }
-                        } else if filteredResults.isEmpty {
+                        } else if results.isEmpty {
                             // Patch 117: the Search Results header
-                            // stays above the empty state, so the
-                            // filter control is reachable when the
-                            // active filter hides every result.
-                            // (Under Smart this branch is identical
-                            // to the old `results.isEmpty` branch.)
+                            // stays above the empty state.
+                            // Patch 121 (F58): the header carries
+                            // no filter control anymore, and the
+                            // filter cannot empty this branch —
+                            // typed results are unfiltered, so an
+                            // empty list here means no match.
                             searchResultsHeader
                             // Patch 100 Delta 3 (beauty #11):
                             // avatar form. The custom-food entry
@@ -934,8 +946,10 @@ struct FoodSearchView: View {
                             Spacer()
                         } else {
                             // Patch 116: the Search Results header
-                            // (with the filter control) stays pinned
-                            // above the scrolling results.
+                            // stays pinned above the scrolling
+                            // results. Patch 121 (F58): no filter
+                            // control on it, and the results below
+                            // are unfiltered.
                             searchResultsHeader
                             foodResultsList
                         }
