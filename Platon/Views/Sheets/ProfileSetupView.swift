@@ -1235,12 +1235,19 @@ struct ProfileSetupView: View {
             useMetricLength: useMetricLength,
             unitsWeight: profile.unitsWeight
         ) else {
-            // Validation gates step-3 entry, so unresolved drafts
-            // here mean the form was edited into an invalid state;
-            // any typed draft counts as unsaved work.
-            return !(firstName.trimmingCharacters(in: .whitespaces).isEmpty
-                && ageText.trimmingCharacters(in: .whitespaces).isEmpty
-                && weightText.trimmingCharacters(in: .whitespaces).isEmpty)
+            // Patch 125 (P9): unresolved drafts. First-run drafts
+            // start blank, so the old "any typed draft" rule stands
+            // there: typed text is a real edit. In edit mode with
+            // no calculation weight, resolve fails on the blank
+            // derived weight alone — the prefilled drafts are
+            // untouched — so compare drafts against the stored
+            // profile instead (see below).
+            if isFirstRun {
+                return !(firstName.trimmingCharacters(in: .whitespaces).isEmpty
+                    && ageText.trimmingCharacters(in: .whitespaces).isEmpty
+                    && weightText.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            return unresolvedStepThreeHasUnsavedChanges
         }
         let profileDiffers = profile.firstName != firstName.trimmingCharacters(in: .whitespaces)
             || profile.sex != inputs.sex
@@ -1276,6 +1283,96 @@ struct ProfileSetupView: View {
             macroDiffers = storedHasCustoms
         }
         return profileDiffers || macroDiffers
+    }
+
+    /// Draft-vs-profile comparison for the unresolved-inputs case
+    /// (Patch 125, P9): edit mode with no calculation weight, where
+    /// `SetupRecommendation.resolve` fails on the blank derived
+    /// weight alone. Each draft field is compared against what
+    /// `loadFromProfile()` wrote, so untouched prefilled drafts
+    /// read as unchanged. Weight is excluded: edit mode has no
+    /// weight field and never prefills `weightText`. Custom macro
+    /// fields are unseeded in the manual (no-recommendation) path,
+    /// so a blank field is untouched, not a cleared edit — only a
+    /// typed value differing from the stored customs counts.
+    private var unresolvedStepThreeHasUnsavedChanges: Bool {
+        // Height: parse the draft the way `resolve` does (no range
+        // check — an out-of-range entry is still a change), and
+        // compare with a 0.06in tolerance: `loadFromProfile`
+        // formats inches/cm to one decimal, so an untouched
+        // prefill round-trips up to 0.05in from the stored value.
+        let draftHeightInches: Double?
+        if useMetricLength {
+            draftHeightInches = Double(heightCmText.trimmingCharacters(in: .whitespaces)).map { $0 / 2.54 }
+        } else {
+            let feetTrimmed = feetText.trimmingCharacters(in: .whitespaces)
+            let inchesTrimmed = inchesText.trimmingCharacters(in: .whitespaces)
+            if feetTrimmed.isEmpty && inchesTrimmed.isEmpty {
+                draftHeightInches = nil
+            } else if let feet = Double(feetTrimmed.isEmpty ? "0" : feetTrimmed),
+                      let inches = Double(inchesTrimmed.isEmpty ? "0" : inchesTrimmed) {
+                draftHeightInches = feet * 12 + inches
+            } else {
+                draftHeightInches = nil
+            }
+        }
+        let heightTextPresent = useMetricLength
+            ? !heightCmText.trimmingCharacters(in: .whitespaces).isEmpty
+            : !(feetText.trimmingCharacters(in: .whitespaces).isEmpty
+                && inchesText.trimmingCharacters(in: .whitespaces).isEmpty)
+        let heightDiffers: Bool
+        if let draft = draftHeightInches, let stored = profile.heightInches {
+            heightDiffers = abs(draft - stored) > 0.06
+        } else if draftHeightInches == nil, profile.heightInches == nil {
+            heightDiffers = heightTextPresent
+        } else {
+            heightDiffers = true
+        }
+        // Pace: compare against the prefill baseline
+        // (`loadFromProfile` writes "" for Maintain / zero pace).
+        let storedPaceText = (profile.goal == .maintain || profile.paceLbsPerWeek == 0)
+            ? "" : String(profile.paceLbsPerWeek)
+        let paceTrimmed = paceText.trimmingCharacters(in: .whitespaces)
+        let paceDiffers: Bool
+        if paceTrimmed.isEmpty {
+            paceDiffers = !storedPaceText.isEmpty
+        } else if storedPaceText.isEmpty {
+            paceDiffers = true
+        } else if let draft = Double(paceTrimmed), let stored = Double(storedPaceText) {
+            paceDiffers = abs(draft - stored) > 0.001
+        } else {
+            paceDiffers = true
+        }
+        let storedHasCustoms = profile.customCalorieCenter != nil
+            && profile.customProteinTop != nil
+            && profile.customCarbsTop != nil
+            && profile.customFatTop != nil
+        let macroDiffers: Bool
+        if useCustomMacros {
+            if storedHasCustoms {
+                let fields = [customCaloriesText, customProteinText, customCarbsText, customFatText]
+                let stored = [profile.customCalorieCenter, profile.customProteinTop, profile.customCarbsTop, profile.customFatTop]
+                macroDiffers = zip(fields, stored).contains { pair in
+                    let trimmed = pair.0.trimmingCharacters(in: .whitespaces)
+                    guard !trimmed.isEmpty else { return false }
+                    guard let value = Double(trimmed), value.isFinite, let saved = pair.1 else { return true }
+                    return abs(value - saved) > 0.001
+                }
+            } else {
+                macroDiffers = [customCaloriesText, customProteinText, customCarbsText, customFatText]
+                    .contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            }
+        } else {
+            macroDiffers = storedHasCustoms
+        }
+        return profile.firstName != firstName.trimmingCharacters(in: .whitespaces)
+            || profile.sex != sex
+            || parsedAgeValue != profile.ageYears
+            || heightDiffers
+            || profile.goal != goal
+            || paceDiffers
+            || profile.activityLevel != activityLevel
+            || macroDiffers
     }
 
     /// Split-computed macros for the calorie value currently in the
