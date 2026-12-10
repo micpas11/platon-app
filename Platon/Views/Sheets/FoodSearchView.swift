@@ -898,48 +898,33 @@ struct FoodSearchView: View {
                             // Patch 117: helpful empty-state
                             // guidance (approved search plan).
                             searchEmptyGuidance
-                            // No bundled or custom match: offer the
-                            // custom-food entry point, prefilled
-                            // with the searched name (UM-11 / P-20
-                            // DEVIATION, assistant-decided): a
-                            // search for an absent food must not
-                            // dead-end. Patch 115: there is no live
-                            // lookup to wait for, so the button
-                            // shows at once — no pending state
-                            // gates it anymore.
-                            // Hydration mirror (Patch 91.15,
-                            // user-directed): the create entry
-                            // renders ONLY after a search with
-                            // no results, in the hydration
-                            // "+ Create custom ..." wording and
-                            // compact-secondary construction —
-                            // the reference shows its
-                            // "Create custom food" button
-                            // unconditionally at the top of the
-                            // food pane (index.html L3790), so
-                            // the gating is a deliberate
-                            // deviation. The searched-name
-                            // prefill is kept: the reference
-                            // opens the form empty
-                            // (`openCustomForm(null)`, L33186),
-                            // but the native prefill is the
-                            // established behaviour this button
-                            // existed to preserve.
-                            Button {
-                                pushDestination(.customFood(initialName: trimmedQuery, openAddFoodAfterSave: true))
-                            } label: {
-                                Text("+ Create custom food")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .platonCompactSecondary()
+                            // No bundled or custom match: a search
+                            // for an absent food must not dead-end
+                            // — the row below is the entry point.
+                            // Patch 128 (user verdict, Dec 10,
+                            // 2026): the "+ Create custom food"
+                            // button is removed. It was the only
+                            // prefilled path (UM-11 / P-20,
+                            // assistant-decided deviation: the
+                            // searched name prefilled, kept
+                            // against the reference's
+                            // `openCustomForm(null)`, L33186);
+                            // its removal loses prefill — the
+                            // row opens the form empty, and that
+                            // loss is veto-flagged in the 128
+                            // companion. The hydration-mirror
+                            // gating stays: the entry renders
+                            // ONLY after a search with no
+                            // results (Patch 91.15,
+                            // user-directed). Patch 115: no live
+                            // lookup to wait for, so the row
+                            // shows at once.
                             // Patch 120.1: the "Create custom
                             // food" row at the bottom of the
-                            // empty state too, below the
-                            // prefilled button above — the
-                            // prefilled button is untouched
-                            // (coexistence is veto-flagged in
-                            // the 120.1 companion).
-                            createCustomRow
+                            // empty state too — Patch 128: the
+                            // single affordance here, centered
+                            // like the removed pill.
+                            createCustomRow(centered: true)
                             // Patch 99: pin the empty state to the
                             // top — same mid-screen float as the
                             // hint branch above.
@@ -1139,19 +1124,29 @@ struct FoodSearchView: View {
     /// results list and the no-results empty state, only once
     /// a query is typed (never in the empty-query browse
     /// state, never in the Describe list). The form opens
-    /// EMPTY (the reference `openCustomForm(null)`); the
-    /// prefilled no-results button stays as the prefilled
-    /// entry point (coexistence veto-flagged in the 120.1
-    /// companion). The 26px gradient plus circle uses the
-    /// app's primary-button gradient (nearest shared token —
-    /// the reference gradient is unquoted). The 6pt top
-    /// padding now gaps the row from the last result above
-    /// it (previously the 18pt top-of-pane margin).
-    private var createCustomRow: some View {
+    /// EMPTY (the reference `openCustomForm(null)`). Patch 128
+    /// (user verdict, Dec 10, 2026): the prefilled no-results
+    /// button is removed, so the prefilled entry point is
+    /// gone — this row is the single affordance, opening
+    /// empty in both places (veto-flagged in the 128
+    /// companion). The empty-state instance centers the
+    /// circle + label group, like the removed pill's centered
+    /// label; the results-bottom instance (centered: false)
+    /// renders exactly as before. The 26px gradient plus
+    /// circle uses the app's primary-button gradient (nearest
+    /// shared token — the reference gradient is unquoted).
+    /// The 6pt top padding now gaps the row from the last
+    /// result above it (previously the 18pt top-of-pane
+    /// margin).
+    private func createCustomRow(centered: Bool = false) -> some View {
         Button {
             pushDestination(.customFood(initialName: "", openAddFoodAfterSave: true))
         } label: {
             HStack(spacing: 12) {
+                // Patch 128: a leading Spacer balancing the
+                // trailing one centers the group in the
+                // empty-state instance only.
+                if centered { Spacer() }
                 ZStack {
                     Circle()
                         .fill(PlatonGradient.primaryButton)
@@ -1458,13 +1453,14 @@ struct FoodSearchView: View {
                 // did at the top. A search whose results are
                 // not what was wanted must not dead-end. No
                 // live-lookup gate: the row shows after any
-                // typed search. The prefilled no-results
-                // button in the empty branch is untouched
-                // (coexistence veto-flagged in the 120.1
-                // companion). In pick mode the bottom slot
-                // previously prefilled the query; it now
-                // opens empty, like the row always did.
-                createCustomRow
+                // typed search. Patch 128: the prefilled
+                // no-results button in the empty branch is
+                // removed; the empty branch now has only the
+                // centered row, opening empty (veto-flagged
+                // in the 128 companion). In pick mode the
+                // bottom slot previously prefilled the query;
+                // it now opens empty, like the row always did.
+                createCustomRow()
             }
         }
     }
@@ -2978,9 +2974,11 @@ private struct QuickLogPage: View {
 private struct CustomFoodPage: View {
     var meal: Meal
     var date: Date
-    /// Name prefilled when opened from a not-found search; empty
-    /// for the barcode path (the toolbar path was removed in
-    /// Patch 91.15).
+    /// Name field's starting value. Patch 128: always empty
+    /// from the current entry points — the no-results row
+    /// opens the form empty (the prefilled button was
+    /// removed) and the barcode path passes empty (the
+    /// toolbar path was removed in Patch 91.15).
     var initialName: String = ""
     /// No-result-search entry only (Patch 91.15, H-32 mirror):
     /// "Save" continues to the new food's Add Food detail

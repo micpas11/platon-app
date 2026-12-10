@@ -1701,32 +1701,6 @@ private struct BeverageDetailPage: View {
     }
 }
 
-/// Local compact-secondary style for the "+ Create custom drink"
-/// footer button (Patch 67, V-95): the shared
-/// `PlatonCompactButtonStyle` forces `.primary` text, but the
-/// reference create button renders `var(--text)` (#0e2a47 /
-/// #eef6ff) on surface-2 (v.126 L4608 inline style). Geometry is
-/// the shared compact geometry verbatim (36pt frame + 8/20
-/// padding, capsule, surface-2 fill, 16/700); ONLY the text
-/// color differs, so the style is reproduced locally rather
-/// than editing Design.swift. FLAG: if the shared style gains a
-/// text-color parameter, delete this copy and use it.
-private struct HydrationCreateDrinkButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .font(.system(size: PlatonType.body, weight: .bold))
-            .frame(minHeight: 36)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 8)
-            .background(PlatonColor.surfaceSecondary)
-            .foregroundStyle(PlatonColor.text)
-            .clipShape(Capsule())
-            .opacity(configuration.isPressed ? 0.8 : 1)
-    }
-}
-
 /// Beverage picker (web "Add Beverage" page pattern, Patch 59):
 /// a pushed page with a pill search field, `.foodrow` drink rows
 /// in ONE list (Patch 76, H-26: the reference has a single
@@ -1992,22 +1966,27 @@ private struct BeverageSearchView: View {
     /// 120.1) — same 26px gradient circle + accent label on a
     /// surface card. The food row is private to its view, so
     /// this is a local duplicate (flagged duplication — the
-    /// two rows must stay in step by hand). It opens the same
-    /// empty create form as the "+ Create custom drink"
-    /// button (`onCreateCustomDrink` → `.newDrink`, which
-    /// takes no prefill — the drink form always opens empty).
-    /// It renders at the bottom of typed results and in the
-    /// no-results empty state, after the existing button —
-    /// mirroring the food empty state's button-then-row order
-    /// — and never while the search box is empty. The
-    /// existing gated button is untouched; the two stacked
-    /// affordances in the empty state are veto-flagged,
-    /// exactly as on the food side (120.1).
-    private var createCustomDrinkRow: some View {
+    /// two rows must stay in step by hand). It opens the empty
+    /// create form (`onCreateCustomDrink` → `.newDrink`,
+    /// which takes no prefill — the drink form always opens
+    /// empty). It renders at the bottom of typed results and
+    /// in the no-results empty state, and never while the
+    /// search box is empty. Patch 128 (user verdict, Dec 10,
+    /// 2026): the "+ Create custom drink" button is removed,
+    /// so this row is the single affordance in the empty
+    /// state; the `centered` variant centers the circle +
+    /// label group like the removed pill's centered label,
+    /// and the results-bottom instance (centered: false)
+    /// renders exactly as before.
+    private func createCustomDrinkRow(centered: Bool = false) -> some View {
         Button {
             onCreateCustomDrink()
         } label: {
             HStack(spacing: 12) {
+                // Patch 128: a leading Spacer balancing the
+                // trailing one centers the group in the
+                // empty-state instance only.
+                if centered { Spacer() }
                 ZStack {
                     Circle()
                         .fill(PlatonGradient.primaryButton)
@@ -2149,7 +2128,7 @@ private struct BeverageSearchView: View {
                     // the bottom of the typed results, after
                     // both sections — the drink mirror of the
                     // food sheet's bottom-of-list row.
-                    createCustomDrinkRow
+                    createCustomDrinkRow()
                 }
             }
         }
@@ -2240,53 +2219,26 @@ private struct BeverageSearchView: View {
                 // evaluation).
                 drinkResultsList
 
-                // "+ Create custom drink" (Patch 85): it lives
-                // INSIDE the scroll content, right after the list
-                // (and after the empty note when searching with no
-                // matches), NOT as a pinned footer below the
-                // ScrollView. The pinned-footer form (Patch 71's
-                // explicit last VStack child, and before that a
-                // bottom safe-area inset) never rendered on a real
-                // iPhone — user-verified absent on the Patch 83
-                // phone build, Dec 1, 2026 — while the scroll
-                // content demonstrably renders and carries 96pt
-                // of bottom clearance, so the button can neither
-                // sit under the tab bar nor scroll away unseen.
-                // FLAGGED DEVIATION: the reference pins this
-                // button in a `.logwrap` footer; here it scrolls
-                // with the list. A visible scrolling button beats
-                // an invisible pinned one. Same local style (do
-                // NOT migrate to `.platonSecondary()` — it forces
-                // `.primary` text; the reference needs surface-2
-                // fill + `var(--text)` text). The sheet-bg band
-                // is dropped: inside the scroll content there is
-                // no footer band, and the style already fills
-                // the capsule.
-                // GATED (Patch 91, user-directed): the button renders
-                // ONLY after a search with no results — that is the
-                // moment adding a custom drink makes sense. It stays
-                // in its Patch 90 place (inside the scroll content,
-                // after the empty note) and keeps its style.
-                if !trimmedQuery.isEmpty && visibleDrinks.isEmpty {
-                    Button { onCreateCustomDrink() } label: {
-                        Text("+ Create custom drink")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(HydrationCreateDrinkButtonStyle())
-                    .padding(.top, 18)
-                }
+                // Patch 128 (user verdict, Dec 10, 2026): the
+                // "+ Create custom drink" button (Patch 85,
+                // gated by Patch 91 to no-results searches
+                // only) is removed — the create-custom row
+                // below is the single entry point in the
+                // no-results empty state, centered like the
+                // pill was. Same gate the button had (typed
+                // search, no matches): the row never shows
+                // while the search box is empty.
                 // Patch 121 (F57): the create-custom row in the
-                // no-results empty state, AFTER the existing
-                // "+ Create custom drink" button above —
-                // mirroring the food empty state's
-                // button-then-row order (Patch 120.1). Same
-                // gate as the button (typed search, no
+                // no-results empty state — Patch 128: the
+                // single affordance here (the "+ Create custom
+                // drink" button is removed), centered like
+                // the pill was. Same gate (typed search, no
                 // matches): the row never shows while the
                 // search box is empty. A further `visibleDrinks`
-                // evaluation, like the gate above — same cost
-                // class, empty-state only.
+                // evaluation — same cost class, empty-state
+                // only.
                 if !trimmedQuery.isEmpty && visibleDrinks.isEmpty {
-                    createCustomDrinkRow
+                    createCustomDrinkRow(centered: true)
                 }
 
             }
