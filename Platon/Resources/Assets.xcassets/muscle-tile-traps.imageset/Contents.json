@@ -1,0 +1,23 @@
+{
+  "images": [
+    {
+      "idiom": "universal",
+      "scale": "1x",
+      "filename": "muscle-tile-traps.jpg"
+    },
+    {
+      "idiom": "universal",
+      "scale": "2x",
+      "filename": "muscle-tile-traps.jpg"
+    },
+    {
+      "idiom": "universal",
+      "scale": "3x",
+      "filename": "muscle-tile-traps.jpg"
+    }
+  ],
+  "info": {
+    "version": 1,
+    "author": "xcode"
+  }
+}
