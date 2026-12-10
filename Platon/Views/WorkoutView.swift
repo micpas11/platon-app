@@ -6744,34 +6744,36 @@ func muscleTileAssetName(for muscle: String) -> String? {
         return nil
     }
     if name.contains("serratus") {
-        return nil
+        return "muscle-tile-serratus"
     }
     if name.contains("posterior delt") || name.contains("posterior deltoid") || name.contains("rear delt") || name.contains("rear deltoid") {
         return "muscle-tile-shoulders"
     }
     if name.contains("neck extensor") || name.contains("cervical") || name.contains("splenius") || name.contains("semispinalis") {
-        return nil
+        return "muscle-tile-neck"
     }
     if name.contains("neck flexor") || name.contains("sternocleidomastoid") || name.contains("scalenes") {
-        return nil
+        return "muscle-tile-neck"
     }
     if name.contains("levator") {
-        return nil
+        return "muscle-tile-neck"
     }
     if name.contains("neck") {
-        return nil
+        return "muscle-tile-neck"
     }
     if name.contains("hip flexor") || name.contains("tensor fasciae") {
-        return nil
+        return "muscle-tile-hips"
     }
-    if name.contains("hamstring") || name.contains("glute")
-        || name.contains("semimembranosus") || name.contains("semitendinosus")
-        || name.contains("biceps femoris") || name.contains("hip abductor") {
-        return nil
+    if name.contains("hamstring") || name.contains("semimembranosus") || name.contains("semitendinosus")
+        || name.contains("biceps femoris") {
+        return "muscle-tile-hamstrings"
+    }
+    if name.contains("glute") || name.contains("hip abductor") {
+        return "muscle-tile-glutes"
     }
     if name.contains("calf") || name.contains("calves") || name.contains("gastrocnemius")
         || name.contains("soleus") || name.contains("peroneal") || name.contains("ankle") {
-        return nil
+        return "muscle-tile-calves"
     }
     if name.contains("chest") || name.contains("pector") || name.contains("pecs") || name.contains("pec major") || name.contains("clavicular") || name.contains("sternal") {
         return "muscle-tile-chest"
@@ -6781,6 +6783,11 @@ func muscleTileAssetName(for muscle: String) -> String? {
     }
     if name.contains("lateral") && name.contains("tricep") {
         return "muscle-tile-triceps"
+    }
+    // Patch 123.1: the traps check must precede the lat/back branch below,
+    // which also matches "trap" and would otherwise return the lats tile.
+    if name.contains("trap") {
+        return "muscle-tile-traps"
     }
     if name.contains("lat") || name.contains("back") || name.contains("trap") || name.contains("rhomb")
         || name.contains("erector") || name.contains("teres") || name.contains("infraspinatus")
@@ -6805,7 +6812,7 @@ func muscleTileAssetName(for muscle: String) -> String? {
         return "muscle-tile-abs"
     }
     if name.contains("hip adductor") || name.contains("adductor") || name.contains("pectineus") || name.contains("gracilis") {
-        return nil
+        return "muscle-tile-hips"
     }
     if name.contains("quad") {
         return "muscle-tile-quads"
