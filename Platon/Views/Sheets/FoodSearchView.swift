@@ -908,12 +908,12 @@ struct FoodSearchView: View {
                             // assistant-decided deviation: the
                             // searched name prefilled, kept
                             // against the reference's
-                            // `openCustomForm(null)`, L33186);
-                            // its removal loses prefill — the
-                            // row opens the form empty, and that
-                            // loss is veto-flagged in the 128
-                            // companion. The hydration-mirror
-                            // gating stays: the entry renders
+                            // `openCustomForm(null)`, L33186).
+                            // Patch 128.1 (user decision, Dec 10,
+                            // 2026): prefill is RESTORED — the row
+                            // below passes the searched name, as
+                            // the removed button did. The
+                            // hydration-mirror gating stays: the entry renders
                             // ONLY after a search with no
                             // results (Patch 91.15,
                             // user-directed). Patch 115: no live
@@ -924,7 +924,10 @@ struct FoodSearchView: View {
                             // empty state too — Patch 128: the
                             // single affordance here, centered
                             // like the removed pill.
-                            createCustomRow(centered: true)
+                            // Patch 128.1: prefill restored —
+                            // the row passes the searched name,
+                            // as the removed pill did.
+                            createCustomRow(centered: true, prefillName: trimmedQuery)
                             // Patch 99: pin the empty state to the
                             // top — same mid-screen float as the
                             // hint branch above.
@@ -1123,13 +1126,13 @@ struct FoodSearchView: View {
     /// row — now renders at the BOTTOM of the typed-search
     /// results list and the no-results empty state, only once
     /// a query is typed (never in the empty-query browse
-    /// state, never in the Describe list). The form opens
-    /// EMPTY (the reference `openCustomForm(null)`). Patch 128
-    /// (user verdict, Dec 10, 2026): the prefilled no-results
-    /// button is removed, so the prefilled entry point is
-    /// gone — this row is the single affordance, opening
-    /// empty in both places (veto-flagged in the 128
-    /// companion). The empty-state instance centers the
+    /// state, never in the Describe list). Patch 128.1
+    /// (user decision, Dec 10, 2026): the empty-state
+    /// instance opens the form PREFILLED with the searched
+    /// name (the removed pill's behavior, restored) via the
+    /// `prefillName` parameter; the results-bottom instance
+    /// (default "") opens it EMPTY, as the row always did.
+    /// The empty-state instance centers the
     /// circle + label group, like the removed pill's centered
     /// label; the results-bottom instance (centered: false)
     /// renders exactly as before. The 26px gradient plus
@@ -1138,9 +1141,9 @@ struct FoodSearchView: View {
     /// The 6pt top padding now gaps the row from the last
     /// result above it (previously the 18pt top-of-pane
     /// margin).
-    private func createCustomRow(centered: Bool = false) -> some View {
+    private func createCustomRow(centered: Bool = false, prefillName: String = "") -> some View {
         Button {
-            pushDestination(.customFood(initialName: "", openAddFoodAfterSave: true))
+            pushDestination(.customFood(initialName: prefillName, openAddFoodAfterSave: true))
         } label: {
             HStack(spacing: 12) {
                 // Patch 128: a leading Spacer balancing the
@@ -1455,11 +1458,12 @@ struct FoodSearchView: View {
                 // live-lookup gate: the row shows after any
                 // typed search. Patch 128: the prefilled
                 // no-results button in the empty branch is
-                // removed; the empty branch now has only the
-                // centered row, opening empty (veto-flagged
-                // in the 128 companion). In pick mode the
-                // bottom slot previously prefilled the query;
-                // it now opens empty, like the row always did.
+                // removed, leaving only the centered row
+                // there; Patch 128.1 restores the prefill
+                // through that row (the searched name). In
+                // pick mode the bottom slot previously
+                // prefilled the query; it now opens empty,
+                // like the row always did.
                 createCustomRow()
             }
         }
@@ -2974,11 +2978,13 @@ private struct QuickLogPage: View {
 private struct CustomFoodPage: View {
     var meal: Meal
     var date: Date
-    /// Name field's starting value. Patch 128: always empty
-    /// from the current entry points — the no-results row
-    /// opens the form empty (the prefilled button was
-    /// removed) and the barcode path passes empty (the
-    /// toolbar path was removed in Patch 91.15).
+    /// Name field's starting value. Patch 128.1: prefilled
+    /// with the searched name from the no-results entry
+    /// point (the searched query, restored after Patch 128
+    /// removed the prefilled button); empty from the other
+    /// entry points (the results-bottom row and the barcode
+    /// path, which passes empty — the toolbar path was
+    /// removed in Patch 91.15).
     var initialName: String = ""
     /// No-result-search entry only (Patch 91.15, H-32 mirror):
     /// "Save" continues to the new food's Add Food detail
