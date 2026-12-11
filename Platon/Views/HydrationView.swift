@@ -1976,16 +1976,18 @@ private struct BeverageSearchView: View {
     /// so this row is the single affordance in the empty
     /// state; the `centered` variant centers the circle +
     /// label group like the removed pill's centered label,
-    /// and the results-bottom instance (centered: false)
-    /// renders exactly as before.
+    /// and both instances render centered (Patch 128
+    /// centered the empty state only; Patch 128.2 centers
+    /// the results-bottom instance too, per the user's
+    /// "center it everywhere" verdict).
     private func createCustomDrinkRow(centered: Bool = false) -> some View {
         Button {
             onCreateCustomDrink()
         } label: {
             HStack(spacing: 12) {
                 // Patch 128: a leading Spacer balancing the
-                // trailing one centers the group in the
-                // empty-state instance only.
+                // trailing one centers the group in both
+                // instances (Patch 128.2: results-bottom too).
                 if centered { Spacer() }
                 ZStack {
                     Circle()
@@ -2128,7 +2130,7 @@ private struct BeverageSearchView: View {
                     // the bottom of the typed results, after
                     // both sections — the drink mirror of the
                     // food sheet's bottom-of-list row.
-                    createCustomDrinkRow()
+                    createCustomDrinkRow(centered: true)
                 }
             }
         }

@@ -1174,12 +1174,15 @@ extension FoodDatabase {
         // Tier 4: trigram/fuzzy, rank-ordered; or, for a
         // stopword-only query (no tokens — the old substring
         // fallback), the whole folded query as a substring of
-        // name or brand.
+        // name or brand. Patch 128.2: the fuzzy fetch is
+        // floor-gated — a candidate must share enough trigrams
+        // with the name+brand haystack (see `meetsFuzzyFloor`),
+        // so gibberish no longer returns weak trigram matches.
         if ordered.count < 100 {
             if !tokens.isEmpty, let fuzzy = ftsTrigramMatch(tokens: tokens) {
                 collect(
                     fetchFoodTierFuzzy(db: db, match: fuzzy, limit: 1000),
-                    keep: { _ in true },
+                    keep: { meetsFuzzyFloor(tokens: tokens, haystack: $0.searchName + " " + $0.searchBrand) },
                     rankOrdered: true
                 )
             } else if tokens.isEmpty {
@@ -1494,6 +1497,30 @@ private func ftsTrigramMatch(tokens: [String]) -> String? {
     return groups.joined(separator: " AND ")
 }
 
+/// Fuzzy-tier floor (Patch 128.2): a tier-4 candidate survives
+/// only if at least one query token shares enough trigrams with
+/// the folded haystack (name + brand, plus category for drinks):
+/// at least 40% of the token's distinct trigrams, and at least
+/// 2. The trigram-OR MATCH alone admits any single shared
+/// trigram, so a long gibberish query matched thousands of rows
+/// on 1–3 stray grams (measured Dec 10, 2026: the user's
+/// 30-character gibberish returned 1,000 drink rows; the floor
+/// returns 0, while all 39 probe queries and the typo battery
+/// keep their results — see the Patch 128.2 companion for the
+/// table). Tokens with no trigrams (under 3 scalars) never
+/// reach here: `ftsTrigramMatch` returns nil for them and the
+/// tier is skipped, so the `continue` is belt-and-braces.
+private func meetsFuzzyFloor(tokens: [String], haystack: String) -> Bool {
+    let haystackGrams = Set(trigrams(of: haystack))
+    for token in tokens {
+        let tokenGrams = Set(trigrams(of: token))
+        guard !tokenGrams.isEmpty else { continue }
+        let needed = max(2, Int((Double(tokenGrams.count) * 0.4).rounded(.up)))
+        if tokenGrams.intersection(haystackGrams).count >= needed { return true }
+    }
+    return false
+}
+
 /// Escapes LIKE pattern metacharacters (`%`, `_`, `\`) so a
 /// folded token can never act as a wildcard. (Folded text
 /// cannot contain them — punctuation folds to spaces — but the
@@ -1737,11 +1764,13 @@ enum DrinkCatalog {
         }
         // Tier 4: trigram/fuzzy, rank-ordered; or the
         // whole-query substring fallback for stopword-only
-        // queries (no tokens).
+        // queries (no tokens). Patch 128.2: floor-gated like
+        // foods (see `meetsFuzzyFloor`); the haystack adds the
+        // category, matching tier 3.
         if !tokens.isEmpty, let fuzzy = ftsTrigramMatch(tokens: tokens) {
             collect(
                 fetchDrinkTierFuzzy(db: db, match: fuzzy, limit: 1000),
-                keep: { _ in true },
+                keep: { meetsFuzzyFloor(tokens: tokens, haystack: $0.searchName + " " + $0.searchBrand + " " + $0.searchCategory) },
                 rankOrdered: true
             )
         } else if tokens.isEmpty {

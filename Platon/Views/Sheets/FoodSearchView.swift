@@ -987,9 +987,9 @@ struct FoodSearchView: View {
                 // Patch 104.1: no notification observer and no
                 // toolbar of any kind — the Patch 91.7 ban
                 // stands. The lift animates with a fixed
-                // ease-out (see the animation modifier after the
-                // overlay below); the bridge carries no duration
-                // or curve info.
+                // ease-out (see the animation modifier on the
+                // pill chain in the overlay below); the bridge
+                // carries no duration or curve info.
                 // Patch 104.3: the floating Done pill,
                 // right-aligned above the keyboard. It exists
                 // only while the keyboard is up; with the
@@ -998,20 +998,29 @@ struct FoodSearchView: View {
                 // lift, so only the pill's own rect is tappable.
                 // When the queue footer is showing, the pill
                 // clears it instead of covering the Log button.
+                // Patch 129 (F60): the lift animation lives ON
+                // the pill chain (below), not on this
+                // container — a container-level animation
+                // keyed on the lift cross-faded branch swaps
+                // and row swaps while the keyboard settled,
+                // ghosting old text over new.
                 .overlay(alignment: .bottomTrailing) {
                     if isSearchKeyboardUp {
                         searchDonePill
                             .padding(.trailing, PlatonLayout.margin)
                             .offset(y: -(searchKeyboardLift + 12 + (isQueueFooterVisible ? 56 : 0)))
                             .transition(.opacity)
+                            // Patch 129: the lift animates with
+                            // a fixed 0.25s ease-out, scoped to
+                            // the pill — the bridge reports the
+                            // guide's height but no duration or
+                            // curve, and the guide itself moves
+                            // with the keyboard, so the pill
+                            // glides rather than jumps, and
+                            // nothing else on the page animates.
+                            .animation(.easeOut(duration: 0.25), value: searchKeyboardLift)
                     }
                 }
-                // Patch 104.3: the lift animates with a fixed
-                // 0.25s ease-out — the bridge reports the
-                // guide's height but no duration or curve, and
-                // the guide itself moves with the keyboard, so
-                // the pill glides rather than jumps.
-                .animation(.easeOut(duration: 0.25), value: searchKeyboardLift)
                 .platonSheetTopChrome(title: "Add to \(meal.label)", paintsField: false)
                 // Header (Patch 91.15): the system navigation
                 // bar + Cancel/Custom-food toolbar pills are
@@ -1132,10 +1141,11 @@ struct FoodSearchView: View {
     /// name (the removed pill's behavior, restored) via the
     /// `prefillName` parameter; the results-bottom instance
     /// (default "") opens it EMPTY, as the row always did.
-    /// The empty-state instance centers the
-    /// circle + label group, like the removed pill's centered
-    /// label; the results-bottom instance (centered: false)
-    /// renders exactly as before. The 26px gradient plus
+    /// Both instances center the circle + label group,
+    /// like the removed pill's centered label (Patch 128
+    /// centered the empty state only; Patch 128.2 centers
+    /// the results-bottom instance too, per the user's
+    /// "center it everywhere" verdict). The 26px gradient plus
     /// circle uses the app's primary-button gradient (nearest
     /// shared token — the reference gradient is unquoted).
     /// The 6pt top padding now gaps the row from the last
@@ -1147,8 +1157,8 @@ struct FoodSearchView: View {
         } label: {
             HStack(spacing: 12) {
                 // Patch 128: a leading Spacer balancing the
-                // trailing one centers the group in the
-                // empty-state instance only.
+                // trailing one centers the group in both
+                // instances (Patch 128.2: results-bottom too).
                 if centered { Spacer() }
                 ZStack {
                     Circle()
@@ -1464,7 +1474,7 @@ struct FoodSearchView: View {
                 // pick mode the bottom slot previously
                 // prefilled the query; it now opens empty,
                 // like the row always did.
-                createCustomRow()
+                createCustomRow(centered: true)
             }
         }
     }
