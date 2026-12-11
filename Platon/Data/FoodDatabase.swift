@@ -1547,8 +1547,11 @@ private func likeEscaped(_ text: String) -> String {
 /// bundle; see the companion).
 enum DrinkCatalog {
 
-    /// One catalogue row, in the picker's tuple shape.
-    typealias Row = (name: String, amountOz: Double, category: String?, brand: String?)
+    /// One catalogue row, in the picker's tuple shape. `rowid`
+    /// is the stable row identity (Patch 130.1): name + brand is
+    /// NOT unique — 8,420 shipped rows share a (name, brand)
+    /// pair — so row identity can never key on name + brand.
+    typealias Row = (rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?)
 
     /// All bundled drinks, in bundle (rowid) order. Returns `[]`
     /// if the database is unavailable; the caller falls back to
@@ -1557,9 +1560,9 @@ enum DrinkCatalog {
         BundledSQLiteStore.withDatabase { db in
             sqliteQuery(
                 db,
-                sql: "SELECT name, brand, category, defaultAmountOz, unit FROM drinks ORDER BY rowid",
+                sql: "SELECT name, brand, category, defaultAmountOz, unit, rowid FROM drinks ORDER BY rowid",
                 bind: { _ in },
-                map: { drinkRow(from: $0) }
+                map: { drinkRow(from: $0, rowidColumn: 5) }
             )
         } ?? []
     }
@@ -1570,7 +1573,11 @@ enum DrinkCatalog {
     /// and blank-to-nil; category passed through untrimmed and
     /// un-normalized. A row failing the rules maps to nil (the
     /// shipped database satisfies them by construction).
-    private static func drinkRow(from statement: OpaquePointer) -> Row? {
+    /// `rowidColumn` is the rowid's column index in the caller's
+    /// SELECT: 5 for `loadAllDrinks`, 8 for the tiered fetches
+    /// (`drinkColumns`). The rowid rides the row so the picker
+    /// can key rows on it (Patch 130.1).
+    private static func drinkRow(from statement: OpaquePointer, rowidColumn: Int32) -> Row? {
         let name = sqliteColumnText(statement, 0) ?? ""
         let brandRaw = sqliteColumnText(statement, 1)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let brand = (brandRaw?.isEmpty == true) ? nil : brandRaw
@@ -1578,7 +1585,7 @@ enum DrinkCatalog {
         let amount = sqlite3_column_double(statement, 3)
         let unit = sqliteColumnText(statement, 4) ?? ""
         guard unit.lowercased() == "oz", !name.isEmpty, amount > 0 else { return nil }
-        return (name: name, amountOz: amount, category: category, brand: brand)
+        return (rowid: sqlite3_column_int64(statement, rowidColumn), name: name, amountOz: amount, category: category, brand: brand)
     }
 
     /// Ranked drink search, in the same shape as `FoodDatabase.search`:
@@ -1618,12 +1625,12 @@ enum DrinkCatalog {
     }
 
     private static func lightDrinkRow(from statement: OpaquePointer) -> LightDrinkRow? {
-        guard let row = drinkRow(from: statement) else { return nil }
+        guard let row = drinkRow(from: statement, rowidColumn: 8) else { return nil }
         // Column order: 0 name, 1 brand, 2 category,
         // 3 defaultAmountOz, 4 unit, 5 search_name,
         // 6 search_brand, 7 search_category, 8 rowid.
         return LightDrinkRow(
-            rowid: sqlite3_column_int64(statement, 8),
+            rowid: row.rowid,
             searchName: sqliteColumnText(statement, 5) ?? "",
             searchBrand: sqliteColumnText(statement, 6) ?? "",
             searchCategory: sqliteColumnText(statement, 7) ?? "",

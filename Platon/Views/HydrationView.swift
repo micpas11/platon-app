@@ -48,7 +48,7 @@ private enum BeverageCatalog {
     /// the bundle untouched, but nothing reads it anymore (see
     /// the Patch 115 companion); `beverageCatalogEntries` below
     /// is retained for its tests.
-    static func load() -> [(name: String, amountOz: Double, category: String?, brand: String?)] {
+    static func load() -> [(rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?)] {
         let loaded = DrinkCatalog.loadAllDrinks()
         if !loaded.isEmpty { return loaded }
         return fallbackBundledDrinks
@@ -57,18 +57,20 @@ private enum BeverageCatalog {
 
 /// Fallback drink list (the same ten reference defaults as
 /// `beverages.json`), used only when the SQLite database is
-/// unavailable (Patch 115).
-private let fallbackBundledDrinks: [(name: String, amountOz: Double, category: String?, brand: String?)] = [
-    ("Water bottle", 10, "Water", nil),
-    ("Water", 12, "Water", nil),
-    ("Sparkling water", 12, "Water", nil),
-    ("Coffee", 8, "Coffee", nil),
-    ("Tea", 8, "Tea", nil),
-    ("Soda", 12, "Soda", nil),
-    ("Juice", 8, "Juice", nil),
-    ("Milk", 8, "Milk", nil),
-    ("Sports drink", 20, "Sports drink", nil),
-    ("Protein shake", 12, "Shake", nil),
+/// unavailable (Patch 115). Synthetic rowids −1…−10 (Patch
+/// 130.1): fixed, stable, and never colliding with real rowids
+/// (≥ 1), so the ten rows keep unique picker identities.
+private let fallbackBundledDrinks: [(rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?)] = [
+    (-1, "Water bottle", 10, "Water", nil),
+    (-2, "Water", 12, "Water", nil),
+    (-3, "Sparkling water", 12, "Water", nil),
+    (-4, "Coffee", 8, "Coffee", nil),
+    (-5, "Tea", 8, "Tea", nil),
+    (-6, "Soda", 12, "Soda", nil),
+    (-7, "Juice", 8, "Juice", nil),
+    (-8, "Milk", 8, "Milk", nil),
+    (-9, "Sports drink", 20, "Sports drink", nil),
+    (-10, "Protein shake", 12, "Shake", nil),
 ]
 
 /// Millilitres-per-fluid-ounce lives in the single shared token
@@ -77,7 +79,7 @@ private let fallbackBundledDrinks: [(name: String, amountOz: Double, category: S
 
 /// Bundled generic drinks (not the user's personal plan drinks),
 /// loaded from the SQLite database (Patch 115) with the fallback above.
-private let bundledDrinks: [(name: String, amountOz: Double, category: String?, brand: String?)] = BeverageCatalog.load()
+private let bundledDrinks: [(rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?)] = BeverageCatalog.load()
 
 // MARK: - Favorite drinks
 //
@@ -1718,10 +1720,11 @@ private struct BeverageDetailPage: View {
 /// list shows no head when idle and "Results" while searching
 /// (H-26).
 private struct PickerDrink: Identifiable {
-    /// Stable row identity: bundled rows by name + brand (Patch
-    /// 93 — names alone are no longer unique once the catalogue
-    /// holds several brands of the same drink), custom rows by
-    /// object identity.
+    /// Stable row identity: bundled rows by SQLite rowid (Patch
+    /// 130.1 — name + brand is NOT unique: 8,420 shipped rows
+    /// share a (name, brand) pair, which made ForEach drop rows;
+    /// rowids are immutable in the shipped read-only database),
+    /// custom rows by object identity.
     var id: String
     var name: String
     var defaultOz: Double
@@ -1832,8 +1835,8 @@ private struct BeverageSearchView: View {
         // 7,539-row catalogue per evaluation), which froze
         // the picker the moment Patch 93 grew the catalogue.
         let favoriteSet = Set(decodeFavoriteDrinkNames(favoriteNamesJSON))
-        func bundledPickerRow(_ drink: (name: String, amountOz: Double, category: String?, brand: String?)) -> PickerDrink {
-            PickerDrink(id: "bundled-\(drink.name)|\(drink.brand ?? "")", name: drink.name, defaultOz: drink.amountOz, kind: drink.category ?? "", isCustom: false, drink: nil, category: drink.category, brand: drink.brand, isStarred: favoriteSet.contains(drink.name))
+        func bundledPickerRow(_ drink: (rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?)) -> PickerDrink {
+            PickerDrink(id: "bundled-\(drink.rowid)|\(drink.name)|\(drink.brand ?? "")", name: drink.name, defaultOz: drink.amountOz, kind: drink.category ?? "", isCustom: false, drink: nil, category: drink.category, brand: drink.brand, isStarred: favoriteSet.contains(drink.name))
         }
         let customRows: [PickerDrink] = customDrinks.map {
             PickerDrink(id: "custom-\(ObjectIdentifier($0))", name: $0.name, defaultOz: $0.defaultAmountOz, kind: customDrinkKind($0), isCustom: true, drink: $0, category: nil, brand: nil, isStarred: favoriteSet.contains($0.name))
