@@ -98,7 +98,7 @@ struct NutritionView: View {
     }
 
     /// The weight the TDEE and macro math may use: the rolling
-    /// average once at least 3 distinct days in the last 7 carry a
+    /// median once at least 3 distinct days in the last 7 carry a
     /// weigh-in, else nil. The weight entered once at profile setup
     /// never feeds this math (Dec 6, 2026 decision).
     private var calculationWeight: Double? {

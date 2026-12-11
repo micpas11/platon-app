@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - Check-in verdict
 //
-// Weekly check-in verdict from two consecutive weekly weight averages.
+// Weekly check-in verdict from two consecutive weekly weight medians.
 // Foundation only: no SwiftUI, no SwiftData, no persistence, no
 // user data.
 //
@@ -22,8 +22,8 @@ public enum CheckInVerdict: Equatable {
 
 /// Compares the observed weekly rate of change with the target rate.
 ///
-/// rate = lastWeekAvg - priorWeekAvg (negative means losing weight).
-/// When either average is missing the verdict is .notEnoughData.
+/// rate = lastWeekMedian - priorWeekMedian (negative means losing weight).
+/// When either median is missing the verdict is .notEnoughData.
 /// When the observed rate is within 0.2 lb/week of the target rate the
 /// verdict is .keep. Otherwise, when the rate is below target - 0.2
 /// (losing faster than target, or gaining slower than target) the
@@ -31,12 +31,12 @@ public enum CheckInVerdict: Equatable {
 /// .decreaseCalories. The same rule serves fat-loss and lean-bulk
 /// targets because the sign of the target rate carries the direction.
 public func checkInVerdict(
-    lastWeekAvg: Double?,
-    priorWeekAvg: Double?,
+    lastWeekMedian: Double?,
+    priorWeekMedian: Double?,
     targetRateLbsPerWeek: Double
 ) -> CheckInVerdict {
-    guard let lastWeekAvg = lastWeekAvg, let priorWeekAvg = priorWeekAvg else { return .notEnoughData }
-    let rate = lastWeekAvg - priorWeekAvg
+    guard let lastWeekMedian = lastWeekMedian, let priorWeekMedian = priorWeekMedian else { return .notEnoughData }
+    let rate = lastWeekMedian - priorWeekMedian
     if abs(rate - targetRateLbsPerWeek) <= 0.2 {
         return .keep
     }
@@ -49,8 +49,8 @@ public func checkInVerdict(
 /// Whether two week-start dates are consecutive weeks: the later
 /// start is exactly 7 calendar days after the earlier one (day math
 /// on start-of-day dates, so DST cannot fake or hide a gap). Used
-/// with `datedWeeklyAverages`: listed weeks with no weigh-ins in
-/// between are NOT adjacent, and their averages must not be
+/// with `datedWeeklyMedians`: listed weeks with no weigh-ins in
+/// between are NOT adjacent, and their medians must not be
 /// compared as a one-week rate.
 public func areAdjacentWeeks(_ earlierWeekStart: Date, _ laterWeekStart: Date) -> Bool {
     let calendar = Calendar(identifier: .gregorian)

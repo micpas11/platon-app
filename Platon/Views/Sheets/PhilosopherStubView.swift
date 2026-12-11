@@ -23,7 +23,7 @@ struct PhilosopherStubView: View {
         (["train", "muscle", "growth", "workout", "lift", "strength"], "Training guidance lives in the Workout tab: each exercise has a Form Guide with steps and coaching cues, and your logged sets build the history shown on the Progress tab. Rep ranges and overload suggestions aren't wired up in this build yet — the ↑ on a set only marks that it beat your previous best."),
         (["protein"], "Protein supports muscle repair and fullness. Aim for the protein target shown on the Nutrition tab, spread across your meals."),
         (["sleep"], "Sleep is when recovery happens. A regular bedtime and a dark, cool room help more than any supplement."),
-        (["plateau", "stuck"], "A plateau is a signal to check the trend, not one day. Look at the rolling average on the Progress tab and the weekly check-in before changing anything."),
+        (["plateau", "stuck"], "A plateau is a signal to check the trend, not one day. Look at the rolling trend on the Progress tab and the weekly check-in before changing anything."),
         (["motivat"], "Motivation follows action more often than it precedes it. A short session kept is worth more than a perfect session skipped."),
         (["water", "hydrat"], "Water supports training and appetite control. The Hydration tab tracks progress toward the daily goal."),
         (["cardio"], "Cardio supports heart health and calorie balance. Bike, treadmill, and other activities are logged from the Workout tab."),

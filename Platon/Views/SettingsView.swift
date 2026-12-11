@@ -33,12 +33,12 @@ struct SettingsView: View {
     @Query private var cycleStates: [CycleState]
     @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
 
-    /// The 7-day rolling average weight for DISPLAY (profile row,
+    /// The 7-day rolling median weight for DISPLAY (profile row,
     /// profile screen): present once any weigh-in falls in the last
     /// 7 days, else nil. The weight entered once at profile setup
     /// never shows as current weight (Dec 6, 2026 decision).
-    private var displayAverageWeight: Double? {
-        Platon.rollingAverage(
+    private var displayTrendWeight: Double? {
+        Platon.rollingMedian(
             weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
             endDate: Date(),
             days: 7
@@ -46,7 +46,7 @@ struct SettingsView: View {
     }
 
     /// The weight the TDEE and macro math may use: the rolling
-    /// average once at least 3 distinct days in the last 7 carry a
+    /// median once at least 3 distinct days in the last 7 carry a
     /// weigh-in, else nil.
     private var calculationWeight: Double? {
         Platon.tdeeWeight(
@@ -933,7 +933,7 @@ struct SettingsView: View {
                 parts.append("\(height.cleanNumber) in")
             }
         }
-        if let weight = displayAverageWeight {
+        if let weight = displayTrendWeight {
             if profile.unitsWeight == .kilograms {
                 parts.append("\(lbsToKg(weight).cleanNumber) kg")
             } else {
@@ -962,7 +962,7 @@ struct SettingsView: View {
             return "Recommended from your profile"
         }
         // Profile inputs complete but too little weigh-in data for
-        // the rolling-average weight: say so, instead of sending
+        // the rolling-median weight: say so, instead of sending
         // the user back to a profile that is already complete.
         if profile.sex != nil, profile.ageYears != nil, profile.heightInches != nil {
             return "Log your weight for a few days for a recommendation"
@@ -2696,7 +2696,7 @@ struct NutritionTargetsDetailView: View {
     @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
 
     /// The weight the TDEE and macro math may use: the rolling
-    /// average once at least 3 distinct days in the last 7 carry a
+    /// median once at least 3 distinct days in the last 7 carry a
     /// weigh-in, else nil. The weight entered once at profile setup
     /// never feeds this math (Dec 6, 2026 decision).
     private var calculationWeight: Double? {
@@ -2911,7 +2911,7 @@ struct NutritionTargetsDetailView: View {
             return "No override is set. Enter values above to set one, or complete your profile to see a recommendation."
         }
         if !allBlank && derivedMacros == nil && calculationWeight == nil {
-            return "Enter calories, or log your weight for a few days so the macros can be worked out from your rolling average."
+            return "Enter calories, or log your weight for a few days so the macros can be worked out from your weight trend."
         }
         if !allBlank && parsed(calorieText) == nil && recommendationCenter == nil {
             return "Log your weight for a few days to get a recommendation to override from."
@@ -2980,7 +2980,7 @@ struct NutritionTargetsDetailView: View {
                 // incomplete — say which, so the note never sends
                 // the user to fix something that is already done.
                 if profile.sex != nil, profile.ageYears != nil, profile.heightInches != nil {
-                    setNoteText("Your recommendation is calculated from your 7-day rolling average weight. Log your weight for a few days and it'll appear here.")
+                    setNoteText("Your recommendation is calculated from your 7-day weight trend. Log your weight for a few days and it'll appear here.")
                 } else {
                     setNoteText("Complete your profile to see a recommendation.")
                 }
@@ -3400,7 +3400,7 @@ struct NutritionTargetsDetailView: View {
             // Never return silently: the button is disabled in this
             // state, but a save attempt must still say why it
             // could not save.
-            savedMessage = "Could not save — enter calories, or log your weight for a few days so the macros can be worked out from your rolling average."
+            savedMessage = "Could not save — enter calories, or log your weight for a few days so the macros can be worked out from your weight trend."
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             return
         }

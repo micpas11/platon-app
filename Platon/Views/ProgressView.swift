@@ -141,8 +141,8 @@ struct ProgressView: View {
         currentStreak(loggedDays: loggedDays, today: Date())
     }
 
-    private var rollingAverage: Double? {
-        Platon.rollingAverage(
+    private var rollingMedian: Double? {
+        Platon.rollingMedian(
             weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
             endDate: Date(),
             days: 7
@@ -150,7 +150,7 @@ struct ProgressView: View {
     }
 
     /// The weight the TDEE and macro math may use: the rolling
-    /// average once at least 3 distinct days in the last 7 carry a
+    /// median once at least 3 distinct days in the last 7 carry a
     /// weigh-in, else nil. The weight entered once at profile setup
     /// never feeds this math (Dec 6, 2026 decision).
     private var calculationWeight: Double? {
@@ -171,8 +171,8 @@ struct ProgressView: View {
     /// These reformat EXISTING computed values for the three
     /// summary-card headers only. No new data, scope, or
     /// computation is introduced: the weight value is the
-    /// existing rolling 7-day average, the weight pill is the
-    /// existing latest weekly change from `datedWeeklyAverages`,
+    /// existing rolling 7-day median, the weight pill is the
+    /// existing latest weekly change from `datedWeeklyMedians`,
     /// the nutrition value is the existing logged-food day count
     /// (`microLoggedDaysCount`), the nutrition pill is the
     /// existing average calories, the workouts value counts the
@@ -193,27 +193,27 @@ struct ProgressView: View {
     /// deviation, unified here per the user's "how would
     /// Apple do it" direction (veto-flagged in the
     /// companion). (Native "lb" spelling and the
-    /// rolling-average value are pre-existing and untouched
+    /// rolling-median value are pre-existing and untouched
     /// by the V-57 header fix; see report.)
     private var weightSummaryValue: String {
-        rollingAverage.map { $0.cleanNumber } ?? "—"
+        rollingMedian.map { $0.cleanNumber } ?? "—"
     }
 
-    /// The hero unit, nil when there is no average so the
+    /// The hero unit, nil when there is no trend value so the
     /// empty state still reads bare "—" with no dangling unit.
     private var weightSummaryUnit: String? {
-        rollingAverage == nil ? nil : "lb"
+        rollingMedian == nil ? nil : "lb"
     }
 
     private var weightSummarySubline: String {
-        weighIns.isEmpty ? "No weigh-ins yet" : "Rolling 7-day average"
+        weighIns.isEmpty ? "No weigh-ins yet" : "Rolling 7-day trend"
     }
 
-    /// F34 (Q1, option c): the pill is the recent-7-days mean
-    /// minus the prior-7-days mean, signed to one decimal
+    /// F34 (Q1, option c): the pill is the recent-7-days median
+    /// minus the prior-7-days median, signed to one decimal
     /// ("%+.1f" — `cleanNumber` would print "-2" and drop the
     /// sign), or "—" when either window has no readings. The
-    /// Weekly Average mini-card on the Weight destination page
+    /// Weekly Trend mini-card on the Weight destination page
     /// shares this computation (`fourteenDayWeightDelta`).
     private var weightChangePillText: String {
         signedWeightText(fourteenDayWeightDelta(weighIns: weighIns))
@@ -307,15 +307,15 @@ struct ProgressView: View {
         return (bmr: bmr, pickerTDEE: bmr * factor, measured: measured, blended: blend.tdee, usedBlend: blend.usedBlend)
     }
 
-    /// Weekly averages, carrying each week's start date: the
+    /// Weekly medians, carrying each week's start date: the
     /// Weight Change table keys its rows by week-start date (which
     /// includes the year), and the check-in sheet uses the dates to
     /// detect a gap week instead of comparing non-adjacent weeks
     /// as if they were consecutive. Oldest week first, only weeks
     /// with weigh-ins, change nil for the earliest week.
-    private var datedWeeklyAverages: [(weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)] {
+    private var datedWeeklyMedians: [(weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)] {
         guard let profile else { return [] }
-        return Platon.datedWeeklyAverages(
+        return Platon.datedWeeklyMedians(
             weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
             weekStart: profile.weekStart
         )
@@ -641,7 +641,7 @@ struct ProgressView: View {
                     MicroSettingsPage(selected: selectedMicrosBinding)
                         .platonSheetTopChrome(title: "Micro Consumption")
                 case .checkIn:
-                    CheckInPage(profile: profile, datedWeeklyAverages: datedWeeklyAverages, weighInDates: weighIns.map(\.date), estimatedTDEE: estimatedTDEE, editingRecord: editingCheckInRecord)
+                    CheckInPage(profile: profile, datedWeeklyMedians: datedWeeklyMedians, weighInDates: weighIns.map(\.date), estimatedTDEE: estimatedTDEE, editingRecord: editingCheckInRecord)
                         .platonSheetTopChrome(title: "Weekly check-in")
                 case .checkInFlow:
                     // Patch 119 (P1): the rebuilt three-screen
@@ -652,7 +652,7 @@ struct ProgressView: View {
                     // check-in still uses `.checkIn` above.
                     CheckInFlowView(
                         profile: profile,
-                        datedWeeklyAverages: datedWeeklyAverages,
+                        datedWeeklyMedians: datedWeeklyMedians,
                         weighInDates: weighIns.map(\.date),
                         foodEntries: foodEntries,
                         estimatedTDEE: estimatedTDEE,
@@ -787,7 +787,7 @@ struct ProgressView: View {
     /// Weigh-ins in the selected `.pg-range` window (D10).
     /// Days follow `pgRenderWeight` (L40176): 14d → 14,
     /// F35: the expanded Weight card is the chart tile plus the
-    /// "See Full Weight Analysis" button only. The rolling-average
+    /// "See Full Weight Analysis" button only. The rolling-median
     /// line, weekly table, confidence card, and check-in summary
     /// moved to the Weight destination page. The chart itself is
     /// `WeightChartView` (card mode), shared with the destination.
@@ -2306,7 +2306,7 @@ private struct MicroSettingsPage: View {
 
 private struct CheckInPage: View {
     var profile: Profile?
-    var datedWeeklyAverages: [(weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)]
+    var datedWeeklyMedians: [(weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)]
     var weighInDates: [Date] = []
     /// Estimated TDEE from the Progress tab (Patch 59, D28):
     /// nil when the profile is incomplete — the total block is
@@ -2339,19 +2339,19 @@ private struct CheckInPage: View {
     /// their difference is not a one-week rate and no verdict is
     /// computed from it.
     private var hasGapWeek: Bool {
-        guard datedWeeklyAverages.count >= 2 else { return false }
-        let last = datedWeeklyAverages[datedWeeklyAverages.count - 1]
-        let prior = datedWeeklyAverages[datedWeeklyAverages.count - 2]
+        guard datedWeeklyMedians.count >= 2 else { return false }
+        let last = datedWeeklyMedians[datedWeeklyMedians.count - 1]
+        let prior = datedWeeklyMedians[datedWeeklyMedians.count - 2]
         return !areAdjacentWeeks(prior.weekStart, last.weekStart)
     }
 
-    private var latestWeek: (weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)? {
-        datedWeeklyAverages.last
+    private var latestWeek: (weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)? {
+        datedWeeklyMedians.last
     }
 
-    private var priorWeek: (weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)? {
-        guard datedWeeklyAverages.count >= 2 else { return nil }
-        return datedWeeklyAverages[datedWeeklyAverages.count - 2]
+    private var priorWeek: (weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)? {
+        guard datedWeeklyMedians.count >= 2 else { return nil }
+        return datedWeeklyMedians[datedWeeklyMedians.count - 2]
     }
 
     private var targetRate: Double? {
@@ -2384,20 +2384,20 @@ private struct CheckInPage: View {
     }
 
     private var isPartial: Bool {
-        datedWeeklyAverages.count >= 2 && !isStale && latestWeekLoggedDays < 3
+        datedWeeklyMedians.count >= 2 && !isStale && latestWeekLoggedDays < 3
     }
 
     private var isStaleOrPartial: Bool { isStale || isPartial }
 
     /// The evidence behind the verdict, shown so the user can audit
-    /// it: both compared week ranges with their averages, the
+    /// it: both compared week ranges with their medians, the
     /// computed weekly rate, and the target rate.
     private var evidenceText: String? {
         guard let last = latestWeek, let prior = priorWeek, let target = targetRate else { return nil }
-        let rate = last.averageLbs - prior.averageLbs
+        let rate = last.medianLbs - prior.medianLbs
         let priorDate = prior.weekStart.formatted(date: .abbreviated, time: .omitted)
         let lastDate = last.weekStart.formatted(date: .abbreviated, time: .omitted)
-        return "Compared: week of \(priorDate) (avg \(prior.averageLbs.cleanNumber) lb) → week of \(lastDate) (avg \(last.averageLbs.cleanNumber) lb). Rate \(rate >= 0 ? "+" : "")\(rate.cleanNumber) lb/week; target \(target >= 0 ? "+" : "")\(target.cleanNumber) lb/week."
+        return "Compared: week of \(priorDate) (trend \(prior.medianLbs.cleanNumber) lb) → week of \(lastDate) (trend \(last.medianLbs.cleanNumber) lb). Rate \(rate >= 0 ? "+" : "")\(rate.cleanNumber) lb/week; target \(target >= 0 ? "+" : "")\(target.cleanNumber) lb/week."
     }
 
     /// The typed suggestion is valid when blank (deliberately no
@@ -2436,13 +2436,13 @@ private struct CheckInPage: View {
 
     private var verdict: CheckInVerdict {
         // Patch 108: the `let profile` binding was unused (the
-        // verdict needs only the averages and targetRate).
-        guard !hasGapWeek, !isStaleOrPartial, datedWeeklyAverages.count >= 2, let target = targetRate else { return .notEnoughData }
-        let last = datedWeeklyAverages[datedWeeklyAverages.count - 1]
-        let prior = datedWeeklyAverages[datedWeeklyAverages.count - 2]
+        // verdict needs only the medians and targetRate).
+        guard !hasGapWeek, !isStaleOrPartial, datedWeeklyMedians.count >= 2, let target = targetRate else { return .notEnoughData }
+        let last = datedWeeklyMedians[datedWeeklyMedians.count - 1]
+        let prior = datedWeeklyMedians[datedWeeklyMedians.count - 2]
         return checkInVerdict(
-            lastWeekAvg: last.averageLbs,
-            priorWeekAvg: prior.averageLbs,
+            lastWeekMedian: last.medianLbs,
+            priorWeekMedian: prior.medianLbs,
             targetRateLbsPerWeek: target
         )
     }
@@ -2533,9 +2533,9 @@ private struct CheckInPage: View {
                         if editingRecord == nil {
                             VStack(spacing: 0) {
                                 if let prior = priorWeek, let last = latestWeek, let target = targetRate {
-                                    wkcRow(label: "Previous week", value: "avg \(prior.averageLbs.cleanNumber) lb", isFirst: true)
-                                    wkcRow(label: "Latest week", value: "avg \(last.averageLbs.cleanNumber) lb")
-                                    wkcRow(label: "Rate", value: "\(last.averageLbs - prior.averageLbs >= 0 ? "+" : "")\((last.averageLbs - prior.averageLbs).cleanNumber) lb/week")
+                                    wkcRow(label: "Previous week", value: "\(prior.medianLbs.cleanNumber) lb", isFirst: true)
+                                    wkcRow(label: "Latest week", value: "\(last.medianLbs.cleanNumber) lb")
+                                    wkcRow(label: "Rate", value: "\(last.medianLbs - prior.medianLbs >= 0 ? "+" : "")\((last.medianLbs - prior.medianLbs).cleanNumber) lb/week")
                                     wkcRow(label: "Target rate", value: "\(target >= 0 ? "+" : "")\(target.cleanNumber) lb/week")
                                 }
                             }

@@ -15,7 +15,7 @@ import UIKit
 /// would hide the host back chevron and double the nav bar.
 /// Step 1: sex (Female/Male only, required), age, height, and current
 /// weight — the weight field appears ONLY at first-run setup. In edit
-/// mode step 1 shows the 7-day rolling average weight read-only
+/// mode step 1 shows the 7-day rolling median weight read-only
 /// instead: weight is asked once at setup and afterwards comes from
 /// logged weigh-ins (Dec 6, 2026 decision).
 /// Step 2: goal + pace + activity level (the TDEE picker).
@@ -57,26 +57,26 @@ struct ProfileSetupView: View {
     /// none yet; the query is simply empty there.
     @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
 
-    /// The 7-day rolling average weight for DISPLAY in edit mode:
+    /// The 7-day rolling median weight for DISPLAY in edit mode:
     /// present once any weigh-in falls in the last 7 days, else nil.
-    private var displayAverageWeight: Double? {
-        Platon.rollingAverage(
+    private var displayTrendWeight: Double? {
+        Platon.rollingMedian(
             weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
             endDate: Date(),
             days: 7
         )
     }
 
-    /// The edit-mode average weight as a display-units string, or nil
-    /// when there is no average yet.
-    private var displayAverageText: String? {
-        guard let average = displayAverageWeight else { return nil }
-        let display = profile.unitsWeight == .kilograms ? lbsToKg(average) : average
+    /// The edit-mode trend weight as a display-units string, or nil
+    /// when there is no trend value yet.
+    private var displayTrendText: String? {
+        guard let trend = displayTrendWeight else { return nil }
+        let display = profile.unitsWeight == .kilograms ? lbsToKg(trend) : trend
         return display.cleanNumber
     }
 
     /// The weight the step-3 recommendation may use in edit mode:
-    /// the rolling average once at least 3 distinct days in the last
+    /// the rolling median once at least 3 distinct days in the last
     /// 7 carry a weigh-in, else nil (then the "few days" message
     /// shows instead of a recommendation).
     private var calculationWeight: Double? {
@@ -707,7 +707,7 @@ struct ProfileSetupView: View {
                     Divider()
 
                     // Weight is asked ONLY at initial setup. In edit
-                    // mode this row shows the 7-day rolling average
+                    // mode this row shows the 7-day rolling median
                     // read-only: weight changes only by logging
                     // weigh-ins, never by typing here.
                     if isFirstRun {
@@ -732,7 +732,7 @@ struct ProfileSetupView: View {
                             Text("Current weight")
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                             Spacer()
-                            if let text = displayAverageText {
+                            if let text = displayTrendText {
                                 Text(text)
                                     .font(.system(size: PlatonType.body, weight: .semibold))
                                     .foregroundStyle(PlatonColor.accent)
@@ -751,9 +751,9 @@ struct ProfileSetupView: View {
             // say where the number comes from (or why there is none
             // yet) instead of leaving the row unexplained.
             if !isFirstRun {
-                Text(displayAverageWeight == nil
-                     ? "Your weight comes from your logged weigh-ins. Log your weight for a few days to see your 7-day rolling average here."
-                     : "Your 7-day rolling average from your logged weigh-ins. Log weigh-ins to update it.")
+                Text(displayTrendWeight == nil
+                     ? "Your weight comes from your logged weigh-ins. Log your weight for a few days to see your 7-day trend here."
+                     : "Your 7-day trend from your logged weigh-ins. Log weigh-ins to update it.")
                     .font(.system(size: PlatonType.sub))
                     .foregroundStyle(PlatonColor.muted)
             }
@@ -1011,7 +1011,7 @@ struct ProfileSetupView: View {
                 || !inchesText.trimmingCharacters(in: .whitespaces).isEmpty
                 || !heightCmText.trimmingCharacters(in: .whitespaces).isEmpty)
         if otherDraftsPresent {
-            return "Your calorie and macro recommendations are calculated from your 7-day rolling average weight. Log your weight for a few days and they'll appear here."
+            return "Your calorie and macro recommendations are calculated from your 7-day weight trend. Log your weight for a few days and they'll appear here."
         }
         return "Add your age and height to see a macro recommendation."
     }
@@ -1512,7 +1512,7 @@ struct ProfileSetupView: View {
             }
         }
         // Weight is NEVER prefilled in edit mode: there is no weight
-        // field to fill (the rolling average shows read-only), and
+        // field to fill (the rolling median shows read-only), and
         // prefilling the draft from the stored setup-time weight
         // would let the step-3 recommendation silently reuse it.
         // The recommendation resolves from the weigh-in-derived
@@ -1543,7 +1543,7 @@ struct ProfileSetupView: View {
     // validation rule; `saveProfileFields` still guards its
     // assignments as defence in depth, and edit mode exits without
     // saving via Cancel). Weight is REQUIRED only at first-run
-    // setup: edit mode has no weight field (the rolling average
+    // setup: edit mode has no weight field (the rolling median
     // shows read-only), so there is nothing to validate there.
     // Activity level is likewise required on
     // step 2: no level is preselected in first-run setup. A field

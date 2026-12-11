@@ -117,15 +117,15 @@ func analysisRangeTitle(_ range: String) -> String {
     }
 }
 
-/// F34 (Q1, option c): recent-7-days mean minus prior-7-days mean,
+/// F34 (Q1, option c): recent-7-days median minus prior-7-days median,
 /// both windows anchored to today — the prototype's `weekly`
 /// value. Nil when either window has no readings ("—" on the
-/// pill). The Weekly Average mini-card shares this computation.
+/// pill). The Weekly Trend mini-card shares this computation.
 func fourteenDayWeightDelta(weighIns: [WeighIn], today: Date = Date()) -> Double? {
     let readings = weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) }
-    guard let recent = Platon.rollingAverage(weighIns: readings, endDate: today, days: 7),
+    guard let recent = Platon.rollingMedian(weighIns: readings, endDate: today, days: 7),
           let priorEnd = Calendar.current.date(byAdding: .day, value: -7, to: today),
-          let prior = Platon.rollingAverage(weighIns: readings, endDate: priorEnd, days: 7) else { return nil }
+          let prior = Platon.rollingMedian(weighIns: readings, endDate: priorEnd, days: 7) else { return nil }
     return recent - prior
 }
 
@@ -812,7 +812,7 @@ struct WeightSparklineView: View {
 }
 
 /// One mini-card: title, signed 1-decimal value, subline,
-/// sparkline. Used for Overall Change and Weekly Average.
+/// sparkline. Used for Overall Change and Weekly Trend.
 struct AnalysisMiniCard: View {
     var title: String
     var valueText: String
@@ -869,7 +869,7 @@ struct WeightMiniCardsView: View {
                 sparkValues: sparkValues
             )
             AnalysisMiniCard(
-                title: "Weekly Average",
+                title: "Weekly Trend",
                 valueText: signedWeightText(weeklyDelta),
                 subline: "Last 14 days",
                 sparkValues: sparkValues
@@ -882,10 +882,10 @@ struct WeightMiniCardsView: View {
 /// — the spec'd F35 replacement for the "Week of MMM d" rows.
 /// Rows whose weeks are not adjacent to the previous row show
 /// "--" for the change (the `areAdjacentWeeks` rule). Values
-/// keep the original rendering: `cleanNumber` averages, arrow +
+/// keep the original rendering: `cleanNumber` medians, arrow +
 /// `cleanNumber` changes (amber up / volt down).
 struct WeightChangeTableView: View {
-    var averages: [(weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)]
+    var medians: [(weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)]
 
     private var rangeLabelFormatter: DateFormatter {
         let formatter = DateFormatter()
@@ -893,16 +893,16 @@ struct WeightChangeTableView: View {
         return formatter
     }
 
-    private var rowData: [(weekStart: Date, label: String, averageLbs: Double, changeVsPrior: Double?)] {
-        averages.enumerated().map { index, average in
-            let end = Calendar.current.date(byAdding: .day, value: 6, to: average.weekStart) ?? average.weekStart
-            let label = "\(rangeLabelFormatter.string(from: average.weekStart)) - \(rangeLabelFormatter.string(from: end))"
-            if index == 0 { return (average.weekStart, label, average.averageLbs, average.changeVsPrior) }
-            let previous = averages[index - 1]
-            guard areAdjacentWeeks(previous.weekStart, average.weekStart) else {
-                return (average.weekStart, label, average.averageLbs, nil)
+    private var rowData: [(weekStart: Date, label: String, medianLbs: Double, changeVsPrior: Double?)] {
+        medians.enumerated().map { index, week in
+            let end = Calendar.current.date(byAdding: .day, value: 6, to: week.weekStart) ?? week.weekStart
+            let label = "\(rangeLabelFormatter.string(from: week.weekStart)) - \(rangeLabelFormatter.string(from: end))"
+            if index == 0 { return (week.weekStart, label, week.medianLbs, week.changeVsPrior) }
+            let previous = medians[index - 1]
+            guard areAdjacentWeeks(previous.weekStart, week.weekStart) else {
+                return (week.weekStart, label, week.medianLbs, nil)
             }
-            return (average.weekStart, label, average.averageLbs, average.changeVsPrior)
+            return (week.weekStart, label, week.medianLbs, week.changeVsPrior)
         }
     }
 
@@ -912,7 +912,7 @@ struct WeightChangeTableView: View {
                 HStack {
                     Text("Week")
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("Average")
+                    Text("Trend")
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text("Change")
                         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -921,13 +921,13 @@ struct WeightChangeTableView: View {
                 .foregroundStyle(PlatonColor.muted)
                 Divider()
                 if rowData.isEmpty {
-                    ProgressEmptyText(message: "No weekly averages yet.", variant: .hist)
+                    ProgressEmptyText(message: "No weekly trends yet.", variant: .hist)
                 } else {
                     ForEach(rowData, id: \.weekStart) { row in
                         HStack(spacing: 10) {
                             Text(row.label)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Text("Avg \(row.averageLbs.cleanNumber) lb")
+                            Text("\(row.medianLbs.cleanNumber) lb")
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             if let change = row.changeVsPrior {
                                 Text("\(change >= 0 ? "↑" : "↓") \(abs(change).cleanNumber)")
@@ -1087,9 +1087,9 @@ struct WeightAnalysisView: View {
         cycleStates.first?.periodStarts ?? []
     }
 
-    private var datedAverages: [(weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)] {
+    private var datedMedians: [(weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)] {
         guard let profile else { return [] }
-        return Platon.datedWeeklyAverages(
+        return Platon.datedWeeklyMedians(
             weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
             weekStart: profile.weekStart
         )
@@ -1124,7 +1124,7 @@ struct WeightAnalysisView: View {
                     )
                 }
                 AnyView(WeightConfidenceCardView(weighIns: weighIns))
-                AnyView(WeightChangeTableView(averages: datedAverages))
+                AnyView(WeightChangeTableView(medians: datedMedians))
                 AnyView(CheckInSummaryCardView(checkIns: checkIns, profile: profile))
             }
         }

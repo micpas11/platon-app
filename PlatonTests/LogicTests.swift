@@ -361,66 +361,68 @@ final class WeightLogicTests: XCTestCase {
         ]
     }
 
-    // Rolling average is the mean of READINGS in the window.
-    // Nov 2-8 (7 days ending Nov 8): (150 + 149 + 148 + 148.6) / 4 = 148.9.
-    // Nov 6-8 (3 days ending Nov 8): (148 + 148.6) / 2 = 148.3.
-    func testRollingAverage() throws {
+    // Rolling median is the median of READINGS in the window.
+    // Nov 2-8 (7 days ending Nov 8): sorted 148, 148.6, 149, 150,
+    //   median = (148.6 + 149) / 2 = 148.8.
+    // Nov 6-8 (3 days ending Nov 8): median of 148, 148.6 = 148.3.
+    func testRollingMedian() throws {
         let weighIns = try threeWeekWeighIns()
         let end = try makeTestDate(year: 2026, month: 11, day: 8)
-        let sevenDay = try XCTUnwrap(rollingAverage(weighIns: weighIns, endDate: end, days: 7))
-        XCTAssertEqual(sevenDay, 148.9, accuracy: 0.001)
-        let threeDay = try XCTUnwrap(rollingAverage(weighIns: weighIns, endDate: end, days: 3))
+        let sevenDay = try XCTUnwrap(rollingMedian(weighIns: weighIns, endDate: end, days: 7))
+        XCTAssertEqual(sevenDay, 148.8, accuracy: 0.001)
+        let threeDay = try XCTUnwrap(rollingMedian(weighIns: weighIns, endDate: end, days: 3))
         XCTAssertEqual(threeDay, 148.3, accuracy: 0.001)
     }
 
     // Readings after endDate are excluded: 7 days ending Nov 4 sees
-    // only Nov 2 and Nov 4: (150 + 149) / 2 = 149.5.
-    func testRollingAverageExcludesFutureReadings() throws {
+    // only Nov 2 and Nov 4: median of 150, 149 = 149.5.
+    func testRollingMedianExcludesFutureReadings() throws {
         let weighIns = try threeWeekWeighIns()
         let end = try makeTestDate(year: 2026, month: 11, day: 4)
-        let average = try XCTUnwrap(rollingAverage(weighIns: weighIns, endDate: end, days: 7))
-        XCTAssertEqual(average, 149.5, accuracy: 0.001)
+        let median = try XCTUnwrap(rollingMedian(weighIns: weighIns, endDate: end, days: 7))
+        XCTAssertEqual(median, 149.5, accuracy: 0.001)
     }
 
     // No readings in the window (gap week Nov 9-15) returns nil.
-    func testRollingAverageNilWhenEmpty() throws {
+    func testRollingMedianNilWhenEmpty() throws {
         let weighIns = try threeWeekWeighIns()
         let end = try makeTestDate(year: 2026, month: 11, day: 15)
-        XCTAssertNil(rollingAverage(weighIns: weighIns, endDate: end, days: 7))
+        XCTAssertNil(rollingMedian(weighIns: weighIns, endDate: end, days: 7))
     }
 
-    // Weekly averages average multiple readings within a day first.
+    // Weekly medians average multiple readings within a day first,
+    // then take the median of the daily values.
     // Week Nov 2: daily values 150, 149, (148 + 148.6) / 2 = 148.3;
-    //   average = (150 + 149 + 148.3) / 3 = 149.1.
-    // Week Nov 16: (147 + 146) / 2 = 146.5; change = 146.5 - 149.1 = -2.6.
+    //   median = 149.
+    // Week Nov 16: median of 147, 146 = 146.5; change = 146.5 - 149.0 = -2.5.
     // The gap week produces no entry; the earliest week has nil change.
-    func testWeeklyAverages() throws {
+    func testWeeklyMedians() throws {
         let weighIns = try threeWeekWeighIns()
-        let weeks = weeklyAverages(weighIns: weighIns, weekStart: .monday)
+        let weeks = weeklyMedians(weighIns: weighIns, weekStart: .monday)
         guard weeks.count == 2 else {
             XCTFail("Expected 2 weeks, got \(weeks.count)")
             return
         }
         XCTAssertEqual(weeks[0].weekLabel, "Nov 2")
-        XCTAssertEqual(weeks[0].averageLbs, 149.1, accuracy: 0.001)
+        XCTAssertEqual(weeks[0].medianLbs, 149.0, accuracy: 0.001)
         XCTAssertNil(weeks[0].changeVsPrior)
         XCTAssertEqual(weeks[1].weekLabel, "Nov 16")
-        XCTAssertEqual(weeks[1].averageLbs, 146.5, accuracy: 0.001)
-        XCTAssertEqual(weeks[1].changeVsPrior ?? 0, -2.6, accuracy: 0.001)
+        XCTAssertEqual(weeks[1].medianLbs, 146.5, accuracy: 0.001)
+        XCTAssertEqual(weeks[1].changeVsPrior ?? 0, -2.5, accuracy: 0.001)
     }
 
     // The same Monday reading belongs to the week starting Sunday
     // Nov 1 under a Sunday start, and Monday Nov 2 under a Monday start.
-    func testWeeklyAveragesWeekStartLabels() throws {
+    func testWeeklyMediansWeekStartLabels() throws {
         let weighIns = [(date: try makeTestDate(year: 2026, month: 11, day: 2), weightLbs: 150.0)]
-        let sundayWeeks = weeklyAverages(weighIns: weighIns, weekStart: .sunday)
-        let mondayWeeks = weeklyAverages(weighIns: weighIns, weekStart: .monday)
+        let sundayWeeks = weeklyMedians(weighIns: weighIns, weekStart: .sunday)
+        let mondayWeeks = weeklyMedians(weighIns: weighIns, weekStart: .monday)
         XCTAssertEqual(sundayWeeks.first?.weekLabel, "Nov 1")
         XCTAssertEqual(mondayWeeks.first?.weekLabel, "Nov 2")
     }
 
-    func testWeeklyAveragesEmpty() {
-        XCTAssertTrue(weeklyAverages(weighIns: [], weekStart: .monday).isEmpty)
+    func testWeeklyMediansEmpty() {
+        XCTAssertTrue(weeklyMedians(weighIns: [], weekStart: .monday).isEmpty)
     }
 
     // Dense set: 30 consecutive days ending Nov 28 2026, weights
@@ -703,9 +705,9 @@ final class CheckInTests: XCTestCase {
     // -1.0 vs -1.0: on target -> keep.
     // -0.6 vs -1.0: losing slower -> decrease.
     func testCheckInVerdicts() {
-        XCTAssertEqual(checkInVerdict(lastWeekAvg: 142.0, priorWeekAvg: 143.4, targetRateLbsPerWeek: -1.0), .increaseCalories)
-        XCTAssertEqual(checkInVerdict(lastWeekAvg: 142.4, priorWeekAvg: 143.4, targetRateLbsPerWeek: -1.0), .keep)
-        XCTAssertEqual(checkInVerdict(lastWeekAvg: 142.8, priorWeekAvg: 143.4, targetRateLbsPerWeek: -1.0), .decreaseCalories)
+        XCTAssertEqual(checkInVerdict(lastWeekMedian: 142.0, priorWeekMedian: 143.4, targetRateLbsPerWeek: -1.0), .increaseCalories)
+        XCTAssertEqual(checkInVerdict(lastWeekMedian: 142.4, priorWeekMedian: 143.4, targetRateLbsPerWeek: -1.0), .keep)
+        XCTAssertEqual(checkInVerdict(lastWeekMedian: 142.8, priorWeekMedian: 143.4, targetRateLbsPerWeek: -1.0), .decreaseCalories)
     }
 
     // Boundary: a rate 0.2 from target still keeps. Note 0.2 is not
@@ -715,13 +717,13 @@ final class CheckInTests: XCTestCase {
     // (The pair 142.2 / 143.4 computes just OVER 0.2 and must not
     // be used for this boundary case.)
     func testCheckInBoundaryKeeps() {
-        XCTAssertEqual(checkInVerdict(lastWeekAvg: 140.0, priorWeekAvg: 141.2, targetRateLbsPerWeek: -1.0), .keep)
+        XCTAssertEqual(checkInVerdict(lastWeekMedian: 140.0, priorWeekMedian: 141.2, targetRateLbsPerWeek: -1.0), .keep)
     }
 
     func testCheckInNotEnoughData() {
-        XCTAssertEqual(checkInVerdict(lastWeekAvg: nil, priorWeekAvg: 143.4, targetRateLbsPerWeek: -1.0), .notEnoughData)
-        XCTAssertEqual(checkInVerdict(lastWeekAvg: 142.0, priorWeekAvg: nil, targetRateLbsPerWeek: -1.0), .notEnoughData)
-        XCTAssertEqual(checkInVerdict(lastWeekAvg: nil, priorWeekAvg: nil, targetRateLbsPerWeek: -1.0), .notEnoughData)
+        XCTAssertEqual(checkInVerdict(lastWeekMedian: nil, priorWeekMedian: 143.4, targetRateLbsPerWeek: -1.0), .notEnoughData)
+        XCTAssertEqual(checkInVerdict(lastWeekMedian: 142.0, priorWeekMedian: nil, targetRateLbsPerWeek: -1.0), .notEnoughData)
+        XCTAssertEqual(checkInVerdict(lastWeekMedian: nil, priorWeekMedian: nil, targetRateLbsPerWeek: -1.0), .notEnoughData)
     }
 }
 
@@ -1132,10 +1134,10 @@ final class CombinedEndToEndTests: XCTestCase {
     // per day falling 0.1 lb/day from 150.0 (Oct 30) to 147.1
     // (Nov 28), 300 kcal cardio every day, every day logged.
     // Hand-computed, chaining only existing Logic functions:
-    // - Rolling 7-day average ending Nov 28 (Nov 22-28: 147.7 down
-    //   to 147.1): mean 147.4.
-    // - Monday-start weekly averages: Oct 26 week (Oct 30-31:
-    //   150.0, 149.9) 149.95; Nov 2 week 149.4; Nov 9 week 148.7;
+    // - Rolling 7-day median ending Nov 28 (Nov 22-28: 147.7 down
+    //   to 147.1): median 147.4.
+    // - Monday-start weekly medians: Oct 26 week (Oct 30-31:
+    //   150.0, 149.9) 149.9; Nov 2 week 149.4; Nov 9 week 148.7;
     //   Nov 16 week 148.0; Nov 23 week (Nov 23-28: 147.6 down to
     //   147.1) 147.35. Last two weeks are adjacent (starts 7 days
     //   apart), rate = 147.35 - 148.0 = -0.65 vs target -1.0:
@@ -1164,20 +1166,20 @@ final class CombinedEndToEndTests: XCTestCase {
             logged.insert(day)
         }
 
-        let rolling = try XCTUnwrap(rollingAverage(weighIns: weighIns, endDate: end, days: 7))
+        let rolling = try XCTUnwrap(rollingMedian(weighIns: weighIns, endDate: end, days: 7))
         XCTAssertEqual(rolling, 147.4, accuracy: 0.001)
 
-        let weeks = datedWeeklyAverages(weighIns: weighIns, weekStart: .monday)
+        let weeks = datedWeeklyMedians(weighIns: weighIns, weekStart: .monday)
         XCTAssertEqual(weeks.count, 5)
-        XCTAssertEqual(weeks[0].averageLbs, 149.95, accuracy: 0.001)
-        XCTAssertEqual(weeks[1].averageLbs, 149.4, accuracy: 0.001)
-        XCTAssertEqual(weeks[2].averageLbs, 148.7, accuracy: 0.001)
-        XCTAssertEqual(weeks[3].averageLbs, 148.0, accuracy: 0.001)
-        XCTAssertEqual(weeks[4].averageLbs, 147.35, accuracy: 0.001)
+        XCTAssertEqual(weeks[0].medianLbs, 149.9, accuracy: 0.001)
+        XCTAssertEqual(weeks[1].medianLbs, 149.4, accuracy: 0.001)
+        XCTAssertEqual(weeks[2].medianLbs, 148.7, accuracy: 0.001)
+        XCTAssertEqual(weeks[3].medianLbs, 148.0, accuracy: 0.001)
+        XCTAssertEqual(weeks[4].medianLbs, 147.35, accuracy: 0.001)
         XCTAssertTrue(areAdjacentWeeks(weeks[3].weekStart, weeks[4].weekStart))
         let verdict = checkInVerdict(
-            lastWeekAvg: weeks[4].averageLbs,
-            priorWeekAvg: weeks[3].averageLbs,
+            lastWeekMedian: weeks[4].medianLbs,
+            priorWeekMedian: weeks[3].medianLbs,
             targetRateLbsPerWeek: -1.0)
         XCTAssertEqual(verdict, .decreaseCalories)
 

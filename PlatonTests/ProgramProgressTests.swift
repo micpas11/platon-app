@@ -277,46 +277,46 @@ final class ProgramProgressTests: XCTestCase {
     }
 }
 
-// MARK: - Dated weekly averages + gap weeks (H-24 check-in)
+// MARK: - Dated weekly medians + gap weeks (H-24 check-in)
 
-final class DatedWeeklyAveragesTests: XCTestCase {
+final class DatedWeeklyMediansTests: XCTestCase {
 
     // Weeks of Mon Nov 2 and Mon Nov 16, 2026 (Monday week start):
     // the week of Nov 9 has no weigh-ins, so the two listed weeks
     // are 14 days apart and must NOT be compared as consecutive.
-    // Averages: (150 + 152) / 2 = 151; (148 + 150) / 2 = 149;
-    // change -2 lb — a change that spans the gap, not one week.
-    func testDatedWeeklyAveragesCarryWeekStartsAcrossGapWeek() throws {
+    // Medians: 151 and 149 (two-value weeks: the median is the mean
+    // of the two); change -2 lb — a change that spans the gap, not one week.
+    func testDatedWeeklyMediansCarryWeekStartsAcrossGapWeek() throws {
         let weighIns: [(date: Date, weightLbs: Double)] = [
             (date: try programProgressTestDate(year: 2026, month: 11, day: 2), weightLbs: 150),
             (date: try programProgressTestDate(year: 2026, month: 11, day: 3), weightLbs: 152),
             (date: try programProgressTestDate(year: 2026, month: 11, day: 16), weightLbs: 148),
             (date: try programProgressTestDate(year: 2026, month: 11, day: 17), weightLbs: 150),
         ]
-        let weeks = datedWeeklyAverages(weighIns: weighIns, weekStart: .monday)
+        let weeks = datedWeeklyMedians(weighIns: weighIns, weekStart: .monday)
         XCTAssertEqual(weeks.count, 2)
         XCTAssertEqual(weeks[0].weekLabel, "Nov 2")
         XCTAssertEqual(weeks[1].weekLabel, "Nov 16")
-        XCTAssertEqual(weeks[0].averageLbs, 151, accuracy: 0.001)
-        XCTAssertEqual(weeks[1].averageLbs, 149, accuracy: 0.001)
+        XCTAssertEqual(weeks[0].medianLbs, 151, accuracy: 0.001)
+        XCTAssertEqual(weeks[1].medianLbs, 149, accuracy: 0.001)
         XCTAssertEqual(weeks[1].changeVsPrior ?? 0, -2, accuracy: 0.001)
         XCTAssertFalse(areAdjacentWeeks(weeks[0].weekStart, weeks[1].weekStart))
         // The undated variant keeps the same values (it is the
         // dated variant without the dates).
-        let undated = weeklyAverages(weighIns: weighIns, weekStart: .monday)
+        let undated = weeklyMedians(weighIns: weighIns, weekStart: .monday)
         XCTAssertEqual(undated.count, 2)
-        XCTAssertEqual(undated[1].averageLbs, 149, accuracy: 0.001)
+        XCTAssertEqual(undated[1].medianLbs, 149, accuracy: 0.001)
     }
 
     // Consecutive weeks (Nov 2 and Nov 9): 7 days apart, adjacent.
-    // Second average is the single Nov 9 reading, 148; change -3.
+    // Second median is the single Nov 9 reading, 148; change -3.
     func testAdjacentWeeksDetected() throws {
         let weighIns: [(date: Date, weightLbs: Double)] = [
             (date: try programProgressTestDate(year: 2026, month: 11, day: 2), weightLbs: 150),
             (date: try programProgressTestDate(year: 2026, month: 11, day: 3), weightLbs: 152),
             (date: try programProgressTestDate(year: 2026, month: 11, day: 9), weightLbs: 148),
         ]
-        let weeks = datedWeeklyAverages(weighIns: weighIns, weekStart: .monday)
+        let weeks = datedWeeklyMedians(weighIns: weighIns, weekStart: .monday)
         XCTAssertEqual(weeks.count, 2)
         XCTAssertTrue(areAdjacentWeeks(weeks[0].weekStart, weeks[1].weekStart))
         XCTAssertEqual(weeks[1].changeVsPrior ?? 0, -3, accuracy: 0.001)

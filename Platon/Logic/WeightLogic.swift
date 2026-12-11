@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - Weight logic
 //
-// Rolling averages, weekly averages (the Weight Change table), and the
+// Rolling medians, weekly medians (the Weight Change table), and the
 // Weight Confidence score. Foundation only: no SwiftUI, no SwiftData,
 // no persistence, no user data.
 //
@@ -40,15 +40,30 @@ private func weightDaysBetween(_ from: Date, _ to: Date) -> Int {
     return weightCalendar.dateComponents([.day], from: start, to: end).day ?? 0
 }
 
-/// Mean of the logged readings whose day falls in the last `days`
+/// Median of a set of values, or nil when empty. Even counts take the
+/// mean of the two middle sorted values; a single value is itself.
+/// Shared by the rolling trend and the weekly values so the rule
+/// lives in exactly one place.
+private func medianOfValues(_ values: [Double]) -> Double? {
+    guard !values.isEmpty else { return nil }
+    let sorted = values.sorted()
+    let middle = sorted.count / 2
+    if sorted.count % 2 == 1 {
+        return sorted[middle]
+    }
+    return (sorted[middle - 1] + sorted[middle]) / 2
+}
+
+/// Median of the logged readings whose day falls in the last `days`
 /// calendar days ending on `endDate` (inclusive of both ends), or nil
 /// when there are no readings in the window. Readings after `endDate`
 /// are excluded.
 ///
-/// Documented: this is the mean of logged READINGS, not a per-day mean.
-/// A day with two readings contributes both readings. (weeklyAverages,
-/// by contrast, averages multiple readings within a day first.)
-public func rollingAverage(
+/// Documented: this is the median of logged READINGS, not a per-day
+/// median. A day with two readings contributes both readings.
+/// (weeklyMedians, by contrast, averages multiple readings within
+/// a day first, then takes the median of the daily values.)
+public func rollingMedian(
     weighIns: [(date: Date, weightLbs: Double)],
     endDate: Date,
     days: Int = 7
@@ -56,26 +71,23 @@ public func rollingAverage(
     guard days >= 1 else { return nil }
     let endStart = weightCalendar.startOfDay(for: endDate)
     guard let windowStart = weightCalendar.date(byAdding: .day, value: -(days - 1), to: endStart) else { return nil }
-    var sum = 0.0
-    var count = 0
+    var values: [Double] = []
     for weighIn in weighIns {
         let day = weightCalendar.startOfDay(for: weighIn.date)
         if day >= windowStart, day <= endStart {
-            sum += weighIn.weightLbs
-            count += 1
+            values.append(weighIn.weightLbs)
         }
     }
-    guard count > 0 else { return nil }
-    return sum / Double(count)
+    return medianOfValues(values)
 }
 
-/// The weight the TDEE and macro math may use: the rolling average,
+/// The weight the TDEE and macro math may use: the rolling median,
 /// but only once at least `minimumDays` distinct days in the last
 /// `days` calendar days carry a reading. With fewer days of data the
 /// result is nil, and callers show the "log a few days" message
 /// instead of computing from a single reading or from the weight
 /// entered once at profile setup (Dec 6, 2026 decision: weight is
-/// asked only at initial setup; afterwards the rolling average is
+/// asked only at initial setup; afterwards the rolling median is
 /// the source, and TDEE is calculated from a few days of logged
 /// weigh-ins).
 ///
@@ -99,7 +111,7 @@ public func tdeeWeight(
         }
     }
     guard distinctDays.count >= minimumDays else { return nil }
-    return rollingAverage(weighIns: weighIns, endDate: endDate, days: days)
+    return rollingMedian(weighIns: weighIns, endDate: endDate, days: days)
 }
 
 private func weightWeekStart(for date: Date, weekStart: WeekStart) -> Date {
@@ -110,14 +122,14 @@ private func weightWeekStart(for date: Date, weekStart: WeekStart) -> Date {
     return weightCalendar.date(byAdding: .day, value: -daysBack, to: start) ?? start
 }
 
-/// Weekly averages for the Weight Change table, oldest week first.
+/// Weekly medians for the Weight Change table, oldest week first.
 ///
 /// Weigh-ins are grouped by the week containing their day, per
 /// `weekStart`. Only weeks with at least one weigh-in appear. Within a
 /// week, days WITH weigh-ins only contribute: multiple readings on one
-/// day are averaged first (one value per day), then the daily values
-/// are averaged. `changeVsPrior` is the current week's average minus
-/// the previous listed week's average, and is nil for the earliest
+/// day are averaged first (one value per day), then the median of the
+/// daily values is taken. `changeVsPrior` is the current week's median
+/// minus the previous listed week's median, and is nil for the earliest
 /// week. `weekLabel` is "MMM d" (for example "Nov 2") of the week
 /// start, formatted with an en_US_POSIX locale for stable English
 /// month abbreviations.
@@ -125,32 +137,32 @@ private func weightWeekStart(for date: Date, weekStart: WeekStart) -> Date {
 /// WARNING: because weeks with no weigh-ins are omitted, the
 /// `changeVsPrior` of a listed week can span a gap week. Callers
 /// comparing two weeks as consecutive must check adjacency with
-/// the dated variant (`datedWeeklyAverages`) and
+/// the dated variant (`datedWeeklyMedians`) and
 /// `areAdjacentWeeks` first — see the check-in sheet.
-public func weeklyAverages(
+public func weeklyMedians(
     weighIns: [(date: Date, weightLbs: Double)],
     weekStart: WeekStart
-) -> [(weekLabel: String, averageLbs: Double, changeVsPrior: Double?)] {
-    weeklyAveragesDated(weighIns: weighIns, weekStart: weekStart)
-        .map { (weekLabel: $0.weekLabel, averageLbs: $0.averageLbs, changeVsPrior: $0.changeVsPrior) }
+) -> [(weekLabel: String, medianLbs: Double, changeVsPrior: Double?)] {
+    weeklyMediansDated(weighIns: weighIns, weekStart: weekStart)
+        .map { (weekLabel: $0.weekLabel, medianLbs: $0.medianLbs, changeVsPrior: $0.changeVsPrior) }
 }
 
-/// The same weekly averages as `weeklyAverages`, carrying each
+/// The same weekly medians as `weeklyMedians`, carrying each
 /// week's start date so callers can tell whether two listed weeks
 /// are actually adjacent (7 days apart) or separated by a week
 /// with no weigh-ins. Oldest week first; only weeks with weigh-ins
 /// appear; `changeVsPrior` is nil for the earliest week.
-public func datedWeeklyAverages(
+public func datedWeeklyMedians(
     weighIns: [(date: Date, weightLbs: Double)],
     weekStart: WeekStart
-) -> [(weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)] {
-    weeklyAveragesDated(weighIns: weighIns, weekStart: weekStart)
+) -> [(weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)] {
+    weeklyMediansDated(weighIns: weighIns, weekStart: weekStart)
 }
 
-private func weeklyAveragesDated(
+private func weeklyMediansDated(
     weighIns: [(date: Date, weightLbs: Double)],
     weekStart: WeekStart
-) -> [(weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)] {
+) -> [(weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)] {
     // One value per day: average multiple readings on the same day.
     var readingsByDay: [Date: [Double]] = [:]
     for weighIn in weighIns {
@@ -174,20 +186,19 @@ private func weeklyAveragesDated(
     formatter.timeZone = weightCalendar.timeZone
     formatter.dateFormat = "MMM d"
 
-    var result: [(weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)] = []
-    var priorAverage: Double?
+    var result: [(weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)] = []
+    var priorMedian: Double?
     for start in valuesByWeek.keys.sorted() {
         let values = valuesByWeek[start] ?? []
-        guard !values.isEmpty else { continue }
-        let average = values.reduce(0, +) / Double(values.count)
+        guard let median = medianOfValues(values) else { continue }
         let change: Double?
-        if let priorAverage = priorAverage {
-            change = average - priorAverage
+        if let priorMedian = priorMedian {
+            change = median - priorMedian
         } else {
             change = nil
         }
-        result.append((weekStart: start, weekLabel: formatter.string(from: start), averageLbs: average, changeVsPrior: change))
-        priorAverage = average
+        result.append((weekStart: start, weekLabel: formatter.string(from: start), medianLbs: median, changeVsPrior: change))
+        priorMedian = median
     }
     return result
 }

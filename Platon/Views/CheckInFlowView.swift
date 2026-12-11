@@ -7,7 +7,7 @@ import SwiftData
 // spec (files/queued-weekly-checkin-flow-2026-12-01.md): summary
 // → interstitial → recommendation, around the EXISTING engine.
 // Nothing in the engine changes: the verdict still comes from
-// `checkInVerdict` over two consecutive weekly averages (±0.2
+// `checkInVerdict` over two consecutive weekly medians (±0.2
 // lb/week tolerance), the step is the standing ±150 kcal advisory
 // step, TDEE still comes from `PlatonTargets`, and accepting a new
 // centre recalculates macros from the goal split
@@ -44,7 +44,7 @@ private enum CheckInCardTier {
 
 struct CheckInFlowView: View {
     var profile: Profile?
-    var datedWeeklyAverages: [(weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)]
+    var datedWeeklyMedians: [(weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)]
     var weighInDates: [Date] = []
     var foodEntries: [FoodEntry] = []
     /// Estimated TDEE from the Progress tab: nil when the profile
@@ -122,14 +122,14 @@ struct CheckInFlowView: View {
     /// would risk the recorded-check-in edit path, which this
     /// patch leaves untouched.
     private var hasGapWeek: Bool {
-        guard datedWeeklyAverages.count >= 2 else { return false }
-        let last = datedWeeklyAverages[datedWeeklyAverages.count - 1]
-        let prior = datedWeeklyAverages[datedWeeklyAverages.count - 2]
+        guard datedWeeklyMedians.count >= 2 else { return false }
+        let last = datedWeeklyMedians[datedWeeklyMedians.count - 1]
+        let prior = datedWeeklyMedians[datedWeeklyMedians.count - 2]
         return !areAdjacentWeeks(prior.weekStart, last.weekStart)
     }
 
-    private var latestWeek: (weekStart: Date, weekLabel: String, averageLbs: Double, changeVsPrior: Double?)? {
-        datedWeeklyAverages.last
+    private var latestWeek: (weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)? {
+        datedWeeklyMedians.last
     }
 
     private var targetRate: Double? {
@@ -156,18 +156,18 @@ struct CheckInFlowView: View {
     }
 
     private var isPartial: Bool {
-        datedWeeklyAverages.count >= 2 && !isStale && latestWeekLoggedDays < 3
+        datedWeeklyMedians.count >= 2 && !isStale && latestWeekLoggedDays < 3
     }
 
     private var isStaleOrPartial: Bool { isStale || isPartial }
 
     private var verdict: CheckInVerdict {
-        guard !hasGapWeek, !isStaleOrPartial, datedWeeklyAverages.count >= 2, let target = targetRate else { return .notEnoughData }
-        let last = datedWeeklyAverages[datedWeeklyAverages.count - 1]
-        let prior = datedWeeklyAverages[datedWeeklyAverages.count - 2]
+        guard !hasGapWeek, !isStaleOrPartial, datedWeeklyMedians.count >= 2, let target = targetRate else { return .notEnoughData }
+        let last = datedWeeklyMedians[datedWeeklyMedians.count - 1]
+        let prior = datedWeeklyMedians[datedWeeklyMedians.count - 2]
         return checkInVerdict(
-            lastWeekAvg: last.averageLbs,
-            priorWeekAvg: prior.averageLbs,
+            lastWeekMedian: last.medianLbs,
+            priorWeekMedian: prior.medianLbs,
             targetRateLbsPerWeek: target
         )
     }
@@ -196,7 +196,7 @@ struct CheckInFlowView: View {
         if isPartial {
             return "Only \(latestWeekLoggedDays) day\(latestWeekLoggedDays == 1 ? "" : "s") with weigh-ins in the most recent week. Log weigh-ins on at least 3 days that week, then check in again."
         }
-        if datedWeeklyAverages.count < 2 {
+        if datedWeeklyMedians.count < 2 {
             return "Two weeks of weigh-ins are needed for a check-in verdict."
         }
         return nil
