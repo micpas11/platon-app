@@ -1646,8 +1646,8 @@ struct WorkoutView: View {
                             // (exactly two actions, no Open
                             // workout); any other day offers Add
                             // activity first, then Open workout
-                            // (today) / Preview workout (future
-                            // days, Patch 106 F10).
+                            // (today only) / Preview workout (every
+                            // other day, Patch 106 F10 + 131 F63).
                             // The `.wk-actions` 12px top margin
                             // applies ALWAYS (with the container's
                             // 15px top padding above it).
@@ -1685,10 +1685,11 @@ struct WorkoutView: View {
                                         addActivityDay = plan.date
                                         showAddActivity = true
                                     }
-                                    // Patch 106 (F10): future days
-                                    // preview; only the current day
+                                    // Patch 106 (F10) + Patch 131
+                                    // (F63): every day except today
+                                    // previews; only the current day
                                     // opens the workout.
-                                    WkActionButton(label: Calendar.current.startOfDay(for: plan.date) > Calendar.current.startOfDay(for: Date()) ? "Preview workout" : "Open workout", systemImage: "play.fill", imageSize: 12) {
+                                    WkActionButton(label: isToday ? "Open workout" : "Preview workout", systemImage: "play.fill", imageSize: 12) {
                                         // Patch 68: Open workout opens
                                         // the workout preview; the
                                         // preview's button opens the
