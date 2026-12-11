@@ -641,8 +641,9 @@ struct WeightChartView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ZStack(alignment: .topTrailing) {
                         Chart(Array(points.enumerated()), id: \.offset) { _, point in
-                            // Patch 173: the two series carry explicit
-                            // `series` values. Without them, Charts
+                            // Patch 173/173.1: the two series carry
+                            // explicit `.foregroundStyle(by:)` series
+                            // values. Without them, Charts
                             // drew the scale and trend LineMarks as
                             // ONE merged path (scale/trend vertices
                             // interleaved — the sawtooth with vertical
@@ -652,26 +653,25 @@ struct WeightChartView: View {
                             // only the scale series (trend is nil).
                             LineMark(
                                 x: .value("Date", point.date),
-                                y: .value("Weight", point.weight),
-                                series: .value("Series", "Scale weight")
+                                y: .value("Weight", point.weight)
                             )
+                            .foregroundStyle(by: .value("Series", "Scale weight"))
                             PointMark(
                                 x: .value("Date", point.date),
-                                y: .value("Weight", point.weight),
-                                series: .value("Series", "Scale weight")
+                                y: .value("Weight", point.weight)
                             )
+                            .foregroundStyle(by: .value("Series", "Scale weight"))
                             if let trendValue = point.trend {
                                 LineMark(
                                     x: .value("Date", point.date),
-                                    y: .value("Trend", trendValue),
-                                    series: .value("Series", "Trend")
+                                    y: .value("Trend", trendValue)
                                 )
+                                .foregroundStyle(by: .value("Series", "Trend"))
                             }
                             if showPeriodMarkers, isPeriodDay(date: point.date, starts: periodStarts, averageLength: averageCycleLengthDays) {
                                 PointMark(
                                     x: .value("Date", point.date),
-                                    y: .value("Weight", point.weight),
-                                    series: .value("Series", "Scale weight")
+                                    y: .value("Weight", point.weight)
                                 )
                                 .symbolSize(90)
                                 .foregroundStyle(PlatonColor.cycle)
@@ -684,8 +684,7 @@ struct WeightChartView: View {
                             if mode == .analysis, let callout = calloutPoint, let trendValue = callout.trend {
                                 PointMark(
                                     x: .value("Date", callout.date),
-                                    y: .value("Trend", trendValue),
-                                    series: .value("Series", "Trend")
+                                    y: .value("Trend", trendValue)
                                 )
                                 .symbolSize(60)
                                 .foregroundStyle(PlatonColor.voltMuted)
