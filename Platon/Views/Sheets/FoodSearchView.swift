@@ -1141,10 +1141,11 @@ struct FoodSearchView: View {
     /// name (the removed pill's behavior, restored) via the
     /// `prefillName` parameter; the results-bottom instance
     /// (default "") opens it EMPTY, as the row always did.
-    /// The empty-state instance centers the
-    /// circle + label group, like the removed pill's centered
-    /// label; the results-bottom instance (centered: false)
-    /// renders exactly as before. The 26px gradient plus
+    /// Both instances center the circle + label group,
+    /// like the removed pill's centered label (Patch 128
+    /// centered the empty state only; Patch 128.2 centers
+    /// the results-bottom instance too, per the user's
+    /// "center it everywhere" verdict). The 26px gradient plus
     /// circle uses the app's primary-button gradient (nearest
     /// shared token — the reference gradient is unquoted).
     /// The 6pt top padding now gaps the row from the last
@@ -1156,8 +1157,8 @@ struct FoodSearchView: View {
         } label: {
             HStack(spacing: 12) {
                 // Patch 128: a leading Spacer balancing the
-                // trailing one centers the group in the
-                // empty-state instance only.
+                // trailing one centers the group in both
+                // instances (Patch 128.2: results-bottom too).
                 if centered { Spacer() }
                 ZStack {
                     Circle()
@@ -1473,7 +1474,7 @@ struct FoodSearchView: View {
                 // pick mode the bottom slot previously
                 // prefilled the query; it now opens empty,
                 // like the row always did.
-                createCustomRow()
+                createCustomRow(centered: true)
             }
         }
     }
