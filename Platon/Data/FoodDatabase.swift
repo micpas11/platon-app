@@ -1973,7 +1973,11 @@ enum DrinkCatalog {
 /// launch (see `PlatonApp`); if the database is unavailable the
 /// migration is skipped WITHOUT setting the flag, so it retries
 /// on a later launch instead of dropping favorites against a
-/// missing database. Nothing else is touched: custom foods,
+/// missing database. Patch 138: the same retry rule covers a
+/// failed fetch or save inside a pass — a pass sets its flag
+/// only when it fetched and saved successfully, so a transient
+/// failure retries on a later launch instead of permanently
+/// skipping the migration. Nothing else is touched: custom foods,
 /// custom drinks, logged entries, and saved meals keep their
 /// snapshots verbatim. V2 (Patch 133) adds a second one-shot
 /// flag for the rebuilt database: food favorites remap through
@@ -2003,16 +2007,25 @@ enum BundledDatabaseMigration {
         // unchanged. Fresh installs run both passes on empty
         // favorites, as before. The drink pass re-runs in both
         // blocks unchanged: it reads the fresh drink_legacy_map
-        // bundled in the new database.
+        // bundled in the new database. Patch 138 (F112): each
+        // flag is set only when its own block — food pass and
+        // drink pass — fetched and saved successfully. A failed
+        // pass leaves its flag unset, so the next launch retries
+        // that block; each block is idempotent, so re-running a
+        // block whose food pass already saved is harmless.
         if !UserDefaults.standard.bool(forKey: flagKeyV2) {
-            migrateFoodFavoritesV2(context: context)
-            migrateDrinkFavorites(context: context)
-            UserDefaults.standard.set(true, forKey: flagKeyV2)
+            let foodOK = migrateFoodFavoritesV2(context: context)
+            let drinkOK = migrateDrinkFavorites(context: context)
+            if foodOK && drinkOK {
+                UserDefaults.standard.set(true, forKey: flagKeyV2)
+            }
         }
         if !UserDefaults.standard.bool(forKey: flagKey) {
-            migrateFoodFavorites(context: context)
-            migrateDrinkFavorites(context: context)
-            UserDefaults.standard.set(true, forKey: flagKey)
+            let foodOK = migrateFoodFavorites(context: context)
+            let drinkOK = migrateDrinkFavorites(context: context)
+            if foodOK && drinkOK {
+                UserDefaults.standard.set(true, forKey: flagKey)
+            }
         }
     }
 
@@ -2029,10 +2042,17 @@ enum BundledDatabaseMigration {
     /// rewrite that collides with an already-stored key keeps
     /// one copy. (Every bundled row carries a barcode, so every
     /// bundled favorite key is a bare barcode key; seed
-    /// favorites all resolve.)
-    private static func migrateFoodFavorites(context: ModelContext) {
+    /// favorites all resolve.) Returns false when the fetch or
+    /// the save fails (Patch 138, F112) — the caller then leaves
+    /// the block's flag unset so the pass retries on a later
+    /// launch. A pass with nothing to change succeeds: no save
+    /// is needed. The database-availability guard keeps a pass
+    /// that cannot adjudicate keys from deleting on empty
+    /// lookups.
+    private static func migrateFoodFavorites(context: ModelContext) -> Bool {
+        guard FoodDatabase.isDatabaseAvailable else { return false }
         let descriptor = FetchDescriptor<FavoriteFood>()
-        guard let stored = try? context.fetch(descriptor) else { return }
+        guard let stored = try? context.fetch(descriptor) else { return false }
         var targets: [(favorite: FavoriteFood, target: String?)] = []
         targets.reserveCapacity(stored.count)
         for favorite in stored {
@@ -2058,7 +2078,14 @@ enum BundledDatabaseMigration {
                 changed = true
             }
         }
-        if changed { try? context.save() }
+        if changed {
+            do {
+                try context.save()
+            } catch {
+                return false
+            }
+        }
+        return true
     }
 
     /// V2 food pass (Patch 133): the rebuilt database drops the
@@ -2076,10 +2103,14 @@ enum BundledDatabaseMigration {
     /// touched: they store snapshots and custom records, not
     /// bundled keys, so the rebuild cannot orphan them. The
     /// dedupe tail is V1's, duplicated verbatim rather than
-    /// refactored, so the proven V1 path is untouched.
-    private static func migrateFoodFavoritesV2(context: ModelContext) {
+    /// refactored, so the proven V1 path is untouched. Returns
+    /// false when the fetch or the save fails (Patch 138, F112),
+    /// like the V1 pass, so a failed pass retries on a later
+    /// launch instead of being marked complete.
+    private static func migrateFoodFavoritesV2(context: ModelContext) -> Bool {
+        guard FoodDatabase.isDatabaseAvailable else { return false }
         let descriptor = FetchDescriptor<FavoriteFood>()
-        guard let stored = try? context.fetch(descriptor) else { return }
+        guard let stored = try? context.fetch(descriptor) else { return false }
         var targets: [(favorite: FavoriteFood, target: String?)] = []
         targets.reserveCapacity(stored.count)
         for favorite in stored {
@@ -2108,7 +2139,14 @@ enum BundledDatabaseMigration {
                 changed = true
             }
         }
-        if changed { try? context.save() }
+        if changed {
+            do {
+                try context.save()
+            } catch {
+                return false
+            }
+        }
+        return true
     }
 
     // MARK: - Patch 133 food remap (generated; see db-harvest/build_remaps.py)
@@ -2538,37 +2576,56 @@ static let foodRemapV2: [String: String] = [
 ]
 
     /// Drink favorites: each stored name resolves through
-    /// `drink_legacy_map` (old name to new name); unmapped names
-    /// are kept if they exist in the new drinks table or name a
-    /// custom drink, and dropped otherwise. A rename onto an
+    /// `drink_legacy_map` (old name to new name). A mapped target
+    /// is followed ONLY when it exists in the new drinks table
+    /// (Patch 138, G14 — the V2 food pass's survivor re-check,
+    /// mirrored here, so a stale map entry can never point a
+    /// star at a missing row; latent on this revision, where
+    /// every mapped target exists). Names the map cannot match
+    /// are kept as-is (Patch 138, F113 — the food pass's
+    /// keep-as-is fallback for keys the database cannot
+    /// adjudicate), whether they exist in the new drinks table,
+    /// name a custom drink, or match nothing at all: no drink
+    /// star is dropped by this pass. A rename onto an
     /// already-starred name stars it exactly once (the
     /// `migrateFavoriteDrinkName` semantics). Order is
     /// preserved; the store is rewritten only when something
-    /// actually changed.
-    private static func migrateDrinkFavorites(context: ModelContext) {
+    /// actually changed. Returns false when the database is
+    /// unavailable or the custom-drink fetch fails (Patch 138,
+    /// F112) — the caller then leaves the block's flag unset so
+    /// the pass retries on a later launch. An empty favorites
+    /// list succeeds: there is nothing to migrate.
+    private static func migrateDrinkFavorites(context: ModelContext) -> Bool {
+        guard FoodDatabase.isDatabaseAvailable else { return false }
         let raw = UserDefaults.standard.string(forKey: "platonFavoriteDrinkNames") ?? "[]"
         let names = decodeFavoriteDrinkNames(raw)
-        guard !names.isEmpty else { return }
-        let customNames: Set<String> = {
+        guard !names.isEmpty else { return true }
+        let customNames: Set<String>
+        do {
             let descriptor = FetchDescriptor<CustomDrink>()
-            let drinks = (try? context.fetch(descriptor)) ?? []
-            return Set(drinks.map(\.name))
-        }()
+            let drinks = try context.fetch(descriptor)
+            customNames = Set(drinks.map(\.name))
+        } catch {
+            return false
+        }
         let mapped = DrinkCatalog.legacyMappings(for: names)
-        let existing = DrinkCatalog.existingDrinkNames(names)
+        // G14: verify mapped targets exist, in the same single
+        // query that checks the stored names themselves.
+        let existing = DrinkCatalog.existingDrinkNames(names + Array(mapped.values))
         var changed = false
         var result: [String] = []
         var seen = Set<String>()
         for name in names {
-            let resolved: String?
-            if let newName = mapped[name] {
+            let resolved: String
+            if let newName = mapped[name], existing.contains(newName) {
                 resolved = newName
             } else if existing.contains(name) || customNames.contains(name) {
                 resolved = name
             } else {
-                resolved = nil
+                // F113: unadjudicable — keep as-is, never drop.
+                resolved = name
             }
-            guard let resolved, seen.insert(resolved).inserted else {
+            guard seen.insert(resolved).inserted else {
                 changed = true
                 continue
             }
@@ -2578,5 +2635,6 @@ static let foodRemapV2: [String: String] = [
         if changed {
             UserDefaults.standard.set(encodeFavoriteDrinkNames(result), forKey: "platonFavoriteDrinkNames")
         }
+        return true
     }
 }
