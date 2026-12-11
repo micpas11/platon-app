@@ -7164,8 +7164,12 @@ struct DayTargetMusclesRow: View {
 
 /// One `.tm-chip` tile (Patch 100.10.5): the generated blueprint
 /// artwork for the muscle when one exists
-/// (`muscleTileAssetName(for:)`), filled to the 44x44 tile like
-/// the reference's anatomical tile (Patch 132, F64: was 72x72). When no artwork exists yet
+/// (`muscleTileAssetName(for:)`), filled to the tile like
+/// the reference's anatomical tile (Patch 132, F64: was 72x72).
+/// Patch 171: the tile edge is a `size` parameter (default 44,
+/// the day-card size); the exercise-detail row passes 66 (+50%).
+/// Every internal below derives from `size`, so the artwork
+/// itself scales — not just the frame. When no artwork exists yet
 /// for the muscle — or the asset is missing from the bundle, in
 /// which case `UIImage(named:)` returns nil and the tile degrades
 /// gracefully instead of going blank — the Patch 100.10.4
@@ -7177,14 +7181,20 @@ struct DayTargetMusclesRow: View {
 /// the tile. FRONT/BACK labels are gone - one figure needs none.
 private struct MuscleArtTile: View {
     var muscleName: String
+    /// Tile edge (Patch 171): 44 on the day cards, 66 on the
+    /// exercise-detail row. Every internal below derives from
+    /// `size`, so the artwork itself scales — not just the frame.
+    var size: CGFloat = 44
 
     /// Tile edge; the region's longer side spans `zoomSpan`.
-    private let tile: CGFloat = 44
-    private let zoomSpan: CGFloat = 37
+    private var tile: CGFloat { size }
+    private var zoomSpan: CGFloat { size * 37 / 44 }
+    /// Corner radius scales with the tile (8pt at 44).
+    private var cornerRadius: CGFloat { size * 8 / 44 }
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: cornerRadius)
                 .fill(PlatonColor.surface2)
             if let assetName = muscleTileAssetName(for: muscleName),
                let uiImage = UIImage(named: assetName) {
@@ -7192,17 +7202,17 @@ private struct MuscleArtTile: View {
                     .resizable()
                     .scaledToFill()
                     .frame(width: tile, height: tile)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
             } else if let region = region(for: muscleName) {
                 zoomedFigure(region: region)
             } else {
                 HumanSilhouette(isBack: false)
                     .fill(Color.primary.opacity(0.12))
-                    .frame(width: 22, height: 44)
+                    .frame(width: tile / 2, height: tile)
             }
         }
         .frame(width: tile, height: tile)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
     }
 
     /// The region's figure at zoom: base space 100x200 (the
@@ -7332,6 +7342,8 @@ struct TargetMusclesView: View {
             // FRONT/BACK labels are needed. Horizontal scroll for
             // the widest exercises (up to 8 muscles in the
             // library), the same overflow the day row uses.
+            // Patch 171: tiles render at 66pt here (+50% over the
+            // 44pt day cards); 4 fit across, wider rows scroll.
             // `\.offset` ids: a muscle can appear twice in
             // `shares` (primary + secondary), so `\.name` would
             // collide — the list below keeps its existing ids.
@@ -7339,20 +7351,24 @@ struct TargetMusclesView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(Array(shares.enumerated()), id: \.offset) { _, row in
-                            MuscleArtTile(muscleName: row.name)
+                            MuscleArtTile(muscleName: row.name, size: 66)
                         }
                     }
                 }
             }
             ForEach(shares, id: \.name) { row in
                 HStack {
-                    // The PRIMARY/SECONDARY labels line up: both
-                    // chips get the same minimum width (the longer
-                    // label sets it), so the muscle names start in
-                    // one column. A minimum (not fixed) width keeps
-                    // the chips growing under larger text sizes.
+                    // Patch 171: the chips get a FIXED width, not a
+                    // minimum. A minimum let the wider SECONDARY chip
+                    // render wider than PRIMARY, so the muscle names
+                    // started at different x positions. 96pt fits
+                    // SECONDARY (~87pt: 11pt bold caps + 18pt chip
+                    // padding) with headroom; the chip font is a
+                    // fixed-size system font, so Dynamic Type cannot
+                    // grow it past the frame. Do not revert to
+                    // minWidth — the misalignment comes back.
                     PlatonChip(text: row.isPrimary ? "PRIMARY" : "SECONDARY", color: row.isPrimary ? PlatonColor.accent : .secondary)
-                        .frame(minWidth: 84, alignment: .leading)
+                        .frame(width: 96, alignment: .leading)
                     Text(row.name)
                         .font(.system(size: PlatonType.sub))
                     Spacer()
