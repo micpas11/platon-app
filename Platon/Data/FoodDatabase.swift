@@ -1851,21 +1851,31 @@ enum BundledDatabaseMigration {
     static func runIfNeeded(container: ModelContainer) {
         guard FoodDatabase.isDatabaseAvailable else { return }
         let context = ModelContext(container)
-        if !UserDefaults.standard.bool(forKey: flagKey) {
-            migrateFoodFavorites(context: context)
-            migrateDrinkFavorites(context: context)
-            UserDefaults.standard.set(true, forKey: flagKey)
-        }
-        // V2 (Patch 133): runs for users who already have the V1
-        // flag set and receive the rebuilt database, and for
-        // fresh installs right after V1 (both passes are no-ops
-        // on empty favorites). The drink pass re-runs unchanged:
-        // it reads the fresh drink_legacy_map bundled in the new
-        // database. The food pass is remap-first (see below).
+        // V2 FIRST (Patch 133.1, F70): for a direct pre-115 -> 133
+        // upgrader neither flag is set, and the V1 food pass below
+        // deletes bare-barcode favorites that do not resolve in the
+        // new database before V2 ever sees them — but every
+        // foodRemapV2 key is such a bare barcode, so V1 deleted
+        // exactly the stars V2 exists to rescue. Running V2 first
+        // lets the remap rescue them; the V1 pass that follows is
+        // idempotent on the survivors (remapped keys resolve, and
+        // for keys V2 did not remap the source:name handling is
+        // identical), so it changes nothing for these users. Users
+        // who already carry the V1 flag skip the V1 block entirely,
+        // exactly as before, so their path is the V2-only pass
+        // unchanged. Fresh installs run both passes on empty
+        // favorites, as before. The drink pass re-runs in both
+        // blocks unchanged: it reads the fresh drink_legacy_map
+        // bundled in the new database.
         if !UserDefaults.standard.bool(forKey: flagKeyV2) {
             migrateFoodFavoritesV2(context: context)
             migrateDrinkFavorites(context: context)
             UserDefaults.standard.set(true, forKey: flagKeyV2)
+        }
+        if !UserDefaults.standard.bool(forKey: flagKey) {
+            migrateFoodFavorites(context: context)
+            migrateDrinkFavorites(context: context)
+            UserDefaults.standard.set(true, forKey: flagKey)
         }
     }
 
