@@ -2103,7 +2103,25 @@ private struct BeverageSearchView: View {
                 // hid every row — the browse note, not the
                 // search note. A typed empty list is always a
                 // genuine no-match (typed results unfiltered).
-                sheetNote(trimmedQuery.isEmpty ? filterEmptyDrinkNote : emptyDrinksNote)
+                // Patch 130 (F62): the empty-state create row
+                // lives here now (moved from the body, where it
+                // sat below this list in the old scrolling
+                // VStack): same gate (typed search, no matches
+                // — the row never shows while the search box is
+                // empty), same single `visibleDrinks` evaluation
+                // (`drinks.isEmpty` here — the body's duplicate
+                // evaluation is gone), same centered row opening
+                // the empty form, same 12pt gap to the note via
+                // this VStack's spacing (the row's own top
+                // padding is unchanged). The Patch 128 / 121
+                // history of this row lives on
+                // `createCustomDrinkRow`'s doc comment.
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    sheetNote(trimmedQuery.isEmpty ? filterEmptyDrinkNote : emptyDrinksNote)
+                    if !trimmedQuery.isEmpty {
+                        createCustomDrinkRow(centered: true)
+                    }
+                }
             } else if trimmedQuery.isEmpty {
                 LazyVStack(spacing: 10) {
                     ForEach(drinks) { row in
@@ -2192,8 +2210,24 @@ private struct BeverageSearchView: View {
             HydrationSheetTopBar(title: "Add Beverage", onBack: { dismiss() }) {
                 Color.clear.frame(width: 40, height: 36)
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            // Patch 130 (F62): the search field + header are PINNED
+            // above the scrolling list (food-picker composition).
+            // Before, the field + header lived INSIDE this
+            // ScrollView's content VStack, so the whole page
+            // scrolled as one unit: the field scrolled off the
+            // top, rows clipped half-sliced under the
+            // background-less top bar, and the LazyVStack —
+            // nested inside the VStack over the uncapped list —
+            // left a blank hole mid-list that filled only as
+            // further scrolling forced more layout passes
+            // (video, Dec 10, 2026: "coffee"). Now only the list
+            // scrolls, and the LazyVStacks are the ScrollView's
+            // direct content (via the transparent Group), as on
+            // the food picker. At-rest geometry is unchanged:
+            // the pinned block carries the old content top
+            // margin, and the scroll contentMargins below carry
+            // the old gap + side margin + bottom clearance.
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 // Placeholder per the reference ("Search
                 // beverages"). The magnifier is the accent blue:
                 // the shared search field now defaults to the
@@ -2216,37 +2250,24 @@ private struct BeverageSearchView: View {
                 } else {
                     drinkResultsHeader
                 }
+            }
+            .padding(.horizontal, PlatonLayout.margin)
+            .padding(.top, PlatonLayout.margin)
+            ScrollView {
                 // Patch 117: the sectioned list / empty note
                 // (the list reads a single `visibleDrinks`
                 // evaluation).
                 drinkResultsList
-
-                // Patch 128 (user verdict, Dec 10, 2026): the
-                // "+ Create custom drink" button (Patch 85,
-                // gated by Patch 91 to no-results searches
-                // only) is removed — the create-custom row
-                // below is the single entry point in the
-                // no-results empty state, centered like the
-                // pill was. Same gate the button had (typed
-                // search, no matches): the row never shows
-                // while the search box is empty.
-                // Patch 121 (F57): the create-custom row in the
-                // no-results empty state — Patch 128: the
-                // single affordance here (the "+ Create custom
-                // drink" button is removed), centered like
-                // the pill was. Same gate (typed search, no
-                // matches): the row never shows while the
-                // search box is empty. A further `visibleDrinks`
-                // evaluation — same cost class, empty-state
-                // only.
-                if !trimmedQuery.isEmpty && visibleDrinks.isEmpty {
-                    createCustomDrinkRow(centered: true)
-                }
-
             }
-            .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
-        }
+            // Scroll-content insets (Patch 130): the old inner
+            // VStack's padding, carried as scrollable insets so
+            // the at-rest layout is unchanged — gap above the
+            // first row, side margin, bottom clearance.
+            // `.contentMargins` is iOS 17+ (target 17.0); first
+            // use in the codebase — see the companion.
+            .contentMargins(.top, PlatonLayout.gap, for: .scrollContent)
+            .contentMargins(.horizontal, PlatonLayout.margin, for: .scrollContent)
+            .contentMargins(.bottom, PlatonLayout.bottomClearance, for: .scrollContent)
         }
         // Pushed-page chrome: the glass field background, matching
         // the Hydration root and the other pushed pages (previously
