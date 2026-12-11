@@ -7324,9 +7324,25 @@ struct TargetMusclesView: View {
                 Text("Target Muscles")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
             }
-            HStack(spacing: 16) {
-                figureView(side: .front, label: "FRONT")
-                figureView(side: .back, label: "BACK")
+            // Patch 170: one blueprint tile per muscle (the shared
+            // `MuscleArtTile` the workout-day cards use), in `shares`
+            // order — primaries first, then secondaries. The
+            // code-drawn FRONT/BACK figure pair is gone; the tile
+            // artwork already shows each muscle's own view, so no
+            // FRONT/BACK labels are needed. Horizontal scroll for
+            // the widest exercises (up to 8 muscles in the
+            // library), the same overflow the day row uses.
+            // `\.offset` ids: a muscle can appear twice in
+            // `shares` (primary + secondary), so `\.name` would
+            // collide — the list below keeps its existing ids.
+            if !shares.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(Array(shares.enumerated()), id: \.offset) { _, row in
+                            MuscleArtTile(muscleName: row.name)
+                        }
+                    }
+                }
             }
             ForEach(shares, id: \.name) { row in
                 HStack {
@@ -7348,43 +7364,6 @@ struct TargetMusclesView: View {
         }
     }
 
-    private func figureView(side: MuscleRegion.FigureSide, label: String) -> some View {
-        VStack(spacing: 4) {
-            ZStack {
-                HumanSilhouette(isBack: side == .back)
-                    .fill(Color.primary.opacity(0.12))
-                    .frame(width: 90, height: 150)
-                ForEach(Array(highlights(for: side).enumerated()), id: \.offset) { _, highlight in
-                    Ellipse()
-                        .fill((highlight.isPrimary ? PlatonColor.accent : PlatonColor.accent.opacity(0.45)))
-                        .frame(width: 90 * highlight.region.width, height: 150 * highlight.region.height)
-                        .offset(
-                            x: 90 * (highlight.region.x + highlight.region.width / 2 - 0.5),
-                            y: 150 * (highlight.region.y + highlight.region.height / 2 - 0.5)
-                        )
-                }
-            }
-            Text(label)
-                .font(.system(size: PlatonType.caption, weight: .semibold))
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func highlights(for side: MuscleRegion.FigureSide) -> [(name: String, region: MuscleRegion, isPrimary: Bool)] {
-        var result: [(String, MuscleRegion, Bool)] = []
-        for muscle in entry.primaryMuscles {
-            if let region = region(for: muscle), region.figure == side {
-                result.append((muscle, region, true))
-            }
-        }
-        for muscle in entry.secondaryMuscles {
-            if let region = region(for: muscle), region.figure == side {
-                result.append((muscle, region, false))
-            }
-        }
-        return result
-    }
 }
 
 // MARK: - Exercise library + detail
