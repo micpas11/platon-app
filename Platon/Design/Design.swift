@@ -2588,12 +2588,6 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
     private var verticalLocked = false
     private var swipeCommitted = false
 
-    // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP: per-gesture log counters.
-    private var diagGestureID = 0 // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-    private var diagChangedCount = 0 // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-    private var diagMaxAbsDx: CGFloat = 0 // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-    private var diagMaxAbsDy: CGFloat = 0 // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-
     override init() {
         super.init()
         contentHost.view.backgroundColor = .clear
@@ -2745,24 +2739,6 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
         hostView?.layer.removeAllAnimations()
     }
 
-    // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP: read-only walk to the enclosing
-    // scroll view's pan state, for logging only — no reference is kept and // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-    // nothing is mutated. State raw values: 0 possible, 1 began, 2 changed, // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-    // 3 ended, 4 cancelled, 5 failed. // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-    private func diagScrollState() -> String { // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-        var view: UIView? = hostView // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-        while let v = view { // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-            if let scrollView = v as? UIScrollView { // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-                return "scrollPan=\(scrollView.panGestureRecognizer.state.rawValue)" // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-            } // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-            if let pan = v.gestureRecognizers?.first(where: { $0 is UIPanGestureRecognizer }) as? UIPanGestureRecognizer { // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-                return "ancestorPan=\(pan.state.rawValue)" // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-            } // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-            view = v.superview // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-        } // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-        return "scrollPan=none" // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-    } // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-
     // MARK: Arbitration
 
     /// The gate the SwiftUI gesture could never provide: this
@@ -2778,7 +2754,6 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
               let view = pan.view else { return true }
         let translation = pan.translation(in: view)
         let vertical = abs(translation.y) >= 12 && abs(translation.y) > abs(translation.x) * 1.4
-        print("HOSTDIAG shouldBegin dx=\(translation.x) dy=\(translation.y) vertical=\(vertical) decision=\(vertical ? "FAIL" : "BEGIN") \(diagScrollState())") // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
         if vertical {
             return false
         }
@@ -2809,18 +2784,9 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
             verticalLocked = false
             swipeCommitted = false
             isInteracting = true
-            diagGestureID += 1 // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-            diagChangedCount = 0 // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-            diagMaxAbsDx = 0 // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-            diagMaxAbsDy = 0 // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-            print("HOSTDIAG #\(diagGestureID) began baseOpen=\(gestureBaseOpen) layout=\(layout) width=\(actionsWidth) \(diagScrollState())") // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
             applyRevealed(settledRevealed())
         case .changed:
             let translation = pan.translation(in: hostView)
-            diagChangedCount += 1 // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-            diagMaxAbsDx = max(diagMaxAbsDx, abs(translation.x)) // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-            diagMaxAbsDy = max(diagMaxAbsDy, abs(translation.y)) // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
-            print("HOSTDIAG #\(diagGestureID) changed n=\(diagChangedCount) dx=\(translation.x) dy=\(translation.y) revealed=\(revealedWidth) locked=\(verticalLocked) committed=\(swipeCommitted)") // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
             if verticalLocked {
                 return
             }
@@ -2830,7 +2796,6 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
                 isInteracting = false
                 pan.isEnabled = false
                 pan.isEnabled = true
-                print("HOSTDIAG #\(diagGestureID) YIELD dx=\(translation.x) dy=\(translation.y) afterChanged=\(diagChangedCount) \(diagScrollState())") // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
                 return
             }
             if !swipeCommitted {
@@ -2839,7 +2804,6 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
                     return
                 }
                 swipeCommitted = true
-                print("HOSTDIAG #\(diagGestureID) COMMIT dx=\(translation.x) dy=\(translation.y)") // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
             }
             let tracked = abs(translation.x) > abs(translation.y) * 1.4 && abs(translation.x) >= 12
                 ? translation.x : 0
@@ -2868,7 +2832,6 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
             // row's settle delay. (Capture the pre-report state
             // first: `reportOpen` moves `currentOpen` to the
             // target, so the comparison must precede it.)
-            print("HOSTDIAG #\(diagGestureID) END state=\(pan.state.rawValue) dx=\(translation.x) dy=\(translation.y) changed=\(diagChangedCount) maxDx=\(diagMaxAbsDx) maxDy=\(diagMaxAbsDy) locked=\(verticalLocked) committed=\(swipeCommitted) target=\(target) \(diagScrollState())") // DIAGNOSTIC-110.3 — REMOVE BEFORE SHIP
             let wasOpen = currentOpen
             reportOpen(target)
             animateSettled(to: target, delay: target == wasOpen ? 0 : settleDelay)
