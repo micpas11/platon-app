@@ -38,6 +38,10 @@ struct WorkoutView: View {
     @State private var expandedDay: Date?
     @State private var showAddActivity = false
     @State private var addActivityDay: Date = Date()
+    /// Patch 134 (F66): the log being edited, or nil when the
+    /// Add Activity form opens for a new log. Cleared whenever
+    /// the form dismisses.
+    @State private var editingActivity: ActivityLog?
     @State private var showLiveWorkout = false
     /// Patch 84 (W-56): every-4th-completion Quick Optimization
     /// check-in, gated at START per the reference (`woStartBtn`
@@ -482,10 +486,10 @@ struct WorkoutView: View {
             // Popping it (back arrow or Cancel) collapses the day
             // again, per the collapsed-by-default rule.
             .navigationDestination(isPresented: $showAddActivity) {
-                AddActivityView(date: addActivityDay)
+                AddActivityView(date: addActivityDay, editing: editingActivity)
             }
             .onChange(of: showAddActivity) { _, isShowing in
-                if !isShowing { expandedDay = nil }
+                if !isShowing { expandedDay = nil; editingActivity = nil }
             }
             .fullScreenCover(isPresented: $showLiveWorkout) {
                 LiveWorkoutView(workoutName: liveWorkoutName, date: liveWorkoutDate, existingSession: nil, profile: profile, templateExercises: liveWorkoutTemplate)
@@ -1614,6 +1618,19 @@ struct WorkoutView: View {
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                     }
                                     .padding(.vertical, 10)
+                                    // Patch 134 (F66): the row IS the
+                                    // edit affordance — tapping it
+                                    // reopens the Add form prefilled
+                                    // for this log. No visual change:
+                                    // the row keeps its exact layout.
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        addActivityDay = plan.date
+                                        editingActivity = activity
+                                        showAddActivity = true
+                                    }
+                                    .accessibilityAddTraits(.isButton)
+                                    .accessibilityHint("Edit activity")
                                 }
                             }
                             if profile?.healthSyncEnabled == true {
@@ -2911,6 +2928,64 @@ private struct FatigueCheckInSheet: View {
 
 struct AddActivityView: View {
     var date: Date
+    /// The log being edited, or nil when logging a new activity
+    /// (Patch 134, F66). Edit mode reuses this form prefilled;
+    /// the save path mutates this log in place instead of
+    /// inserting a new one.
+    var editing: ActivityLog?
+
+    /// Patch 134 (F66): edit mode seeds every field from the
+    /// log being edited; Add mode keeps the blank defaults.
+    /// The stored note seeds the kind note fields (with the
+    /// accessory "Target muscles:" suffix split back into
+    /// `selectedMuscles`), so a kind switch never drops it;
+    /// kinds with no note field (Soccer, Other cardio) keep
+    /// the stored note untouched on save.
+    init(date: Date, editing: ActivityLog? = nil) {
+        self.date = date
+        self.editing = editing
+        guard let log = editing else { return }
+        _kind = State(initialValue: log.kind)
+        _customText = State(initialValue: log.customText ?? "")
+        _durationText = State(initialValue: Self.numberText(log.durationMinutes))
+        _caloriesText = State(initialValue: Self.numberText(log.calories))
+        _distanceText = State(initialValue: Self.numberText(log.distance))
+        _wattsText = State(initialValue: Self.numberText(log.avgWatts))
+        _speedText = State(initialValue: Self.numberText(log.avgSpeed))
+        _inclineText = State(initialValue: Self.numberText(log.incline))
+        _hrText = State(initialValue: Self.numberText(log.avgHR))
+        switch log.kind {
+        case .fullWorkout:
+            _fullWorkoutName = State(initialValue: log.customText ?? "")
+        case .accessory:
+            _accessoryWorkoutName = State(initialValue: log.customText ?? "")
+        default:
+            break
+        }
+        let storedNote = log.note ?? ""
+        _bikeNote = State(initialValue: storedNote)
+        _treadNote = State(initialValue: storedNote)
+        _fullNote = State(initialValue: storedNote)
+        if let suffix = storedNote.range(of: " — Target muscles: ") {
+            _accNote = State(initialValue: String(storedNote[..<suffix.lowerBound]))
+            let names = storedNote[suffix.upperBound...].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            _selectedMuscles = State(initialValue: Set(names.filter { Self.accessoryMuscleNames.contains($0) }))
+        } else {
+            _accNote = State(initialValue: storedNote)
+        }
+    }
+
+    /// Patch 134: round-trip-safe number text — integral values
+    /// render without a decimal ("52", not "52.0"); anything
+    /// else renders at full precision, so an edit/save round
+    /// trip never loses a fraction.
+    private static func numberText(_ value: Double?) -> String {
+        guard let value, value.isFinite, abs(value) < 1e15 else { return "" }
+        if value.truncatingRemainder(dividingBy: 1) == 0 {
+            return String(Int(value))
+        }
+        return String(value)
+    }
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -2961,6 +3036,8 @@ struct AddActivityView: View {
     /// `.wk-act-err` below the Log button. The negative-number
     /// message is derived live (`displayedError`), never stored.
     @State private var activeError: String?
+    /// Delete-confirm presentation (Patch 134, edit mode only).
+    @State private var showDeleteActivityConfirm = false
     /// Focus target for save failures that focus a field: a
     /// duration failure focuses Duration with NO message; a
     /// name failure focuses the name field WITH its message.
@@ -3028,6 +3105,10 @@ struct AddActivityView: View {
     private var allNumericTexts: [String] {
         [durationText, caloriesText, distanceText, wattsText, speedText, inclineText, hrText]
     }
+
+    /// Patch 134: Add logs, Edit saves — the sticky footer
+    /// button and its floating keyboard copy share this label.
+    private var saveButtonTitle: String { editing == nil ? "Log Activity" : "Save Changes" }
 
     private var hasNegativeValue: Bool {
         allNumericTexts.compactMap(Double.init).contains { $0 < 0 }
@@ -3167,6 +3248,20 @@ struct AddActivityView: View {
                             }
                             noteRow()
                         }
+                        // Patch 134 (F66): edit mode only — the
+                        // delete affordance lives in the form, next
+                        // to the fields it deletes. The confirm is
+                        // the custom dialog below, never a system
+                        // alert. Styling mirrors the Progress edit
+                        // form's "Delete this entry" button.
+                        if editing != nil {
+                            Button("Delete this activity") { showDeleteActivityConfirm = true }
+                                .font(.system(size: PlatonType.body, weight: .bold))
+                                .foregroundStyle(PlatonColor.danger)
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                                .background(PlatonColor.surface)
+                                .clipShape(Capsule())
+                        }
                     }
                     .padding(PlatonLayout.margin)
                     .padding(.bottom, PlatonLayout.bottomClearance)
@@ -3179,7 +3274,7 @@ struct AddActivityView: View {
                     // `.wk-act-err` (W-34) renders below the
                     // button, inside the footer.
                     VStack(spacing: 0) {
-                        Button("Log Activity") { save() }
+                        Button(saveButtonTitle) { save() }
                             .buttonStyle(WkLogButtonStyle())
                             // Patch 105: one combined disabled call
                             // (a second `.disabled` would be
@@ -3206,7 +3301,7 @@ struct AddActivityView: View {
                     .padding(.bottom, 2)
                     .background(PlatonColor.sheetBg)
                 }
-                .platonSheetTopChrome(title: "Add Activity")
+                .platonSheetTopChrome(title: editing == nil ? "Add Activity" : "Edit Activity")
                 // Patch 105: the keyboard's overlap with this page
                 // and whether the keyboard is up at all, reported
                 // by `KeyboardOverlapReader` (AddFoodView.swift)
@@ -3243,6 +3338,38 @@ struct AddActivityView: View {
                 // Patch 105: the lift animates with a fixed 0.25s
                 // ease-out, matching Patch 104.3.
                 .animation(.easeOut(duration: 0.25), value: activityKeyboardLift)
+                // Patch 134 (F66): delete confirm — the custom
+                // `PlatonPopDialog` (Patch 126 pattern), never a
+                // system alert. The scrim/X close path only
+                // dismisses the dialog; only the Delete button
+                // deletes, and it deletes only this log.
+                .overlay {
+                    if showDeleteActivityConfirm, let log = editing {
+                        PlatonPopDialog(title: "Delete this activity?", onClose: { showDeleteActivityConfirm = false }) {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text("\(log.displayLabel) will be removed from this day. The workout and your other activities are untouched.")
+                                    .font(.system(size: PlatonType.body))
+                                    .lineSpacing(16 * 0.55)
+                                    .padding(.top, 8)
+                                Button("Delete") {
+                                    showDeleteActivityConfirm = false
+                                    modelContext.delete(log)
+                                    try? modelContext.save()
+                                    dismiss()
+                                }
+                                .platonPopStart()
+                                .padding(.top, 14)
+                                Button("Cancel") { showDeleteActivityConfirm = false }
+                                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.text)
+                                    .padding(11)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                                    .padding(.top, 14)
+                            }
+                        }
+                    }
+                }
     }
 
     /// The floating "Log Activity" copy (Patch 105): the same
@@ -3251,7 +3378,7 @@ struct AddActivityView: View {
     /// is up; the footer copy stays in the layout, invisible
     /// and untappable, so nothing jumps.
     private var floatingLogButton: some View {
-        Button("Log Activity") { save() }
+        Button(saveButtonTitle) { save() }
             .buttonStyle(WkLogButtonStyle())
             .disabled(hasNegativeValue)
     }
@@ -3354,9 +3481,10 @@ struct AddActivityView: View {
     }
 
     /// `ACC_MUSCLES` (reference L35058), in reference order.
-    private var accMuscles: [String] {
-        ["Chest", "Back", "Shoulders", "Biceps", "Triceps", "Forearms", "Quadriceps", "Hamstrings", "Glutes", "Calves", "Core"]
-    }
+    /// A static copy (Patch 134) lets the edit-mode init parse
+    /// a stored "Target muscles:" suffix before `self` exists.
+    private static let accessoryMuscleNames = ["Chest", "Back", "Shoulders", "Biceps", "Triceps", "Forearms", "Quadriceps", "Hamstrings", "Glutes", "Calves", "Core"]
+    private var accMuscles: [String] { Self.accessoryMuscleNames }
 
     /// Accessory target muscles (optional): `.wk-muscles` wrap
     /// (gap 8, margin-top 10) of `.wk-type` toggle chips, with
@@ -3474,6 +3602,32 @@ struct AddActivityView: View {
         // state but are never stored for another kind.
         let isBike = kind == .bike
         let isTreadmill = kind == .treadmill
+        // Patch 134 (F66): edit mode mutates the existing log
+        // in place, with the same kind-scoped reads as the
+        // insert path below. Kinds with a note field write the
+        // composed note; Soccer / Other cardio have no note
+        // field, so the stored note (e.g. an imported Oura
+        // summary) survives untouched. Everything the form
+        // never shows (date, source, Peloton fields, maxima)
+        // is untouched.
+        if let log = editing {
+            log.kind = kind
+            log.customText = storedCustomText
+            log.durationMinutes = duration
+            log.calories = Double(caloriesText)
+            log.distance = (isBike || isTreadmill) ? optNum(distanceText) : nil
+            log.distanceUnit = distanceUnitLabel
+            log.avgWatts = isBike ? optNum(wattsText) : nil
+            log.avgSpeed = (isBike || isTreadmill) ? optNum(speedText) : nil
+            log.incline = isTreadmill ? optNum(inclineText) : nil
+            log.avgHR = (isBike || isTreadmill) ? optNum(hrText) : nil
+            if kind == .bike || kind == .treadmill || kind == .fullWorkout || kind == .accessory {
+                log.note = storedNote
+            }
+            try? modelContext.save()
+            dismiss()
+            return
+        }
         let log = ActivityLog(
             date: date, kind: kind,
             customText: storedCustomText,
