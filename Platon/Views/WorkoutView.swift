@@ -6996,7 +6996,10 @@ struct DayTargetMusclesRow: View {
                     }
                 }
                 .scrollTargetLayout()
-                .padding(EdgeInsets(top: 4, leading: 2, bottom: 12, trailing: 2))
+                // Patch 132.1 (F64): equal 8/8 vertical scroll-content
+                // padding so the pills sit centered in the row band
+                // (was 4/12 — the pills sat high, more space below).
+                .padding(EdgeInsets(top: 8, leading: 2, bottom: 8, trailing: 2))
             }
             .scrollTargetBehavior(.viewAligned)
             .padding(.top, 14)
