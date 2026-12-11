@@ -174,6 +174,16 @@ enum PlatonColor {
         light: UIColor(red: 0.122, green: 0.616, blue: 0.333, alpha: 1),
         dark: UIColor(red: 0.204, green: 0.780, blue: 0.349, alpha: 1)
     )
+    /// Muted green for the Weight trend line, its callout dot and
+    /// legend swatch, and the Weight mini-card sparklines (Patch
+    /// 173): same family as `volt`, visibly softer in both
+    /// appearances so the chart reads calmly on the navy Dark
+    /// background and the Light glass. Chart-scoped only — the
+    /// app-wide success/done green stays `volt`.
+    static let voltMuted = dynamic(
+        light: UIColor(red: 0.267, green: 0.522, blue: 0.349, alpha: 1),
+        dark: UIColor(red: 0.416, green: 0.647, blue: 0.475, alpha: 1)
+    )
     /// Hydration blue.
     static let aqua = dynamic(
         light: UIColor(red: 0.055, green: 0.624, blue: 0.847, alpha: 1),

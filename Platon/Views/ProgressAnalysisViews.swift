@@ -18,7 +18,8 @@ import Foundation
 // Everything-functional + formatting rules in force here: macro
 // displays use `macroWholeNumber`; explicit `%+.1f` only for the
 // weight deltas the user specified (F34 pill, mini-cards); the
-// Weight Change table keeps the original `cleanNumber` rendering.
+// Weight Change table renders medians to one decimal (Patch 173)
+// and keeps `cleanNumber` for the change column.
 
 // MARK: - Shared helpers
 
@@ -640,25 +641,37 @@ struct WeightChartView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ZStack(alignment: .topTrailing) {
                         Chart(Array(points.enumerated()), id: \.offset) { _, point in
+                            // Patch 173: the two series carry explicit
+                            // `series` values. Without them, Charts
+                            // drew the scale and trend LineMarks as
+                            // ONE merged path (scale/trend vertices
+                            // interleaved — the sawtooth with vertical
+                            // jumps), so the trend never read as its
+                            // own line. The `chartForegroundStyleScale`
+                            // below colors each series; card mode has
+                            // only the scale series (trend is nil).
                             LineMark(
                                 x: .value("Date", point.date),
-                                y: .value("Weight", point.weight)
+                                y: .value("Weight", point.weight),
+                                series: .value("Series", "Scale weight")
                             )
                             PointMark(
                                 x: .value("Date", point.date),
-                                y: .value("Weight", point.weight)
+                                y: .value("Weight", point.weight),
+                                series: .value("Series", "Scale weight")
                             )
                             if let trendValue = point.trend {
                                 LineMark(
                                     x: .value("Date", point.date),
-                                    y: .value("Trend", trendValue)
+                                    y: .value("Trend", trendValue),
+                                    series: .value("Series", "Trend")
                                 )
-                                .foregroundStyle(PlatonColor.volt)
                             }
                             if showPeriodMarkers, isPeriodDay(date: point.date, starts: periodStarts, averageLength: averageCycleLengthDays) {
                                 PointMark(
                                     x: .value("Date", point.date),
-                                    y: .value("Weight", point.weight)
+                                    y: .value("Weight", point.weight),
+                                    series: .value("Series", "Scale weight")
                                 )
                                 .symbolSize(90)
                                 .foregroundStyle(PlatonColor.cycle)
@@ -671,13 +684,18 @@ struct WeightChartView: View {
                             if mode == .analysis, let callout = calloutPoint, let trendValue = callout.trend {
                                 PointMark(
                                     x: .value("Date", callout.date),
-                                    y: .value("Trend", trendValue)
+                                    y: .value("Trend", trendValue),
+                                    series: .value("Series", "Trend")
                                 )
                                 .symbolSize(60)
-                                .foregroundStyle(PlatonColor.volt)
+                                .foregroundStyle(PlatonColor.voltMuted)
                             }
                         }
                         .frame(height: height)
+                        .chartForegroundStyleScale([
+                            "Scale weight": PlatonColor.faint,
+                            "Trend": PlatonColor.voltMuted
+                        ])
                         .chartXSelection(value: $selectedDate)
                         .chartYScale(domain: yDomain)
                         .chartYAxis {
@@ -706,7 +724,7 @@ struct WeightChartView: View {
                                 if let trendValue = callout.trend {
                                     HStack(spacing: 7) {
                                         Circle()
-                                            .fill(PlatonColor.volt)
+                                            .fill(PlatonColor.voltMuted)
                                             .frame(width: 8, height: 8)
                                         Text("Trend weight")
                                             .font(.system(size: PlatonType.sub, weight: .medium))
@@ -758,7 +776,7 @@ struct WeightChartView: View {
                         if mode == .analysis {
                             HStack(spacing: 6) {
                                 RoundedRectangle(cornerRadius: 2)
-                                    .fill(PlatonColor.volt)
+                                    .fill(PlatonColor.voltMuted)
                                     .frame(width: 20, height: 3)
                                 Text("Trend")
                             }
@@ -805,7 +823,7 @@ struct WeightSparklineView: View {
             )
             .symbolSize(16)
         }
-        .foregroundStyle(PlatonColor.volt)
+        .foregroundStyle(PlatonColor.voltMuted)
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
     }
@@ -882,7 +900,7 @@ struct WeightMiniCardsView: View {
 /// — the spec'd F35 replacement for the "Week of MMM d" rows.
 /// Rows whose weeks are not adjacent to the previous row show
 /// "--" for the change (the `areAdjacentWeeks` rule). Values
-/// keep the original rendering: `cleanNumber` medians, arrow +
+/// keep the rendering: one-decimal medians (Patch 173), arrow +
 /// `cleanNumber` changes (amber up / volt down).
 struct WeightChangeTableView: View {
     var medians: [(weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)]
@@ -927,7 +945,7 @@ struct WeightChangeTableView: View {
                         HStack(spacing: 10) {
                             Text(row.label)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Text("\(row.medianLbs.cleanNumber) lb")
+                            Text("\(row.medianLbs.isFinite ? String(format: "%.1f", row.medianLbs) : "—") lb")
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             if let change = row.changeVsPrior {
                                 Text("\(change >= 0 ? "↑" : "↓") \(abs(change).cleanNumber)")
