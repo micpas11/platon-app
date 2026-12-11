@@ -6973,8 +6973,9 @@ func dayTargetMuscleShares(exerciseIds: [String]) -> [(name: String, percent: In
 }
 
 /// `.tm-row` (N-09): the "Target Muscles" heading (`.wo-sec`)
-/// + a horizontal snap-scroll row of 250px `.tm-chip` cards.
-/// Heading margin 26/0/14; row gap 12, padding 4/2/12, snap-x
+/// + a horizontal snap-scroll row of 120px `.tm-chip` cards
+/// (Patch 132, F64: reference-measured size; was 250px).
+/// Heading margin 26/0/14; row gap 10, padding 4/2/12, snap-x
 /// proximity (`.viewAligned` is the native approximation).
 /// Rendered ONLY on the workout preview (`WorkoutPreviewView`,
 /// Patch 68) — never on schedule cards, never during the live
@@ -6989,7 +6990,7 @@ struct DayTargetMusclesRow: View {
                 .tracking(-0.3)
                 .padding(.top, 26)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
                     ForEach(targets, id: \.name) { target in
                         DayTargetMuscleChip(name: target.name, percent: target.percent)
                     }
@@ -7006,8 +7007,8 @@ struct DayTargetMusclesRow: View {
 
 /// One `.tm-chip` tile (Patch 100.10.5): the generated blueprint
 /// artwork for the muscle when one exists
-/// (`muscleTileAssetName(for:)`), filled to the 72x72 tile like
-/// the reference's anatomical tile. When no artwork exists yet
+/// (`muscleTileAssetName(for:)`), filled to the 44x44 tile like
+/// the reference's anatomical tile (Patch 132, F64: was 72x72). When no artwork exists yet
 /// for the muscle — or the asset is missing from the bundle, in
 /// which case `UIImage(named:)` returns nil and the tile degrades
 /// gracefully instead of going blank — the Patch 100.10.4
@@ -7021,12 +7022,12 @@ private struct MuscleArtTile: View {
     var muscleName: String
 
     /// Tile edge; the region's longer side spans `zoomSpan`.
-    private let tile: CGFloat = 72
-    private let zoomSpan: CGFloat = 60
+    private let tile: CGFloat = 44
+    private let zoomSpan: CGFloat = 37
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: 8)
                 .fill(PlatonColor.surface2)
             if let assetName = muscleTileAssetName(for: muscleName),
                let uiImage = UIImage(named: assetName) {
@@ -7034,17 +7035,17 @@ private struct MuscleArtTile: View {
                     .resizable()
                     .scaledToFill()
                     .frame(width: tile, height: tile)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
             } else if let region = region(for: muscleName) {
                 zoomedFigure(region: region)
             } else {
                 HumanSilhouette(isBack: false)
                     .fill(Color.primary.opacity(0.12))
-                    .frame(width: 36, height: 72)
+                    .frame(width: 22, height: 44)
             }
         }
         .frame(width: tile, height: tile)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
     /// The region's figure at zoom: base space 100x200 (the
@@ -7086,30 +7087,39 @@ struct DayTargetMuscleChip: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 9) {
             MuscleArtTile(muscleName: name)
             VStack(alignment: .leading, spacing: 0) {
                 // W-27 (coordinator): chip names render raw —
                 // no `.capitalized` (reference `wkEsc(t[0])`).
                 // Patch 100.10.4: name at body size + bare percent,
                 // like the reference tile (no "of the work").
+                // Patch 132 (F64): reference-measured type sizes
+                // (name 13pt semibold, percent 10pt medium); the
+                // scale factor is a safety valve so long names
+                // (e.g. Rhomboids) fit the 120pt card instead of
+                // clipping.
                 Text(name)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 Text("\(percent)%")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .font(.system(size: 10, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 2)
             }
         }
-        .padding(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 16))
-        .frame(width: 250)
+        // Patch 132 (F64): reference-measured card geometry —
+        // 120pt wide, 9/9/9/8 padding, 10pt corner radius
+        // (measured ~9pt arc; radiusS 18 was far rounder).
+        .padding(EdgeInsets(top: 9, leading: 9, bottom: 9, trailing: 8))
+        .frame(width: 120)
         .background(.ultraThinMaterial)
         .background(PlatonCardBackground())
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(
-            RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+            RoundedRectangle(cornerRadius: 10)
                 .stroke(PlatonColor.glassLine, lineWidth: 1)
         )
         .shadow(color: shadowColor, radius: 34, x: 0, y: 14)
