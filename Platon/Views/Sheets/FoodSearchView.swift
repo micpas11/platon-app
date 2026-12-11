@@ -3588,65 +3588,29 @@ func pairedFoodItems(
 
 // MARK: - Pure helpers (unit-tested in NutritionHydrationTests.swift)
 
-/// Search ranking order, decided by the user (Nov 29, 2026) and
-/// implemented exactly, in the view layer only — the sort lives in
-/// `FoodDatabase.search`, which this file does not own:
-///
-///   1. favorites
-///   2. generics (see `isGenericFood`)
-///   3. everything else
-///
-/// Within a tier the input order is preserved exactly (the sort is
-/// by tier, then by the item's original position), so the bundled
-/// database's own ranking still orders items inside each tier.
-/// CONFLICT, flagged explicitly: `FoodDatabase.search` ranks by
-/// name match first (exact name, then starts-with, then contains,
-/// then brand-contains), with favorites only as a tie-break inside
-/// each rank — so an exact-name branded match currently outranks a
-/// generic, and a favorite in a lower rank sits below a non-favorite
-/// in a higher rank. This ordering deliberately overrides both:
-/// an exact-name branded match does NOT outrank a generic, and an
-/// exact-name generic does NOT outrank a favorite. With an empty
-/// (blank) query the input is returned unchanged: the empty-query
-/// list is not shown, and its favorites/often-logged order is left
-/// to the database. Custom foods are ranked by the same
-/// function after being merged, so the final displayed list
-/// follows this order across sources.
-/// Ranking order for search results (Patch 99.9): match
-/// quality dominates, then the tier rule, then the incoming
-/// order. Before 99.9 this sorted by (tier, offset) alone,
-/// which destroyed `rankSearchIndex`'s ranking: every
-/// branded exact match ("Banana" — Dole, Del Monte, ...)
-/// sat in the bottom tier behind ALL generic prefix
-/// matches, so a plain banana never surfaced for "banana".
-/// Rank comes from the shared `searchMatchRank` (the same
-/// 0–4 rule as `rankSearchIndex`); items it does not match
-/// (fuzzy tier-4 matches, whose folded text need not contain
-/// the query) keep rank 5 and stay at the end. Within one
-/// rank, favorites (tier 0) still beat generics (tier 1),
-/// which beat the rest (tier 2) — the standing Nov 29 tier
-/// rule, now as a tiebreak instead of the whole order. The
-/// offset tiebreak preserves the incoming order, which is
-/// `rankSearchIndex`'s (favorite, often-logged,
-/// alphabetical) order within a rank for bundled results,
-/// and keeps bundled results ahead of custom ones merged in
-/// behind them.
+/// Displayed search order (Patch 137, F71): the engine owns it.
+/// `FoodDatabase.search` / `searchByTokens` already return the
+/// merged order — favorites, log-count boost, often-logged,
+/// tier, within-tier key — and this function MUST NOT re-sort
+/// it. The old view-layer re-sort (match rank, then a
+/// favorite/generic tier, then input offset) defeated that
+/// order: match rank dominated, so a favorited or heavily
+/// logged row sat below an exact-name row, and the Patch 117
+/// log-count boost was dropped as an explicit input. The
+/// November 29 tier rule this function used to implement is
+/// superseded by the P49 design ("my foods first, always,"
+/// confirmed Dec 11, 2026): history promotion above tier
+/// order is the intended behavior, including outranking exact
+/// tier-0 rows. The signature is kept so the two call sites
+/// (typed search, Describe) and the existing tests keep
+/// compiling; the body is intentionally the identity. Custom
+/// foods merged in behind the bundled results keep their
+/// merged position (they trail the bundled list — see the
+/// Patch 137 companion veto flag). The shared
+/// `searchMatchRank` helper is untouched: exercise search
+/// still uses it.
 func orderSearchResults(_ items: [FoodItem], query: String, favoriteKeys: Set<String>) -> [FoodItem] {
-    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return items }
-    let tokens = descriptionTokens(trimmed)
-    func tier(of item: FoodItem) -> Int {
-        if favoriteKeys.contains(item.foodKey) { return 0 }
-        if isGenericFood(item) { return 1 }
-        return 2
-    }
-    func rank(of item: FoodItem) -> Int {
-        let haystack = "\(item.name) \(item.brand ?? "")"
-        return searchMatchRank(name: item.name, haystack: haystack, query: trimmed, tokens: tokens) ?? 5
-    }
-    return items.enumerated()
-        .sorted { (rank(of: $0.element), tier(of: $0.element), $0.offset) < (rank(of: $1.element), tier(of: $1.element), $1.offset) }
-        .map(\.element)
+    items
 }
 
 

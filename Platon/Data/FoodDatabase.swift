@@ -451,17 +451,18 @@ public enum FoodDatabase {
             // Favorites first, in bundle (rowid) order across both
             // key forms — exactly the old in-memory scan, which
             // walked the catalogue once and picked every stored
-            // foodKey. Barcode keys match the raw `barcode`
-            // column (`foodKey` carries the raw barcode, never
-            // the zero-stripped form); `source:name` keys match
-            // source + name. The two batches merge in rowid
-            // order so a barcode favorite never jumps ahead of
-            // an earlier `source:name` favorite.
+            // foodKey. Barcode keys match on the GTIN-normalised
+            // form (`barcode_norm`), the `lookupBarcode`
+            // equivalence — a favorite stored under one padding
+            // lifts the row stored under another. `source:name`
+            // keys match source + name. The two batches merge in
+            // rowid order so a barcode favorite never jumps ahead
+            // of an earlier `source:name` favorite.
             var favoriteRows: [(rowid: Int64, item: FoodItem)] = []
-            let favoriteBarcodes = favorites.filter { !$0.contains(":") }
+            let favoriteBarcodes = favorites.filter { !$0.contains(":") }.map { normalizedBarcode($0) }.filter { !$0.isEmpty }
             if !favoriteBarcodes.isEmpty {
                 let placeholders = favoriteBarcodes.map { _ in "?" }.joined(separator: ",")
-                let rows = sqliteQuery(db, sql: "SELECT \(foodColumns) FROM foods WHERE barcode IN (\(placeholders)) ORDER BY rowid", bind: { statement in
+                let rows = sqliteQuery(db, sql: "SELECT \(foodColumns) FROM foods WHERE barcode_norm IN (\(placeholders)) ORDER BY rowid", bind: { statement in
                     for (offset, barcode) in favoriteBarcodes.enumerated() {
                         sqliteBindText(statement, Int32(offset + 1), barcode)
                     }
@@ -715,9 +716,12 @@ public enum FoodDatabase {
                 oftenLogged.enumerated().map { ($0.element, $0.offset) },
                 uniquingKeysWith: { first, _ in first }
             )
+            // N-P3-4: GTIN-normalised favorite membership,
+            // computed once per search call.
+            let normalizedFavorites = normalizedFavoriteBarcodes(from: favorites)
             return Array(items.sorted {
-                let aFav = favorites.contains($0.foodKey)
-                let bFav = favorites.contains($1.foodKey)
+                let aFav = isFavoriteKey($0.foodKey, favorites: favorites, normalizedFavoriteBarcodes: normalizedFavorites)
+                let bFav = isFavoriteKey($1.foodKey, favorites: favorites, normalizedFavoriteBarcodes: normalizedFavorites)
                 if aFav != bFav { return aFav }
                 // Patch 117 boost: log-count map, highest first,
                 // after favorites, before the generic tier.
@@ -960,6 +964,28 @@ private func foodKeyForRow(barcode: String?, source: String, name: String) -> St
     return "\(source):\(name)"
 }
 
+/// Barcode favorite keys in GTIN-normalised form (N-P3-4, Patch
+/// 137): a favorite stored under one zero-padding lifts the row
+/// stored under another. All-zero/whitespace-only keys normalise
+/// to `""` and are dropped, never bound (an empty normalised
+/// form must never match).
+private func normalizedFavoriteBarcodes(from favorites: Set<String>) -> Set<String> {
+    Set(favorites.filter { !$0.contains(":") }.map { FoodDatabase.normalizedBarcode($0) }.filter { !$0.isEmpty })
+}
+
+/// Favorite membership for one key (N-P3-4, Patch 137): exact
+/// membership first, so every currently-matching favorite still
+/// matches; GTIN-normalised membership added, so a favorite
+/// stored under one padding lifts the row stored under another.
+/// `source:name` keys match exactly only — normalisation applies
+/// to bare barcodes, never to a name part.
+private func isFavoriteKey(_ key: String, favorites: Set<String>, normalizedFavoriteBarcodes: Set<String>) -> Bool {
+    if favorites.contains(key) { return true }
+    guard !key.contains(":") else { return false }
+    let normalized = FoodDatabase.normalizedBarcode(key)
+    return !normalized.isEmpty && normalizedFavoriteBarcodes.contains(normalized)
+}
+
 extension FoodDatabase {
 
     /// Light-column list for tier fetches, in `lightFoodRow(from:)`
@@ -1012,9 +1038,16 @@ extension FoodDatabase {
     ) -> [LightFoodRow] {
         var orderTerms: [String] = []
         var extraBinds: [String] = []
-        if !favoriteBarcodes.isEmpty {
-            orderTerms.append("CASE WHEN barcode IN (\(favoriteBarcodes.map { _ in "?" }.joined(separator: ","))) THEN 0 ELSE 1 END")
-            extraBinds += favoriteBarcodes
+        // N-P3-4 (Patch 137): LIKE-side favorite ordering matches
+        // on the GTIN-normalised form (`barcode_norm`), the
+        // `lookupBarcode` equivalence — a favorite stored under
+        // one padding orders the row stored under another. This
+        // single site serves `searchByTokens` and every
+        // tiered-search LIKE fetch.
+        let normalizedFavoriteBarcodes = favoriteBarcodes.map { normalizedBarcode($0) }.filter { !$0.isEmpty }
+        if !normalizedFavoriteBarcodes.isEmpty {
+            orderTerms.append("CASE WHEN barcode_norm IN (\(normalizedFavoriteBarcodes.map { _ in "?" }.joined(separator: ","))) THEN 0 ELSE 1 END")
+            extraBinds += normalizedFavoriteBarcodes
         }
         if !oftenNames.isEmpty {
             orderTerms.append("CASE WHEN name IN (\(oftenNames.map { _ in "?" }.joined(separator: ","))) THEN 0 ELSE 1 END")
@@ -1066,17 +1099,24 @@ extension FoodDatabase {
         return rowids.compactMap { byRowID[$0] }
     }
 
-    /// The tiered search itself. Tiers fill the 100 slots in
-    /// order; within a tier the order is exactly
-    /// `rankSearchIndex`'s (favorites, often-logged, folded-name
-    /// alphabetical), except the fuzzy tier, where FTS5 rank
-    /// replaces alphabetical order after favorites/often-logged
-    /// (tiers + favorites ordering sit above rank, per the
-    /// search plan). FTS narrows, Swift decides: every tier's
-    /// candidates are re-checked against the folded columns in
-    /// Swift, so tokenizer quirks can neither invent nor lose a
-    /// tier-0–3 match — the LIKE fallback additionally covers
-    /// the short-token rows FTS cannot see at all.
+    /// The tiered search itself (Patch 137, P49 §5A/§5B). All
+    /// tiers are fetched and every fresh row — first tier wins
+    /// on dedupe — is ordered by ONE merged sort: favorites,
+    /// then log-count boost (Patch 117), then often-logged
+    /// order, then tier, then the within-tier key
+    /// (alphabetical folded name; the fuzzy tier uses the
+    /// local-IDF coverage score + FTS rank, see below). The
+    /// user's own history therefore outranks tier order: a
+    /// favorited tier-2 row surfaces ahead of an exact tier-0
+    /// row. Cold users (no favorites, no boost, no history)
+    /// get exactly the old order — the key reduces to (tier,
+    /// within-tier key). The 100-result cap applies once, to
+    /// the merged order. FTS narrows, Swift decides: every
+    /// tier's candidates are re-checked against the folded
+    /// columns in Swift, so tokenizer quirks can neither
+    /// invent nor lose a tier-0–3 match — the LIKE fallback
+    /// additionally covers the short-token rows FTS cannot see
+    /// at all.
     private static func tieredFoodSearch(
         db: OpaquePointer,
         foldedQuery: String,
@@ -1090,50 +1130,34 @@ extension FoodDatabase {
             uniquingKeysWith: { first, _ in first }
         )
         let favoriteBarcodes = Array(favorites.filter { !$0.contains(":") })
+        // N-P3-4: GTIN-normalised favorite membership, computed
+        // once per search call alongside `favoriteBarcodes`.
+        let normalizedFavorites = normalizedFavoriteBarcodes(from: favorites)
         var seen = Set<Int64>()
-        var ordered: [LightFoodRow] = []
+        // Every fresh row, tagged with its first tier (dedupe:
+        // earliest tier wins) and its gather sequence. The final
+        // tiebreak is the sequence, so the order is fully
+        // deterministic and full ties keep fetch order.
+        var gathered: [(sequence: Int, tier: Int, row: LightFoodRow)] = []
+        var nextSequence = 0
 
-        func sortTier(_ rows: [LightFoodRow], rankOrdered: Bool) -> [LightFoodRow] {
-            rows.sorted {
-                let aFav = favorites.contains(foodKeyForRow(barcode: $0.barcode, source: $0.source, name: $0.name))
-                let bFav = favorites.contains(foodKeyForRow(barcode: $1.barcode, source: $1.source, name: $1.name))
-                if aFav != bFav { return aFav }
-                // Patch 117 boost: log-count map, highest first,
-                // after favorites, before often-logged order. A
-                // missing key counts as zero, so callers that
-                // pass no boost get the pre-117 order exactly.
-                let aBoost = boost?[foodKeyForRow(barcode: $0.barcode, source: $0.source, name: $0.name)] ?? 0
-                let bBoost = boost?[foodKeyForRow(barcode: $1.barcode, source: $1.source, name: $1.name)] ?? 0
-                if aBoost != bBoost { return aBoost > bBoost }
-                let aOften = oftenIndex[$0.name] ?? Int.max
-                let bOften = oftenIndex[$1.name] ?? Int.max
-                if aOften != bOften { return aOften < bOften }
-                if rankOrdered, $0.rank != $1.rank { return $0.rank < $1.rank }
-                return $0.searchName < $1.searchName
-            }
-        }
-
-        func collect(_ rows: [LightFoodRow], keep: (LightFoodRow) -> Bool, rankOrdered: Bool) {
-            guard ordered.count < 100 else { return }
-            var fresh: [LightFoodRow] = []
+        func gather(_ rows: [LightFoodRow], keep: (LightFoodRow) -> Bool, tier: Int) {
             for row in rows where keep(row) && seen.insert(row.rowid).inserted {
-                fresh.append(row)
-            }
-            for row in sortTier(fresh, rankOrdered: rankOrdered).prefix(100 - ordered.count) {
-                ordered.append(row)
+                gathered.append((sequence: nextSequence, tier: tier, row: row))
+                nextSequence += 1
             }
         }
 
         // Tier 0: exact folded name.
-        collect(
+        gather(
             fetchFoodTierFTS(db: db, match: ftsPhraseMatch(column: "search_name", foldedQuery: foldedQuery)),
             keep: { $0.searchName == foldedQuery },
-            rankOrdered: false
+            tier: 0
         )
         // Tier 1: folded-name prefix. FTS prefix + LIKE prefix
         // (the LIKE side covers short first tokens, which the
         // FTS prefix cannot see).
-        if ordered.count < 100, let firstToken = foldedQuery.split(separator: " ").first.map(String.init), !firstToken.isEmpty {
+        if let firstToken = foldedQuery.split(separator: " ").first.map(String.init), !firstToken.isEmpty {
             var rows = fetchFoodTierFTS(db: db, match: ftsPrefixMatch(column: "search_name", token: firstToken))
             rows += fetchFoodTierLIKE(
                 db: db,
@@ -1142,10 +1166,10 @@ extension FoodDatabase {
                 favoriteBarcodes: favoriteBarcodes,
                 oftenNames: oftenLogged
             )
-            collect(rows, keep: { $0.searchName.hasPrefix(foldedQuery) }, rankOrdered: false)
+            gather(rows, keep: { $0.searchName.hasPrefix(foldedQuery) }, tier: 1)
         }
         // Tier 2: every query token in the folded name.
-        if ordered.count < 100, !tokens.isEmpty {
+        if !tokens.isEmpty {
             var rows = fetchFoodTierFTS(db: db, match: ftsAndMatch(column: "search_name", tokens: tokens))
             rows += fetchFoodTierLIKE(
                 db: db,
@@ -1154,10 +1178,10 @@ extension FoodDatabase {
                 favoriteBarcodes: favoriteBarcodes,
                 oftenNames: oftenLogged
             )
-            collect(rows, keep: { row in tokens.allSatisfy { row.searchName.contains($0) } }, rankOrdered: false)
+            gather(rows, keep: { row in tokens.allSatisfy { row.searchName.contains($0) } }, tier: 2)
         }
         // Tier 3: every query token in name + brand.
-        if ordered.count < 100, !tokens.isEmpty {
+        if !tokens.isEmpty {
             var rows = fetchFoodTierFTS(db: db, match: ftsAndMatch(column: nil, tokens: tokens))
             rows += fetchFoodTierLIKE(
                 db: db,
@@ -1166,39 +1190,101 @@ extension FoodDatabase {
                 favoriteBarcodes: favoriteBarcodes,
                 oftenNames: oftenLogged
             )
-            collect(rows, keep: { row in
+            gather(rows, keep: { row in
                 let haystack = row.searchName + " " + row.searchBrand
                 return tokens.allSatisfy { haystack.contains($0) }
-            }, rankOrdered: false)
+            }, tier: 3)
         }
-        // Tier 4: trigram/fuzzy, rank-ordered; or, for a
+        // Tier 4: trigram/fuzzy, floor-gated; or, for a
         // stopword-only query (no tokens — the old substring
         // fallback), the whole folded query as a substring of
         // name or brand. Patch 128.2: the fuzzy fetch is
         // floor-gated — a candidate must share enough trigrams
         // with the name+brand haystack (see `meetsFuzzyFloor`),
         // so gibberish no longer returns weak trigram matches.
-        if ordered.count < 100 {
-            if !tokens.isEmpty, let fuzzy = ftsTrigramMatch(tokens: tokens) {
-                collect(
-                    fetchFoodTierFuzzy(db: db, match: fuzzy, limit: 1000),
-                    keep: { meetsFuzzyFloor(tokens: tokens, haystack: $0.searchName + " " + $0.searchBrand) },
-                    rankOrdered: true
-                )
-            } else if tokens.isEmpty {
-                let rows = fetchFoodTierLIKE(
-                    db: db,
-                    whereClause: "search_name LIKE ? ESCAPE '\\' OR search_brand LIKE ? ESCAPE '\\'",
-                    patterns: ["%" + likeEscaped(foldedQuery) + "%", "%" + likeEscaped(foldedQuery) + "%"],
-                    favoriteBarcodes: favoriteBarcodes,
-                    oftenNames: oftenLogged
-                )
-                collect(rows, keep: { $0.searchName.contains(foldedQuery) || $0.searchBrand.contains(foldedQuery) }, rankOrdered: false)
+        // Patch 137: the fetch is trigram-OR (see
+        // `ftsTrigramMatch`), so partial-coverage best answers
+        // are fetched; ordering is the local-IDF score below.
+        if !tokens.isEmpty, let fuzzy = ftsTrigramMatch(tokens: tokens) {
+            gather(
+                fetchFoodTierFuzzy(db: db, match: fuzzy, limit: 1000),
+                keep: { meetsFuzzyFloor(tokens: tokens, haystack: $0.searchName + " " + $0.searchBrand) },
+                tier: 4
+            )
+        } else if tokens.isEmpty {
+            let rows = fetchFoodTierLIKE(
+                db: db,
+                whereClause: "search_name LIKE ? ESCAPE '\\' OR search_brand LIKE ? ESCAPE '\\'",
+                patterns: ["%" + likeEscaped(foldedQuery) + "%", "%" + likeEscaped(foldedQuery) + "%"],
+                favoriteBarcodes: favoriteBarcodes,
+                oftenNames: oftenLogged
+            )
+            gather(rows, keep: { $0.searchName.contains(foldedQuery) || $0.searchBrand.contains(foldedQuery) }, tier: 4)
+        }
+
+        // Fuzzy-tier local-IDF coverage scores (P49 §5B), over
+        // the floor-kept fetched tier-4 rows only: df counts
+        // rows whose name+brand haystack contains the token as a
+        // substring; N is the fetched set's size. A row's score
+        // sums ln(N/df) over the tokens substring-present in its
+        // haystack, so the rarest token counts most. The
+        // stopword-only fallback gathers no scores (no tokens)
+        // and keeps the folded-name tail below.
+        var fuzzyScores: [Int64: Double] = [:]
+        if !tokens.isEmpty {
+            let tier4Rows = gathered.filter { $0.tier == 4 }.map(\.row)
+            if !tier4Rows.isEmpty {
+                let haystacks = tier4Rows.map { $0.searchName + " " + $0.searchBrand }
+                let total = Double(haystacks.count)
+                var idf: [String: Double] = [:]
+                for token in tokens {
+                    let df = haystacks.reduce(0) { $0 + ($1.contains(token) ? 1 : 0) }
+                    idf[token] = log(total / Double(max(1, df)))
+                }
+                for (row, haystack) in zip(tier4Rows, haystacks) {
+                    fuzzyScores[row.rowid] = tokens.reduce(0.0) { $0 + (haystack.contains($1) ? idf[$1, default: 0] : 0) }
+                }
             }
         }
 
+        // One merged sort (P49 §5A): favorites, boost,
+        // often-logged, tier, within-tier key. The view layer
+        // must not re-sort this order (F71 — see
+        // `orderSearchResults`).
+        let ordered = gathered.sorted {
+            let aKey = foodKeyForRow(barcode: $0.row.barcode, source: $0.row.source, name: $0.row.name)
+            let bKey = foodKeyForRow(barcode: $1.row.barcode, source: $1.row.source, name: $1.row.name)
+            let aFav = isFavoriteKey(aKey, favorites: favorites, normalizedFavoriteBarcodes: normalizedFavorites)
+            let bFav = isFavoriteKey(bKey, favorites: favorites, normalizedFavoriteBarcodes: normalizedFavorites)
+            if aFav != bFav { return aFav }
+            // Patch 117 boost: log-count map, highest first,
+            // after favorites, before often-logged order. A
+            // missing key counts as zero, so callers that
+            // pass no boost get the pre-117 order exactly.
+            // Boost keys stay raw: N-P3-4 normalisation is
+            // favorites-only by design (see the companion).
+            let aBoost = boost?[aKey] ?? 0
+            let bBoost = boost?[bKey] ?? 0
+            if aBoost != bBoost { return aBoost > bBoost }
+            let aOften = oftenIndex[$0.row.name] ?? Int.max
+            let bOften = oftenIndex[$1.row.name] ?? Int.max
+            if aOften != bOften { return aOften < bOften }
+            if $0.tier != $1.tier { return $0.tier < $1.tier }
+            // Within one tier: the fuzzy tier orders by
+            // local-IDF coverage score, then FTS rank; tiers
+            // 0–3 (and the scoreless stopword fallback) order
+            // by folded name.
+            if $0.tier == 4, let aScore = fuzzyScores[$0.row.rowid], let bScore = fuzzyScores[$1.row.rowid] {
+                if aScore != bScore { return aScore > bScore }
+                if $0.row.rank != $1.row.rank { return $0.row.rank < $1.row.rank }
+            } else if $0.row.searchName != $1.row.searchName {
+                return $0.row.searchName < $1.row.searchName
+            }
+            return $0.sequence < $1.sequence
+        }
+
         guard !ordered.isEmpty else { return [] }
-        return fetchFoodItems(db: db, rowids: ordered.map(\.rowid))
+        return fetchFoodItems(db: db, rowids: ordered.prefix(100).map(\.row.rowid))
     }
 }
 
@@ -1483,18 +1569,26 @@ private func ftsAndMatch(column: String?, tokens: [String]) -> String {
     }.joined(separator: " AND ")
 }
 
-/// Trigram/fuzzy MATCH: per token, its trigrams ORed; tokens
-/// ANDed — `("chi" OR "hik" ...) AND ("bre" OR ...)`. Nil when
-/// any token yields no trigrams (short tokens): the fuzzy tier
-/// is then skipped, and the LIKE fallbacks cover those rows.
+/// Trigram/fuzzy MATCH (Patch 137, P49 §5B): per token, its
+/// trigrams ORed; tokens ORed — `("chi" OR "hik" ...) OR ("bre"
+/// OR ...)`. A row matching ANY token's trigrams is fetched (the
+/// rank cap + the floor keep decide what survives); the old AND
+/// across tokens excluded partial-coverage best answers entirely
+/// (X1 "biscoff creamy butter spread" never fetched "Biscoff
+/// Spread"). Nil when no token yields trigrams (all tokens under
+/// 3 scalars): the fuzzy tier is then skipped, and the LIKE
+/// fallbacks cover those rows. Tokens with no trigrams are
+/// skipped, not fatal: a short token contributes nothing to the
+/// fetch while longer tokens still do.
 private func ftsTrigramMatch(tokens: [String]) -> String? {
     var groups: [String] = []
     for token in tokens {
         let grams = trigrams(of: token)
-        guard !grams.isEmpty else { return nil }
+        guard !grams.isEmpty else { continue }
         groups.append("(" + grams.map { "\"\($0)\"" }.joined(separator: " OR ") + ")")
     }
-    return groups.joined(separator: " AND ")
+    guard !groups.isEmpty else { return nil }
+    return groups.joined(separator: " OR ")
 }
 
 /// Fuzzy-tier floor (Patch 128.2): a tier-4 candidate survives
@@ -1700,35 +1794,31 @@ enum DrinkCatalog {
         favorites: Set<String>,
         boost: [String: Int]?
     ) -> [Row] {
+        // Patch 137, P49 §5A/§5B, drinks parity: the same merged
+        // sort as foods — favorites (by drink NAME, as today),
+        // then log-count boost by name, then tier, then the
+        // within-tier key (bundle rowid; the fuzzy tier uses the
+        // local-IDF coverage score + FTS rank, haystack adds the
+        // category). The list stays uncapped (the picker is
+        // lazy), and there is no often-logged key for drinks.
+        // Cold drink order in tiers 0–3 is unchanged: (tier,
+        // rowid). N-P3-4 does not apply to drinks (no barcodes).
         var seen = Set<Int64>()
-        var ordered: [Row] = []
+        var gathered: [(sequence: Int, tier: Int, row: LightDrinkRow)] = []
+        var nextSequence = 0
 
-        func collect(_ rows: [LightDrinkRow], keep: (LightDrinkRow) -> Bool, rankOrdered: Bool) {
-            var fresh: [LightDrinkRow] = []
+        func gather(_ rows: [LightDrinkRow], keep: (LightDrinkRow) -> Bool, tier: Int) {
             for row in rows where keep(row) && seen.insert(row.rowid).inserted {
-                fresh.append(row)
+                gathered.append((sequence: nextSequence, tier: tier, row: row))
+                nextSequence += 1
             }
-            fresh.sort {
-                let aFav = favorites.contains($0.row.name)
-                let bFav = favorites.contains($1.row.name)
-                if aFav != bFav { return aFav }
-                // Patch 117 boost: log-count map keyed by drink
-                // name, highest first, after favorites, before
-                // bundle order. A missing key counts as zero.
-                let aBoost = boost?[$0.row.name] ?? 0
-                let bBoost = boost?[$1.row.name] ?? 0
-                if aBoost != bBoost { return aBoost > bBoost }
-                if rankOrdered, $0.rank != $1.rank { return $0.rank < $1.rank }
-                return $0.rowid < $1.rowid
-            }
-            ordered += fresh.map(\.row)
         }
 
         // Tier 0: exact folded name.
-        collect(
+        gather(
             fetchDrinkTierFTS(db: db, match: ftsPhraseMatch(column: "search_name", foldedQuery: foldedQuery)),
             keep: { $0.searchName == foldedQuery },
-            rankOrdered: false
+            tier: 0
         )
         // Tier 1: folded-name prefix (FTS prefix + LIKE prefix
         // for short first tokens).
@@ -1740,7 +1830,7 @@ enum DrinkCatalog {
                 patterns: [likeEscaped(foldedQuery) + "%"],
                 favoriteNames: favorites
             )
-            collect(rows, keep: { $0.searchName.hasPrefix(foldedQuery) }, rankOrdered: false)
+            gather(rows, keep: { $0.searchName.hasPrefix(foldedQuery) }, tier: 1)
         }
         // Tier 2: every query token in the folded name.
         if !tokens.isEmpty {
@@ -1751,7 +1841,7 @@ enum DrinkCatalog {
                 patterns: tokens.map { "%" + likeEscaped($0) + "%" },
                 favoriteNames: favorites
             )
-            collect(rows, keep: { row in tokens.allSatisfy { row.searchName.contains($0) } }, rankOrdered: false)
+            gather(rows, keep: { row in tokens.allSatisfy { row.searchName.contains($0) } }, tier: 2)
         }
         // Tier 3: every query token in name + brand + category
         // (the picker's old haystack: name + kind + brand +
@@ -1764,21 +1854,23 @@ enum DrinkCatalog {
                 patterns: tokens.map { "%" + likeEscaped($0) + "%" },
                 favoriteNames: favorites
             )
-            collect(rows, keep: { row in
+            gather(rows, keep: { row in
                 let haystack = row.searchName + " " + row.searchBrand + " " + row.searchCategory
                 return tokens.allSatisfy { haystack.contains($0) }
-            }, rankOrdered: false)
+            }, tier: 3)
         }
-        // Tier 4: trigram/fuzzy, rank-ordered; or the
+        // Tier 4: trigram/fuzzy, floor-gated; or the
         // whole-query substring fallback for stopword-only
         // queries (no tokens). Patch 128.2: floor-gated like
         // foods (see `meetsFuzzyFloor`); the haystack adds the
-        // category, matching tier 3.
+        // category, matching tier 3. Patch 137: the fetch is
+        // trigram-OR (see `ftsTrigramMatch`); ordering is the
+        // local-IDF score below.
         if !tokens.isEmpty, let fuzzy = ftsTrigramMatch(tokens: tokens) {
-            collect(
+            gather(
                 fetchDrinkTierFuzzy(db: db, match: fuzzy, limit: 1000),
                 keep: { meetsFuzzyFloor(tokens: tokens, haystack: $0.searchName + " " + $0.searchBrand + " " + $0.searchCategory) },
-                rankOrdered: true
+                tier: 4
             )
         } else if tokens.isEmpty {
             let rows = fetchDrinkTierLIKE(
@@ -1787,12 +1879,57 @@ enum DrinkCatalog {
                 patterns: ["%" + likeEscaped(foldedQuery) + "%"],
                 favoriteNames: favorites
             )
-            collect(rows, keep: { row in
+            gather(rows, keep: { row in
                 let haystack = row.searchName + " " + row.searchBrand + " " + row.searchCategory
                 return haystack.contains(foldedQuery)
-            }, rankOrdered: false)
+            }, tier: 4)
         }
-        return ordered
+
+        // Fuzzy-tier local-IDF coverage scores (P49 §5B), over
+        // the floor-kept fetched tier-4 rows only; the haystack
+        // adds the category, matching tier 3. The stopword-only
+        // fallback gathers no scores and keeps the rowid tail.
+        var fuzzyScores: [Int64: Double] = [:]
+        if !tokens.isEmpty {
+            let tier4Rows = gathered.filter { $0.tier == 4 }.map(\.row)
+            if !tier4Rows.isEmpty {
+                let haystacks = tier4Rows.map { $0.searchName + " " + $0.searchBrand + " " + $0.searchCategory }
+                let total = Double(haystacks.count)
+                var idf: [String: Double] = [:]
+                for token in tokens {
+                    let df = haystacks.reduce(0) { $0 + ($1.contains(token) ? 1 : 0) }
+                    idf[token] = log(total / Double(max(1, df)))
+                }
+                for (row, haystack) in zip(tier4Rows, haystacks) {
+                    fuzzyScores[row.rowid] = tokens.reduce(0.0) { $0 + (haystack.contains($1) ? idf[$1, default: 0] : 0) }
+                }
+            }
+        }
+
+        let ordered = gathered.sorted {
+            let aFav = favorites.contains($0.row.row.name)
+            let bFav = favorites.contains($1.row.row.name)
+            if aFav != bFav { return aFav }
+            // Patch 117 boost: log-count map keyed by drink
+            // name, highest first, after favorites, before
+            // bundle order. A missing key counts as zero.
+            let aBoost = boost?[$0.row.row.name] ?? 0
+            let bBoost = boost?[$1.row.row.name] ?? 0
+            if aBoost != bBoost { return aBoost > bBoost }
+            if $0.tier != $1.tier { return $0.tier < $1.tier }
+            // Within one tier: the fuzzy tier orders by
+            // local-IDF coverage score, then FTS rank; tiers
+            // 0–3 (and the scoreless stopword fallback) order
+            // by bundle rowid.
+            if $0.tier == 4, let aScore = fuzzyScores[$0.row.rowid], let bScore = fuzzyScores[$1.row.rowid] {
+                if aScore != bScore { return aScore > bScore }
+                if $0.row.rank != $1.row.rank { return $0.row.rank < $1.row.rank }
+            } else if $0.row.rowid != $1.row.rowid {
+                return $0.row.rowid < $1.row.rowid
+            }
+            return $0.sequence < $1.sequence
+        }
+        return ordered.map(\.row.row)
     }
 
     /// Legacy renames for the given old names, from
