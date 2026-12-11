@@ -333,12 +333,39 @@ struct FoodSearchView: View {
     // so the partition is history-based only, orthogonal to
     // the browse filter.
     private var splitResults: (previouslyLogged: [FoodItem], others: [FoodItem]) {
+        // Patch 135 (N-P3-3): history matching uses the same
+        // equivalences the lookups use. A bare-barcode key
+        // matches when its GTIN-normalised form matches
+        // (`FoodDatabase.normalizedBarcode`, the
+        // `lookupBarcode` equivalence: a live-lookup log under
+        // the 12-digit form is the same food as the bundled
+        // 13-digit row). A name matches when its folded form
+        // matches (`foldedSearchText`, the search fold: a
+        // Quick Log entry typed "banana" is the same food as
+        // the bundled "Banana"). `source:name` keys still match
+        // exactly. Empty folded names never match.
         let keys = Set(recentEntries.compactMap(\.foodKey))
-        let names = Set(recentEntries.map(\.foodName))
+        let normalizedBareKeys: Set<String> = Set(
+            keys.filter { !$0.contains(":") }
+                .map { FoodDatabase.normalizedBarcode($0) }
+                .filter { !$0.isEmpty }
+        )
+        let foldedNames: Set<String> = Set(
+            recentEntries.map { foldedSearchText($0.foodName) }.filter { !$0.isEmpty }
+        )
         var prev: [FoodItem] = []
         var rest: [FoodItem] = []
         for item in results {
-            if keys.contains(item.foodKey) || names.contains(item.name) {
+            let itemKey = item.foodKey
+            let keyMatch: Bool
+            if itemKey.contains(":") {
+                keyMatch = keys.contains(itemKey)
+            } else {
+                let wanted = FoodDatabase.normalizedBarcode(itemKey)
+                keyMatch = keys.contains(itemKey) || (!wanted.isEmpty && normalizedBareKeys.contains(wanted))
+            }
+            let foldedName = foldedSearchText(item.name)
+            if keyMatch || (!foldedName.isEmpty && foldedNames.contains(foldedName)) {
                 prev.append(item)
             } else {
                 rest.append(item)
@@ -2547,7 +2574,14 @@ private struct BarcodePage: View {
                 message = "No match for this barcode in the built-in or live database."
             case .failure(.unavailable):
                 found = nil
-                barcodeNotFound = false
+                // Patch 135 (F101): no bundled match exists here
+                // either — the bundled lookup ran first and missed
+                // — so the custom-food create path is offered
+                // exactly as for `.notFound`. `barcodeNotFound`
+                // is the create-path flag, not a claim that the
+                // live lookup ran: the message still says the
+                // live lookup was unavailable.
+                barcodeNotFound = true
                 message = "Live lookup unavailable — showing the built-in database only. No match in the built-in database for this barcode."
             }
             isLookingUp = false
@@ -3446,24 +3480,61 @@ func pairedFoodItems(
     bundled: [FoodItem],
     customs: [FoodItem]
 ) -> [FoodItem] {
+    /// Patch 135 (N-P3-3): the same two equivalences the
+    /// lookups use. Bare-barcode keys compare on the
+    /// GTIN-normalised form (`FoodDatabase.normalizedBarcode`,
+    /// the `lookupBarcode` equivalence); `source:name` keys
+    /// compare exactly. Names compare on the folded form
+    /// (`foldedSearchText`, the search fold).
+    func sameKey(_ a: String, _ b: String) -> Bool {
+        if a == b { return true }
+        guard !a.contains(":"), !b.contains(":") else { return false }
+        let normalizedA = FoodDatabase.normalizedBarcode(a)
+        let normalizedB = FoodDatabase.normalizedBarcode(b)
+        return !normalizedA.isEmpty && normalizedA == normalizedB
+    }
+    func sameName(_ a: String, _ b: String) -> Bool {
+        if a == b { return true }
+        let foldedA = foldedSearchText(a)
+        let foldedB = foldedSearchText(b)
+        return !foldedA.isEmpty && foldedA == foldedB
+    }
     func historyKey(_ entry: FoodEntry) -> String {
         entry.foodKey ?? "Logged food:\(entry.foodName)"
     }
     func resolve(_ key: String) -> FoodItem? {
-        if let byBarcode = bundled.first(where: { $0.barcode == key }) { return byBarcode }
+        if !key.contains(":") {
+            let wanted = FoodDatabase.normalizedBarcode(key)
+            if !wanted.isEmpty,
+               let byBarcode = bundled.first(where: { item in
+                   guard let barcode = item.barcode else { return false }
+                   return FoodDatabase.normalizedBarcode(barcode) == wanted
+               }) {
+                return byBarcode
+            }
+        }
         let name: String
         if let colon = key.firstIndex(of: ":") {
             name = String(key[key.index(after: colon)...])
         } else {
             name = key
         }
-        if let item = bundled.first(where: { $0.name == name }) { return item }
-        return customs.first(where: { $0.name == name })
+        let foldedName = foldedSearchText(name)
+        guard !foldedName.isEmpty else { return nil }
+        if let item = bundled.first(where: { foldedSearchText($0.name) == foldedName }) { return item }
+        return customs.first(where: { foldedSearchText($0.name) == foldedName })
+    }
+    /// Whether a history key IS one of the queued foods: by
+    /// stored key, or by the resolved food's name.
+    func isQueuedKey(_ key: String) -> Bool {
+        if queuedKeys.contains(where: { sameKey($0, key) }) { return true }
+        let resolvedName = resolve(key)?.name ?? key
+        return queuedNames.contains(where: { sameName($0, resolvedName) })
     }
     /// Whether a history entry IS one of the queued foods:
     /// by stored key, or by name (for key-less entries).
     func isQueued(_ entry: FoodEntry) -> Bool {
-        queuedKeys.contains(historyKey(entry)) || queuedNames.contains(entry.foodName)
+        isQueuedKey(historyKey(entry)) || queuedNames.contains(where: { sameName($0, entry.foodName) })
     }
     let calendar = Calendar.current
     // Meal-days for the TARGET meal only: same day + same meal.
@@ -3492,7 +3563,7 @@ func pairedFoodItems(
             $0.meal == meal && calendar.startOfDay(for: $0.date) == day && isQueued($0)
         }
         guard dayHasQueued else { continue }
-        for key in keys where !queuedKeys.contains(key) && !queuedNames.contains(resolve(key)?.name ?? key) {
+        for key in keys where !isQueuedKey(key) {
             coOccurrence[key, default: 0] += 1
         }
     }
