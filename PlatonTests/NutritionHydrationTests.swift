@@ -186,7 +186,7 @@ final class NutritionHydrationTests: XCTestCase {
         XCTAssertNil(customDrinkValidationError(name: " Latte ", amountText: "8", existingNames: ["Mocha"]))
     }
 
-    // MARK: - Generic-first ranking (user order: favorites, generics, rest)
+    // MARK: - Search-order passthrough (Patch 137: the engine owns the merged order; the view layer must not re-sort)
 
     func testIsGenericFoodUsesBrandMarker() {
         XCTAssertTrue(isGenericFood(nhFoodItem(name: "Eggs", brand: "Generic")))
@@ -201,10 +201,13 @@ final class NutritionHydrationTests: XCTestCase {
         XCTAssertTrue(isGenericFood(nhFoodItem(name: "Soup", brand: "  ")))
     }
 
-    func testOrderSearchResultsFavoritesThenGenericsThenRest() {
-        // Favorite (non-exact, branded) must come first; the generic
-        // exact-name match must come before the branded exact-name
-        // match — exact-name matching must not override the order.
+    func testOrderSearchResultsDoesNotReSortFavoritesOrGenerics() {
+        // Patch 137 (F71): orderSearchResults is the identity — the
+        // engine's merged order (favorites, log-count boost,
+        // often-logged, tier, within-tier key) flows through unchanged.
+        // This function must NOT lift the favorite first or the generic
+        // exact-name match ahead of the branded exact-name match; any
+        // re-sort here would defeat the merged order the engine produced.
         let favorite = nhFoodItem(name: "Egg Whites", brand: "Egg Beaters")
         let genericExact = nhFoodItem(name: "Eggs", brand: "Generic")
         let brandedExact = nhFoodItem(name: "Eggs", brand: "Bayview Farms")
@@ -214,12 +217,18 @@ final class NutritionHydrationTests: XCTestCase {
             query: "eggs",
             favoriteKeys: favoriteKeys
         )
-        XCTAssertEqual(ordered.map(\.name), ["Egg Whites", "Eggs", "Eggs"])
+        XCTAssertEqual(ordered.map(\.name), ["Eggs", "Eggs", "Egg Whites"])
+        XCTAssertEqual(ordered[0].brand, "Bayview Farms")
         XCTAssertEqual(ordered[1].brand, "Generic")
-        XCTAssertEqual(ordered[2].brand, "Bayview Farms")
+        XCTAssertEqual(ordered[2].brand, "Egg Beaters")
     }
 
-    func testOrderSearchResultsGenericContainsOutranksBrandedExact() {
+    func testOrderSearchResultsDoesNotLiftGenericContainsOverBrandedExact() {
+        // Patch 137 (F71): no generic tier in this function — the
+        // generic contains-match must stay behind the branded
+        // exact-name match it was handed after, i.e. input order
+        // preserved. (The engine's merged sort has no generic term;
+        // see the Patch 137 companion, §1.)
         let brandedExact = nhFoodItem(name: "Bagel", brand: "Big Y")
         let genericContains = nhFoodItem(name: "Sesame Seed Bagels", brand: "Generic")
         let ordered = orderSearchResults(
@@ -227,7 +236,7 @@ final class NutritionHydrationTests: XCTestCase {
             query: "bagel",
             favoriteKeys: []
         )
-        XCTAssertEqual(ordered.map(\.name), ["Sesame Seed Bagels", "Bagel"])
+        XCTAssertEqual(ordered.map(\.name), ["Bagel", "Sesame Seed Bagels"])
     }
 
     func testOrderSearchResultsPreservesInputOrderWithinATier() {
@@ -501,8 +510,9 @@ final class NutritionHydrationTests: XCTestCase {
 
     func testRankSearchIndexRankBeatsFavoriteTieBreak() {
         // Rank wins across ranks; favorites only break ties within
-        // a rank. (The view re-tiers by favorites via
-        // orderSearchResults; this pins the index layer's order.)
+        // a rank. (Patch 137: orderSearchResults is the identity, so
+        // the engine's merged order flows through unchanged; this
+        // pins the index layer's order.)
         let exact = nhFoodItem(name: "Grilled Chicken", brand: "Deli")
         let favorite = nhFoodItem(name: "Chicken Soup, Grilled", brand: "Deli")
         let matched = rankSearchIndex(
@@ -601,7 +611,11 @@ final class NutritionHydrationTests: XCTestCase {
         XCTAssertEqual(positiveTargetTop(0.5), 0.5)
     }
 
-    func testOrderSearchResultsAppliesToLiveSourceItems() {
+    func testOrderSearchResultsDoesNotReSortLiveSourceItems() {
+        // Patch 137 (F71): source and favorite status do not re-sort
+        // here either — the live favorite and the live generic stay in
+        // the input order behind the bundled row, exactly as handed in.
+        // The merged order is the engine's, not this function's.
         let favoriteLive = nhFoodItem(name: "Oats", brand: "Brand X", source: "Open Food Facts")
         let genericLive = nhFoodItem(name: "Oats", brand: "Generic", source: "Open Food Facts")
         let brandedBundled = nhFoodItem(name: "Oats", brand: "Brand Y")
@@ -610,7 +624,7 @@ final class NutritionHydrationTests: XCTestCase {
             query: "oats",
             favoriteKeys: [favoriteLive.foodKey]
         )
-        XCTAssertEqual(ordered.map(\.brand), ["Brand X", "Generic", "Brand Y"])
+        XCTAssertEqual(ordered.map(\.brand), ["Brand Y", "Generic", "Brand X"])
     }
 
     // MARK: - SavedMealItem serving weight (Patch 22)
