@@ -125,14 +125,14 @@ public func pickerOnlyTDEE(
 ///
 /// Dictionary keys are normalised with startOfDay, so entries stamped
 /// at different times on the same day are merged (cardio calories and
-/// steps are summed within the day). Negative cardio/step entries are
-/// ignored (clamped to zero before summing within the day), so a
-/// stored negative record can neither cancel a positive record on
-/// the same day nor flip that day inactive, and never counts a day
-/// as active on its own. (Patch 22: this guard lives here because
-/// the grouping helper in NutritionView.swift sums values verbatim
-/// and is owned by another file; guarding here covers grouped and
-/// ungrouped callers alike.)
+/// steps are summed within the day). Negative values in the passed
+/// per-day totals are clamped to zero here, so a negative per-day
+/// total never counts a day as active on its own. That is all this
+/// guard does: records already summed into a per-day total by
+/// `groupCardioCaloriesByDay` (NutritionView.swift, `+= calories`
+/// verbatim) can cancel within that day before this guard sees them.
+/// (Patch 22: the grouping helper sums values verbatim and is owned
+/// by another file.)
 public func measuredActivityCalories(
     cardioCaloriesByDay: [Date: Double],
     stepsByDay: [Date: Int],

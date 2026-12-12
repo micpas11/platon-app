@@ -1240,9 +1240,9 @@ extension FoodDatabase {
     /// local-IDF coverage score + FTS rank, see below). The
     /// user's own history therefore outranks tier order: a
     /// favorited tier-2 row surfaces ahead of an exact tier-0
-    /// row. Cold users (no favorites, no boost, no history)
-    /// get exactly the old order — the key reduces to (tier,
-    /// within-tier key). The 100-result cap applies once, to
+    /// row. With no favorites, boost, or history the key reduces
+    /// to (tier, within-tier key); equivalence to the pre-137
+    /// order is unmeasured. The 100-result cap applies once, to
     /// the merged order. FTS narrows, Swift decides: every
     /// tier's candidates are re-checked against the folded
     /// columns in Swift, so tokenizer quirks can neither
