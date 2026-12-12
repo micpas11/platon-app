@@ -2,39 +2,21 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleDisplayName</key>
-	<string>Platón</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Platón</string>
-	<key>ITSAppUsesNonExemptEncryption</key>
-	<false/>
-	<key>UILaunchStoryboardName</key>
-	<string>LaunchScreen</string>
-	<key>UIRequiresFullScreen</key>
-	<true/>
-	<key>NSCameraUsageDescription</key>
-	<string>Platón uses the camera to scan food barcodes and take progress photos. Photos and video never leave your device.</string>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Platón uses your location only to work out sunrise and sunset for the System appearance. Your location stays on this device and is never sent anywhere.</string>
-	<!-- Patch 195: the app's first URL scheme. The rest Live
-	     Activity's widget URL is `platon://rest`; tapping the
-	     island / Lock Screen presentation opens the app through
-	     this scheme, and PlatonApp answers only the `rest`
-	     host. Added here in the static plist (CFBundleURLTypes
-	     is an array and cannot be expressed as a single
-	     INFOPLIST_KEY_ setting); the first CI run must confirm
-	     the scheme survives into the built plist — see the
-	     Patch 195 companion. No other scheme is declared. -->
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>com.platon.app</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>platon</string>
-			</array>
-		</dict>
-	</array>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
 </dict>
 </plist>
