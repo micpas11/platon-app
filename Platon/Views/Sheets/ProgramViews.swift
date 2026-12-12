@@ -3605,9 +3605,9 @@ struct ProgramExercisePickerView: View {
             }, addedIds: addedIds)
         }
         // Patch 100 (N15): the picker sheet opens at ~80% of the
-        // screen (the reference top edge), draggable to full —
-        // the same height as the Edit Sets & Reps card.
-        .presentationDetents([.fraction(0.8), .large])
+        // screen (the reference top edge), pinned there (Patch
+        // 174) — the same height as the Edit Sets & Reps card.
+        .presentationDetents([.fraction(0.8)])
         .presentationDragIndicator(.visible)
         .presentationBackgroundInteraction(.enabled)
     }

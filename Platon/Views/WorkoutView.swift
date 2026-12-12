@@ -3741,6 +3741,21 @@ struct LiveWorkoutView: View {
     @State private var restExerciseName: String?
     @FocusState private var focusedSetField: String?
 
+    /// Patch 175: keyboard-overlap state for the floating Done
+    /// pill, mirroring the Patch 104.3/105 `KeyboardOverlapReader`
+    /// wiring — the shared reader reports the overlap and
+    /// whether the keyboard is up; the pill's visibility is
+    /// driven by set-field focus, the lift by the overlap.
+    @State private var setKeyboardHeight: CGFloat = 0
+    @State private var isSetKeyboardUp = false
+
+    /// The Done pill's lift: the reported overlap, with the
+    /// same 0.5pt threshold Patch 104.3 uses, so the pill sits
+    /// 12pt above the keyboard's top edge.
+    private var setKeyboardLift: CGFloat {
+        setKeyboardHeight > 0.5 ? setKeyboardHeight : 0
+    }
+
     /// The active program, for applying confirmed Quick
     /// Optimization changes to the saved workout template. No
     /// `programs.first` fallback: nil means no program, and a
@@ -3906,7 +3921,7 @@ struct LiveWorkoutView: View {
                         }
                     }
                     // Patch 100 (N15): the browser opens ~80% tall.
-                    .presentationDetents([.fraction(0.8), .large])
+                    .presentationDetents([.fraction(0.8)])
                     .presentationDragIndicator(.visible)
                     .presentationBackgroundInteraction(.enabled)
                 }
@@ -3935,6 +3950,27 @@ struct LiveWorkoutView: View {
             // inside their builders.
             .overlay(alignment: .top) { restBannerOverlay }
             .overlay(alignment: .bottom) { restBarOverlay }
+            // Patch 175: the keyboard's overlap with this page
+            // and whether the keyboard is up, reported by the
+            // shared `KeyboardOverlapReader` — the same values
+            // the Add Activity form uses (Patch 105).
+            .background(KeyboardOverlapReader(overlap: $setKeyboardHeight, isKeyboardUp: $isSetKeyboardUp))
+            // Patch 175: the floating Done pill, right-aligned
+            // above the keyboard. It exists only while a set
+            // field is focused; tapping it clears focus and the
+            // keypad goes away with values kept. `.offset` (not
+            // padding) carries the lift, so only the pill's own
+            // rect is tappable. The lift animation lives ON the
+            // pill chain (Patch 129), never on the container.
+            .overlay(alignment: .bottomTrailing) {
+                if focusedSetField != nil {
+                    setDonePill
+                        .padding(.trailing, PlatonLayout.margin)
+                        .offset(y: -(setKeyboardLift + 12))
+                        .transition(.opacity)
+                        .animation(.easeOut(duration: 0.25), value: setKeyboardLift)
+                }
+            }
             .overlayPreferenceValue(LiveMenuAnchorKey.self) { anchors in liveMenuOverlay(anchors: anchors) }
             .overlay { setTypePopOverlay }
             .overlay { effortPopOverlay }
@@ -4529,6 +4565,9 @@ struct LiveWorkoutView: View {
     /// so it survives pushes and backgrounding; the task only
     /// re-derives the remainder from that deadline.
     private func startRestCountdown(exerciseName: String? = nil) {
+        // Patch 175: a starting rest ends typing — the keypad
+        // never survives into the rest timer.
+        focusedSetField = nil
         guard existingSession == nil else { return }
         restDeadline = Date().addingTimeInterval(Double(restSeconds))
         restRemaining = restSeconds
@@ -4610,6 +4649,11 @@ struct LiveWorkoutView: View {
     }
 
     private func closeLiveOverlays() {
+        // Patch 175: opening or closing an overlay ends typing
+        // — the keypad never survives behind a menu, popover,
+        // or dialog. No flow re-focuses after an overlay: every
+        // caller is a tap or gesture away from the fields.
+        focusedSetField = nil
         liveMenuIndex = nil
         setTypeExerciseIndex = nil
         setTypeSetIndex = nil
@@ -4903,17 +4947,17 @@ struct LiveWorkoutView: View {
                 // stack's 8 + 14 here), padding 0/10, muted
                 // 11/700 0.06em. Columns match the set rows:
                 // badge 32, Previous ≥60, LBS/REPS flex, EFFORT
-                // 38, delete 18.
+                // 52, delete 18.
                 HStack(spacing: 7) {
                     Text("SET").frame(width: 32, alignment: .leading)
                     Text("PREVIOUS").frame(minWidth: 60, alignment: .leading)
                     Text("LBS").frame(maxWidth: .infinity, alignment: .center)
                     Text("REPS").frame(maxWidth: .infinity, alignment: .center)
                     // `span.r` (L1669 + JS L37131): right-aligned
-                    // with 4px right padding, inside the 38pt
+                    // with 4px right padding, inside the 52pt
                     // column (padding applied BEFORE the frame
                     // so the 4px sits inside the column).
-                    Text("EFFORT").padding(.trailing, 4).frame(width: 38, alignment: .trailing)
+                    Text("EFFORT").padding(.trailing, 4).frame(width: 52, alignment: .trailing)
                     Text("").frame(width: 18)
                 }
                 .font(.system(size: PlatonType.caption, weight: .bold))
@@ -5400,6 +5444,27 @@ struct LiveWorkoutView: View {
         .opacity(isMutedType ? 0.62 : 1)
     }
 
+    /// The floating Done pill (Patch 175): capsule styling
+    /// matching the search Done pill — dark `surfaceSolid` fill,
+    /// primary label, glass-line stroke. Tapping clears the
+    /// set-field focus directly (the binding exists here, so no
+    /// global resign action). No keyboard toolbar of any kind
+    /// — the Patch 91.7 ban stands.
+    private var setDonePill: some View {
+        Button("Done") {
+            focusedSetField = nil
+        }
+        .font(.system(size: PlatonType.body, weight: .semibold))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+        .buttonStyle(.plain)
+        .accessibilityLabel("Done entering set values")
+    }
+
     /// `.lset-in` (W-34): well fill, 1px line border (link when
     /// focused), r11, 600/16 centred, 14/2 padding, 54pt
     /// min-height, tabular, "–" placeholder. The `+/−` focus
@@ -5540,6 +5605,9 @@ struct LiveWorkoutView: View {
             .frame(width: 38, height: 38)
         }
         .buttonStyle(.plain)
+        // Patch 175: the 38pt circle stays 38pt, centered in the
+        // 52pt EFFORT column so it aligns under the header.
+        .frame(width: 52)
         .accessibilityLabel("Effort\(set.effort.map { ": \($0.label)" } ?? "")")
     }
 
@@ -5815,6 +5883,10 @@ struct LiveWorkoutView: View {
     private func applyEffort(_ newEffort: Effort?, exerciseIndex: Int, setIndex: Int) {
         exercises[exerciseIndex].sets[setIndex].effort = newEffort
         if newEffort != nil {
+            // Patch 175: rating completes the set — typing ends
+            // even when a rest is already running and no new
+            // rest starts.
+            focusedSetField = nil
             let wasComplete = exercises[exerciseIndex].sets[setIndex].isComplete
             exercises[exerciseIndex].sets[setIndex].isComplete = true
             if !wasComplete, restRemaining == nil, existingSession == nil {

@@ -382,7 +382,7 @@ struct WorkoutPreviewView: View {
                     }
                 }
                 // Patch 100: taller partial sheet.
-                .presentationDetents([.fraction(0.8), .large])
+                .presentationDetents([.fraction(0.8)])
                 .presentationDragIndicator(.visible)
                 .presentationBackgroundInteraction(.enabled)
             }
@@ -405,7 +405,7 @@ struct WorkoutPreviewView: View {
                     }
                 }
                 // Patch 100: taller partial sheet.
-                .presentationDetents([.fraction(0.8), .large])
+                .presentationDetents([.fraction(0.8)])
                 .presentationDragIndicator(.visible)
                 .presentationBackgroundInteraction(.enabled)
             }
