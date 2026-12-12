@@ -108,11 +108,41 @@ func encodeFavoriteDrinkNames(_ names: [String]) -> String {
     return String(data: data, encoding: .utf8) ?? "[]"
 }
 
+/// Patch 141 (N-P3-10): the folded form used for every
+/// drink-favorite and previously-logged name comparison in this
+/// file — `foldedSearchText`, the same search fold Patch 135
+/// uses for the food side's history matching, so "banana" and
+/// "Banana" are the same name here too. Stored favorite strings
+/// are never rewritten by this fold: only comparisons fold, so
+/// a stored spelling survives verbatim until a toggle or a
+/// rename migration replaces it. The food/drink asymmetry
+/// stays (food keys on stable barcodes, drinks on display
+/// strings); only the case handling is aligned.
+func foldedDrinkName(_ name: String) -> String {
+    foldedSearchText(name)
+}
+
+/// Patch 141 (N-P3-10): folded name equality, with the
+/// empty-fold fallback to exact equality so a blank or
+/// punctuation-only name can never fold-match every other
+/// blank name.
+func drinkNamesMatchFolded(_ lhs: String, _ rhs: String) -> Bool {
+    let foldedLhs = foldedDrinkName(lhs)
+    let foldedRhs = foldedDrinkName(rhs)
+    guard !foldedLhs.isEmpty, !foldedRhs.isEmpty else { return lhs == rhs }
+    return foldedLhs == foldedRhs
+}
+
 /// Toggles one drink name in the favorite list: starring adds it
-/// (once), unstarring removes every occurrence.
+/// (once), unstarring removes every occurrence. Patch 141
+/// (N-P3-10): the match is folded, not exact — tapping the
+/// star on "water" when "Water" is already starred unstars
+/// it instead of adding a second, differently-cased entry
+/// for the same drink. The stored spelling is kept as-is on
+/// add.
 func toggleFavoriteDrinkName(_ names: [String], name: String) -> [String] {
-    if names.contains(name) {
-        return names.filter { $0 != name }
+    if names.contains(where: { drinkNamesMatchFolded($0, name) }) {
+        return names.filter { !drinkNamesMatchFolded($0, name) }
     }
     return names + [name]
 }
@@ -124,13 +154,16 @@ func toggleFavoriteDrinkName(_ names: [String], name: String) -> [String] {
 /// and the old name loses it; renaming onto an already-starred
 /// name stars the new name exactly once. When the old name was
 /// not starred, or the name did not change, the list is
-/// returned unchanged. Exact string comparison: the store is
-/// case-sensitive while the picker dedupe is case-insensitive,
-/// so a case-only rename ("Water" -> "water") migrates cleanly.
+/// returned unchanged. Patch 141 (N-P3-10): the match is
+/// folded, not exact — a stored spelling that drifted in case
+/// from the renamed drink ("water" stored, "Water" renamed)
+/// still migrates, where the old exact match silently lost
+/// the star. A case-only rename ("Water" -> "water") still
+/// migrates cleanly, as before.
 func migrateFavoriteDrinkName(_ names: [String], from oldName: String, to newName: String) -> [String] {
-    guard names.contains(oldName), oldName != newName else { return names }
-    var updated = names.filter { $0 != oldName }
-    if !updated.contains(newName) { updated.append(newName) }
+    guard names.contains(where: { drinkNamesMatchFolded($0, oldName) }), oldName != newName else { return names }
+    var updated = names.filter { !drinkNamesMatchFolded($0, oldName) }
+    if !updated.contains(where: { drinkNamesMatchFolded($0, newName) }) { updated.append(newName) }
     return updated
 }
 
@@ -1306,7 +1339,10 @@ private struct BeverageDetailPage: View {
     /// is no entry, so the pushed-in name stands.
     private var effectiveDrinkName: String { entry?.drinkName ?? drinkName }
     private var favoriteNames: [String] { decodeFavoriteDrinkNames(favoriteNamesJSON) }
-    private var isStarred: Bool { favoriteNames.contains(effectiveDrinkName) }
+    /// Patch 141 (N-P3-10): folded match, like the picker
+    /// stamping below — a star stored under another casing of
+    /// this drink's name still shows filled here.
+    private var isStarred: Bool { favoriteNames.contains { drinkNamesMatchFolded($0, effectiveDrinkName) } }
 
     /// Subtitle (Patch 67, V-96; Patch 76, H-22; Patch 91):
     /// the reference sets the subtitle to `kind + " · usually " +
@@ -1740,15 +1776,23 @@ private struct PickerDrink: Identifiable {
     /// ten original entries (no brand key in the JSON) and for
     /// custom drinks (their brand, when set, is already `kind`).
     var brand: String?
-    /// Row subtitle (Patch 93): the brand when a bundled drink
-    /// carries one, else `kind`. Searching covers name + kind +
-    /// brand + category (see `visibleDrinks`: FTS tiers for
-    /// bundled rows, the same substring haystack for custom
-    /// rows), so a category search still finds branded drinks
-    /// of that category.
+    /// Row subtitle (Patch 93; Patch 141, F105): brand AND
+    /// category when a bundled drink carries both — "Sprite ·
+    /// Water" — so a Water-filed soda is visible as misfiled
+    /// instead of hiding its category behind the brand. Brand
+    /// alone when there is no category, `kind` alone when
+    /// there is no brand, nil when neither. No data is
+    /// re-mapped and no category is changed: display only.
+    /// Searching covers name + kind + brand + category (see
+    /// `visibleDrinks`: FTS tiers for bundled rows, the same
+    /// substring haystack for custom rows), so a category
+    /// search still finds branded drinks of that category.
     var subtitle: String? {
-        if let brand, !brand.isEmpty { return brand }
-        return kind.isEmpty ? nil : kind
+        let brandText = (brand ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let kindText = kind.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !brandText.isEmpty, !kindText.isEmpty { return "\(brandText) · \(kindText)" }
+        if !brandText.isEmpty { return brandText }
+        return kindText.isEmpty ? nil : kindText
     }
     /// Whether this row is starred (Patch 93.1, H1): stamped
     /// by `visibleDrinks` from the ONE favorites decode per
@@ -1835,11 +1879,24 @@ private struct BeverageSearchView: View {
         // 7,539-row catalogue per evaluation), which froze
         // the picker the moment Patch 93 grew the catalogue.
         let favoriteSet = Set(decodeFavoriteDrinkNames(favoriteNamesJSON))
+        // Patch 141 (N-P3-10): the folded favorite set, for
+        // stamping `isStarred` only — a star stored under
+        // another casing of a row's name still fills that row.
+        // The raw set above stays the one passed to the drink
+        // engine (`searchDrinks`, exact `name IN (...)`) and to
+        // `passesDrink` (FoodSearchView.swift, outside this
+        // patch): folding either of those would break their
+        // exact-name comparisons, so they keep raw names.
+        let foldedFavoriteSet: Set<String> = Set(favoriteSet.map { foldedDrinkName($0) }.filter { !$0.isEmpty })
+        func isFavoriteRow(named name: String) -> Bool {
+            let folded = foldedDrinkName(name)
+            return !folded.isEmpty && foldedFavoriteSet.contains(folded)
+        }
         func bundledPickerRow(_ drink: (rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?)) -> PickerDrink {
-            PickerDrink(id: "bundled-\(drink.rowid)|\(drink.name)|\(drink.brand ?? "")", name: drink.name, defaultOz: drink.amountOz, kind: drink.category ?? "", isCustom: false, drink: nil, category: drink.category, brand: drink.brand, isStarred: favoriteSet.contains(drink.name))
+            PickerDrink(id: "bundled-\(drink.rowid)|\(drink.name)|\(drink.brand ?? "")", name: drink.name, defaultOz: drink.amountOz, kind: drink.category ?? "", isCustom: false, drink: nil, category: drink.category, brand: drink.brand, isStarred: isFavoriteRow(named: drink.name))
         }
         let customRows: [PickerDrink] = customDrinks.map {
-            PickerDrink(id: "custom-\(ObjectIdentifier($0))", name: $0.name, defaultOz: $0.defaultAmountOz, kind: customDrinkKind($0), isCustom: true, drink: $0, category: nil, brand: nil, isStarred: favoriteSet.contains($0.name))
+            PickerDrink(id: "custom-\(ObjectIdentifier($0))", name: $0.name, defaultOz: $0.defaultAmountOz, kind: customDrinkKind($0), isCustom: true, drink: $0, category: nil, brand: nil, isStarred: isFavoriteRow(named: $0.name))
         }
         let rows: [PickerDrink]
         if trimmedQuery.isEmpty {
@@ -1906,9 +1963,15 @@ private struct BeverageSearchView: View {
         return counts
     }
 
-    /// Names ever logged (Patch 117, F54 drinks parity).
+    /// Names ever logged (Patch 117, F54 drinks parity), in
+    /// folded form (Patch 141, W3-F9): a history entry typed
+    /// "kombucha" matches the bundled "Kombucha" rows, and a
+    /// case-only rename no longer drops the drink from the
+    /// section. Empty folds never match. See
+    /// `drinkResultsList` for why the section holds one row
+    /// per folded name instead of every same-name row.
     private var previouslyLoggedDrinkNames: Set<String> {
-        Set(hydrationHistory.map(\.drinkName))
+        Set(hydrationHistory.map { foldedDrinkName($0.drinkName) }.filter { !$0.isEmpty })
     }
 
     /// The drink-picker filter control (Patch 117): the same
@@ -2097,8 +2160,27 @@ private struct BeverageSearchView: View {
     private var drinkResultsList: some View {
         let drinks = visibleDrinks
         let logged = previouslyLoggedDrinkNames
-        let prev: [PickerDrink] = trimmedQuery.isEmpty ? [] : drinks.filter { logged.contains($0.name) }
-        let rest: [PickerDrink] = trimmedQuery.isEmpty ? drinks : drinks.filter { !logged.contains($0.name) }
+        // Patch 141 (W3-F9): folded-name partition, one row per
+        // folded name in Previously Logged. Folded matching
+        // alone cannot stop the flood — every one of the 632
+        // bundled "Kombucha" rows folds to the same name, so
+        // matching on the folded name would still put all of
+        // them on top. The first row per folded name (the
+        // favorites-first search order's best variant) takes
+        // the top section; the remaining same-name rows fall
+        // to Other Results, in search order. Idle (no query):
+        // no sections, as before.
+        var prev: [PickerDrink] = []
+        var rest: [PickerDrink] = []
+        var seenLoggedNames: Set<String> = []
+        for row in drinks {
+            let folded = foldedDrinkName(row.name)
+            if !trimmedQuery.isEmpty, !folded.isEmpty, logged.contains(folded), seenLoggedNames.insert(folded).inserted {
+                prev.append(row)
+            } else {
+                rest.append(row)
+            }
+        }
         return Group {
             if drinks.isEmpty {
                 // Patch 121 (F58): the idle list is filtered
