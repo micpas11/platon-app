@@ -1254,10 +1254,12 @@ struct WeeklyMacroChartView: View {
                     // chevrons previously had empty actions and
                     // the label was hard-coded "This Week".
                     HStack(spacing: 16) {
+                        // Patch 158 (W4-10): 44pt hit targets —
+                        // the chevron glyphs are unchanged (was 30pt).
                         Button { weekOffset = min(1, weekOffset + 1) } label: {
                             Image(systemName: "chevron.left")
                                 .font(.system(size: 16, weight: .semibold))
-                                .frame(minWidth: 30, minHeight: 30)
+                                .frame(minWidth: 44, minHeight: 44)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                         .buttonStyle(.plain)
@@ -1266,7 +1268,7 @@ struct WeeklyMacroChartView: View {
                         Button { weekOffset = max(0, weekOffset - 1) } label: {
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 16, weight: .semibold))
-                                .frame(minWidth: 30, minHeight: 30)
+                                .frame(minWidth: 44, minHeight: 44)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                         .buttonStyle(.plain)
@@ -1895,7 +1897,9 @@ struct AnalysisMicroTile: View {
                         Image(systemName: "gearshape")
                             .font(.system(size: PlatonType.body))
                             .foregroundStyle(PlatonColor.faint)
-                            .frame(minWidth: 36, minHeight: 36)
+                            // Patch 158 (W4-10): 44pt hit target —
+                            // the glyph is unchanged (was 36pt).
+                            .frame(minWidth: 44, minHeight: 44)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Micro settings")
@@ -2567,11 +2571,13 @@ struct MuscleFigureBlockView: View {
         let blockCoverage = coverage
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 16) {
+                // Patch 158 (W4-10): 44pt hit targets — the
+                // chevron glyphs are unchanged (was 30pt).
                 Button { weekOffset = min(1, weekOffset + 1) } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
-                        .frame(minWidth: 30, minHeight: 30)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
                 .buttonStyle(.plain)
                 Text(weekOffset == 0 ? "This Week" : "Last Week")
@@ -2580,7 +2586,7 @@ struct MuscleFigureBlockView: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
-                        .frame(minWidth: 30, minHeight: 30)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
                 .buttonStyle(.plain)
             }

@@ -853,12 +853,15 @@ struct DashboardView: View {
                 // overload). The forward chevron is muted and
                 // disabled on the current week.
                 PlatonSectionHeader(title: weekTitle) {
+                    // Patch 158 (W4-10): 44pt hit targets — the
+                    // chevron glyphs are unchanged; only the
+                    // tappable frame grows (was 32pt).
                     HStack(spacing: 8) {
                         Button { stepWeek(by: -1) } label: {
                             Image(systemName: "chevron.left")
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.accent)
-                                .frame(minWidth: 32, minHeight: 32)
+                                .frame(minWidth: 44, minHeight: 44)
                         }
                         .buttonStyle(.plain)
                         Text(weekRangeLabel)
@@ -868,7 +871,7 @@ struct DashboardView: View {
                             Image(systemName: "chevron.right")
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(weekOffset == 0 ? PlatonColor.muted : PlatonColor.accent)
-                                .frame(minWidth: 32, minHeight: 32)
+                                .frame(minWidth: 44, minHeight: 44)
                         }
                         .buttonStyle(.plain)
                         .disabled(weekOffset == 0)

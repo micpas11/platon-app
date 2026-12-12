@@ -584,7 +584,10 @@ struct ProgressView: View {
                                                     Image(systemName: "pencil")
                                                         .font(.system(size: PlatonType.sub))
                                                         .foregroundStyle(PlatonColor.muted)
-                                                        .frame(width: 32, height: 32)
+                                                        // Patch 158 (W4-10): 44pt hit
+                                                        // target — the glyph is
+                                                        // unchanged (was 32pt).
+                                                        .frame(width: 44, height: 44)
                                                 }
                                                 .buttonStyle(.plain)
                                                 .accessibilityLabel("Open check-in")

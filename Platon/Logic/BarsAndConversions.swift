@@ -146,28 +146,17 @@ public func tbspToMl(_ tablespoons: Double) -> Double {
     tablespoons * 14.7868
 }
 
-/// Tablespoons to millilitres; long-form alias of tbspToMl.
-public func tablespoonsToMl(_ tablespoons: Double) -> Double {
-    tbspToMl(tablespoons)
-}
-
 /// Teaspoons to millilitres (1 tsp = 4.92892 ml).
 public func tspToMl(_ teaspoons: Double) -> Double {
     teaspoons * 4.92892
 }
 
-/// Teaspoons to millilitres; long-form alias of tspToMl.
-public func teaspoonsToMl(_ teaspoons: Double) -> Double {
-    tspToMl(teaspoons)
-}
-
+// Patch 158 (W6-06): the long-form aliases tablespoonsToMl,
+// teaspoonsToMl and fluidOuncesToMl were deleted — whole-tree
+// grep showed zero callers; the short forms above stay, and
+// flOzToMl below stays (test-only).
 /// Fluid ounces to millilitres; alias of ozToMl.
 public func flOzToMl(_ fluidOunces: Double) -> Double {
-    ozToMl(fluidOunces)
-}
-
-/// Fluid ounces to millilitres; long-form alias of ozToMl.
-public func fluidOuncesToMl(_ fluidOunces: Double) -> Double {
     ozToMl(fluidOunces)
 }
 

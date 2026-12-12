@@ -1196,68 +1196,6 @@ private struct HydrationAmountUnitRow: View {
     }
 }
 
-/// `.sheet-top` chrome for the Hydration PUSHED pages (Patch 67,
-/// D-39 — user-decided Nov 30, 2026: "Match the reference's top
-/// bar"). The pages STAY PUSHED: the navigation model is
-/// unchanged — only the top-bar chrome changes, from the system
-/// navigation bar / toolbar buttons to the reference row.
-///
-/// WHY LOCAL (FLAG): the shared `PlatonSheetScaffold` (Design.swift)
-/// cannot be consumed here without editing Design.swift, which
-/// this patch must not touch. The scaffold owns its own
-/// `NavigationStack` + opaque sheet background — wrapping a
-/// pushed destination in it would nest a second stack inside
-/// the tab's stack — and it renders a 36pt clear spacer, not
-/// the reference 40px spacer, with its back circle on
-/// `PlatonCardBackground()` (V-04, the Design worker's scope).
-/// This row reproduces v.126 L738–750 exactly: 36pt back circle
-/// (surface-2 per the governing LATER rule L2619, glass-line
-/// border, muted 19pt arrow, NO shadow — neither `.sheet-back`
-/// rule declares one, V-97) + centred 16/700/−0.01em
-/// `.sheet-title` + trailing element. The trailing element is a
-/// 40px spacer on the search and create pages (v.126 L4590–4596,
-/// L5340–5346) and the `.favtoggle` star on the detail page
-/// (v.126 L4611–4618 — back 36 + star 36 keeps the title
-/// centred). Callers hide the system navigation bar and pass
-/// their own back action.
-/// If the scaffold later gains a pushed mode, this row should
-/// be deleted in favour of it.
-private struct HydrationSheetTopBar<Trailing: View>: View {
-    var title: String
-    var onBack: () -> Void
-    @ViewBuilder var trailing: () -> Trailing
-
-    init(title: String, onBack: @escaping () -> Void, @ViewBuilder trailing: @escaping () -> Trailing) {
-        self.title = title
-        self.onBack = onBack
-        self.trailing = trailing
-    }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Button(action: onBack) {
-                Image(systemName: "arrow.left")
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(PlatonColor.muted)
-                    .frame(width: 36, height: 36)
-                    .background(PlatonColor.surfaceSecondary)
-                    .clipShape(Circle())
-                    .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Back")
-            Text(title)
-                .font(.system(size: PlatonType.body, weight: .bold))
-                .tracking(-0.16)
-                .foregroundStyle(PlatonColor.text)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-            trailing()
-        }
-        .padding(.horizontal, PlatonLayout.margin)
-        .padding(.top, PlatonLayout.margin)
-    }
-}
 
 /// Drink detail page (Patch 45, Patch 48, Patch 59): the reference
 /// drink detail page. Reached two ways — tapping a drink in the
@@ -1433,79 +1371,14 @@ private struct BeverageDetailPage: View {
     /// this one).
 
     var body: some View {
-        // `.sheet-top` chrome (Patch 67, D-39) over the pushed-page
-        // glass field background. The system navigation bar is
-        // hidden (see `.toolbar(.hidden)` below); the title lives
+        // Shared `.sheet-top` chrome (Patch 158, W6-08: the
+        // local HydrationSheetTopBar is deleted — this page uses
+        // `platonSheetTopChrome`, Patch 73). The title lives
         // in the top bar — "Add Beverage" in log mode, "Edit
         // Beverage" in edit mode (v.126 L34422–34431). The back
         // circle is also the V-97 fix: surface-2 fill, no shadow.
         // Back closes unconditionally (Patch 76, H-24).
         VStack(spacing: 0) {
-            HydrationSheetTopBar(
-                title: isEditMode ? "Edit Beverage" : "Add Beverage",
-                onBack: { dismiss() }
-            ) {
-                // Trailing cluster (Patch 59, D-16; Patch 91.2):
-                // the `.favtoggle` star stays outermost trailing
-                // (v.126 L4611–4618): 36pt circle, 1pt glass-line
-                // border, surface-2 fill, 21pt star, on-state link
-                // color, off-state muted. The pencil (Patch 91.2,
-                // custom drinks only) leads it in the same 36pt
-                // circle chrome, 21pt pencil in muted — size and
-                // color assistant-chosen (flagged): no reference
-                // value exists for editing a drink definition.
-                // It hides when no stored definition resolves (a
-                // custom drink deleted after logging) — UNLESS an
-                // entry is being edited (Patch 99): then the
-                // pencil renames just that entry (see below). The
-                // two circles widen the trailing cluster, so the
-                // title sits slightly left of center on this page
-                // (flagged, device check).
-                HStack(spacing: 8) {
-                    // Patch 99: the pencil shows in edit-entry
-                    // mode for EVERY entry, not only custom
-                    // drinks. A resolvable definition still
-                    // edits the definition (91.2 behavior,
-                    // unchanged); an entry without one (a
-                    // catalog drink, or a custom drink whose
-                    // definition was deleted) renames just
-                    // this entry — no definition is created.
-                    if resolvedCustomDrink != nil || entry != nil {
-                        Button {
-                            if let drink = resolvedCustomDrink {
-                                onEditDrink?(drink.persistentModelID)
-                            } else if let entry {
-                                onRenameEntry?(entry.persistentModelID)
-                            }
-                        } label: {
-                            ZStack {
-                                Circle()
-                                    .fill(PlatonColor.surfaceSecondary)
-                                    .frame(width: 36, height: 36)
-                                    .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
-                                Image(systemName: "pencil")
-                                    .font(.system(size: 21, weight: .semibold))
-                                    .foregroundStyle(PlatonColor.muted)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Edit \(effectiveDrinkName)")
-                    }
-                    Button { toggleStar() } label: {
-                        ZStack {
-                            Circle()
-                                .fill(PlatonColor.surfaceSecondary)
-                                .frame(width: 36, height: 36)
-                                .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
-                            Image(systemName: isStarred ? "star.fill" : "star")
-                                .font(.system(size: 21, weight: .semibold))
-                                .foregroundStyle(isStarred ? PlatonColor.accent : PlatonColor.muted)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(isStarred ? "Unstar \(effectiveDrinkName)" : "Star \(effectiveDrinkName)")
-                }
-            }
             ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 // `.dname` hero (Patch 59, D-11): 20/700, −0.02em
@@ -1628,7 +1501,68 @@ private struct BeverageDetailPage: View {
         }
         .scrollDismissesKeyboard(.interactively)
         }
-        .background(PlatonField())
+        .platonSheetTopChrome(title: isEditMode ? "Edit Beverage" : "Add Beverage", onBack: { dismiss() }) {
+            // Trailing cluster (Patch 59, D-16; Patch 91.2):
+            // the `.favtoggle` star stays outermost trailing
+            // (v.126 L4611–4618): 36pt circle, 1pt glass-line
+            // border, surface-2 fill, 21pt star, on-state link
+            // color, off-state muted. The pencil (Patch 91.2,
+            // custom drinks only) leads it in the same 36pt
+            // circle chrome, 21pt pencil in muted — size and
+            // color assistant-chosen (flagged): no reference
+            // value exists for editing a drink definition.
+            // It hides when no stored definition resolves (a
+            // custom drink deleted after logging) — UNLESS an
+            // entry is being edited (Patch 99): then the
+            // pencil renames just that entry (see below). The
+            // two circles widen the trailing cluster; the
+            // shared ZStack bar (Patch 158) keeps the title
+            // truly centred regardless of their width.
+            HStack(spacing: 8) {
+                // Patch 99: the pencil shows in edit-entry
+                // mode for EVERY entry, not only custom
+                // drinks. A resolvable definition still
+                // edits the definition (91.2 behavior,
+                // unchanged); an entry without one (a
+                // catalog drink, or a custom drink whose
+                // definition was deleted) renames just
+                // this entry — no definition is created.
+                if resolvedCustomDrink != nil || entry != nil {
+                    Button {
+                        if let drink = resolvedCustomDrink {
+                            onEditDrink?(drink.persistentModelID)
+                        } else if let entry {
+                            onRenameEntry?(entry.persistentModelID)
+                        }
+                    } label: {
+                        ZStack {
+                            Circle()
+                                .fill(PlatonColor.surfaceSecondary)
+                                .frame(width: 36, height: 36)
+                                .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                            Image(systemName: "pencil")
+                                .font(.system(size: 21, weight: .semibold))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Edit \(effectiveDrinkName)")
+                }
+                Button { toggleStar() } label: {
+                    ZStack {
+                        Circle()
+                            .fill(PlatonColor.surfaceSecondary)
+                            .frame(width: 36, height: 36)
+                            .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                        Image(systemName: isStarred ? "star.fill" : "star")
+                            .font(.system(size: 21, weight: .semibold))
+                            .foregroundStyle(isStarred ? PlatonColor.accent : PlatonColor.muted)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isStarred ? "Unstar \(effectiveDrinkName)" : "Star \(effectiveDrinkName)")
+            }
+        }
         // Patch 105: the keyboard's overlap with this page and
         // whether the keyboard is up at all, reported by
         // `KeyboardOverlapReader` (AddFoodView.swift) from
@@ -1638,13 +1572,12 @@ private struct BeverageDetailPage: View {
         // container shrinks to the keyboard's top edge, so the
         // overlap alone reads zero once the keyboard settles.
         .background(KeyboardOverlapReader(overlap: $beverageKeyboardHeight, isKeyboardUp: $isBeverageKeyboardUp))
-        // System navigation bar hidden (Patch 67, D-39): the
-        // `.sheet-top` row above is the page chrome. No keyboard
+        // The shared chrome above hides the system navigation
+        // bar (Patch 158, W6-08). No keyboard
         // Done toolbar (Patch 91.7, user-directed): the decimal
         // pad has no return key, so the keyboard dismisses by
         // scroll-drag, tapping another field, the back circle,
         // or the Log/Save button.
-        .toolbar(.hidden, for: .navigationBar)
         .onAppear {
             // Prefill once per page lifetime (Patch 93.4: the
             // `didPrefillAmount` guard): re-appearing after the
@@ -2287,17 +2220,14 @@ private struct BeverageSearchView: View {
     }
 
     var body: some View {
-        // `.sheet-top` chrome (Patch 67, D-39) over the pushed-page
-        // glass field background. The system navigation bar is
-        // hidden (see `.toolbar(.hidden)` below); the back circle
+        // Shared `.sheet-top` chrome (Patch 158, W6-08:
+        // `platonSheetTopChrome`, Patch 73 — the local
+        // HydrationSheetTopBar is deleted); the back circle
         // here is the fix for the page's missing back control —
         // the page previously showed only the system chevron.
         // Title "Add Beverage" matches the destination title this
         // replaces (v.126 L4596).
         VStack(spacing: 0) {
-            HydrationSheetTopBar(title: "Add Beverage", onBack: { dismiss() }) {
-                Color.clear.frame(width: 40, height: 36)
-            }
             // Patch 130 (F62): the search field + header are PINNED
             // above the scrolling list (food-picker composition).
             // Before, the field + header lived INSIDE this
@@ -2357,11 +2287,10 @@ private struct BeverageSearchView: View {
             .contentMargins(.horizontal, PlatonLayout.margin, for: .scrollContent)
             .contentMargins(.bottom, PlatonLayout.bottomClearance, for: .scrollContent)
         }
-        // Pushed-page chrome: the glass field background, matching
-        // the Hydration root and the other pushed pages (previously
-        // this page rendered on the plain system background).
-        .background(PlatonField())
-        .toolbar(.hidden, for: .navigationBar)
+        // Patch 158 (W6-08): the shared chrome paints the
+        // glass field background, matching the Hydration root
+        // and the other pushed pages.
+        .platonSheetTopChrome(title: "Add Beverage", onBack: { dismiss() })
         // "+ Create custom drink" lives inside the scroll content
         // above (Patch 85) — the pinned footer never rendered on
         // a real iPhone.
@@ -2926,18 +2855,15 @@ private struct NewDrinkPage: View {
     private let units = ["oz", "fl oz", "ml", "cups", "L"]
 
     var body: some View {
-        // `.sheet-top` chrome (Patch 67, D-39) over the pushed-page
-        // glass field background. The system navigation bar is
-        // hidden (see `.toolbar(.hidden)` below); the top-bar
+        // Shared `.sheet-top` chrome (Patch 158, W6-08:
+        // `platonSheetTopChrome`, Patch 73 — the local
+        // HydrationSheetTopBar is deleted); the top-bar
         // title is "Custom Drink" (v.126 L5345 `.sheet-title`,
         // Patch 76, H-33), while the hero below is "New drink"
         // (V-98). In edit mode (Patch 91.2) the title is "Edit
         // Drink" and the hero "Edit drink" (assistant-chosen,
         // flagged). Back closes unconditionally (H-24).
         VStack(spacing: 0) {
-            HydrationSheetTopBar(title: isEditing ? "Edit Drink" : "Custom Drink", onBack: { dismiss() }) {
-                Color.clear.frame(width: 40, height: 36)
-            }
             ScrollView {
                 VStack(spacing: PlatonLayout.gap) {
                     // `.dname` hero + `.dbrand` subline (Patch 67,
@@ -3053,7 +2979,7 @@ private struct NewDrinkPage: View {
         }
         .scrollDismissesKeyboard(.interactively)
         }
-        .background(PlatonField())
+        .platonSheetTopChrome(title: isEditing ? "Edit Drink" : "Custom Drink", onBack: { dismiss() })
         // Patch 105: the keyboard's overlap with this page and
         // whether the keyboard is up at all, reported by
         // `KeyboardOverlapReader` (AddFoodView.swift) from
@@ -3063,12 +2989,11 @@ private struct NewDrinkPage: View {
         // container shrinks to the keyboard's top edge, so the
         // overlap alone reads zero once the keyboard settles.
         .background(KeyboardOverlapReader(overlap: $newDrinkKeyboardHeight, isKeyboardUp: $isNewDrinkKeyboardUp))
-        // System navigation bar hidden (Patch 67, D-39): the
-        // `.sheet-top` row above is the page chrome. No keyboard
+        // The shared chrome above hides the system navigation
+        // bar (Patch 158, W6-08). No keyboard
         // Done toolbar (Patch 91.7, user-directed): the keyboard
         // dismisses by scroll-drag, tapping another field, the
         // back circle, or the Create/Save button.
-        .toolbar(.hidden, for: .navigationBar)
         // Patch 105: the floating copy of the Create/Save
         // button plus the Done pill, offset to sit directly
         // above the keyboard — the reported overlap plus a 12pt

@@ -717,13 +717,20 @@ struct CycleTrackingView: View {
                     editingStart = start
                     showLogSheet = true
                 }
+                // Patch 158 (W4-10): 44pt hit targets — the
+                // text is unchanged; the frame carries the
+                // target (was text-only). The row's own
+                // vertical padding is removed below so the
+                // 44pt target does not stack on top of it.
+                .frame(minWidth: 44, minHeight: 44)
                 .font(.system(size: PlatonType.sub))
                 .foregroundStyle(PlatonColor.accent)
                 Button("Delete") { pendingDeleteStart = start }
+                    .frame(minWidth: 44, minHeight: 44)
                     .font(.system(size: PlatonType.sub))
                     .foregroundStyle(PlatonColor.danger)
             }
-            .padding(.vertical, 11)
+            .padding(.vertical, 0)
         }
     }
 
