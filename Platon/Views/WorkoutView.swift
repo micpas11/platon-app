@@ -1326,9 +1326,16 @@ struct WorkoutView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Resume workout")
                             .font(.system(size: PlatonType.sub, weight: .bold))
+                            // Patch 178.2 (E8): truncation guard —
+                            // a long workout name must not wrap or
+                            // grow the bar / squeeze the trash.
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                         Text("\(snapshot.workoutName) · \(done)/\(total)")
                             .font(.system(size: PlatonType.micro, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                     Spacer(minLength: 0)
                 }
@@ -4076,32 +4083,14 @@ struct LiveWorkoutView: View {
             .background(PlatonField())
             // W-28: no `.navigationTitle` — the in-content name
             // in `liveNameHeader` is the title (`.live-head`).
-            .toolbarBackground(PlatonColor.sheetBg, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    // Patch 183: a plain back chevron (the
-                    // reference form). Leaving never discards:
-                    // the live state is already persisted as
-                    // the resumable snapshot (see
-                    // persistInProgressState), so Back just
-                    // exits; ending the workout lives on the
-                    // resume bar's trash icon.
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 19, weight: .semibold))
-                            .foregroundStyle(PlatonColor.text)
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Back")
-                }
-                // W-28: Finish is the link-bg pill in the
-                // content header (`.live-finish`), not toolbar
-                // text.
-            }
+            // Patch 178.2 (H1): the back chevron moved
+            // in-content (leading, centered on the header in
+            // `liveNameHeader`), so the toolbar carries no
+            // items and its band is hidden outright — the
+            // `.toolbar(.hidden, for: .navigationBar)` pattern
+            // already used by `PlatonSheet` and the pushed
+            // Hydration pages. No empty nav-bar band remains.
+            .toolbar(.hidden, for: .navigationBar)
             .onAppear {
                 // Rest countdowns survive pushes (UH-6): the
                 // countdown task keeps running while a sub-page
@@ -4236,8 +4225,16 @@ struct LiveWorkoutView: View {
             // Each builder renders nothing when its target is
             // inactive; the banner/bar are Review-mode guarded
             // inside their builders.
+            // Patch 178.2 (E6): the rest bar is installed LAST
+            // (after the effort/rest-picker scrims) so it paints
+            // ABOVE the effort scrim and reads undimmed at full
+            // legibility, as in the reference effort shot. The
+            // scrim still receives taps outside the bar, so the
+            // dialog still dismisses via scrim tap; rest
+            // controls stay tappable above the dialog. No
+            // behavior change is intended and no new state or
+            // gestures are added.
             .overlay(alignment: .top) { restBannerOverlay }
-            .overlay(alignment: .bottom) { restBarOverlay }
             // Patch 175: the keyboard's overlap with this page
             // and whether the keyboard is up, reported by the
             // shared `KeyboardOverlapReader` — the same values
@@ -4263,6 +4260,7 @@ struct LiveWorkoutView: View {
             .overlay { setTypePopOverlay }
             .overlay { effortPopOverlay }
             .overlay { restPickerOverlay }
+            .overlay(alignment: .bottom) { restBarOverlay }
             // Patch 126 (P10): the three live-workout confirms as
             // custom centered dialogs, above the rest/effort
             // pops. One grouped overlay: the three conditions are
@@ -4673,8 +4671,8 @@ struct LiveWorkoutView: View {
 
     // MARK: - Live header (W-28/W-29)
 
-    /// `.live-head` (W-28): eyebrow (`.wo-eyebrow`, 14/500
-    /// muted) + session name (`.live-name`, 24/700, −0.02em) +
+    /// `.live-head` (W-28): eyebrow (`.wo-eyebrow`, 18/500
+    /// muted) + session name (`.live-name`, 31/700, −0.02em) +
     /// Finish as the link-bg pill (`.live-finish`, L1546–1551:
     /// check-circle 17pt, gap 7, 11/18 padding, 46pt min-height,
     /// r99) in the
@@ -4743,17 +4741,44 @@ struct LiveWorkoutView: View {
     }
 
     private var liveNameHeader: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(liveEyebrow)
-                .font(.system(size: PlatonType.sub, weight: .medium))
-                .foregroundStyle(PlatonColor.muted)
-            HStack(alignment: .top, spacing: 10) {
-                Text(workoutName)
-                    .font(.system(size: PlatonType.title, weight: .bold))
-                    .tracking(-0.48)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 2)
+        // Patch 178.2 (H1): the back chevron lives in-content,
+        // leading, vertically centered on the header block
+        // (reference dimensions shot: a bare chevron left of
+        // "Today's Workout"). The tap action is IDENTICAL to
+        // the old toolbar item's — `dismiss()` (Patch 183:
+        // leaving never discards; the resumable snapshot
+        // already persists the live state, and ending the
+        // workout lives on the resume bar's trash icon).
+        // Glyph 22pt is a screenshot estimate (veto-flagged).
+        HStack(alignment: .center, spacing: 4) {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Back")
+            VStack(alignment: .leading, spacing: 0) {
+                Text(liveEyebrow)
+                    // Patch 178.2 (H2): eyebrow 14 → 18
+                    // (`title3`, the nearest token to the
+                    // ~17–18pt reference estimate, veto-flagged).
+                    .font(.system(size: PlatonType.title3, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                HStack(alignment: .center, spacing: 10) {
+                    Text(workoutName)
+                        // Patch 178.2 (H2): title 26 → 31, a
+                        // surface-local size (no PlatonType token
+                        // sits within ~1pt of the ~30–32pt
+                        // reference estimate; veto-flagged).
+                        .font(.system(size: 31, weight: .bold))
+                        .tracking(-0.48)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 2)
                 philosopherHeaderButton
                 Button { finish() } label: {
                     HStack(spacing: 7) {
@@ -4783,6 +4808,7 @@ struct LiveWorkoutView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(didFinish)
+            }
             }
         }
     }
@@ -4817,7 +4843,7 @@ struct LiveWorkoutView: View {
     /// display. The button's running/finished state is still
     /// carried by its `LiveFootButtonStyle` state.
     private var restFootLabel: String {
-        "Rest: \(fmtRest(restSeconds))"
+        "Rest: \(fmtRestShort(restSeconds))"
     }
 
     private var header: some View {
@@ -4953,10 +4979,16 @@ struct LiveWorkoutView: View {
         return MesoStrip {
             VStack(alignment: .leading, spacing: 2) {
                 Text(stripTitle)
-                    .font(.system(size: PlatonType.sub, weight: .bold))
+                    // Patch 178.2 (H3): title 14 → 18
+                    // (`title3`, nearest token to the ~17–18pt
+                    // reference estimate, veto-flagged).
+                    .font(.system(size: PlatonType.title3, weight: .bold))
                     .tracking(-0.14)
                 Text(guidance)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    // Patch 178.2 (H3): guidance 14 → 16
+                    // (`body`, the nearest token to the
+                    // ~15–16pt reference estimate, veto-flagged).
+                    .font(.system(size: PlatonType.body, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(2)
             }
@@ -5057,6 +5089,18 @@ struct LiveWorkoutView: View {
     /// bottom card (see `restFootLabel`).
     private func fmtRest(_ seconds: Int) -> String {
         "\(String(format: "%02d", seconds / 60)):\(String(format: "%02d", seconds % 60))"
+    }
+
+    /// Patch 178.2 (H9c/T2): the NON-padded sibling of
+    /// `fmtRest` — "1:30", never "01:30". Used ONLY by the
+    /// foot label (`restFootLabel`), the timed Previous cell,
+    /// and the hold time cell, matching the reference "Rest:
+    /// 1:30" convention. The running rest COUNTDOWN
+    /// (`restBarOverlay`) and the rest wheel keep zero-padded
+    /// `fmtRest` — the countdown in the shots reads "00:44" /
+    /// "01:19" — so `fmtRest` itself is untouched.
+    private func fmtRestShort(_ seconds: Int) -> String {
+        "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
     }
 
     private func closeLiveOverlays() {
@@ -5194,6 +5238,17 @@ struct LiveWorkoutView: View {
                 // empty middle is gone; the bar is one timer
                 // row tall, pinned to the bottom.
                 VStack(spacing: 0) {
+                    // Patch 178.2 (E7): a hit-test-transparent
+                    // dim backdrop over the content ABOVE the
+                    // bar, shown ONLY while the countdown is
+                    // running (`restRemaining != nil` — not in
+                    // the finished/done state). It never blocks
+                    // taps and adds no state; opacity is a
+                    // screenshot estimate (veto-flagged).
+                    if restRemaining != nil {
+                        Color.black.opacity(0.35)
+                            .allowsHitTesting(false)
+                    }
                     VStack(spacing: 0) {
                         RoundedRectangle(cornerRadius: 2.5)
                             .fill(PlatonColor.surface3)
@@ -5438,26 +5493,41 @@ struct LiveWorkoutView: View {
     /// `groupSharedFoot` instead of this foot (Patch 181). No
     /// Rest button in Review mode.
     private func exerciseFoot(index: Int) -> some View {
-        HStack(spacing: 12) {
-            if existingSession == nil {
-                Button {
-                    closeLiveOverlays()
-                    showRestPicker = true
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "timer")
-                            .font(.system(size: 17))
-                        Text(restFootLabel)
+        // Patch 178.2 (H9a): the thin full-width divider
+        // between the set table and the footer buttons
+        // (reference dimensions shot), with ~16pt below it;
+        // the ~16pt above it is the parent stack gap plus
+        // this 10pt top padding. Same divider in
+        // `groupSharedFoot`. Divider size/spacing are
+        // screenshot estimates (veto-flagged).
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(PlatonColor.line)
+                .frame(height: 1)
+            HStack(spacing: 12) {
+                if existingSession == nil {
+                    Button {
+                        closeLiveOverlays()
+                        showRestPicker = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "timer")
+                                // Patch 178.2 (H9b): stopwatch
+                                // 17 → 18pt (screenshot estimate).
+                                .font(.system(size: 18))
+                            Text(restFootLabel)
+                        }
                     }
+                    .buttonStyle(LiveFootButtonStyle(state: restFootState))
                 }
-                .buttonStyle(LiveFootButtonStyle(state: restFootState))
+                Button("+ Add Set") {
+                    exercises[index].sets.append(LoggedSet())
+                }
+                .buttonStyle(LiveFootButtonStyle(state: .normal))
             }
-            Button("+ Add Set") {
-                exercises[index].sets.append(LoggedSet())
-            }
-            .buttonStyle(LiveFootButtonStyle(state: .normal))
+            .padding(.top, 16)
         }
-        .padding(.top, 6)
+        .padding(.top, 10)
     }
 
     /// A superset member's letter by position ("A" for the
@@ -5488,7 +5558,13 @@ struct LiveWorkoutView: View {
         let previousByMember = indices.map { previousSets(for: exercises[$0]) }
         let letters = indices.indices.map { supersetLetter(at: $0) }
         let maxSets = indices.map { exercises[$0].sets.count }.max() ?? 0
-        return Group {
+        // Patch 178.2 (T3): the shared table stacks in its OWN
+        // VStack at 6pt, so set-row gaps are a uniform 10pt
+        // (6 + each row's 4pt top padding) exactly as in
+        // single cards — the outer card VStack's 8pt used to
+        // space the group's rows at 12pt. Member stacking and
+        // the table/foot gaps still use the outer 8pt.
+        return VStack(alignment: .leading, spacing: 6) {
             // Patch 185: the shared header is the timed one
             // only when EVERY member is a hold; a mixed group
             // keeps the standard header and its hold rows
@@ -5522,28 +5598,39 @@ struct LiveWorkoutView: View {
     /// as in `exerciseFoot`; Add Set stays available there,
     /// as the per-item buttons were.
     private func groupSharedFoot(indices: [Int]) -> some View {
-        HStack(spacing: 12) {
-            if existingSession == nil {
-                Button {
-                    closeLiveOverlays()
-                    showRestPicker = true
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "timer")
-                            .font(.system(size: 17))
-                        Text(restFootLabel)
+        // Patch 178.2 (H9a): same table/footer divider as
+        // `exerciseFoot` (reference dimensions shot). Divider
+        // size/spacing are screenshot estimates (veto-flagged).
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(PlatonColor.line)
+                .frame(height: 1)
+            HStack(spacing: 12) {
+                if existingSession == nil {
+                    Button {
+                        closeLiveOverlays()
+                        showRestPicker = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "timer")
+                                // Patch 178.2 (H9b): stopwatch
+                                // 17 → 18pt (screenshot estimate).
+                                .font(.system(size: 18))
+                            Text(restFootLabel)
+                        }
+                    }
+                    .buttonStyle(LiveFootButtonStyle(state: restFootState))
+                }
+                Button("+ Add Set") {
+                    for index in indices {
+                        exercises[index].sets.append(LoggedSet())
                     }
                 }
-                .buttonStyle(LiveFootButtonStyle(state: restFootState))
+                .buttonStyle(LiveFootButtonStyle(state: .normal))
             }
-            Button("+ Add Set") {
-                for index in indices {
-                    exercises[index].sets.append(LoggedSet())
-                }
-            }
-            .buttonStyle(LiveFootButtonStyle(state: .normal))
+            .padding(.top, 16)
         }
-        .padding(.top, 6)
+        .padding(.top, 10)
     }
 
     /// A superset group card (W-45): one shared card for
@@ -5566,15 +5653,27 @@ struct LiveWorkoutView: View {
                 HStack(spacing: 7) {
                     HStack(spacing: 7) {
                         Image(systemName: "link")
-                            .font(.system(size: 14, weight: .semibold))
+                            // Patch 178.2 (H8): chain icon
+                            // 14 → 17pt (the ~16–18pt reference
+                            // estimate, veto-flagged).
+                            .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(PlatonColor.accent)
                         Text("SUPERSET")
-                            .font(.system(size: PlatonType.caption, weight: .heavy))
+                            // Patch 178.2 (H8): text 11 → 14
+                            // (`sub`, nearest token to the
+                            // ~14–15pt reference estimate) and
+                            // — the fix that matters most — the
+                            // SAME accent blue as the icon and
+                            // border (was the lighter
+                            // `linkLight`), so the pill reads
+                            // uniform blue. Padding 4/9 → 6/12
+                            // (~30–32pt tall, veto-flagged).
+                            .font(.system(size: PlatonType.sub, weight: .heavy))
                             .tracking(0.77)
-                            .foregroundStyle(PlatonColor.linkLight)
+                            .foregroundStyle(PlatonColor.accent)
                     }
-                    .padding(.vertical, 4)
-                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .padding(.horizontal, 12)
                     .overlay(
                         RoundedRectangle(cornerRadius: 99)
                             .stroke(PlatonColor.accent, lineWidth: 1.5)
@@ -5595,11 +5694,11 @@ struct LiveWorkoutView: View {
                     // foot. The per-item bodies/feet are gone;
                     // `exerciseItem` is singles-only now.
                     ForEach(indices, id: \.self) { itemIndex in
-                        if itemIndex != indices[0] {
-                            Rectangle()
-                                .fill(PlatonColor.line)
-                                .frame(height: 1)
-                        }
+                        // Patch 178.2 (H10a): NO rule between
+                        // expanded members — the reference shows
+                        // a clean gap only, so the 1px divider
+                        // that used to render before every
+                        // non-first member is gone.
                         // Patch 178: the item's superset letter
                         // ("A" for the first item, "B" for the
                         // second, …) by position in the group
@@ -5618,8 +5717,16 @@ struct LiveWorkoutView: View {
                     // thumbnail, name, DONE pill, kebab — no
                     // letter badge, notes row, or per-item
                     // chevron.
-                    ForEach(indices, id: \.self) { itemIndex in
-                        exerciseCardHeader(index: itemIndex, groupLetter: nil, headerOnly: true)
+                    // Patch 178.2 (H10b): the collapsed members
+                    // stack at ~18pt (reference collapsed crop
+                    // estimate, veto-flagged) in their OWN
+                    // VStack, so the expanded-member stacking
+                    // (the outer VStack's 8pt) and the set-row
+                    // gaps (T3) are untouched.
+                    VStack(alignment: .leading, spacing: 18) {
+                        ForEach(indices, id: \.self) { itemIndex in
+                            exerciseCardHeader(index: itemIndex, groupLetter: nil, headerOnly: true)
+                        }
                     }
                 }
             }
@@ -5641,8 +5748,14 @@ struct LiveWorkoutView: View {
     private func collapseChevronButton(isCollapsed: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: isCollapsed ? "chevron.down" : "chevron.up")
-                .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(PlatonColor.muted)
+                // Patch 178.2 (H7): chevron 19 → 21pt (the
+                // ~20–22pt reference estimate, veto-flagged)
+                // in near-white `text` (was muted). The 44pt
+                // frame and bare-glyph treatment are unchanged.
+                // This button is live-workout-only (group +
+                // single headers), so no other surface moves.
+                .font(.system(size: 21, weight: .semibold))
+                .foregroundStyle(PlatonColor.text)
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
@@ -5666,16 +5779,26 @@ struct LiveWorkoutView: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "pencil")
-                    .font(.system(size: 12, weight: .semibold))
+                    // Patch 178.2 (H6): pencil 12 → 16pt (the
+                    // ~16pt reference estimate, veto-flagged).
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
                 if let noteText {
+                    // H6: the existing-note text stays 16pt —
+                    // the auditors conflicted (one read 16pt
+                    // as matching, one estimated ~14pt), so it
+                    // is kept and the conflict is recorded for
+                    // phone eye-proof.
                     Text(noteText)
                         .font(.system(size: PlatonType.body))
                         .foregroundStyle(PlatonColor.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     Text("NOTES")
-                        .font(.system(size: PlatonType.footnote, weight: .bold))
+                        // Patch 178.2 (H6): NOTES 12 → 14
+                        // (`footnote` → `sub`, nearest token to
+                        // the ~14–15pt reference estimate).
+                        .font(.system(size: PlatonType.sub, weight: .bold))
                         .tracking(0.84)
                         .foregroundStyle(PlatonColor.text)
                 }
@@ -5684,7 +5807,10 @@ struct LiveWorkoutView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(noteText != nil ? "Exercise notes. Open notes history." : "Notes. Open notes history.")
-        .padding(.top, 2)
+        // Patch 178.2 (H6): top gap 2 → 4, so the row's total
+        // top gap (parent spacing 6 + this padding) is ~10pt,
+        // toward the reference's ~10–12pt (veto-flagged).
+        .padding(.top, 4)
     }
 
     /// Peak-week AMRAP notes (W-42): after the set rows, the
@@ -5809,7 +5935,7 @@ struct LiveWorkoutView: View {
     // MARK: - Set-row grid (UH-8 / UM-24)
 
     /// Exercise-card header (W-31/W-32, Patch 178): 60×60
-    /// thumbnail (`.live-thumb`), the name as a 16/600
+    /// thumbnail (`.live-thumb`), the name as a 19/600
     /// link-colored button opening the form guide
     /// (`.live-exname`, tracking −0.16pt), the rep-range
     /// subline (or the DONE pill when complete) plus the
@@ -5831,12 +5957,21 @@ struct LiveWorkoutView: View {
         let isDone = isExerciseDone(exercise)
         return HStack(alignment: .top, spacing: 12) {
             ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 60)
-            VStack(alignment: .leading, spacing: 5) {
+            // Patch 178.2 (H4): name/subline gap 5 → 7pt (the
+            // ~6–8pt reference estimate, veto-flagged).
+            VStack(alignment: .leading, spacing: 7) {
                 Button {
                     if let entry { detailEntry = entry }
                 } label: {
                     Text(exercise.exerciseName)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        // Patch 178.2 (H4): name 16 → 19pt, a
+                        // surface-local size (no PlatonType
+                        // token sits within ~1pt of the
+                        // ~19–20pt reference estimate;
+                        // veto-flagged). No "per side"
+                        // qualifier is added — there is no data
+                        // source for it (see `repRangeSubline`).
+                        .font(.system(size: 19, weight: .semibold))
                         .tracking(-0.16)
                         .foregroundStyle(PlatonColor.accent)
                         .lineLimit(2)
@@ -5853,7 +5988,10 @@ struct LiveWorkoutView: View {
                     LiveBadge(spec: LiveBadgeSpec(text: "DONE", style: .done))
                 } else if let subline = repRangeSubline(for: exercise, entry: entry) {
                     Text(subline)
-                        .font(.system(size: PlatonType.sub))
+                        // Patch 178.2 (H4): subline 14 → 16
+                        // (`body`, the nearest token to the
+                        // ~16pt reference estimate).
+                        .font(.system(size: PlatonType.body))
                         .foregroundStyle(PlatonColor.muted)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -5887,9 +6025,10 @@ struct LiveWorkoutView: View {
             } label: {
                 // Patch 178: bare kebab glyph, no circle chrome
                 // (reference); the 44pt frame keeps the tap
-                // target. `WkKebabGlyph` itself is untouched —
-                // it is shared with other surfaces.
-                WkKebabGlyph()
+                // target. Patch 178.2 (H7): the `prominent`
+                // variant only — the shared glyph's default
+                // (muted, schedule surfaces) is untouched.
+                WkKebabGlyph(prominent: true)
                     .frame(width: 44, height: 44)
             }
             .anchorPreference(key: LiveMenuAnchorKey.self, value: .bounds) { [index: $0] }
@@ -6094,9 +6233,10 @@ struct LiveWorkoutView: View {
         .accessibilityLabel("Done entering set values")
     }
 
-    /// `.lset-in` (W-34): well fill, 1px line border (link when
-    /// focused), r11, 600/16 centred, 8/2 padding, 44pt
-    /// min-height, tabular, "–" placeholder. The `+/−` focus
+    /// `.lset-in` (W-34): well fill, borderless when unfocused
+    /// (Patch 178.2, T1) with a 1px accent border when focused,
+    /// r11, 600/16 centred, 8/2 padding, 44pt min-height,
+    /// tabular, "–" placeholder. The `+/−` focus
     /// ring is the focused border; the raw-typing preservation
     /// from the old fields is kept via `setFieldText`. The
     /// suggestion indicator no longer overlays the field
@@ -6106,6 +6246,16 @@ struct LiveWorkoutView: View {
         let setId = exercises[exerciseIndex].sets[setIndex].id
         let key = "\(setId.uuidString)-\(kind == .weight ? "w" : "r")"
         let isWeight = kind == .weight
+        // Patch 178.2 (T4): prefilled values on INCOMPLETE
+        // rows render dimmed (reference: 2A/2B prefilled
+        // values gray, completed rows white) — but never the
+        // field being edited. Focus state is the same
+        // `focusedSetField` binding the field itself uses.
+        // Dimming is the muted text color (estimate-based,
+        // veto-flagged); the well background is untouched.
+        let set = exercises[exerciseIndex].sets[setIndex]
+        let hasValue = isWeight ? set.weight != 0 : set.reps != 0
+        let isDimmed = !set.isComplete && hasValue && focusedSetField != key
         let binding = Binding<String>(
             get: {
                 if isWeight {
@@ -6135,6 +6285,7 @@ struct LiveWorkoutView: View {
             .multilineTextAlignment(.center)
             .textFieldStyle(.plain)
             .focused($focusedSetField, equals: key)
+            .foregroundStyle(isDimmed ? PlatonColor.muted : PlatonColor.text)
             .padding(.vertical, 8)
             .padding(.horizontal, 2)
             .frame(minHeight: 44)
@@ -6143,7 +6294,10 @@ struct LiveWorkoutView: View {
             .clipShape(RoundedRectangle(cornerRadius: 11))
             .overlay(
                 RoundedRectangle(cornerRadius: 11)
-                    .stroke(focusedSetField == key ? PlatonColor.accent : PlatonColor.line, lineWidth: 1)
+                    // Patch 178.2 (T1): borderless solid boxes
+                    // (reference) — no stroke when unfocused;
+                    // the accent stroke stays when focused.
+                    .stroke(focusedSetField == key ? PlatonColor.accent : Color.clear, lineWidth: 1)
             )
         return field
     }
@@ -6174,7 +6328,7 @@ struct LiveWorkoutView: View {
     /// time shows "—", never "0 × 0".
     private func previousSetCell(_ previousSet: LoggedSet?, timed: Bool = false) -> some View {
         HStack(spacing: 6) {
-            Text(previousSet.map { timed ? ($0.seconds.map { fmtRest(Int($0)) } ?? "—") : "\($0.weight.cleanNumber) × \($0.reps)" } ?? "—")
+            Text(previousSet.map { timed ? ($0.seconds.map { fmtRestShort(Int($0)) } ?? "—") : "\($0.weight.cleanNumber) × \($0.reps)" } ?? "—")
                 .font(.system(size: PlatonType.footnote, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(PlatonColor.muted)
@@ -6233,12 +6387,12 @@ struct LiveWorkoutView: View {
             Group {
                 if let runStart {
                     TimelineView(.periodic(from: Date(), by: 1.0)) { context in
-                        Text(fmtRest(Int(max(0, context.date.timeIntervalSince(runStart)))))
+                        Text(fmtRestShort(Int(max(0, context.date.timeIntervalSince(runStart)))))
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .monospacedDigit()
                     }
                 } else if let seconds = set.seconds {
-                    Text(fmtRest(Int(seconds)))
+                    Text(fmtRestShort(Int(seconds)))
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .monospacedDigit()
                 } else {
@@ -6250,10 +6404,9 @@ struct LiveWorkoutView: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(PlatonColor.well)
             .clipShape(RoundedRectangle(cornerRadius: 11))
-            .overlay(
-                RoundedRectangle(cornerRadius: 11)
-                    .stroke(PlatonColor.line, lineWidth: 1)
-            )
+            // Patch 178.2 (T1): no stroke — the TIME cell is
+            // never a focused field, so the borderless-box
+            // treatment of `setFieldCell` leaves it stroke-free.
         }
         .buttonStyle(.plain)
         .disabled(isRunning)
@@ -6626,9 +6779,19 @@ struct LiveWorkoutView: View {
 
     private func effortPopContent(exerciseIndex: Int, setIndex: Int) -> some View {
         let set = exercises[exerciseIndex].sets[setIndex]
-        return PlatonPopDialog(title: "Rate Effort Level", subtitle: "Required to complete the set", onClose: { closeLiveOverlays() }, titleSize: PlatonType.title, plainCloseButton: true) {
+        // Patch 178.2 (E1/E2): the effort dialog alone takes
+        // the wider 358pt card (~15–20pt side margins on a
+        // 393pt phone; screenshot estimate, veto-flagged) and
+        // a 17pt subtitle matching its enlarged rows/footnote.
+        // Both parameters are defaulted in `PlatonPopDialog`,
+        // so the other 20+ dialogs are unchanged.
+        return PlatonPopDialog(title: "Rate Effort Level", subtitle: "Required to complete the set", onClose: { closeLiveOverlays() }, titleSize: PlatonType.title, plainCloseButton: true, cardMaxWidth: 358, subtitleSize: 17) {
                 VStack(spacing: 0) {
-                    VStack(spacing: 10) {
+                    // Patch 178.2 (E3): row gaps 10 → 15pt and
+                    // top padding 16 → 26pt (reference ~14–16pt
+                    // gaps, ~24–28pt top padding; screenshot
+                    // estimates, veto-flagged).
+                    VStack(spacing: 15) {
                         ForEach([Effort.easy, Effort.ideal, Effort.max], id: \.self) { effort in
                             EffOptRow(effort: effort, isSelected: set.isComplete && set.effort == effort) {
                                 applyEffort(effort, exerciseIndex: exerciseIndex, setIndex: setIndex)
@@ -6636,7 +6799,7 @@ struct LiveWorkoutView: View {
                             }
                         }
                     }
-                    .padding(.top, 16)
+                    .padding(.top, 26)
                     if set.isComplete {
                         Button("Mark set not done") {
                             applyEffort(nil, exerciseIndex: exerciseIndex, setIndex: setIndex)
@@ -6653,21 +6816,35 @@ struct LiveWorkoutView: View {
                         Rectangle().fill(PlatonColor.line).frame(height: 1)
                         HStack(alignment: .top, spacing: 9) {
                             Image(systemName: "sparkles")
-                                .font(.system(size: 18))
+                                // Patch 178.2 (E5): sparkle
+                                // 18 → 24pt (screenshot estimate,
+                                // veto-flagged).
+                                .font(.system(size: 24))
                                 .foregroundStyle(PlatonColor.accent)
-                            // `.pop-note` (L1771–1774): 14/500
-                            // muted, line-height 1.5 — for 14pt
-                            // that is lineSpacing(7) (W-62; the
-                            // SH-09 deferred formula does not apply
-                            // here — 1.5 is quoted explicitly).
+                            // `.pop-note` (L1771–1774): 17pt
+                            // regular muted, line-height 1.5 —
+                            // for 17pt that is lineSpacing(8)
+                            // (W-62; the SH-09 deferred formula
+                            // does not apply here — 1.5 is
+                            // quoted explicitly). Patch 178.2
+                            // (E2): the old comment claimed
+                            // 14/500 while the code rendered
+                            // 14 regular; the comment now matches
+                            // the code (17 regular), enlarged
+                            // toward the ~17–18pt reference
+                            // estimate (veto-flagged).
                             Text("Your effort score is a key factor in determining progressive overload recommendations.")
-                                .font(.system(size: PlatonType.sub))
+                                .font(.system(size: 17))
                                 .foregroundStyle(PlatonColor.muted)
-                                .lineSpacing(7)
+                                .lineSpacing(8)
                         }
-                        .padding(.top, 15)
+                        // Patch 178.2 (E5): divider-to-footnote
+                        // gap 15 → 24pt (screenshot estimate).
+                        .padding(.top, 24)
                     }
-                    .padding(.top, 16)
+                    // Patch 178.2 (E5): gap above the divider
+                    // 16 → 24pt (screenshot estimate).
+                    .padding(.top, 24)
                 }
             }
     }
@@ -9947,15 +10124,24 @@ private struct WkMenuPopoverRow: View {
 /// follow the reference 19px SVG (three r=1.8 circles at
 /// y=5/12/19 in a 24 viewBox) scaled into the 20pt box.
 /// SF `ellipsis` is horizontal-only, so the glyph is drawn.
+/// Patch 178.2 (H7): the `prominent` variant — larger dots
+/// (~4–5pt) in near-white with wider spacing — is used ONLY
+/// by the live-workout exercise headers. The glyph is shared
+/// with the schedule header/day rows, which keep the muted
+/// default; `prominent` defaults to `false`, so those
+/// surfaces are unchanged. Dot size/spacing are screenshot
+/// estimates (veto-flagged).
 private struct WkKebabGlyph: View {
+    var prominent: Bool = false
+
     var body: some View {
-        VStack(spacing: 2.8) {
+        VStack(spacing: prominent ? 4 : 2.8) {
             ForEach(0..<3, id: \.self) { _ in
-                Circle().frame(width: 3, height: 3)
+                Circle().frame(width: prominent ? 4.5 : 3, height: prominent ? 4.5 : 3)
             }
         }
         .frame(width: 20, height: 20)
-        .foregroundStyle(PlatonColor.muted)
+        .foregroundStyle(prominent ? PlatonColor.text : PlatonColor.muted)
         .frame(width: 36, height: 36)
         .contentShape(Rectangle())
     }
@@ -10078,9 +10264,13 @@ private struct WkOptRow: View {
 }
 
 /// `.meso-strip` container (W-13/W-40): link-soft fill, line
-/// border, radius 16, padding 13/15. Content owns the
-/// column gap (2) and the 14/700 title + 14/500 guidance
-/// type, per the reference rule.
+/// border, radius 21, padding 17/17. Content owns the
+/// column gap (2) and the 18/700 title + 16/500 guidance
+/// type, per the reference rule. Patch 178.2 (H3): radius
+/// 16 → 21 and padding 13/15 → 17/17, screenshot estimates
+/// (vetoed); `MesoStrip` has exactly one call site (the live
+/// mesocycle guidance), so no other surface moves.
+/// Radius/padding are screenshot estimates (veto-flagged).
 private struct MesoStrip<Content: View>: View {
     let content: Content
 
@@ -10090,13 +10280,13 @@ private struct MesoStrip<Content: View>: View {
 
     var body: some View {
         content
-            .padding(.vertical, 13)
-            .padding(.horizontal, 15)
+            .padding(.vertical, 17)
+            .padding(.horizontal, 17)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(PlatonColor.linkSoft)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: 21))
             .overlay(
-                RoundedRectangle(cornerRadius: 16)
+                RoundedRectangle(cornerRadius: 21)
                     .stroke(PlatonColor.line, lineWidth: 1)
             )
     }
@@ -10170,11 +10360,16 @@ private struct PlainCheckShape: Shape {
     }
 }
 
-/// `.lbadge` (W-31): 11/800 0.06em, 4/9 padding, r99, tinted
+/// `.lbadge` (W-31): 14/800 0.06em, 6/12 padding, r99, tinted
 /// fill + ~50% border. Local — `PlatonChip` is not used (the
 /// badge tints and the DONE/PR icon forms have no shared
 /// counterpart). `.pr` is amber (`.lbadge.pr`); DONE carries
 /// the drawn plain-check path, not an SF checkmark.
+/// Patch 178.2 (H5): text 11 → 14 and padding 4/9 → 6/12
+/// (DONE ~28–30pt tall, PEAK WEEK ~14pt text — screenshot
+/// estimates, veto-flagged). Fill/border/tint values are
+/// untouched. `LiveBadge` renders only in live cards (DONE /
+/// PEAK WEEK / PR), so no other surface moves.
 private struct LiveBadge: View {
     var spec: LiveBadgeSpec
 
@@ -10183,18 +10378,18 @@ private struct LiveBadge: View {
             if spec.style == .done {
                 PlainCheckShape()
                     .stroke(foreground, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                    .frame(width: 11, height: 11)
+                    .frame(width: 13, height: 13)
             } else if let systemImage = spec.systemImage {
                 Image(systemName: systemImage)
-                    .font(.system(size: spec.style == .pr ? 12 : 11, weight: .bold))
+                    .font(.system(size: 13, weight: .bold))
             }
             Text(spec.text)
                 .lineLimit(1)
         }
-        .font(.system(size: PlatonType.caption, weight: .heavy))
+        .font(.system(size: PlatonType.sub, weight: .heavy))
         .tracking(0.66)
-        .padding(.vertical, 4)
-        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .padding(.horizontal, 12)
         .foregroundStyle(foreground)
         .background(fill)
         .clipShape(Capsule())
@@ -10298,11 +10493,18 @@ private struct LiveFootButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: PlatonType.body, weight: .semibold))
+            // Patch 178.2 (H9b): text 16 → 18 (`title3`,
+            // nearest token to the ~17–18pt reference
+            // estimate) and min-height 46 → 54 (the ~52–56pt
+            // reference estimate, veto-flagged). Radius stays
+            // 18 — it cannot be settled from the shot.
+            // NOTE: this style also sizes the empty-state
+            // "+ Add Exercise" button (same height/text there).
+            .font(.system(size: PlatonType.title3, weight: .semibold))
             .monospacedDigit()
             .padding(.vertical, 10)
             .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, minHeight: 46)
+            .frame(maxWidth: .infinity, minHeight: 54)
             .background(configuration.isPressed ? PlatonColor.surface3 : PlatonColor.surfaceSecondary)
             .foregroundStyle(foreground)
             .clipShape(RoundedRectangle(cornerRadius: 18))
@@ -10469,11 +10671,20 @@ private struct StPopRowButtonStyle: ButtonStyle {
 }
 
 /// `.eff-opt` rows (W-36; Patch 177 proportions from the
-/// reference shot): 80pt min-height, r14, 13/15 padding,
+/// reference shot): 80pt min-height, r18, 13/15 padding,
 /// 1.5px tint border, 56×56 ringed dot (44pt disc + tint
 /// ring), 35% tint fill; `.sel` adds the inset 1.5px
 /// text-coloured ring (rendered as a stroke border) — no
 /// trailing checkmark; selection reads from the border.
+/// Patch 178.2 (E3): the comment used to claim "r14" while
+/// the code applied `radiusS` (18) — the comment now matches
+/// the code; the radius itself is unchanged (it cannot be
+/// settled from the shot). Patch 178.2 (E2): label 16 → 19
+/// and description 14 → 17 (screenshot estimates,
+/// veto-flagged). Patch 178.2 (E4): fill/border are now
+/// selection-dependent — the selected row reads stronger,
+/// unselected rows more muted (hues preserved; opacities
+/// are estimates, veto-flagged).
 private struct EffOptRow: View {
     var effort: Effort
     var isSelected: Bool
@@ -10491,10 +10702,10 @@ private struct EffOptRow: View {
                 .frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(menuLabel)
-                        .font(.system(size: PlatonType.body, weight: .heavy))
+                        .font(.system(size: 19, weight: .heavy))
                         .tracking(0.64)
                     Text(desc)
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: 17))
                         .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer()
@@ -10502,7 +10713,7 @@ private struct EffOptRow: View {
             .padding(.vertical, 13)
             .padding(.horizontal, 15)
             .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
-            .background(tint.opacity(0.35))
+            .background(tint.opacity(fillOpacity))
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS).stroke(tint.opacity(borderOpacity), lineWidth: 1.5))
             .overlay {
@@ -10523,7 +10734,17 @@ private struct EffOptRow: View {
     }
 
     private var borderOpacity: Double {
-        0.60
+        // Patch 178.2 (E4): selection-dependent — the selected
+        // row carries a full-strength border, unselected rows
+        // a muted one. `isSelected` is the same signal the
+        // dialog already computes (done set rated this effort).
+        isSelected ? 1.0 : 0.35
+    }
+
+    private var fillOpacity: Double {
+        // Patch 178.2 (E4): selection-dependent — stronger
+        // fill on the selected row, more muted elsewhere.
+        isSelected ? 0.55 : 0.22
     }
 
     private var desc: String {

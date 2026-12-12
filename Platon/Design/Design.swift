@@ -3246,8 +3246,14 @@ struct PlatonSegmentControl<Value: Hashable>: View {
 /// standard header.
 struct PlatonPopCard<Content: View>: View {
     let content: Content
+    /// Patch 178.2 (E1): defaulted card width (330, the
+    /// long-standing cap). `PlatonPopDialog` threads its own
+    /// `cardMaxWidth` through; direct `PlatonPopCard` callers
+    /// (none today) keep the default.
+    var maxWidth: CGFloat = 330
 
-    init(@ViewBuilder content: () -> Content) {
+    init(maxWidth: CGFloat = 330, @ViewBuilder content: () -> Content) {
+        self.maxWidth = maxWidth
         self.content = content()
     }
 
@@ -3268,7 +3274,7 @@ struct PlatonPopCard<Content: View>: View {
                     .padding(22)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: 330)
+            .frame(maxWidth: maxWidth)
             .frame(maxHeight: proxy.size.height * 0.84)
             .fixedSize(horizontal: false, vertical: true)
             .background(PlatonColor.surfaceSolid)
@@ -3315,6 +3321,15 @@ struct PlatonPopDialog<Content: View>: View {
     /// circled muted X.
     var titleSize: CGFloat = PlatonType.title3
     var plainCloseButton: Bool = false
+    /// Patch 178.2 (E1): defaulted card width (330). The
+    /// effort dialog alone passes a wider value; every other
+    /// dialog keeps the 330 cap.
+    var cardMaxWidth: CGFloat = 330
+    /// Patch 178.2 (E2): defaulted subtitle size (14, the
+    /// `.pop-sub` size). The effort dialog alone passes a
+    /// larger value so its subtitle matches its enlarged
+    /// rows/footnote; every other dialog is unchanged.
+    var subtitleSize: CGFloat = PlatonType.sub
     let content: Content
 
     init(
@@ -3324,6 +3339,8 @@ struct PlatonPopDialog<Content: View>: View {
         dismissOnScrimTap: Bool = true,
         titleSize: CGFloat = PlatonType.title3,
         plainCloseButton: Bool = false,
+        cardMaxWidth: CGFloat = 330,
+        subtitleSize: CGFloat = PlatonType.sub,
         @ViewBuilder content: () -> Content
     ) {
         self.title = title
@@ -3332,6 +3349,8 @@ struct PlatonPopDialog<Content: View>: View {
         self.dismissOnScrimTap = dismissOnScrimTap
         self.titleSize = titleSize
         self.plainCloseButton = plainCloseButton
+        self.cardMaxWidth = cardMaxWidth
+        self.subtitleSize = subtitleSize
         self.content = content()
     }
 
@@ -3344,7 +3363,7 @@ struct PlatonPopDialog<Content: View>: View {
                         onClose()
                     }
                 }
-            PlatonPopCard {
+            PlatonPopCard(maxWidth: cardMaxWidth) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .top, spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -3354,7 +3373,7 @@ struct PlatonPopDialog<Content: View>: View {
                                 .foregroundStyle(PlatonColor.text)
                             if let subtitle {
                                 Text(subtitle)
-                                    .font(.system(size: PlatonType.sub))
+                                    .font(.system(size: subtitleSize))
                                     .foregroundStyle(PlatonColor.muted)
                             }
                         }
