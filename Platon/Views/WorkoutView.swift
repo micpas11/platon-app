@@ -3662,6 +3662,7 @@ struct LiveWorkoutView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) private var colorScheme
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
     @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
 
@@ -3682,6 +3683,7 @@ struct LiveWorkoutView: View {
     @State private var didFinish = false
     @State private var showAddExercise = false
     @State private var showWrapUp = false
+    @State private var showPhilosopher = false
     @State private var wrapUpData: WrapUpData?
     @State private var restSeconds = 90
     @State private var restRemaining: Int?
@@ -3942,6 +3944,16 @@ struct LiveWorkoutView: View {
             }
             .navigationDestination(isPresented: $showWrapUp) {
                 wrapUpDestination
+            }
+            // Patch 179 (D1): the philosopher mark in the live
+            // header pushes the existing PhilosopherStubView onto
+            // this flow's NavigationStack — the same pushed-page
+            // pattern as the Dashboard's philosopher entry (the
+            // stub carries its own top chrome + back exit). Rest
+            // countdowns survive pushes (UH-6). No Q&A
+            // functionality is added here.
+            .navigationDestination(isPresented: $showPhilosopher) {
+                PhilosopherStubView()
             }
             // W-32/W-35/W-36/W-38 overlays. The last overlay
             // paints topmost, so the pickers sit above the menu.
@@ -4403,6 +4415,60 @@ struct LiveWorkoutView: View {
     /// same row. The pill reuses the shared link gradient + ink
     /// (the `.pop-start` fill) — it is NOT a `PlatonButtonStyle`
     /// composition, so no 52pt/700 stacking applies.
+    /// Patch 179 (D1): the philosopher mark in the live header —
+    /// the round avatar + green presence dot next to Finish, as in
+    /// the reference. Rendering mirrors the Dashboard header
+    /// button exactly (Patch 59 face crop: 44pt, 2.3× zoom,
+    /// 50%/23% origin; Patch 78 glass-line ring + card shadow).
+    /// The dot is a static presence indicator, not a live status.
+    /// Tapping pushes the existing PhilosopherStubView; no Q&A
+    /// functionality is added here.
+    private var philosopherHeaderButton: some View {
+        Button { showPhilosopher = true } label: {
+            Group {
+                if let uiImage = UIImage(named: "philosopher") ?? UIImage(named: "PlatonAvatar") {
+                    Image(uiImage: uiImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 44, height: 44)
+                        .scaleEffect(2.3, anchor: UnitPoint(x: 0.5, y: 0.23))
+                        .clipShape(Circle())
+                } else {
+                    Image(systemName: "scroll.fill")
+                        .font(.system(size: PlatonType.title2))
+                        .foregroundStyle(PlatonColor.accent)
+                }
+            }
+            .frame(width: 44, height: 44)
+            .overlay {
+                Circle()
+                    .stroke(PlatonColor.glassLine, lineWidth: 1)
+            }
+            .shadow(color: philosopherShadowColor, radius: 34, x: 0, y: 14)
+            .overlay(alignment: .bottomTrailing) {
+                Circle()
+                    .fill(PlatonColor.volt)
+                    .frame(width: 12, height: 12)
+                    .overlay {
+                        Circle()
+                            .stroke(PlatonColor.sheetBg, lineWidth: 2)
+                    }
+                    .offset(x: 2, y: 2)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Ask the philosopher")
+        .frame(minWidth: 44, minHeight: 44)
+    }
+
+    /// Patch 59 (D03) card-shadow values, as duplicated for the
+    /// Dashboard gear button — radius 34 / y 14, per-theme color.
+    private var philosopherShadowColor: Color {
+        colorScheme == .dark
+            ? Color.black.opacity(0.35)
+            : Color(red: 0.122, green: 0.306, blue: 0.549).opacity(0.13)
+    }
+
     private var liveNameHeader: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(liveEyebrow)
@@ -4415,6 +4481,7 @@ struct LiveWorkoutView: View {
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 2)
+                philosopherHeaderButton
                 Button { finish() } label: {
                     HStack(spacing: 7) {
                         Image(systemName: "checkmark.circle")
