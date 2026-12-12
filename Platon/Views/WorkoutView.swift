@@ -3988,6 +3988,10 @@ struct LiveWorkoutView: View {
         /// Exercises whose best set beat the previous
         /// best-ever set (`prCount`, weight-then-reps test).
         var prCount: Int
+        /// Whether every set in the finished session was
+        /// ticked complete (Patch 186): gates the wrap-up
+        /// hero's "all sets done" claim.
+        var allSetsComplete: Bool
     }
 
     private var completedSets: Int {
@@ -4621,7 +4625,8 @@ struct LiveWorkoutView: View {
                 excludedDeloadSets: data.excludedDeloadSets,
                 anyLoggedSets: data.anyLoggedSets,
                 prCount: data.prCount,
-                rows: data.rows
+                rows: data.rows,
+                allSetsComplete: data.allSetsComplete
             )
         }
     }
@@ -6911,11 +6916,27 @@ struct LiveWorkoutView: View {
                     currentWorking.contains { $0.weight > pb.weight || ($0.weight == pb.weight && $0.reps > pb.reps) }
                 } ?? false
                 if hasPR { prCount += 1 }
+                // Patch 186: set detail for the expandable
+                // wrap-up rows — completed counting sets
+                // paired BY POSITION with the previous
+                // session's counting sets (the `previousSets`
+                // order: completed, stored order). A missing
+                // previous set at a position reads "Last: —".
+                let setDetails: [WrapUpSetDetail] = currentWorking.enumerated().map { index, set in
+                    let prev = index < previousWorking.count ? previousWorking[index] : nil
+                    return WrapUpSetDetail(
+                        weight: set.weight, reps: set.reps, seconds: set.seconds,
+                        previousWeight: prev?.weight, previousReps: prev?.reps,
+                        previousSeconds: prev?.seconds,
+                        isHold: isTimedHold(name: exercise.exerciseName)
+                    )
+                }
                 wrapRows.append(WrapUpExerciseRow(
                     exerciseName: exercise.exerciseName, volume: vol,
                     previousVolume: prevVol,
                     isNew: !priorSameName.isEmpty && prevVol == nil,
-                    hasPR: hasPR
+                    hasPR: hasPR,
+                    sets: setDetails
                 ))
             }
         }
@@ -6971,6 +6992,11 @@ struct LiveWorkoutView: View {
         let trend = (priorExcludingReused.map { (date: $0.date, volume: $0.workingVolume) }
             + [(date: date, volume: workingVolume)])
             .sorted { $0.date < $1.date }
+        // Patch 186: computed after blank filtering, over
+        // the session as saved — every kept exercise has at
+        // least one set, so an unticked set anywhere (even a
+        // note-only exercise's blank set) reads as partial.
+        let allSetsComplete = exercises.allSatisfy { !$0.sets.isEmpty && $0.sets.allSatisfy(\.isComplete) }
         wrapUpData = WrapUpData(
             duration: duration, volume: workingVolume, prs: prs,
             comparisons: comparisons, volumes: volumes,
@@ -6980,7 +7006,8 @@ struct LiveWorkoutView: View {
             excludedWarmupSets: excludedWarmupSets,
             excludedDeloadSets: excludedDeloadSets,
             anyLoggedSets: anyLoggedSets,
-            prCount: prCount
+            prCount: prCount,
+            allSetsComplete: allSetsComplete
         )
         showWrapUp = true
     }
