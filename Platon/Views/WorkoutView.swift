@@ -4777,44 +4777,51 @@ struct LiveWorkoutView: View {
             // safe area (`.restbar`: `padding: 12px 20px calc(18px
             // + env(safe-area-inset-bottom))`, L1824–1833).
             GeometryReader { proxy in
+                // Patch 176: the full-height positioning frame
+                // lives on this outer (transparent) stack. The
+                // bar below hugs its content, so the stretched
+                // empty middle is gone; the bar is one timer
+                // row tall, pinned to the bottom.
                 VStack(spacing: 0) {
-                RoundedRectangle(cornerRadius: 2.5)
-                    .fill(PlatonColor.surface3)
-                    .frame(width: 44, height: 5)
-                    .padding(.bottom, 12)
-                HStack(spacing: 4) {
-                    Text(restDone ? "Rest done" : "Rest")
-                        .font(.system(size: PlatonType.title2, weight: .semibold))
-                        .tracking(-0.2)
-                        .foregroundStyle(restDone ? PlatonColor.volt : PlatonColor.text)
-                    Spacer()
-                    Button("−15") { adjustRest(by: -15) }
-                        .font(.system(size: PlatonType.title3, weight: .semibold))
-                        .foregroundStyle(PlatonColor.accent)
-                        .frame(minWidth: 44, minHeight: 44)
-                    Text(restDone ? "00:00" : fmtRest(restRemaining ?? 0))
-                        .font(.system(size: PlatonType.timer, weight: .bold))
-                        .monospacedDigit()
-                        .frame(minWidth: 126)
-                        .foregroundStyle(restDone ? PlatonColor.volt : PlatonColor.text)
-                    Button("+15") { adjustRest(by: 15) }
-                        .font(.system(size: PlatonType.title3, weight: .semibold))
-                        .foregroundStyle(PlatonColor.accent)
-                        .frame(minWidth: 44, minHeight: 44)
-                    Button("SKIP") { stopRestCountdown() }
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                        .tracking(0.96)
-                        .foregroundStyle(PlatonColor.accent)
-                        .frame(minHeight: 44)
-                }
-            }
-                .padding(.top, 12)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 18 + proxy.safeAreaInsets.bottom)
-                .background(PlatonColor.surfaceSolid)
-                .clipShape(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24))
-                .overlay(alignment: .top) {
-                    Rectangle().fill(PlatonColor.glassLine).frame(height: 1)
+                    VStack(spacing: 0) {
+                        RoundedRectangle(cornerRadius: 2.5)
+                            .fill(PlatonColor.surface3)
+                            .frame(width: 44, height: 5)
+                            .padding(.bottom, 12)
+                        HStack(spacing: 4) {
+                            Text(restDone ? "Rest done" : "Rest")
+                                .font(.system(size: PlatonType.title2, weight: .semibold))
+                                .tracking(-0.2)
+                                .foregroundStyle(restDone ? PlatonColor.volt : PlatonColor.text)
+                            Spacer()
+                            Button("−15") { adjustRest(by: -15) }
+                                .font(.system(size: PlatonType.title3, weight: .semibold))
+                                .foregroundStyle(PlatonColor.accent)
+                                .frame(minWidth: 44, minHeight: 44)
+                            Text(restDone ? "00:00" : fmtRest(restRemaining ?? 0))
+                                .font(.system(size: PlatonType.timer, weight: .bold))
+                                .monospacedDigit()
+                                .frame(minWidth: 126)
+                                .foregroundStyle(restDone ? PlatonColor.volt : PlatonColor.text)
+                            Button("+15") { adjustRest(by: 15) }
+                                .font(.system(size: PlatonType.title3, weight: .semibold))
+                                .foregroundStyle(PlatonColor.accent)
+                                .frame(minWidth: 44, minHeight: 44)
+                            Button("SKIP") { stopRestCountdown() }
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .tracking(0.96)
+                                .foregroundStyle(PlatonColor.accent)
+                                .frame(minHeight: 44)
+                        }
+                    }
+                    .padding(.top, 12)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 18 + proxy.safeAreaInsets.bottom)
+                    .background(PlatonColor.surfaceSolid)
+                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24))
+                    .overlay(alignment: .top) {
+                        Rectangle().fill(PlatonColor.glassLine).frame(height: 1)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
