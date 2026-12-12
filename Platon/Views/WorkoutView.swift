@@ -511,7 +511,7 @@ struct WorkoutView: View {
                 set: { if !$0 { liveSessionToReview = nil; expandedDay = nil; previewDate = nil } }
             )) {
                 if let session = liveSessionToReview {
-                    LiveWorkoutView(workoutName: session.workoutName, date: session.date, existingSession: session, profile: profile)
+                    LiveWorkoutView(workoutName: session.workoutName, date: session.date, existingSession: session, profile: profile, templateExercises: liveWorkoutTemplate)
                 }
             }
             // Patch 84 (W-56): the Start-gate check-in sheet.
@@ -634,6 +634,15 @@ struct WorkoutView: View {
                         }
                     )
                 }
+            }
+            .onChange(of: previewDate) { _, newValue in
+                // Patch 147 (F-30 / P-05 residual): returning
+                // from Preview via the back chevron clears
+                // `previewDate` in the binding setter, with no
+                // handler — collapse the day here, like the
+                // other pushed destinations' onChange handlers. Setting a preview date changes
+                // nothing; only the return to nil collapses.
+                if newValue == nil { expandedDay = nil }
             }
             .onChange(of: showLibrary) { _, isShowing in
                 if !isShowing { expandedDay = nil }
@@ -1366,6 +1375,19 @@ struct WorkoutView: View {
 
     private func startWorkoutFromPreview(date: Date) {
         if let session = session(for: date), !session.exercises.isEmpty {
+            // Patch 147 (F91): the Review cover seeds from the
+            // recorded session MERGED with the day's template
+            // (see `reviewSeedExercises`), so a day-editor
+            // addition — which writes the template only — is
+            // visible in the live Review seed too. The
+            // template is resolved here, before the early
+            // return, and passed into the Review cover; an
+            // empty template keeps the seed session-only.
+            if let plan = weekPlans.first(where: { $0.date.isSameDay(as: date) }) {
+                liveWorkoutTemplate = templateExercises(for: plan)
+            } else {
+                liveWorkoutTemplate = []
+            }
             liveSessionToReview = session
             return
         }
@@ -4163,13 +4185,45 @@ struct LiveWorkoutView: View {
             .reduce(0) { $0 + $1.weight * Double($1.reps) }
     }
 
+    /// Patch 147 (F91): the Review seed — the recorded
+    /// session, plus the template exercises no recorded row
+    /// already covers (first-unclaimed id match, in order,
+    /// the same claiming rule the Preview's `rows` uses).
+    /// The day editor writes the repeating template only, so
+    /// without the merge an exercise added there to a
+    /// completed day never reached the live Review seed: the
+    /// old `existingSession?.exercises ?? templateExercises`
+    /// discarded the template outright whenever a session
+    /// existed. A fresh open (no session) still seeds from
+    /// the template alone, and an empty session falls
+    /// through to the template the same way. Template-only
+    /// rows append after the recorded rows, in template
+    /// order, with the template's set counts and blank
+    /// weights — unperformed until the user fills them in,
+    /// and only persisted if the workout is finished. The
+    /// resume snapshot still wins over this seed at seed
+    /// time (see `onAppear`); this helper is also the
+    /// in-progress baseline, so opening an unedited Review
+    /// writes no resume marker for the merged rows.
+    private var reviewSeedExercises: [LoggedExercise] {
+        guard let session = existingSession, !session.exercises.isEmpty else { return templateExercises }
+        var claimedTemplateIndices: Set<Int> = []
+        for logged in session.exercises {
+            if let index = templateExercises.indices.first(where: { !claimedTemplateIndices.contains($0) && templateExercises[$0].exerciseId == logged.exerciseId }) {
+                claimedTemplateIndices.insert(index)
+            }
+        }
+        let templateOnly = templateExercises.enumerated().filter { !claimedTemplateIndices.contains($0.offset) }.map(\.element)
+        return session.exercises + templateOnly
+    }
+
     /// Patch 183: the exercises a fresh open would show (the
     /// recorded session for a review, the day template for a
     /// new workout). The in-progress snapshot is written only
     /// when the live exercises differ from this baseline, so
     /// merely opening and leaving a workout leaves no marker.
     private var inProgressBaseline: [LoggedExercise] {
-        existingSession?.exercises ?? templateExercises
+        reviewSeedExercises
     }
 
     /// Patch 183: persist the live state as the resumable
@@ -4237,7 +4291,7 @@ struct LiveWorkoutView: View {
                         startTime = snapshot.startTime
                         restSeconds = snapshot.restSeconds
                     } else {
-                        exercises = existingSession?.exercises ?? templateExercises
+                        exercises = reviewSeedExercises
                         // The timer starts when the view opens. (It used
                         // to start at the reviewed session's own date, so
                         // re-finishing a review recorded a duration of
@@ -4738,7 +4792,11 @@ struct LiveWorkoutView: View {
                 anyLoggedSets: data.anyLoggedSets,
                 prCount: data.prCount,
                 rows: data.rows,
-                allSetsComplete: data.allSetsComplete
+                allSetsComplete: data.allSetsComplete,
+                // Patch 147 (F93): the wrap-up labels the same
+                // stored values with the history unit ("kg"
+                // when kilograms), never a hardcoded "lbs".
+                weightUnit: profile?.unitsWeight == .kilograms ? "kg" : "lbs"
             )
         }
     }

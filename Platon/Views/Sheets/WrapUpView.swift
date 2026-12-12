@@ -122,6 +122,14 @@ struct WrapUpView: View {
     /// done" claim in the hero subline — a partial finish
     /// never claims it.
     var allSetsComplete: Bool = false
+    /// Patch 147 (F93): the weight-unit label for the volume
+    /// and set values — "kg" when the profile's weight unit is
+    /// kilograms, else "lbs" (the `historyWeightUnit` rule in
+    /// WorkoutView). Label only: stored values are the entered
+    /// values, so no conversion is applied, exactly as the
+    /// history rows label the same stored values. Default
+    /// "lbs" keeps unwired constructions reading as before.
+    var weightUnit: String = "lbs"
 
     /// Expanded exercise rows, by row index. Collapsed by
     /// default, matching the app's collapsed-by-default
@@ -426,7 +434,7 @@ struct WrapUpView: View {
         if detail.isHold {
             return detail.seconds.map { fmtMMSS(Int($0)) } ?? "—"
         }
-        return "\(detail.weight.cleanNumber) lbs × \(detail.reps)"
+        return "\(detail.weight.cleanNumber) \(weightUnit) × \(detail.reps)"
     }
 
     /// The position-paired previous value for one set card:
@@ -576,16 +584,18 @@ struct WrapUpView: View {
     }
 
     /// `wrapVolText` (JS L37942–37944): rounded,
-    /// thousands-separated, + " lbs". No kg conversion here:
-    /// this view has no units input, and weights are entered
-    /// in lb throughout the live workout.
+    /// thousands-separated, + the unit label (Patch 147:
+    /// `weightUnit`, supplied by the caller from the weight-unit
+    /// setting — "kg" when kilograms). No conversion: stored
+    /// values are the entered values, as the history rows
+    /// label the same values.
     private func wrapVolumeText(_ volume: Double) -> String {
         let formatter = NumberFormatter()
         formatter.locale = Locale(identifier: "en-US")
         formatter.numberStyle = .decimal
         formatter.maximumFractionDigits = 0
         formatter.roundingMode = .halfUp
-        return (formatter.string(from: NSNumber(value: volume)) ?? "\(cappedInt(volume))") + " lbs"
+        return (formatter.string(from: NSNumber(value: volume)) ?? "\(cappedInt(volume))") + " \(weightUnit)"
     }
 
     /// The comparison chip for one exercise row (Patch 186

@@ -157,9 +157,20 @@ struct WorkoutPreviewView: View {
             // exercise with no plan match (added live, plan
             // since changed) keeps planIndex nil but carries
             // its session index, so the menu opens and edits
-            // the RECORDED row itself instead.
+            // the RECORDED row itself instead. Patch 147
+            // (F91): plan exercises no recorded row claimed —
+            // the day editor writes the repeating template, so
+            // an exercise added there to a completed day lands
+            // in `plan` only — are appended after the recorded
+            // rows as plan rows (prescribed sets + rep range,
+            // plan kebab), in plan order. Without them the
+            // session-first list hid the day-editor addition
+            // entirely, while the preview `+` path (which
+            // appends to the session) stayed visible. Recorded
+            // order is untouched; a plan exercise whose id a
+            // recorded row already claimed is not duplicated.
             var claimedPlanIndices: Set<Int> = []
-            return session.exercises.enumerated().map { sessionIndex, logged in
+            let sessionRows = session.exercises.enumerated().map { sessionIndex, logged in
                 let planIndex = plan.exercises.indices.first { index in
                     !claimedPlanIndices.contains(index) && plan.exercises[index].exerciseId == logged.exerciseId
                 }
@@ -176,6 +187,19 @@ struct WorkoutPreviewView: View {
                     sessionIndex: sessionIndex
                 )
             }
+            let planOnlyRows = plan.exercises.enumerated().filter { !claimedPlanIndices.contains($0.offset) }.map { index, programExercise in
+                PreviewRow(
+                    exerciseId: programExercise.exerciseId,
+                    name: library.first { $0.id == programExercise.exerciseId }?.name ?? programExercise.exerciseId,
+                    sets: programExercise.sets,
+                    repLower: programExercise.repRangeLower,
+                    repUpper: programExercise.repRangeUpper,
+                    isSupersetWithNext: programExercise.isSupersetWithNext,
+                    planIndex: index,
+                    sessionIndex: nil
+                )
+            }
+            return sessionRows + planOnlyRows
         }
         return plan.exercises.enumerated().map { index, programExercise in
             PreviewRow(
@@ -326,7 +350,6 @@ struct WorkoutPreviewView: View {
             }
             footerView
         }
-        .background(PlatonField())
         .background(PlatonField())
         .overlayPreferenceValue(PreviewMenuAnchorKey.self) { anchors in
             previewMenuOverlay(anchors: anchors)
