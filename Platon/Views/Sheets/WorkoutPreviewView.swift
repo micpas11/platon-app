@@ -60,14 +60,6 @@ struct WorkoutPreviewView: View {
     /// list directly, skipping the day editor (and its
     /// name field) entirely.
     @State private var showDayPicker = false
-    /// Patch 106 (F9): the picker sheet's detent is pinned —
-    /// an unbound multi-detent sheet presented from inside
-    /// another sheet opened low and jumped to its resting
-    /// height on the first drag. The selection starts at the
-    /// intended resting height (.fraction(0.8)) and resets on
-    /// dismiss so every open starts there; dragging to .large
-    /// still works.
-    @State private var dayPickerDetent: PresentationDetent = .fraction(0.8)
     /// Patch 99.6: kebab-menu destinations, holding the index
     /// into `plan.exercises` (never a row id — rows are
     /// re-derived every evaluation).
@@ -370,7 +362,7 @@ struct WorkoutPreviewView: View {
         // show "Added". Patch 100 (M5): no `excludeCardio` —
         // the default (false) applies, so Cardio appears in
         // this fresh pick list.
-        .sheet(isPresented: $showDayPicker, onDismiss: { dayPickerDetent = .fraction(0.8) }) {
+        .sheet(isPresented: $showDayPicker) {
             PlatonSheet {
                 ExerciseBrowserView(
                     mode: .pick,
@@ -382,9 +374,12 @@ struct WorkoutPreviewView: View {
                         .union(session?.exercises.map(\.exerciseId) ?? [])
                 )
             }
-            // Patch 100: taller partial sheet. Patch 106 (F9):
-            // detent pinned via selection (see dayPickerDetent).
-            .presentationDetents([.fraction(0.8), .large], selection: $dayPickerDetent)
+            // Patch 100: taller partial sheet. Patch 174.1
+            // (F140): pinned at .fraction(0.8) with a single
+            // detent (the Patch 174 mechanism) — the Patch 106
+            // (F9) selection binding only observed the detent
+            // and did not stop growth to .large.
+            .presentationDetents([.fraction(0.8)])
             .presentationDragIndicator(.visible)
             .presentationBackgroundInteraction(.enabled)
         }
