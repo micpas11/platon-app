@@ -272,6 +272,14 @@ struct NutritionView: View {
                         // weights — the entry stores its own values
                         // but no weights, so without it a re-edit
                         // would lose grams<->tablespoons conversion.
+                        // Patch 149 (F100): the lookup returns nil
+                        // for "Custom food:<name>" keys (and for
+                        // purged/live-lookup keys), so a relogged
+                        // saved-meal entry falls back to the
+                        // saved-meal snapshot it was relogged from
+                        // (`savedMealItemMatching`), which carried
+                        // the weights — the entry recovers them
+                        // without depending solely on the lookup.
                         AddFoodView(
                             food: FoodItem(
                                 id: UUID().uuidString, name: entry.foodName, brand: entry.brand,
@@ -281,7 +289,8 @@ struct NutritionView: View {
                                 fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
                                 barcode: nil, source: "Logged food",
                                 servingWeightGrams: entry.servingWeightGrams,
-                                unitWeightsGrams: entry.foodKey.flatMap { FoodDatabase.lookupByFoodKey($0)?.unitWeightsGrams },
+                                unitWeightsGrams: entry.foodKey.flatMap { FoodDatabase.lookupByFoodKey($0)?.unitWeightsGrams }
+                                    ?? savedMealItemMatching(entry)?.unitWeightsGrams,
                                 cholesterol: entry.cholesterol, vitaminC: entry.vitaminC,
                                 vitaminD: entry.vitaminD, vitaminB12: entry.vitaminB12,
                                 calcium: entry.calcium, iron: entry.iron,
@@ -1051,6 +1060,87 @@ struct NutritionView: View {
         try? modelContext.save()
     }
 
+    /// Patch 149 definition (F99) — stated once, honored by
+    /// `snapshotItems`, `scaledSavedMealItem`, and
+    /// `appendPicked`: `SavedMealItem.servingWeightGrams` is
+    /// the grams in `servingAmount` of `servingUnit` — the
+    /// weight of the snapshot's own portion, not the weight
+    /// of the catalog's listed serving. (`FoodEntry`'s
+    /// `servingWeightGrams` is the other quantity — grams in
+    /// the original listed serving — so the two are never
+    /// copied verbatim into each other; see
+    /// `portionWeightGrams(for:catalog:matched:)`.)
+    /// The saved-meal snapshot item a logged entry was
+    /// relogged from, if any (Patch 149, F100): the snapshot
+    /// carried per-unit weights the entry itself does not
+    /// store, and the catalog lookup cannot recover them
+    /// when the foodKey resolves to no bundled record
+    /// ("Custom food:<name>" keys, purged keys, live-lookup
+    /// keys). Matched on the stored foodKey plus the food
+    /// name — never on the name alone, and never when the
+    /// entry stored no foodKey — preferring the item at the
+    /// entry's own portion, which is the snapshot generation
+    /// the entry was copied from. No weight is ever invented:
+    /// no match means nil, and the caller falls back to the
+    /// catalog (or to nothing) exactly as before.
+    private func savedMealItemMatching(_ entry: FoodEntry) -> SavedMealItem? {
+        guard let foodKey = entry.foodKey, !foodKey.isEmpty else { return nil }
+        var firstMatch: SavedMealItem?
+        for meal in savedMeals {
+            for item in meal.snapshotEntries where item.foodKey == foodKey && item.name == entry.foodName {
+                if firstMatch == nil { firstMatch = item }
+                if item.servingAmount == entry.servingAmount && item.servingUnit == entry.servingUnit {
+                    return item
+                }
+            }
+        }
+        return firstMatch
+    }
+
+    /// Grams in a logged entry's own portion, under the Patch
+    /// 149 definition above, from stored data only — never
+    /// guessed, never defaulted. When the catalog record
+    /// resolves, the portion weight is derived from its
+    /// listed serving (scale of the logged portion × grams
+    /// in one listed serving); the entry's stored weight is
+    /// NOT used as the listed-serving weight, because a
+    /// relogged entry's stored weight is already portion
+    /// grams and feeding it in as the listed weight would
+    /// inflate/deflate the result by the portion/catalog
+    /// ratio. When the catalog does not resolve but the
+    /// entry matches a saved-meal snapshot at the same
+    /// portion, the snapshot's per-unit bridge gives the
+    /// portion weight (correct for snapshots written under
+    /// either the old or the new definition). Otherwise the
+    /// entry's stored weight is carried verbatim, as before
+    /// — the honest legacy fallback when no derivation is
+    /// available.
+    private func portionWeightGrams(for entry: FoodEntry, catalog: FoodItem?, matched: SavedMealItem?) -> Double? {
+        if let catalog,
+           let scale = scaleForAmount(
+               amount: entry.servingAmount,
+               selectedUnit: entry.servingUnit,
+               serving: catalog.serving, servingUnit: catalog.servingUnit,
+               servingWeightGrams: catalog.servingWeightGrams,
+               gramsPerUnit: gramsPerMassUnit(entry.servingUnit),
+               unitWeightsGrams: catalog.unitWeightsGrams
+           ),
+           let listedGrams = gramsPerListedServing(
+               serving: catalog.serving, servingUnit: catalog.servingUnit,
+               servingWeightGrams: catalog.servingWeightGrams,
+               unitWeightsGrams: catalog.unitWeightsGrams
+           ) {
+            let grams = scale * listedGrams
+            if grams > 0, grams.isFinite { return grams }
+        }
+        if let matched, matched.servingAmount == entry.servingAmount, matched.servingUnit == entry.servingUnit,
+           let bridge = matched.weightPerServingUnit, bridge > 0, bridge.isFinite {
+            let grams = matched.servingAmount * bridge
+            if grams > 0, grams.isFinite { return grams }
+        }
+        return entry.servingWeightGrams
+    }
+
     /// Snapshots one meal's logged entries as saved-meal
     /// items, including brand, foodKey, micros and serving
     /// weight — the same snapshot the old save path took.
@@ -1062,24 +1152,32 @@ struct NutritionView: View {
             // same record resolves the per-unit weight (Patch
             // 93.4): grams in one unit of the LOGGED unit, from
             // the listed serving — the bridge the editor's
-            // rescale uses instead of a wrong divisor.
+            // rescale uses instead of a wrong divisor. The
+            // listed-serving weight passed in is the catalog's
+            // own (Patch 149): the entry's stored weight must
+            // never stand in for it, since a relogged entry's
+            // stored weight is portion grams under the Patch
+            // 149 definition. Per-unit weights fall back to the
+            // matched saved-meal snapshot (Patch 149, F100)
+            // when the catalog carries none.
             let catalog = entry.foodKey.flatMap { FoodDatabase.lookupByFoodKey($0) }
+            let matched = savedMealItemMatching(entry)
             return SavedMealItem(
                 name: entry.foodName, calories: entry.calories, protein: entry.protein,
                 carbs: entry.carbs, fat: entry.fat,
                 servingAmount: entry.servingAmount, servingUnit: entry.servingUnit,
                 fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
                 brand: entry.brand, foodKey: entry.foodKey,
-                servingWeightGrams: entry.servingWeightGrams,
+                servingWeightGrams: portionWeightGrams(for: entry, catalog: catalog, matched: matched),
                 weightPerServingUnit: catalog.flatMap {
                     gramsInOneUnit(
                         unit: entry.servingUnit,
                         serving: $0.serving, servingUnit: $0.servingUnit,
-                        servingWeightGrams: entry.servingWeightGrams ?? $0.servingWeightGrams,
+                        servingWeightGrams: $0.servingWeightGrams,
                         unitWeightsGrams: $0.unitWeightsGrams
                     )
                 } ?? gramsPerMassUnit(entry.servingUnit),
-                unitWeightsGrams: catalog?.unitWeightsGrams,
+                unitWeightsGrams: catalog?.unitWeightsGrams ?? matched?.unitWeightsGrams,
                 cholesterol: entry.cholesterol, vitaminC: entry.vitaminC,
                 vitaminD: entry.vitaminD, vitaminB12: entry.vitaminB12,
                 calcium: entry.calcium, iron: entry.iron,
@@ -1946,10 +2044,18 @@ struct PortionEditorRow: View {
 /// weight, volume/mass mismatch): the caller shows "—" and
 /// blocks saving instead of guessing.
 ///
-/// Serving-weight write-back rule (flagged): a mass unit
-/// stores the exact grams in the new portion; the unchanged
-/// unit keeps the stored weight; any other unit change drops
-/// it to nil (unknown, never guessed).
+/// Serving-weight write-back rule (Patch 149): the stored
+/// weight is always the grams in the NEW portion, under the
+/// Patch 149 definition stated at `snapshotItems` — a mass
+/// unit stores the exact grams in the new portion; any other
+/// unit stores the new portion's grams derived from the
+/// per-unit bridge (`weightPerServingUnit`), or by
+/// proportional rescale of the stored portion weight when
+/// no bridge is known; it drops to nil only when neither
+/// derivation is available (unknown, never guessed). The
+/// old "unchanged unit keeps the stored weight" rule mixed
+/// the two definitions: keeping the old portion's grams
+/// beside a new amount corrupted the next round-trip.
 /// Rescales a saved-meal snapshot item to an edited portion
 /// (Patch 93.4 fix for the weight divisor): snapshot nutrients
 /// are TOTALS for `servingAmount` in `servingUnit`, so the
@@ -2008,8 +2114,25 @@ func scaledSavedMealItem(_ item: SavedMealItem, amount: Double, unit: String) ->
     }
     if let grams = gramsPerMassUnit(unit) {
         scaled.servingWeightGrams = amount * grams
-    } else if unit == item.servingUnit {
-        scaled.servingWeightGrams = item.servingWeightGrams
+    } else if let perUnitWeight = item.weightPerServingUnit, perUnitWeight > 0, perUnitWeight.isFinite {
+        // Grams in the new portion via the bridge: `scale` is
+        // the number of per-one-old-unit equivalents in the
+        // new portion, each weighing `weightPerServingUnit`
+        // grams. This holds for the unchanged unit (scale is
+        // the new amount) and for household/volume changes
+        // alike, so the stored weight always describes the
+        // portion it sits beside.
+        let portionGrams = scale * perUnitWeight
+        scaled.servingWeightGrams = (portionGrams > 0 && portionGrams.isFinite) ? portionGrams : nil
+    } else if let stored = item.servingWeightGrams, stored > 0, stored.isFinite {
+        // No bridge: rescale the stored portion weight
+        // proportionally, exactly as the nutrients rescale
+        // above (stored grams ÷ old amount × scale). The
+        // stored weight is grams in `item.servingAmount`,
+        // never grams in a listed serving, so no other
+        // divisor is ever applied to it.
+        let portionGrams = (stored / item.servingAmount) * scale
+        scaled.servingWeightGrams = (portionGrams > 0 && portionGrams.isFinite) ? portionGrams : nil
     } else {
         scaled.servingWeightGrams = nil
     }
@@ -2127,14 +2250,39 @@ struct SavedMealEditorView: View {
     /// Appends foods picked in the picker sheet (Patch 92.1,
     /// F4): each queued portion becomes a snapshot item at
     /// its edited portion, scaled exactly as the queue log
-    /// scales it, serving weight verbatim. Unconvertible
-    /// portions cannot arrive (the pick summary blocks them)
-    /// and are skipped defensively.
+    /// scales it. Patch 149 (F99): the stored serving weight
+    /// is the grams in the PICKED portion (Patch 149
+    /// definition, stated at `snapshotItems`) — the
+    /// catalog's per-listed-serving weight is never stored
+    /// beside a different portion. The per-unit weight is
+    /// resolved once and used for both the bridge and the
+    /// portion weight, so the two can never disagree.
+    /// Unconvertible portions cannot arrive (the pick
+    /// summary blocks them) and are skipped defensively.
     private func appendPicked(_ picked: [QueuedFood]) {
         for queued in picked {
             guard let amount = queued.parsedAmount,
                   let scale = queued.scale else { continue }
             let item = queued.item
+            // Grams in one unit of the picked unit, from the
+            // food's own listed serving — the picked portion's
+            // bridge, resolved while the catalog record is in
+            // hand (Patch 93.4), with the exact mass-unit
+            // fallback for picked mass units.
+            let perUnitWeight = gramsInOneUnit(
+                unit: queued.unit,
+                serving: item.serving, servingUnit: item.servingUnit,
+                servingWeightGrams: item.servingWeightGrams,
+                unitWeightsGrams: item.unitWeightsGrams
+            ) ?? gramsPerMassUnit(queued.unit)
+            // Grams in the picked portion itself: never
+            // guessed — nil when no per-unit weight is known.
+            let portionWeightGrams: Double? = {
+                guard let perUnitWeight, perUnitWeight > 0, perUnitWeight.isFinite else { return nil }
+                let grams = amount * perUnitWeight
+                guard grams > 0, grams.isFinite else { return nil }
+                return grams
+            }()
             let entry = SavedMealItem(
                 name: item.name,
                 calories: scale * item.calories,
@@ -2148,18 +2296,12 @@ struct SavedMealEditorView: View {
                 sodium: item.sodium.map { scale * $0 },
                 brand: item.brand,
                 foodKey: item.foodKey,
-                servingWeightGrams: item.servingWeightGrams,
+                servingWeightGrams: portionWeightGrams,
                 // Per-unit weight for the editor's rescale (Patch
-                // 93.4): grams in one unit of the picked unit,
-                // from the food's own listed serving — the picked
-                // portion's bridge, resolved while the catalog
-                // record is in hand.
-                weightPerServingUnit: gramsInOneUnit(
-                    unit: queued.unit,
-                    serving: item.serving, servingUnit: item.servingUnit,
-                    servingWeightGrams: item.servingWeightGrams,
-                    unitWeightsGrams: item.unitWeightsGrams
-                ) ?? gramsPerMassUnit(queued.unit),
+                // 93.4): grams in one unit of the picked unit —
+                // the same resolved value the portion weight
+                // above is derived from.
+                weightPerServingUnit: perUnitWeight,
                 unitWeightsGrams: item.unitWeightsGrams,
                 cholesterol: item.cholesterol.map { scale * $0 },
                 vitaminC: item.vitaminC.map { scale * $0 },
