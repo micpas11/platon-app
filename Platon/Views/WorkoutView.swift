@@ -56,6 +56,18 @@ struct WorkoutView: View {
     @State private var liveWorkoutDate: Date = Date()
     @State private var liveWorkoutTemplate: [LoggedExercise] = []
     @State private var liveSessionToReview: WorkoutSession?
+    /// Patch 183: the snapshot a resumed workout opens from
+    /// (nil = fresh start). Cleared when the live cover
+    /// dismisses.
+    @State private var liveResumeSnapshot: InProgressWorkoutSnapshot?
+    /// Patch 183: whether the resume-bar trash confirmation
+    /// is up.
+    @State private var showResumeDeleteAlert = false
+    /// Patch 183: the saved in-progress workout, if any (JSON
+    /// string; "" = none). Shared with the live view, which
+    /// writes it as the user edits; this tab reads it for the
+    /// resume bar.
+    @AppStorage("platon.inProgressWorkout.v1") private var inProgressWorkoutJSON = ""
     /// Date of the day whose workout preview is pushed (Patch 68).
     /// Nil = no preview. Set by "Open workout" / "Review"; cleared
     /// when the live workout it started is dismissed.
@@ -492,7 +504,7 @@ struct WorkoutView: View {
                 if !isShowing { expandedDay = nil; editingActivity = nil }
             }
             .fullScreenCover(isPresented: $showLiveWorkout) {
-                LiveWorkoutView(workoutName: liveWorkoutName, date: liveWorkoutDate, existingSession: nil, profile: profile, templateExercises: liveWorkoutTemplate)
+                LiveWorkoutView(workoutName: liveWorkoutName, date: liveWorkoutDate, existingSession: nil, profile: profile, templateExercises: liveWorkoutTemplate, resumeSnapshot: liveResumeSnapshot)
             }
             .fullScreenCover(isPresented: Binding(
                 get: { liveSessionToReview != nil },
@@ -675,7 +687,7 @@ struct WorkoutView: View {
                 // The preview stays pushed under the live cover
                 // and pops when the workout is dismissed, so the
                 // user lands back on the schedule (Patch 68).
-                if !isShowing { expandedDay = nil; previewDate = nil }
+                if !isShowing { expandedDay = nil; previewDate = nil; liveResumeSnapshot = nil }
             }
             // Patch 93.3: hide the floating tab bar on any
             // pushed page — the seven destinations above all
@@ -691,6 +703,46 @@ struct WorkoutView: View {
             // the 99.9 preview kebab).
             .overlayPreferenceValue(DayMenuAnchorKey.self) { anchors in dayMenuOverlay(anchors: anchors) }
             .overlayPreferenceValue(HeaderMenuAnchorKey.self) { anchors in headerMenuOverlay(anchors: anchors) }
+            // Patch 183: the resume bar sits above the floating
+            // tab bar (this nested inset stacks on MainTabView's
+            // bottom inset) and only at this tab's root — a
+            // pushed page collapses it with the tab bar
+            // (`isPushed`), and the live cover covers it.
+            .safeAreaInset(edge: .bottom) {
+                if !isPushed, let snapshot = inProgressSnapshot {
+                    resumeBar(for: snapshot)
+                }
+            }
+            // Patch 183: the resume-bar trash confirmation. It
+            // deletes only the saved in-progress snapshot — the
+            // same nothing-persisted semantics as the old
+            // discard flow; recorded sessions are untouched.
+            .overlay {
+                if showResumeDeleteAlert {
+                    PlatonPopDialog(title: "End this workout?", onClose: { showResumeDeleteAlert = false }) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("Your in-progress sets will be deleted, and the day returns to its normal state.")
+                                .font(.system(size: PlatonType.body))
+                                .lineSpacing(16 * 0.55)
+                                .padding(.top, 8)
+                            Button("Delete") {
+                                showResumeDeleteAlert = false
+                                liveResumeSnapshot = nil
+                                inProgressWorkoutJSON = ""
+                            }
+                            .platonPopStart()
+                            .padding(.top, 14)
+                            Button("Keep workout") { showResumeDeleteAlert = false }
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
+                                .padding(11)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                                .padding(.top, 14)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1227,6 +1279,84 @@ struct WorkoutView: View {
     /// session nor a plan resolves (unreachable in practice:
     /// the week always builds 7 plans), a blank fresh workout
     /// opens rather than a dead button.
+    /// Patch 183: the saved in-progress workout, if the stored
+    /// JSON decodes (corrupt or empty storage = none).
+    private var inProgressSnapshot: InProgressWorkoutSnapshot? {
+        decodeInProgressSnapshot(from: inProgressWorkoutJSON)
+    }
+
+    /// Patch 183: reopen a saved in-progress workout with its
+    /// state restored. The day plan supplies the fresh-open
+    /// template (the baseline the live view compares against);
+    /// the snapshot itself seeds the sets, name, and timer.
+    /// The Quick Optimization start gate is deliberately NOT
+    /// run here: resuming is not a fresh start (the gate
+    /// already ran when the workout first opened).
+    private func resumeInProgressWorkout(_ snapshot: InProgressWorkoutSnapshot) {
+        if let plan = weekPlans.first(where: { $0.date.isSameDay(as: snapshot.date) }) {
+            liveWorkoutDate = plan.date
+            liveWorkoutTemplate = templateExercises(for: plan)
+        } else {
+            // The day's plan is gone (program changed): the
+            // snapshot still restores, with an empty baseline
+            // so backing out keeps the marker.
+            liveWorkoutDate = snapshot.date
+            liveWorkoutTemplate = []
+        }
+        liveWorkoutName = snapshot.workoutName
+        liveResumeSnapshot = snapshot
+        showLiveWorkout = true
+    }
+
+    /// Patch 183: the resume bar above the floating tab bar:
+    /// a resume affordance (name + set progress) and a trash
+    /// icon that ends the in-progress workout behind a
+    /// confirmation. Shown only at this tab's root while a
+    /// snapshot exists (see the `safeAreaInset` below).
+    private func resumeBar(for snapshot: InProgressWorkoutSnapshot) -> some View {
+        let done = snapshot.exercises.flatMap(\.sets).filter(\.isComplete).count
+        let total = snapshot.exercises.flatMap(\.sets).count
+        return HStack(spacing: 12) {
+            Button {
+                resumeInProgressWorkout(snapshot)
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Resume workout")
+                            .font(.system(size: PlatonType.sub, weight: .bold))
+                        Text("\(snapshot.workoutName) · \(done)/\(total)")
+                            .font(.system(size: PlatonType.micro, weight: .semibold))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(PlatonColor.text)
+                .padding(.vertical, 10)
+                .padding(.leading, 16)
+                .padding(.trailing, 4)
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Resume \(snapshot.workoutName), \(done) of \(total) sets done")
+            Button {
+                showResumeDeleteAlert = true
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(PlatonColor.danger)
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("End in-progress workout")
+        }
+        .background(PlatonColor.surfaceSecondary, in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(PlatonColor.glassLine, lineWidth: 1))
+        .padding(.horizontal, PlatonLayout.margin)
+        .padding(.bottom, 8)
+    }
+
     private func startWorkoutFromPreview(date: Date) {
         if let session = session(for: date), !session.exercises.isEmpty {
             liveSessionToReview = session
@@ -3647,6 +3777,39 @@ struct AddActivityView: View {
     }
 }
 
+// MARK: - In-progress workout snapshot (Patch 183)
+
+/// A saved in-progress live workout, persisted as a JSON string
+/// in UserDefaults (the `platon.inProgressWorkout.v1` AppStorage
+/// key) so backing out of a workout never loses entered sets.
+/// Same storage idea as `WorkoutSession.exercisesData`
+/// (`JSONStore` + Codable value types): no new SwiftData model,
+/// no schema migration. One slot: the latest in-progress workout
+/// wins. A snapshot is written only when the live exercises
+/// differ from a fresh open's baseline (see
+/// `LiveWorkoutView.persistInProgressState`).
+private struct InProgressWorkoutSnapshot: Codable, Equatable {
+    var workoutName: String
+    var date: Date
+    var startTime: Date
+    /// The picked rest duration, so a resume keeps it (the
+    /// running countdown itself is transient and never resumes).
+    var restSeconds: Int = 90
+    var exercises: [LoggedExercise]
+}
+
+/// Decode a snapshot JSON string ("" = none, or corrupt = none).
+private func decodeInProgressSnapshot(from json: String) -> InProgressWorkoutSnapshot? {
+    guard !json.isEmpty, let data = json.data(using: .utf8) else { return nil }
+    return JSONStore.decode(InProgressWorkoutSnapshot.self, from: data)
+}
+
+/// Encode a snapshot to its JSON string ("" when encoding fails,
+/// which decodes back to none — never a half-written snapshot).
+private func encodeInProgressSnapshot(_ snapshot: InProgressWorkoutSnapshot) -> String {
+    String(decoding: JSONStore.encode(snapshot), as: UTF8.self)
+}
+
 // MARK: - Live workout
 
 struct LiveWorkoutView: View {
@@ -3659,6 +3822,10 @@ struct LiveWorkoutView: View {
     /// Template exercises from the program day (set counts only;
     /// weights start blank). Used only for a brand-new session.
     var templateExercises: [LoggedExercise] = []
+    /// Patch 183: a saved in-progress snapshot to resume from
+    /// (nil = fresh start / review). Seeding prefers it over
+    /// the template when it matches this workout's day + name.
+    var resumeSnapshot: InProgressWorkoutSnapshot? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -3674,12 +3841,6 @@ struct LiveWorkoutView: View {
     /// user had removed and restarted the timer. Seeding runs
     /// once, on first appearance.
     @State private var didSeedExercises = false
-    /// The exercises as seeded, for Review mode only (Patch
-    /// 93.4): Cancel's discard dialog must compare against what
-    /// the recorded session held, not merely whether any data
-    /// is present — the recorded data itself always counts as
-    /// "entered". Nil for new sessions.
-    @State private var seededExercises: [LoggedExercise]?
     @State private var didFinish = false
     @State private var showAddExercise = false
     @State private var showWrapUp = false
@@ -3703,7 +3864,10 @@ struct LiveWorkoutView: View {
     /// Index of the exercise being grouped by the superset
     /// picker sheet (W-22). Nil = sheet closed.
     @State private var supersetSourceIndex: Int?
-    @State private var showDiscardAlert = false
+    /// Patch 183: the saved in-progress snapshot (JSON string;
+    /// "" = none), shared with the Workout tab's resume bar.
+    /// Written by `persistInProgressState` as the user edits.
+    @AppStorage("platon.inProgressWorkout.v1") private var inProgressWorkoutJSON = ""
     @State private var showDeleteSetAlert = false
     @State private var pendingDeleteExerciseIndex: Int?
     @State private var pendingDeleteSetIndex: Int?
@@ -3821,23 +3985,30 @@ struct LiveWorkoutView: View {
             .reduce(0) { $0 + $1.weight * Double($1.reps) }
     }
 
-    /// Any entered data: a set with a weight, reps, a tick, or an
-    /// effort rating, or an exercise note. Used by the Cancel
-    /// discard confirmation: an untouched workout dismisses
-    /// straight away. In Review mode (Patch 93.4) "entered"
-    /// means EDITED: the recorded session's own data is not an
-    /// edit, so Cancel compares the live exercises against the
-    /// snapshot taken at seed time and asks only when they
-    /// differ. Without a snapshot (unseeded), the old
-    /// presence check applies.
-    private var hasEnteredData: Bool {
-        if existingSession != nil, let seeded = seededExercises {
-            return exercises != seeded
-        }
-        return exercises.contains { exercise in
-            !(exercise.note?.isEmpty ?? true)
-                || exercise.sets.contains { $0.weight != 0 || $0.reps != 0 || $0.isComplete || $0.effort != nil }
-        }
+    /// Patch 183: the exercises a fresh open would show (the
+    /// recorded session for a review, the day template for a
+    /// new workout). The in-progress snapshot is written only
+    /// when the live exercises differ from this baseline, so
+    /// merely opening and leaving a workout leaves no marker.
+    private var inProgressBaseline: [LoggedExercise] {
+        existingSession?.exercises ?? templateExercises
+    }
+
+    /// Patch 183: persist the live state as the resumable
+    /// snapshot. Called on every exercises/rest change; a
+    /// no-op once finished, and a no-op while the workout is
+    /// untouched (so a fresh open never overwrites another
+    /// workout's marker, and leaving an untouched workout
+    /// leaves no marker at all). The running rest countdown
+    /// is transient and never resumes; only the picked rest
+    /// duration is carried in the snapshot.
+    private func persistInProgressState() {
+        guard !didFinish, exercises != inProgressBaseline else { return }
+        let snapshot = InProgressWorkoutSnapshot(
+            workoutName: workoutName, date: date, startTime: startTime,
+            restSeconds: restSeconds, exercises: exercises
+        )
+        inProgressWorkoutJSON = encodeInProgressSnapshot(snapshot)
     }
 
     var body: some View {
@@ -3852,17 +4023,27 @@ struct LiveWorkoutView: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        if hasEnteredData {
-                            showDiscardAlert = true
-                        } else {
-                            dismiss()
-                        }
+                    // Patch 183: a plain back chevron (the
+                    // reference form). Leaving never discards:
+                    // the live state is already persisted as
+                    // the resumable snapshot (see
+                    // persistInProgressState), so Back just
+                    // exits; ending the workout lives on the
+                    // resume bar's trash icon.
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 19, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .frame(width: 44, height: 44)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Back")
                 }
                 // W-28: Finish is the link-bg pill in the
                 // content header (`.live-finish`), not toolbar
-                // text. Cancel stays: the discard flow.
+                // text.
             }
             .onAppear {
                 // Rest countdowns survive pushes (UH-6): the
@@ -3883,20 +4064,32 @@ struct LiveWorkoutView: View {
                 guard !didSeedExercises else { return }
                 didSeedExercises = true
                 if exercises.isEmpty {
-                    // A review reloads its recorded sets; a new
+                    // Patch 183: a matching resume snapshot wins
+                    // over the recorded/template sets, and its
+                    // start time restores the elapsed timer. A
+                    // review reloads its recorded sets; a new
                     // session starts from the program template when
                     // the day has one, otherwise empty.
-                    exercises = existingSession?.exercises ?? templateExercises
-                    if existingSession != nil {
-                        seededExercises = exercises
+                    if let snapshot = resumeSnapshot,
+                       snapshot.date.isSameDay(as: date),
+                       snapshot.workoutName == workoutName {
+                        exercises = snapshot.exercises
+                        startTime = snapshot.startTime
+                        restSeconds = snapshot.restSeconds
+                    } else {
+                        exercises = existingSession?.exercises ?? templateExercises
+                        // The timer starts when the view opens. (It used
+                        // to start at the reviewed session's own date, so
+                        // re-finishing a review recorded a duration of
+                        // days instead of minutes.)
+                        startTime = Date()
                     }
-                    // The timer starts when the view opens. (It used
-                    // to start at the reviewed session's own date, so
-                    // re-finishing a review recorded a duration of
-                    // days instead of minutes.)
-                    startTime = Date()
                 }
             }
+            // Patch 183: every live edit persists the resumable
+            // snapshot (guarded inside persistInProgressState).
+            .onChange(of: exercises) { _, _ in persistInProgressState() }
+            .onChange(of: restSeconds) { _, _ in persistInProgressState() }
             // PUSHED (Patch 28): the live workout's own
             // NavigationStack is the flow's single stack, so its
             // sub-screens push onto it instead of stacking sheets
@@ -3995,35 +4188,13 @@ struct LiveWorkoutView: View {
             .overlay { setTypePopOverlay }
             .overlay { effortPopOverlay }
             .overlay { restPickerOverlay }
-            // Patch 126 (P10): the four live-workout confirms as
+            // Patch 126 (P10): the three live-workout confirms as
             // custom centered dialogs, above the rest/effort
-            // pops. One grouped overlay: the four conditions are
+            // pops. One grouped overlay: the three conditions are
             // mutually exclusive in practice (one user action
             // raises one), matching the single-alert behavior.
             .overlay {
-                if showDiscardAlert {
-                    PlatonPopDialog(title: "Discard this workout?", onClose: { showDiscardAlert = false }) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("Your entered sets and edits will be lost.")
-                                .font(.system(size: PlatonType.body))
-                                .lineSpacing(16 * 0.55)
-                                .padding(.top, 8)
-                            Button("Discard") {
-                                showDiscardAlert = false
-                                dismiss()
-                            }
-                            .platonPopStart()
-                            .padding(.top, 14)
-                            Button("Keep editing") { showDiscardAlert = false }
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                .foregroundStyle(PlatonColor.text)
-                                .padding(11)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, 14)
-                        }
-                    }
-                } else if showDeleteSetAlert {
+                if showDeleteSetAlert {
                     PlatonPopDialog(title: "Delete this set?", onClose: {
                         pendingDeleteExerciseIndex = nil
                         pendingDeleteSetIndex = nil
@@ -6300,6 +6471,9 @@ struct LiveWorkoutView: View {
             return
         }
         didFinish = true
+        // Patch 183: finishing clears the resumable snapshot, so
+        // no stale resume bar appears for a completed workout.
+        inProgressWorkoutJSON = ""
         // Truly blank exercises are dropped before anything
         // else: they were never performed, so they save nothing,
         // appear in no comparison, and count toward no totals. A
