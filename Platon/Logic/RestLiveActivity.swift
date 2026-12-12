@@ -90,14 +90,9 @@ enum RestLiveActivity {
 }
 
 /// The notification posted when the app is opened from the rest
-/// Live Activity (`platon://rest`). Defined here, with the
-/// manager that owns the activity lifecycle, so no existing
-/// file gains a new declaration: `PlatonApp` posts it from its
-/// scene-level `onOpenURL`, and `WorkoutView` observes it and
-/// resumes the saved workout (or no-ops when the live cover is
-/// already showing). Preferred over new app-level state: the
-/// resume decision stays in `WorkoutView`, which already owns
-/// the snapshot and the cover state.
-extension Notification.Name {
-    static let platonOpenRestWorkout = Notification.Name("platon.openRestWorkout")
-}
+/// Live Activity (`platon://rest`) is defined in
+/// `PlatonAppDelegate.swift`, beside the other app-wide
+/// notification names — not here. It used to be defined in
+/// this file (Patch 195), but this file is new in that patch,
+/// so a build from a project generated before the patch
+/// cannot see a symbol defined only here (Patch 195.1).

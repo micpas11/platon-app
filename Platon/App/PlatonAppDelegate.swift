@@ -60,4 +60,14 @@ extension Notification.Name {
     /// (Patch 119, P1) after the flow dismisses itself.
     /// MainTabView selects the Nutrition tab on receipt.
     static let platonOpenNutritionTab = Notification.Name("platon.openNutritionTab")
+    /// Posted when the app is opened from the rest Live Activity
+    /// (`platon://rest`, Patch 195). `PlatonApp` posts it from its
+    /// scene-level `onOpenURL`, and `WorkoutView` observes it and
+    /// resumes the saved workout (or no-ops when the live cover is
+    /// already showing). Defined here, beside the other app-wide
+    /// names, rather than in the new `RestLiveActivity.swift`
+    /// (Patch 195.1): a build from a project generated before
+    /// Patch 195 cannot see a symbol defined only in a file
+    /// that patch added.
+    static let platonOpenRestWorkout = Notification.Name("platon.openRestWorkout")
 }
