@@ -2290,7 +2290,7 @@ private struct BeverageSearchView: View {
         // Patch 158 (W6-08): the shared chrome paints the
         // glass field background, matching the Hydration root
         // and the other pushed pages.
-        .platonSheetTopChrome(title: "Add Beverage", onBack: { dismiss() })
+        .platonSheetTopChrome(title: "Add Beverage", onBack: { dismiss() }) { EmptyView() }
         // "+ Create custom drink" lives inside the scroll content
         // above (Patch 85) — the pinned footer never rendered on
         // a real iPhone.
@@ -2979,7 +2979,7 @@ private struct NewDrinkPage: View {
         }
         .scrollDismissesKeyboard(.interactively)
         }
-        .platonSheetTopChrome(title: isEditing ? "Edit Drink" : "Custom Drink", onBack: { dismiss() })
+        .platonSheetTopChrome(title: isEditing ? "Edit Drink" : "Custom Drink", onBack: { dismiss() }) { EmptyView() }
         // Patch 105: the keyboard's overlap with this page and
         // whether the keyboard is up at all, reported by
         // `KeyboardOverlapReader` (AddFoodView.swift) from
