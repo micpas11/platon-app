@@ -121,7 +121,10 @@ func analysisRangeTitle(_ range: String) -> String {
 /// F34 (Q1, option c): recent-7-days median minus prior-7-days median,
 /// both windows anchored to today — the prototype's `weekly`
 /// value. Nil when either window has no readings ("—" on the
-/// pill). The Weekly Trend mini-card shares this computation.
+/// pill). Patch 190 (F134): the Weight destination's Weekly
+/// Trend mini-card no longer shares this computation — it
+/// uses its own ranged weekly-median series; the Progress
+/// card pill in ProgressView.swift still does.
 func fourteenDayWeightDelta(weighIns: [WeighIn], today: Date = Date()) -> Double? {
     let readings = weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) }
     guard let recent = Platon.rollingMedian(weighIns: readings, endDate: today, days: 7),
@@ -906,7 +909,13 @@ struct WeightMiniCardsView: View {
             AnalysisMiniCard(
                 title: "Weekly Trend",
                 valueText: signedWeightText(weeklyDelta),
-                subline: "Last 14 days",
+                // Patch 190 (F134): the subline names the selected
+                // range, as the Overall Change card's does — the
+                // delta is no longer always the last 14 days, so
+                // the old "Last 14 days" label would be wrong on
+                // every other range. The card title is unchanged
+                // (see the companion for the naming question).
+                subline: rangeTitle,
                 sparkValues: weeklySparkValues
             )
         }
@@ -1101,17 +1110,74 @@ struct WeightAnalysisView: View {
         analysisRangedWeighIns(weighIns: weighIns, range: range)
     }
 
+    /// Patch 190 (F134): the Overall Change number is the
+    /// first-to-last change of the SAME trend series its
+    /// sparkline plots (`overallTrendSeries`, below) — never
+    /// the raw first-to-last scale readings, so a one-day spike
+    /// cannot make the card disagree with its own sparkline.
+    /// With fewer than two points in that series the change is
+    /// undefined and this returns nil, which
+    /// `signedWeightText` renders "—" (the
+    /// `fourteenDayWeightDelta` precedent) — never "+0.0 lbs"
+    /// for a single reading. `trendSeries` smoothing is
+    /// unchanged. VETO-FLAGGED (Patch 190): `trendSeries` is a
+    /// centered moving average, so with only 2–3 readings in
+    /// range its endpoints collapse toward their shared mean
+    /// and the change reads near +0.0 even when the readings
+    /// differ; that is the pre-existing sparkline's own
+    /// flattening, not a new aggregation. A different
+    /// small-range rule needs a product call — see the
+    /// companion.
     private var overallChange: Double? {
-        guard let first = ranged.first, let last = ranged.last else { return nil }
-        return last.weightLbs - first.weightLbs
+        guard overallTrendSeries.count >= 2,
+              let first = overallTrendSeries.first,
+              let last = overallTrendSeries.last else { return nil }
+        return last - first
     }
 
+    /// Patch 190 (F134): the Weekly Trend number is the
+    /// first-to-last change of the SAME ranged weekly-median
+    /// series its sparkline plots (`rangedWeeklyMedians`,
+    /// below), so the delta window follows the selected range
+    /// at every range instead of always being the last 14
+    /// days. With fewer than two weekly medians the change is
+    /// undefined and this returns nil ("—"). The card title is
+    /// unchanged; whether "Weekly Trend" still fits a
+    /// whole-range change is a product call — see the
+    /// companion.
     private var weeklyDelta: Double? {
-        fourteenDayWeightDelta(weighIns: weighIns)
+        guard rangedWeeklyMedians.count >= 2,
+              let first = rangedWeeklyMedians.first?.medianLbs,
+              let last = rangedWeeklyMedians.last?.medianLbs else { return nil }
+        return last - first
+    }
+
+    /// The trend series plotted by the Overall Change
+    /// sparkline. Patch 190 shares this one computation
+    /// between `sparkValues` and `overallChange` so the card
+    /// number and its sparkline cannot disagree.
+    /// `trendSeries` smoothing is unchanged.
+    private var overallTrendSeries: [Double] {
+        trendSeries(values: ranged.map(\.weightLbs))
     }
 
     private var sparkValues: [Double] {
-        sparklineSample(trendSeries(values: ranged.map(\.weightLbs)))
+        sparklineSample(overallTrendSeries)
+    }
+
+    /// Patch 190 (F134): the ranged weekly medians are one
+    /// shared computation for `weeklySparkValues` and
+    /// `weeklyDelta`, so the Weekly Trend number and its
+    /// sparkline cannot disagree about the window. The
+    /// aggregation itself is Patch 153's, unchanged; no
+    /// profile means no medians, so both the sparkline and
+    /// the delta are empty/undefined.
+    private var rangedWeeklyMedians: [(weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)] {
+        guard let profile else { return [] }
+        return Platon.datedWeeklyMedians(
+            weighIns: ranged.map { (date: $0.date, weightLbs: $0.weightLbs) },
+            weekStart: profile.weekStart
+        )
     }
 
     /// Patch 153 (F110): the Weekly Trend sparkline plots the
@@ -1130,12 +1196,7 @@ struct WeightAnalysisView: View {
     /// conversion applies here; Patch 152's conversions elsewhere
     /// in this file are untouched.
     private var weeklySparkValues: [Double] {
-        guard let profile else { return [] }
-        let medians = Platon.datedWeeklyMedians(
-            weighIns: ranged.map { (date: $0.date, weightLbs: $0.weightLbs) },
-            weekStart: profile.weekStart
-        )
-        return sparklineSample(medians.map(\.medianLbs))
+        sparklineSample(rangedWeeklyMedians.map(\.medianLbs))
     }
 
     private var showPeriodMarkers: Bool {
