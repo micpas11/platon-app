@@ -814,8 +814,9 @@ struct WeightChartView: View {
 
 // MARK: - Weight destination sections
 
-/// A ≤12-point sparkline of the trend series (prototype
-/// `sparklineSample`: ≤ 12 points, stride-sampled).
+/// A ≤12-point sparkline (prototype `sparklineSample`: ≤ 12
+/// points, stride-sampled) — of the trend series for Overall
+/// Change, of the weekly medians for Weekly Trend (Patch 153).
 struct WeightSparklineView: View {
     var values: [Double]
 
@@ -889,6 +890,10 @@ struct WeightMiniCardsView: View {
     var weeklyDelta: Double?
     var rangeTitle: String
     var sparkValues: [Double]
+    /// Patch 153 (F110): the Weekly Trend card's own series —
+    /// weekly medians, NOT the Overall Change trend series the
+    /// two cards previously shared.
+    var weeklySparkValues: [Double]
 
     var body: some View {
         HStack(spacing: PlatonLayout.gap) {
@@ -902,7 +907,7 @@ struct WeightMiniCardsView: View {
                 title: "Weekly Trend",
                 valueText: signedWeightText(weeklyDelta),
                 subline: "Last 14 days",
-                sparkValues: sparkValues
+                sparkValues: weeklySparkValues
             )
         }
     }
@@ -1109,6 +1114,30 @@ struct WeightAnalysisView: View {
         sparklineSample(trendSeries(values: ranged.map(\.weightLbs)))
     }
 
+    /// Patch 153 (F110): the Weekly Trend sparkline plots the
+    /// weekly medians — the same `datedWeeklyMedians` aggregation
+    /// the Weight Change table on this page uses (multiple
+    /// readings on one day averaged first, then the median of
+    /// the daily values per week, grouped by the profile's week
+    /// start; see `weeklyMediansDated` in WeightLogic.swift). It
+    /// aggregates the same range-filtered `ranged` weigh-ins as
+    /// the Overall Change series, so the range pills move both
+    /// sparklines together. No `trendSeries` smoothing: the table
+    /// plots these medians raw, and the sparkline must depict
+    /// them, not a smoothed copy. `sparklineSample` only caps
+    /// the series at 12 points, as for the Overall Change card.
+    /// Values are plotted only (no unit text), so no unit
+    /// conversion applies here; Patch 152's conversions elsewhere
+    /// in this file are untouched.
+    private var weeklySparkValues: [Double] {
+        guard let profile else { return [] }
+        let medians = Platon.datedWeeklyMedians(
+            weighIns: ranged.map { (date: $0.date, weightLbs: $0.weightLbs) },
+            weekStart: profile.weekStart
+        )
+        return sparklineSample(medians.map(\.medianLbs))
+    }
+
     private var showPeriodMarkers: Bool {
         profile?.cycleTrackingEnabled == true && profile?.sex == .female
     }
@@ -1135,7 +1164,8 @@ struct WeightAnalysisView: View {
                     overallChange: overallChange,
                     weeklyDelta: weeklyDelta,
                     rangeTitle: analysisRangeTitle(range),
-                    sparkValues: sparkValues
+                    sparkValues: sparkValues,
+                    weeklySparkValues: weeklySparkValues
                 ))
                 AnyView(WeightChartView(
                     weighIns: weighIns,
