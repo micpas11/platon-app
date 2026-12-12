@@ -734,7 +734,10 @@ final class ActivityLog {
     /// stands in only when its average was not reported.
     /// Speed, distance, duration, and calories are not
     /// repeated here — the label carries watts, cadence,
-    /// heart rate, and total work only.
+    /// resistance, heart rate, and total work only (Patch
+    /// 155, G4: resistance was the one stored Peloton metric
+    /// family with no on-screen surface). Resistance is
+    /// unitless, so it carries no unit label.
     var pelotonMetricsSummary: String? {
         guard source == "Peloton" else { return nil }
         var parts: [String] = []
@@ -743,6 +746,9 @@ final class ActivityLog {
         }
         if let cadence = avgCadence ?? maxCadence {
             parts.append("\(Self.formatMetricValue(cadence)) rpm \(avgCadence != nil ? "avg" : "max")")
+        }
+        if let resistance = avgResistance ?? maxResistance {
+            parts.append("\(Self.formatMetricValue(resistance)) resistance \(avgResistance != nil ? "avg" : "max")")
         }
         if let heartRate = avgHR ?? maxHR {
             parts.append("\(Self.formatMetricValue(heartRate)) bpm \(avgHR != nil ? "avg" : "max")")

@@ -51,11 +51,40 @@ enum PelotonKeychain {
     private static let service = "com.platon.app.peloton"
     private static let account = "peloton-tokens"
 
+    /// Whether a usable access token is stored, with a
+    /// genuine Keychain failure kept distinct from "no
+    /// tokens stored" (Patch 155, G16). `hasTokens` collapses
+    /// `.unreadable` into false, so callers that report the
+    /// connection state to the user must read this instead:
+    /// a failed read must not present as "Not connected"
+    /// while tokens exist.
+    enum TokenPresence {
+        /// A non-empty access token is stored.
+        case present
+        /// Nothing has been stored yet (or the stored
+        /// access token is empty).
+        case absent
+        /// The Keychain read itself failed; whether tokens
+        /// exist is unknown.
+        case unreadable
+    }
+
+    static var tokenPresence: TokenPresence {
+        do {
+            guard let tokens = try load() else { return .absent }
+            return tokens.accessToken.isEmpty ? .absent : .present
+        } catch {
+            return .unreadable
+        }
+    }
+
     /// True when a non-empty access token is stored. Synchronous
     /// Keychain read; safe to call from the UI thread on appear.
+    /// A failed read also returns false here — callers that
+    /// surface the state to the user should use
+    /// `tokenPresence` instead (see above).
     static var hasTokens: Bool {
-        guard let tokens = try? load() else { return false }
-        return !tokens.accessToken.isEmpty
+        tokenPresence == .present
     }
 
     static func save(accessToken: String, refreshToken: String?, expiresAt: Date?) throws {

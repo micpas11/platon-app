@@ -148,7 +148,8 @@ enum PelotonError: Error, LocalizedError {
 /// are assumed to be epoch-second `Double`s. A numeric id or
 /// ISO-8601 timestamp strings would fail decoding of that
 /// item (the list decode is lenient, so one such item is
-/// skipped rather than failing the whole sync).
+/// skipped rather than failing the whole sync — and counted
+/// in the sync message, Patch 155 / F119).
 struct PelotonWorkout: Decodable {
     var id: String
     var startTime: Double?
@@ -203,6 +204,17 @@ struct PelotonWorkoutSummary: Decodable {
 
 struct PelotonWorkoutListResponse: Decodable {
     var data: [PelotonWorkout]
+    /// List items that failed to decode and were skipped by
+    /// the lenient decode (Patch 155, F119): a malformed
+    /// item — for example a numeric `id` or an ISO-string
+    /// timestamp — is dropped before the sync ever sees it,
+    /// so without this count it appears in none of the sync
+    /// totals. `fetchWorkouts` sums it across pages into
+    /// `WorkoutFetch.skippedMalformedCount`, and the sync
+    /// message reports it, so every list item is accounted
+    /// for. A missing `data` key still fails the decode, as
+    /// before.
+    var skippedMalformedCount: Int
 
     // Lenient item decode, mirroring FoodDatabase's
     // LenientFoodItem pattern: one malformed list item (for
@@ -226,6 +238,7 @@ struct PelotonWorkoutListResponse: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let lenient = try container.decode([LenientWorkout].self, forKey: .data)
         data = lenient.compactMap(\.workout)
+        skippedMalformedCount = lenient.count - data.count
     }
 }
 
@@ -651,14 +664,22 @@ final class PelotonService {
 
     /// The result of a full workout fetch: every workout
     /// the account returned, newest first, plus whether
-    /// paging stopped early at the safety cap. `stoppedEarly`
-    /// is true only when a full page was still arriving at
-    /// the cap — the caller then owes the user "showing the
-    /// N most recent" wording instead of implying the whole
-    /// history was checked.
+    /// paging stopped early at the safety cap, plus how
+    /// many list items the lenient decode skipped as
+    /// malformed (Patch 155, F119). `stoppedEarly` is true
+    /// only when paging hit the cap and a probe of the next
+    /// page returned a workout (or the probe failed) — a
+    /// full final page alone does not prove a further page
+    /// exists (Patch 155, G7). The caller then owes the user
+    /// "showing the N most recent" wording instead of
+    /// implying the whole history was checked.
+    /// `skippedMalformedCount` defaults to 0 so existing
+    /// callers and tests constructing a `WorkoutFetch`
+    /// directly keep compiling unchanged.
     struct WorkoutFetch {
         var workouts: [PelotonWorkout]
         var stoppedEarly: Bool
+        var skippedMalformedCount: Int = 0
     }
 
     /// Safety cap on pages fetched in one sync (SM-7):
@@ -674,14 +695,15 @@ final class PelotonService {
     /// valid success, distinct from any failure: it means
     /// the account has no workouts, not that the fetch
     /// failed. Items that fail to decode are skipped by the
-    /// lenient list decode, not by this function.
+    /// lenient list decode and counted in
+    /// `skippedMalformedCount`, not silently dropped.
     func fetchWorkouts() async throws -> WorkoutFetch {
         try await refreshIfNeeded()
         let me = try await fetchMe()
-        var workouts: [PelotonWorkout] = []
-        var page = 0
-        var stoppedEarly = false
-        while page < Self.maxWorkoutPages {
+        // One page fetch, shared by the paging loop and the
+        // beyond-cap probe below, so both read a page the
+        // same way.
+        func fetchPage(_ page: Int) async throws -> PelotonWorkoutListResponse {
             var components = URLComponents(
                 string: "\(Endpoints.baseURL)/api/user/\(me.id)/workouts"
             )
@@ -692,24 +714,52 @@ final class PelotonService {
             ]
             guard let url = components?.url else { throw PelotonError.server }
             let data = try await authorizedData(for: url)
-            let pageResponse: PelotonWorkoutListResponse
             do {
-                pageResponse = try jsonDecoder.decode(PelotonWorkoutListResponse.self, from: data)
+                return try jsonDecoder.decode(PelotonWorkoutListResponse.self, from: data)
             } catch {
                 throw PelotonError.decoding
             }
+        }
+        var workouts: [PelotonWorkout] = []
+        var skippedMalformedCount = 0
+        var page = 0
+        var stoppedEarly = false
+        while page < Self.maxWorkoutPages {
+            let pageResponse = try await fetchPage(page)
+            skippedMalformedCount += pageResponse.skippedMalformedCount
             let pageWorkouts = pageResponse.data
             if pageWorkouts.isEmpty { break }
             workouts.append(contentsOf: pageWorkouts)
             if pageWorkouts.count < Endpoints.pageSize { break }
             page += 1
             if page >= Self.maxWorkoutPages {
-                // A full page arrived at the cap: more
-                // workouts may exist that were not fetched.
-                stoppedEarly = true
+                // G7: a full page at the cap does not prove
+                // a further page exists — an account with
+                // exactly 2,000 workouts ends on a full
+                // page with no 21st page. Probe one page
+                // further and claim stopped-early only
+                // when the probe returns a workout. The
+                // probe page is never imported: the cap
+                // still bounds what one sync imports. Its
+                // malformed items are not counted either:
+                // they were never fetched for import. A
+                // failed probe keeps the conservative
+                // claim — the list may continue beyond
+                // the cap, and that cannot be disproved
+                // from a failed request.
+                do {
+                    let probe = try await fetchPage(page)
+                    stoppedEarly = !probe.data.isEmpty
+                } catch {
+                    stoppedEarly = true
+                }
             }
         }
-        return WorkoutFetch(workouts: workouts, stoppedEarly: stoppedEarly)
+        return WorkoutFetch(
+            workouts: workouts,
+            stoppedEarly: stoppedEarly,
+            skippedMalformedCount: skippedMalformedCount
+        )
     }
 
     /// One workout by id, including its embedded `ride`.

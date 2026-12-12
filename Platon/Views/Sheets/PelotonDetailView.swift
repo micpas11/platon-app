@@ -21,12 +21,38 @@ struct PelotonDetailView: View {
     @State private var emailText = ""
     @State private var passwordText = ""
     @State private var isConnected = false
+    /// True when the Keychain read itself failed, so whether
+    /// tokens exist is unknown (Patch 155, G16): the status
+    /// must not read "Not connected" in that case. Set only
+    /// by `refreshConnectionState()`.
+    @State private var keychainUnreadable = false
     @State private var isBusy = false
     @State private var errorMessage: String?
     @State private var syncMessage: String?
     @State private var syncFailed = false
 
+    /// Re-reads the connection state, keeping a Keychain
+    /// failure distinct from "no tokens stored" (Patch 155,
+    /// G16). A failed read leaves `isConnected` false — the
+    /// tokens cannot be used without reading them — but
+    /// `keychainUnreadable` makes the status say so instead
+    /// of claiming "Not connected".
+    private func refreshConnectionState() {
+        switch PelotonKeychain.tokenPresence {
+        case .present:
+            isConnected = true
+            keychainUnreadable = false
+        case .absent:
+            isConnected = false
+            keychainUnreadable = false
+        case .unreadable:
+            isConnected = false
+            keychainUnreadable = true
+        }
+    }
+
     private var connectionText: String {
+        if keychainUnreadable { return "Could not read the Peloton sign-in." }
         guard isConnected else { return "Not connected" }
         if let email = profile.pelotonAccountEmail, !email.isEmpty {
             return "Connected as \(email)"
@@ -86,11 +112,15 @@ struct PelotonDetailView: View {
                         Text(lastSyncText)
                             .font(.system(size: PlatonType.sub))
                             .foregroundStyle(.secondary)
-                        if let errorMessage {
-                            Text(errorMessage)
-                                .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(PlatonColor.danger)
-                        }
+                        // Patch 155 (W4-11): no error text
+                        // here. A failure renders once: the
+                        // Sync card when connected, the
+                        // sign-in card when not (the two are
+                        // mutually exclusive). Showing
+                        // `errorMessage` here too rendered
+                        // the same failure twice — once here
+                        // and once in whichever card below
+                        // was showing.
                     }
                 }
             }
@@ -162,12 +192,12 @@ struct PelotonDetailView: View {
 
             Text(pelotonEnabled
                 ? "Peloton sync runs only when you tap Connect or Sync now — nothing syncs automatically."
-                : "Peloton is off, so nothing syncs. Turn it on in Settings to sign in or sync.")
+                : "Peloton is off, so nothing syncs. Turn it on above to sign in or sync.")
                 .font(.system(size: PlatonType.sub))
                 .foregroundStyle(.secondary)
         }
         .onAppear {
-            isConnected = PelotonKeychain.hasTokens
+            refreshConnectionState()
             if emailText.isEmpty, let savedEmail = profile.pelotonAccountEmail {
                 emailText = savedEmail
             }
@@ -210,7 +240,7 @@ struct PelotonDetailView: View {
             // SN-2e: re-read the connection state — an auth
             // failure may have deleted the tokens, while a
             // transient failure leaves them in place.
-            isConnected = PelotonKeychain.hasTokens
+            refreshConnectionState()
         }
     }
 
@@ -238,8 +268,16 @@ struct PelotonDetailView: View {
     /// imports with whatever the mapping carries
     /// (duration-only workouts import). The last-sync date
     /// is stamped only as part of the final successful save
-    /// (SM-11): a failed save reports failure and does not
-    /// advance the imported-count claim.
+    /// (SM-11 / W4-19): the stamp is assigned, the save is
+    /// attempted, and a failed save restores the previous
+    /// stamp — so a failed save leaves no dirty in-memory
+    /// stamp for a later unrelated save to persist. A sync
+    /// failure sets both `syncMessage` and `errorMessage`
+    /// (Patch 155, W4-11): the two render in mutually
+    /// exclusive cards — Sync when connected, sign-in when
+    /// not — so the text appears once. The duplicate came
+    /// from the Status card rendering `errorMessage` as well;
+    /// it no longer does.
     private func performSync() async {
         // SH-1: toggle-off blocks manual sync too.
         if let disabledMessage = Self.disabledMessage(pelotonEnabled: pelotonEnabled) {
@@ -252,18 +290,26 @@ struct PelotonDetailView: View {
         syncMessage = "Syncing…"
         // SN-2e: re-read the connection state after every
         // sync attempt, successful or not.
-        defer { isConnected = PelotonKeychain.hasTokens }
+        defer { refreshConnectionState() }
         do {
             let fetch = try await pelotonService.fetchWorkouts()
             let workouts = fetch.workouts
             guard !workouts.isEmpty else {
                 // A completed fetch counts as a sync even
                 // when it finds nothing: the last-sync date
-                // records the check, not only imports.
+                // records the check, not only imports. Items
+                // the lenient decode skipped are still
+                // reported (Patch 155, F119): "no workouts
+                // found" must not hide malformed items.
+                let previousLastSyncAt = profile.pelotonLastSyncAt
                 profile.pelotonLastSyncAt = Date()
                 do {
                     try modelContext.save()
                 } catch {
+                    // W4-19: restore the previous stamp so
+                    // the failed save leaves nothing dirty
+                    // for a later unrelated save to persist.
+                    profile.pelotonLastSyncAt = previousLastSyncAt
                     syncFailed = true
                     syncMessage = "Sync failed — the sync could not be saved. Try again."
                     errorMessage = syncMessage
@@ -271,12 +317,14 @@ struct PelotonDetailView: View {
                 }
                 errorMessage = nil
                 syncMessage = "No Peloton workouts found."
+                    + Self.malformedSkipSuffix(skippedMalformedCount: fetch.skippedMalformedCount)
                 return
             }
             var existingIds = Set(activityLogs.compactMap(\.pelotonWorkoutId))
             var importedCount = 0
             var skippedIncompleteCount = 0
             var skippedWithoutDatesCount = 0
+            var skippedAlreadyImportedCount = 0
             for var workout in workouts {
                 // SN-2a: enrich a list item that carries no
                 // embedded ride, so its class title is not
@@ -302,7 +350,10 @@ struct PelotonDetailView: View {
                 guard PelotonImportedRide.shouldImport(
                     pelotonWorkoutId: ride.pelotonWorkoutId,
                     existingIds: existingIds
-                ) else { continue }
+                ) else {
+                    skippedAlreadyImportedCount += 1
+                    continue
+                }
                 existingIds.insert(ride.pelotonWorkoutId)
                 // SN-2c: a blank title is stored as nil;
                 // displayLabel renders the "Peloton ride"
@@ -333,10 +384,15 @@ struct PelotonDetailView: View {
                 modelContext.insert(log)
                 importedCount += 1
             }
+            // W4-19: the stamp is assigned as part of this
+            // save, and restored if the save fails — see the
+            // empty-fetch branch above for the same pattern.
+            let previousLastSyncAt = profile.pelotonLastSyncAt
             profile.pelotonLastSyncAt = Date()
             do {
                 try modelContext.save()
             } catch {
+                profile.pelotonLastSyncAt = previousLastSyncAt
                 syncFailed = true
                 syncMessage = "Sync failed — your imported workouts could not be saved. Try again."
                 errorMessage = syncMessage
@@ -347,6 +403,8 @@ struct PelotonDetailView: View {
                 importedCount: importedCount,
                 skippedIncompleteCount: skippedIncompleteCount,
                 skippedWithoutDatesCount: skippedWithoutDatesCount,
+                skippedAlreadyImportedCount: skippedAlreadyImportedCount,
+                skippedMalformedCount: fetch.skippedMalformedCount,
                 stoppedEarly: fetch.stoppedEarly,
                 fetchedCount: workouts.count
             )
@@ -369,6 +427,7 @@ struct PelotonDetailView: View {
         profile.pelotonLastSyncAt = nil
         try? modelContext.save()
         isConnected = false
+        keychainUnreadable = false
         errorMessage = nil
         syncMessage = nil
         syncFailed = false
@@ -385,17 +444,39 @@ struct PelotonDetailView: View {
     /// sign-out owns that.
     static func disabledMessage(pelotonEnabled: Bool) -> String? {
         guard !pelotonEnabled else { return nil }
-        return "Peloton is turned off in Settings — turn it on to sign in or sync."
+        // Patch 155 (F111): the toggle lives on this page
+        // since Patch 106 (F15) — "in Settings" sent the
+        // user elsewhere for a control above this text.
+        return "Peloton is turned off — turn it on above to sign in or sync."
+    }
+
+    /// The "; skipped N that could not be read" suffix for
+    /// a sync message, empty when nothing was skipped as
+    /// malformed (Patch 155, F119). Shared by the
+    /// empty-fetch branch, whose "No Peloton workouts found"
+    /// wording is built separately from `syncSummaryText`.
+    static func malformedSkipSuffix(skippedMalformedCount: Int) -> String {
+        guard skippedMalformedCount > 0 else { return "" }
+        return "; skipped \(skippedMalformedCount) that could not be read"
     }
 
     /// The honest sync summary: the imported count, plus a
     /// count for each skip reason that actually skipped
     /// something, plus "showing the N most recent" wording
     /// when paging stopped early at the safety cap (SM-7).
+    /// Together the counts account for every fetched list
+    /// item — imported + not-completed + without-dates +
+    /// already-imported = `fetchedCount` — and the malformed
+    /// count accounts for the list items the lenient decode
+    /// dropped before the sync saw them (Patch 155, F119).
+    /// The two newer counts default to 0 so existing callers
+    /// and tests keep compiling unchanged.
     static func syncSummaryText(
         importedCount: Int,
         skippedIncompleteCount: Int,
         skippedWithoutDatesCount: Int,
+        skippedAlreadyImportedCount: Int = 0,
+        skippedMalformedCount: Int = 0,
         stoppedEarly: Bool,
         fetchedCount: Int
     ) -> String {
@@ -408,6 +489,10 @@ struct PelotonDetailView: View {
         if skippedWithoutDatesCount > 0 {
             message += "; skipped \(skippedWithoutDatesCount) without dates"
         }
+        if skippedAlreadyImportedCount > 0 {
+            message += "; skipped \(skippedAlreadyImportedCount) already imported"
+        }
+        message += malformedSkipSuffix(skippedMalformedCount: skippedMalformedCount)
         if stoppedEarly {
             message += "; showing the \(fetchedCount) most recent workouts only"
         }
@@ -441,7 +526,9 @@ struct PelotonDetailView: View {
         switch pelotonError {
         case .auth:
             if syncContext {
-                return "Your Peloton sign-in expired — sign in again in Settings."
+                // Patch 155 (F111 family): sign-in lives on
+                // this page, not elsewhere in Settings.
+                return "Your Peloton sign-in expired — sign in again on this page."
             }
             return "Peloton sign-in didn't work — check your email and password."
         case .network:
