@@ -639,6 +639,10 @@ struct FoodSearchView: View {
     /// amount/unit becomes the food's last-used serving, so a
     /// later Add Food prefill matches what was queued.
     private func logQueuedItems(_ items: [QueuedFood], to targetMeal: Meal) {
+        // Patch 150 (F102): last-used servings are collected
+        // here and written only after the save below succeeds,
+        // so a failed save records no phantom portions.
+        var loggedServings: [(foodKey: String, serving: LastUsedServing)] = []
         for queued in items {
             guard let amount = queued.parsedAmount,
                   let scale = queued.scale else { continue }
@@ -664,13 +668,18 @@ struct FoodSearchView: View {
                 potassium: item.potassium.map { scale * $0 },
                 zinc: item.zinc.map { scale * $0 }
             ))
-            storeLastUsedServing(
+            loggedServings.append((
                 foodKey: item.foodKey,
-                serving: LastUsedServing(amount: amount, unit: queued.unit),
-                in: .standard
-            )
+                serving: LastUsedServing(amount: amount, unit: queued.unit)
+            ))
         }
-        try? modelContext.save()
+        // Patch 150 (F102): a failed save keeps the queue and
+        // stays on the summary — it neither clears the queue
+        // nor dismisses as if the items logged.
+        guard modelContext.platonSave() else { return }
+        for logged in loggedServings {
+            storeLastUsedServing(foodKey: logged.foodKey, serving: logged.serving, in: .standard)
+        }
         queuedItems = []
         dismiss()
     }
@@ -699,7 +708,9 @@ struct FoodSearchView: View {
                 zinc: item.zinc
             ))
         }
-        try? modelContext.save()
+        // Patch 150 (F102): a failed save does not dismiss as
+        // if the meal logged — the Add Meal screen stays open.
+        guard modelContext.platonSave() else { return }
         dismiss()
     }
 
@@ -809,7 +820,10 @@ struct FoodSearchView: View {
                     onSave: { name, items in
                         savedMeal.name = name
                         savedMeal.snapshotEntries = items
-                        try? modelContext.save()
+                        // Patch 150 (F102): the editor dismisses
+                        // only when this save succeeds (see
+                        // `editorSaveButton` in NutritionView).
+                        return modelContext.platonSave()
                     }
                 )
             } else {
@@ -1162,7 +1176,10 @@ struct FoodSearchView: View {
     /// row — now renders at the BOTTOM of the typed-search
     /// results list and the no-results empty state, only once
     /// a query is typed (never in the empty-query browse
-    /// state, never in the Describe list). Patch 128.1
+    /// state, never in the Describe list — except the Describe
+    /// EMPTY state, which Patch 150 (F103) gives this same row,
+    /// prefilled with the described text, mirroring the typed
+    /// empty state). Patch 128.1
     /// (user decision, Dec 10, 2026): the empty-state
     /// instance opens the form PREFILLED with the searched
     /// name (the removed pill's behavior, restored) via the
@@ -1266,7 +1283,9 @@ struct FoodSearchView: View {
     /// "Describe matches" header. Rows carry the queue circle
     /// like any list row (the pushed page's rows had decorative
     /// circles). No filter applies (Patch 117 settled Describe
-    /// as unfiltered). Empty: the reference copy.
+    /// as unfiltered). Empty: the reference copy, plus — Patch
+    /// 150 (F103) — the typed-search create-custom row,
+    /// prefilled with the described text.
     private var describeResultsList: some View {
         ScrollView {
             LazyVStack(spacing: 10) {
@@ -1276,6 +1295,17 @@ struct FoodSearchView: View {
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    // Patch 150 (F103): the Describe empty state
+                    // gains the same create-custom row the typed
+                    // search shows — prefilled with the described
+                    // text, exactly as the typed empty state
+                    // prefills with the searched query. A
+                    // description with no matches must not
+                    // dead-end either.
+                    createCustomRow(
+                        centered: true,
+                        prefillName: describeText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    )
                 }
                 ForEach(describeResults, id: \.id) { item in
                     foodRow(item)
@@ -1326,10 +1356,24 @@ struct FoodSearchView: View {
         let key = item.foodKey
         if let record = favorites.first(where: { $0.foodKey == key }) {
             modelContext.delete(record)
+            // Patch 150 (F102): a failed save must not leave the
+            // star showing the unstarred state for a record that
+            // was never actually removed — restore the record so
+            // the row keeps showing the stored state.
+            if !modelContext.platonSave() {
+                modelContext.insert(FavoriteFood(foodKey: key))
+            }
         } else {
-            modelContext.insert(FavoriteFood(foodKey: key))
+            let record = FavoriteFood(foodKey: key)
+            modelContext.insert(record)
+            // Patch 150 (F102): a failed save must not leave the
+            // star showing the starred state for a record that
+            // was never actually stored — remove the unstored
+            // record so the row keeps showing the stored state.
+            if !modelContext.platonSave() {
+                modelContext.delete(record)
+            }
         }
-        try? modelContext.save()
     }
 
     /// One result row: tap the food to open Add Food (confirm
@@ -1697,7 +1741,8 @@ struct FoodSearchView: View {
 /// two-sided layout — surface fill, radius 18, padding
 /// 11/12/11/8; 44x44 radius-13 foodicon with the 24x24
 /// `.favbtn` badge INSIDE it (absolute −9px, surface circle,
-/// 13px filled star, surface-3 off / link on); name 16/600,
+/// 13px filled star, muted off / link on — Patch 150, N-P3-6,
+/// the same off-token as Add Food's star); name 16/600,
 /// brand-only subline 12/500 faint; right meta 14/600 tabular
 /// + 12/500 faint; 24x24 radio circle, 2px faint border.
 /// Text-to-meta gap is 10 (`.foodmain` gap 10). The star is a
@@ -1714,7 +1759,7 @@ struct FoodSearchView: View {
 /// Food and never toggles the star. The circle is a third
 /// sibling control with the same precedence (Patch 92, B/C).
 /// The star
-/// is always shown (filled, surface-3 when not a favorite,
+/// is always shown (filled, muted when not a favorite,
 /// link when it is). Device confirmation of the precedence
 /// remains outstanding.
 
@@ -1742,12 +1787,13 @@ private struct SearchResultRow: View {
             // `.foodicon`: 44x44, radius 13, `--bg` fill, muted
             // glyph, with the `.favbtn` badge INSIDE it (V-12):
             // absolute top/left −9px, 24x24 surface circle,
-            // 13px filled star, surface-3 when off, link when on
-            // (`.foodicon .favbtn`, source L801; base colour
-            // L770–774; the 13px size is the nested rule — the
-            // 17px SVG is constrained by it). The SF fork.knife
-            // stands in for the reference cloche SVG (no cloche
-            // SF Symbol exists) — glyph rendering is device-only.
+            // 13px filled star, muted when off, link when on
+            // (Patch 150, N-P3-6: the off-colour is `muted`,
+            // matching Add Food's star — the same token on both
+            // surfaces; the old `surface3` here is gone). The SF
+            // fork.knife stands in for the reference cloche SVG
+            // (no cloche SF Symbol exists) — glyph rendering is
+            // device-only.
             // Patch 92 (A): the glyph is CENTRED in the tile, as
             // the reference's flex-centred `.foodicon` (L800)
             // centres it. The previous `ZStack(alignment:
@@ -1772,7 +1818,7 @@ private struct SearchResultRow: View {
                 Button(action: onToggleFavorite) {
                     Image(systemName: "star.fill")
                         .font(.system(size: 13))
-                        .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.surface3)
+                        .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.muted)
                         .frame(width: 24, height: 24)
                         .background(Circle().fill(PlatonColor.surface))
                         .shadow(color: Color.black.opacity(0.18), radius: 4, x: 0, y: 1)
@@ -2913,8 +2959,25 @@ private struct QuickLogPage: View {
     @State private var carbsText = ""
     @State private var fatText = ""
     /// Focus for the Add Food keyboard pattern (UM-9): the
-    /// keyboard Done button resigns whichever field is focused.
+    /// floating Done pill (Patch 150) resigns whichever field
+    /// is focused, through this state.
     @FocusState private var fieldFocused: Bool
+
+    /// Patch 150 (F103): keyboard lift state, mirroring Patch
+    /// 105's `CustomFoodPage` wiring — the shared
+    /// `KeyboardOverlapReader` reports the overlap and whether
+    /// the keyboard is up; visibility is driven by keyboard-up,
+    /// never by the lift (the container shrinks to the
+    /// keyboard's top edge in sheet flows, so the steady-state
+    /// overlap reads zero).
+    @State private var quickLogKeyboardHeight: CGFloat = 0
+    @State private var isQuickLogKeyboardUp = false
+
+    /// The Done pill's lift: the reported overlap, with the
+    /// same 0.5pt threshold Patch 104.3 uses.
+    private var quickLogKeyboardLift: CGFloat {
+        quickLogKeyboardHeight > 0.5 ? quickLogKeyboardHeight : 0
+    }
 
     /// Validation message, or nil when the form is valid: the name
     /// defaults to "Quick log" when blank (Patch 120, N-10 — the
@@ -2942,11 +3005,11 @@ private struct QuickLogPage: View {
     var body: some View {
         // ScrollView (UM-9): Quick Log previously could not
         // scroll, so the keyboard could cover the Log button
-        // and lower fields. Keyboard Done toolbar + interactive
-        // dismissal copied from Add Food. No field background:
-        // pushed inside the sheet flow. No Cancel toolbar item
-        // (UM-22): pushed page, the chrome bar's back circle is
-        // the exit.
+        // and lower fields. Interactive dismissal copied from
+        // Add Food, plus the floating Done pill (Patch 150,
+        // F103) below. No field background: pushed inside the
+        // sheet flow. No Cancel toolbar item (UM-22): pushed
+        // page, the chrome bar's back circle is the exit.
         ScrollView {
             VStack(spacing: PlatonLayout.gap) {
                 // Patch 120 (N-10): the `.formnote` — the
@@ -3002,7 +3065,11 @@ private struct QuickLogPage: View {
                         isCustom: true
                     )
                     modelContext.insert(entry)
-                    try? modelContext.save()
+                    // Patch 150 (F102): a failed save does not
+                    // dismiss as if the entry logged — the form
+                    // stays open with its values, so it can be
+                    // retried.
+                    guard modelContext.platonSave() else { return }
                     dismiss()
                 }
                 .platonPrimary()
@@ -3013,9 +3080,59 @@ private struct QuickLogPage: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .platonSheetTopChrome(title: "Quick Log", paintsField: false)
+        // Patch 150 (F103): the keyboard's overlap with this
+        // page and whether the keyboard is up at all, reported
+        // by `KeyboardOverlapReader` (AddFoodView.swift) from
+        // UIKit's keyboard layout guide — no frame measurement,
+        // no coordinate-space assumption. Visibility is driven
+        // by keyboard-up (see `isQuickLogKeyboardUp`): the
+        // container shrinks to the keyboard's top edge, so the
+        // overlap alone reads zero once the keyboard settles.
+        .background(KeyboardOverlapReader(overlap: $quickLogKeyboardHeight, isKeyboardUp: $isQuickLogKeyboardUp))
+        // Patch 150 (F103): the floating Done pill ONLY — no
+        // floating copy of the Log button. Quick Log is a save
+        // surface, and the standing pill rule gives a save
+        // surface the Done pill; the in-flow "Log it" button
+        // stays live while the keyboard is up (it is not
+        // hidden like Custom Food's in-flow buttons, which
+        // have floating copies). The pill sits right-aligned
+        // above the keyboard, like the search screen's Done
+        // pill; `.offset` (not padding) carries the lift, so
+        // only the pill's own rect is tappable. The lift
+        // animates with a fixed 0.25s ease-out, scoped to the
+        // pill (Patch 129). No toolbar of any kind — the Patch
+        // 91.7 ban stands.
+        .overlay(alignment: .bottomTrailing) {
+            if isQuickLogKeyboardUp {
+                quickLogDonePill
+                    .padding(.trailing, PlatonLayout.margin)
+                    .offset(y: -(quickLogKeyboardLift + 12))
+                    .transition(.opacity)
+                    .animation(.easeOut(duration: 0.25), value: quickLogKeyboardLift)
+            }
+        }
         // No keyboard Done toolbar (Patch 91.7, user-directed):
         // the keyboard dismisses by scroll-drag, tapping another
-        // field, the back circle, or the Log button.
+        // field, the back circle, the Log button, or the
+        // floating Done pill (Patch 150).
+    }
+
+    /// The floating Done pill (Patch 150, F103): capsule styling
+    /// matching Patch 105's Custom Food pill. Every field shares
+    /// the view's existing `fieldFocused` state, so the pill
+    /// resigns through it; it never saves.
+    private var quickLogDonePill: some View {
+        Button("Done") {
+            fieldFocused = false
+        }
+        .font(.system(size: PlatonType.body, weight: .semibold))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+        .buttonStyle(.plain)
     }
 }
 
@@ -3381,7 +3498,11 @@ private struct CustomFoodPage: View {
             )
             modelContext.insert(entry)
         }
-        try? modelContext.save()
+        // Patch 150 (F102): a failed save neither hands the
+        // record to `onCreated` nor dismisses as if the food
+        // was created/logged — the form stays open with its
+        // values, so it can be retried.
+        guard modelContext.platonSave() else { return }
         // H-32 mirror (Patch 91.15): from the no-result search
         // entry, a non-logging save hands the record to
         // `onCreated` instead of dismissing, so the parent

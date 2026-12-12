@@ -820,7 +820,14 @@ struct AddFoodView: View {
             modelContext.delete(record)
         }
 
-        try? modelContext.save()
+        // Patch 150 (F102): the save gates everything after it.
+        // A failed save records no last-used serving (no phantom
+        // portion prefill), fires no `onLogged()`, and does not
+        // dismiss — the sheet stays open on the same values, so
+        // a failed log never reads as a successful one. What
+        // counts as a failure is unchanged: `platonSave()` only
+        // reports whether `save()` threw.
+        guard modelContext.platonSave() else { return }
         // Remember this amount/unit for this foodKey only after the
         // log above, so a cancelled sheet never writes history and
         // a future add prefills the amount actually used.
@@ -833,6 +840,30 @@ struct AddFoodView: View {
             onLogged()
         } else {
             dismiss()
+        }
+    }
+}
+
+/// Patch 150 (F102): the ONE save path for the food-logging
+/// surfaces in this file, `FoodSearchView.swift`, and
+/// `NutritionView.swift`. Returns `true` only when `save()`
+/// succeeds; callers gate every success-only follow-on on it
+/// (last-used serving writes, dismissals, `onLogged()`), so a
+/// failed save never reads as a success. It adds no error UI
+/// and changes nothing about what counts as a failure — it
+/// only reports whether `save()` threw, instead of the old
+/// silent `try?`. Shared on purpose, like
+/// `KeyboardOverlapReader` below: internal, never private —
+/// the other two files call it, and a private helper here
+/// would be invisible there. No new file, so no project
+/// regeneration.
+extension ModelContext {
+    func platonSave() -> Bool {
+        do {
+            try save()
+            return true
+        } catch {
+            return false
         }
     }
 }

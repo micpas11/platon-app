@@ -358,8 +358,13 @@ struct NutritionView: View {
                         meal: meal,
                         date: selectedDate,
                         onSave: { name, items in
-                            insertSavedMeal(name: name, items: items)
+                            // Patch 150 (F102): the editor
+                            // dismisses only on a saved insert
+                            // (see `editorSaveButton`); the stack
+                            // returns to the tab only then too.
+                            guard insertSavedMeal(name: name, items: items) else { return false }
                             path.removeAll()
+                            return true
                         }
                     )
                 case .savedMeals:
@@ -375,8 +380,9 @@ struct NutritionView: View {
                             meal: meal,
                             otherNames: savedMeals.filter { $0.persistentModelID != meal.persistentModelID }.map(\.name),
                             onRename: { name in
-                                renameSavedMeal(meal, to: name)
-                                if !path.isEmpty { path.removeLast() }
+                                // Patch 150 (F102): pop only when
+                                // the rename actually saved.
+                                if renameSavedMeal(meal, to: name), !path.isEmpty { path.removeLast() }
                             }
                         )
                         .platonSheetTopChrome(title: "Rename saved meal")
@@ -997,7 +1003,14 @@ struct NutritionView: View {
                                 // no confirmation (matches Hydration,
                                 // H-24, and the 91.3 unification).
                                 modelContext.delete(entry)
-                                try? modelContext.save()
+                                // Patch 150 (F102): the delete rides
+                                // the shared save path. No success-only
+                                // follow-on exists here to gate (the
+                                // row's disappearance is @Query-driven),
+                                // so a failed save cannot restore the
+                                // row — flagged as a residual in the
+                                // Patch 150 companion.
+                                _ = modelContext.platonSave()
                             }
                         }
                     }
@@ -1034,14 +1047,19 @@ struct NutritionView: View {
             zinc: entry.zinc
         )
         modelContext.insert(copy)
-        try? modelContext.save()
+        // Patch 150 (F102): a failed save keeps the Copy dialog
+        // open (entryToCopy stays set) instead of dismissing as
+        // if the copy logged.
+        guard modelContext.platonSave() else { return }
         entryToCopy = nil
     }
 
     /// Copies the selected meals from the `source` day into the
     /// same meals on the `destination` day (D15 calendar model),
-    /// preserving every field as in `copyEntryToMeal`.
-    private func copyMealsFromDate(source: Date, meals: Set<Meal>, to destination: Date) {
+    /// preserving every field as in `copyEntryToMeal`. Returns
+    /// whether the save succeeded (Patch 150, F102): the Copy
+    /// Meals page dismisses only on success.
+    private func copyMealsFromDate(source: Date, meals: Set<Meal>, to destination: Date) -> Bool {
         for entry in allEntries where entry.date.isSameDay(as: source) && meals.contains(entry.meal) {
             modelContext.insert(FoodEntry(
                 date: destination, meal: entry.meal, foodName: entry.foodName, brand: entry.brand,
@@ -1057,7 +1075,9 @@ struct NutritionView: View {
                 zinc: entry.zinc
             ))
         }
-        try? modelContext.save()
+        // Patch 150 (F102): the result reaches the Copy Meals
+        // page, which dismisses only when it is true.
+        return modelContext.platonSave()
     }
 
     /// Patch 149 definition (F99) — stated once, honored by
@@ -1190,32 +1210,42 @@ struct NutritionView: View {
     /// Inserts a saved meal from an (already edited) snapshot.
     /// Duplicate names are rejected (SN-3c): the editor shows
     /// the rejection inline; this guard keeps a duplicate from
-    /// ever being inserted if the check is bypassed.
-    private func insertSavedMeal(name: String, items: [SavedMealItem]) {
+    /// ever being inserted if the check is bypassed. Returns
+    /// whether a meal was inserted and saved (Patch 150, F102):
+    /// a rejection or a failed save is not a success, and the
+    /// editor stays open.
+    private func insertSavedMeal(name: String, items: [SavedMealItem]) -> Bool {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty, !items.isEmpty else { return }
-        guard !isDuplicateSavedMealName(trimmedName, existingNames: savedMeals.map(\.name)) else { return }
+        guard !trimmedName.isEmpty, !items.isEmpty else { return false }
+        guard !isDuplicateSavedMealName(trimmedName, existingNames: savedMeals.map(\.name)) else { return false }
         modelContext.insert(SavedMeal(name: trimmedName, snapshotEntries: items))
-        try? modelContext.save()
+        return modelContext.platonSave()
     }
 
     /// Deletes a saved meal template. Entries already logged from it
     /// are separate FoodEntry rows and are kept.
     private func deleteSavedMeal(_ meal: SavedMeal) {
         modelContext.delete(meal)
-        try? modelContext.save()
+        // Patch 150 (F102): the delete rides the shared save
+        // path. No success-only follow-on exists here to gate
+        // (the row's disappearance is @Query-driven), so a
+        // failed save cannot restore the row — flagged as a
+        // residual in the Patch 150 companion.
+        _ = modelContext.platonSave()
     }
 
     /// Renames a saved meal. A trimmed-empty name is rejected by the
     /// rename sheet and never reaches this function, as is a name
-    /// already used by another saved meal (SN-3c).
-    private func renameSavedMeal(_ meal: SavedMeal, to name: String) {
+    /// already used by another saved meal (SN-3c). Returns whether
+    /// the rename was saved (Patch 150, F102): a rejection or a
+    /// failed save is not a success, and the caller does not pop.
+    private func renameSavedMeal(_ meal: SavedMeal, to name: String) -> Bool {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty else { return }
+        guard !trimmedName.isEmpty else { return false }
         let otherNames = savedMeals.filter { $0.persistentModelID != meal.persistentModelID }.map(\.name)
-        guard !isDuplicateSavedMealName(trimmedName, existingNames: otherNames) else { return }
+        guard !isDuplicateSavedMealName(trimmedName, existingNames: otherNames) else { return false }
         meal.name = trimmedName
-        try? modelContext.save()
+        return modelContext.platonSave()
     }
 }
 
@@ -1262,7 +1292,7 @@ private struct CmDayButtonStyle: ButtonStyle {
 private struct CopyMealsPage: View {
     var destinationDate: Date
     var allEntries: [FoodEntry]
-    var onCopy: (_ sourceDate: Date, _ meals: Set<Meal>) -> Void
+    var onCopy: (_ sourceDate: Date, _ meals: Set<Meal>) -> Bool
     @Environment(\.dismiss) private var dismiss
 
     @State private var sourceDate: Date
@@ -1272,7 +1302,7 @@ private struct CopyMealsPage: View {
     /// meals may be expanded at once — not one global selection.
     @State private var expandedMeals: Set<Meal> = []
 
-    init(destinationDate: Date, allEntries: [FoodEntry], onCopy: @escaping (_ sourceDate: Date, _ meals: Set<Meal>) -> Void) {
+    init(destinationDate: Date, allEntries: [FoodEntry], onCopy: @escaping (_ sourceDate: Date, _ meals: Set<Meal>) -> Bool) {
         self.destinationDate = destinationDate
         self.allEntries = allEntries
         self.onCopy = onCopy
@@ -1484,7 +1514,12 @@ private struct CopyMealsPage: View {
         // scroll content's 96pt bottom clearance (shared
         // pushed-page geometry) already reserves room for it.
         .safeAreaInset(edge: .bottom) {
-            Button("Copy") { onCopy(sourceDate, selectedMeals); dismiss() }
+            Button("Copy") {
+                // Patch 150 (F102): dismiss only when the copy
+                // actually saved — a failed save stays on this
+                // page instead of reading as a copied day.
+                if onCopy(sourceDate, selectedMeals) { dismiss() }
+            }
                 .platonPrimary()
                 .disabled(!canCopy)
                 .padding(.horizontal, PlatonLayout.margin)
@@ -2197,7 +2232,10 @@ struct SavedMealEditorView: View {
     /// belongs to. Only used to present the picker sheet.
     var meal: Meal
     var date: Date
-    var onSave: (_ name: String, _ items: [SavedMealItem]) -> Void
+    /// Returns whether the save succeeded (Patch 150, F102):
+    /// the editor dismisses only on success, so a failed save
+    /// never reads as a saved meal.
+    var onSave: (_ name: String, _ items: [SavedMealItem]) -> Bool
 
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
@@ -2225,7 +2263,7 @@ struct SavedMealEditorView: View {
         editorKeyboardHeight > 0.5 ? editorKeyboardHeight : 0
     }
 
-    init(initialName: String, initialItems: [SavedMealItem], otherNames: [String], saveButtonTitle: String, title: String, paintsField: Bool = true, initialEditingItems: Bool = false, meal: Meal, date: Date, onSave: @escaping (_ name: String, _ items: [SavedMealItem]) -> Void) {
+    init(initialName: String, initialItems: [SavedMealItem], otherNames: [String], saveButtonTitle: String, title: String, paintsField: Bool = true, initialEditingItems: Bool = false, meal: Meal, date: Date, onSave: @escaping (_ name: String, _ items: [SavedMealItem]) -> Bool) {
         self.initialName = initialName
         self.initialItems = initialItems
         self.otherNames = otherNames
@@ -2491,8 +2529,12 @@ struct SavedMealEditorView: View {
     private var editorSaveButton: some View {
         Button(saveButtonTitle) {
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            onSave(trimmed, displayedItems.compactMap { $0 })
-            dismiss()
+            // Patch 150 (F102): dismiss only when the save
+            // succeeded — a failed save stays in the editor
+            // with its edits intact.
+            if onSave(trimmed, displayedItems.compactMap { $0 }) {
+                dismiss()
+            }
         }
         .platonPrimary()
     }
