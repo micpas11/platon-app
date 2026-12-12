@@ -3078,6 +3078,12 @@ struct AddActivityView: View {
     /// `selectedMuscles`), so a kind switch never drops it;
     /// kinds with no note field (Soccer, Other cardio) keep
     /// the stored note untouched on save.
+    /// Patch 146 (F-33): the suffix is split off before ANY
+    /// kind's note is seeded, so switching kind from
+    /// Accessory can no longer leak it into another kind's
+    /// note. Patch 146 (F92): the starting distance value and
+    /// unit are captured here, so an untouched distance keeps
+    /// its stored unit on save (see `save()`).
     init(date: Date, editing: ActivityLog? = nil) {
         self.date = date
         self.editing = editing
@@ -3091,6 +3097,8 @@ struct AddActivityView: View {
         _speedText = State(initialValue: Self.numberText(log.avgSpeed))
         _inclineText = State(initialValue: Self.numberText(log.incline))
         _hrText = State(initialValue: Self.numberText(log.avgHR))
+        _originalDistance = State(initialValue: log.distance)
+        _originalDistanceUnit = State(initialValue: log.distanceUnit)
         switch log.kind {
         case .fullWorkout:
             _fullWorkoutName = State(initialValue: log.customText ?? "")
@@ -3100,16 +3108,30 @@ struct AddActivityView: View {
             break
         }
         let storedNote = log.note ?? ""
-        _bikeNote = State(initialValue: storedNote)
-        _treadNote = State(initialValue: storedNote)
-        _fullNote = State(initialValue: storedNote)
+        // Patch 146 (F-33): split the accessory suffix off
+        // ONCE, here, so every kind's note seed carries only
+        // the user's own note text. Before this, the bike /
+        // treadmill / full seeds kept the whole stored note
+        // including the suffix, so switching kind from
+        // Accessory leaked "Target muscles: ..." into the
+        // other kind's saved note. A muscles-only accessory
+        // note ("Target muscles: ..." with no leading text)
+        // parses the same way, so re-saving it never doubles
+        // the suffix.
+        var baseNote = storedNote
+        var muscleNames: [String] = []
         if let suffix = storedNote.range(of: " — Target muscles: ") {
-            _accNote = State(initialValue: String(storedNote[..<suffix.lowerBound]))
-            let names = storedNote[suffix.upperBound...].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-            _selectedMuscles = State(initialValue: Set(names.filter { Self.accessoryMuscleNames.contains($0) }))
-        } else {
-            _accNote = State(initialValue: storedNote)
+            baseNote = String(storedNote[..<suffix.lowerBound])
+            muscleNames = storedNote[suffix.upperBound...].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        } else if log.kind == .accessory, storedNote.hasPrefix("Target muscles: ") {
+            baseNote = ""
+            muscleNames = storedNote.dropFirst("Target muscles: ".count).split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
         }
+        _bikeNote = State(initialValue: baseNote)
+        _treadNote = State(initialValue: baseNote)
+        _fullNote = State(initialValue: baseNote)
+        _accNote = State(initialValue: baseNote)
+        _selectedMuscles = State(initialValue: Set(muscleNames.filter { Self.accessoryMuscleNames.contains($0) }))
     }
 
     /// Patch 134: round-trip-safe number text — integral values
@@ -3148,6 +3170,17 @@ struct AddActivityView: View {
     @State private var durationText = ""
     @State private var caloriesText = ""
     @State private var distanceText = ""
+    /// Patch 146 (F92): the distance value and unit the edit
+    /// started from, captured in `init` (Add mode: nil / "").
+    /// `save()` compares the typed distance against these:
+    /// an unchanged distance keeps its stored unit verbatim
+    /// — no conversion is performed, because the stored
+    /// number is only ever labelled, never converted, and
+    /// the form has no unit control. Only a distance the
+    /// user actually changes takes the current profile unit
+    /// shown beside the field.
+    @State private var originalDistance: Double? = nil
+    @State private var originalDistanceUnit: String = ""
     @State private var wattsText = ""
     @State private var speedText = ""
     @State private var inclineText = ""
@@ -3267,6 +3300,47 @@ struct AddActivityView: View {
         guard let value = Double(text.trimmingCharacters(in: .whitespacesAndNewlines)),
               value.isFinite, value > 0 else { return nil }
         return value
+    }
+
+    /// Patch 146 (F-32): the first numeric field the current
+    /// kind actually shows (and `save()` actually reads)
+    /// whose non-empty text is not a finite number — e.g.
+    /// "12a". Such text must surface an error, never
+    /// silently drop to nil the way `Double(_:)` / `optNum`
+    /// drop it today. Hidden fields are not checked: their
+    /// text is not stored for this kind (see the F120
+    /// preservation in `save()`), so stale hidden text must
+    /// not block a save. An empty field is valid here — it
+    /// means "no value" for optional fields, and Duration's
+    /// required check still runs separately in `save()`.
+    private func firstInvalidNumericField() -> (label: String, text: String)? {
+        var fields: [(label: String, text: String)] = [
+            (label: "Duration", text: durationText),
+            (label: "Calories", text: caloriesText),
+        ]
+        if kind == .bike || kind == .treadmill {
+            fields.append((label: "Distance", text: distanceText))
+        }
+        if kind == .bike {
+            fields.append((label: "Average power", text: wattsText))
+        }
+        if kind == .bike || kind == .treadmill {
+            fields.append((label: kind == .bike ? "Average speed" : "Speed", text: speedText))
+        }
+        if kind == .treadmill {
+            fields.append((label: "Incline", text: inclineText))
+        }
+        if kind == .bike || kind == .treadmill {
+            fields.append((label: "Average heart rate", text: hrText))
+        }
+        for field in fields {
+            let trimmed = field.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            guard let value = Double(trimmed), value.isFinite else {
+                return (label: field.label, text: trimmed)
+            }
+        }
+        return nil
     }
     // Pushed page (Patch 28): no own NavigationStack — the
     // caller pushes this onto the tab's single NavigationStack.
@@ -3684,6 +3758,16 @@ struct AddActivityView: View {
             activeError = "Negative numbers can't be logged — remove the minus sign to continue."
             return
         }
+        // Patch 146 (F-32): invalid numeric text ("12a")
+        // surfaces an error naming the field instead of
+        // silently dropping to nil in the guards below.
+        if let invalid = firstInvalidNumericField() {
+            activeError = "\"\(invalid.text)\" isn't a number — enter a number for \(invalid.label)."
+            if invalid.label == "Duration" {
+                focusedField = .duration
+            }
+            return
+        }
         guard let duration = Double(durationText.trimmingCharacters(in: .whitespacesAndNewlines)),
               duration > 0 else {
             focusedField = .duration
@@ -3744,20 +3828,50 @@ struct AddActivityView: View {
         // insert path below. Kinds with a note field write the
         // composed note; Soccer / Other cardio have no note
         // field, so the stored note (e.g. an imported Oura
-        // summary) survives untouched. Everything the form
-        // never shows (date, source, Peloton fields, maxima)
-        // is untouched.
+        // summary) survives untouched. Patch 146: everything
+        // the form never shows is untouched — that now
+        // includes the stored Peloton averages (F120, below)
+        // and, for an unchanged distance, the stored unit
+        // (F92). Date, source, Peloton maxima / resistance /
+        // total work, and cadence are never written here.
         if let log = editing {
             log.kind = kind
             log.customText = storedCustomText
             log.durationMinutes = duration
-            log.calories = Double(caloriesText)
+            log.calories = Double(caloriesText.trimmingCharacters(in: .whitespacesAndNewlines))
+            // Patch 146 (F92): the typed distance is compared
+            // against the value captured in `init`. Only a
+            // distance the user actually changed takes the
+            // current profile unit shown beside the field;
+            // an untouched distance keeps its stored unit
+            // verbatim — no conversion is performed. (A
+            // changed-then-cleared distance stores nil, and
+            // the unit is left alone: there is no distance
+            // left for it to label.)
+            let typedDistance = Double(distanceText.trimmingCharacters(in: .whitespacesAndNewlines))
+            let distanceChanged = typedDistance != originalDistance
             log.distance = (isBike || isTreadmill) ? optNum(distanceText) : nil
-            log.distanceUnit = distanceUnitLabel
-            log.avgWatts = isBike ? optNum(wattsText) : nil
-            log.avgSpeed = (isBike || isTreadmill) ? optNum(speedText) : nil
-            log.incline = isTreadmill ? optNum(inclineText) : nil
-            log.avgHR = (isBike || isTreadmill) ? optNum(hrText) : nil
+            if distanceChanged {
+                if log.distance != nil {
+                    log.distanceUnit = distanceUnitLabel
+                }
+            } else {
+                log.distanceUnit = originalDistanceUnit
+            }
+            // Patch 146 (F120): a field the form hides for
+            // the current kind keeps its stored value. Before
+            // this, saving an `.otherCardio` Peloton log
+            // wrote kind-scoped nils for watts / speed / HR
+            // while maxima / resistance / total work
+            // survived — a no-change edit wiped the stored
+            // averages. A field the form DOES show still
+            // writes `optNum`, so clearing a visible field
+            // still clears its stored value. Incline follows
+            // the same hidden-field rule (treadmill only).
+            if isBike { log.avgWatts = optNum(wattsText) }
+            if isBike || isTreadmill { log.avgSpeed = optNum(speedText) }
+            if isTreadmill { log.incline = optNum(inclineText) }
+            if isBike || isTreadmill { log.avgHR = optNum(hrText) }
             if kind == .bike || kind == .treadmill || kind == .fullWorkout || kind == .accessory {
                 log.note = storedNote
             }
@@ -3769,7 +3883,7 @@ struct AddActivityView: View {
             date: date, kind: kind,
             customText: storedCustomText,
             durationMinutes: duration,
-            calories: Double(caloriesText),
+            calories: Double(caloriesText.trimmingCharacters(in: .whitespacesAndNewlines)),
             distance: (isBike || isTreadmill) ? optNum(distanceText) : nil,
             distanceUnit: distanceUnitLabel,
             avgWatts: isBike ? optNum(wattsText) : nil,
