@@ -5350,7 +5350,7 @@ struct LiveWorkoutView: View {
         // to expand). Per-item collapse still applies to
         // singles.
         let isCollapsed = groupLetter == nil && collapsedExerciseIDs.contains(exercise.id)
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 6) {
             exerciseCardHeader(index: index, groupLetter: groupLetter)
             if !isCollapsed {
                 // Patch 180: the notes row renders expanded-only;
@@ -5362,8 +5362,8 @@ struct LiveWorkoutView: View {
         }
     }
 
-    /// The `.lset-head` column row (W-33): margin-top 22 (the
-    /// parent stack's 8 + 14 here), padding 0/10, muted
+    /// The `.lset-head` column row (W-33): margin-top 18 (the
+    /// parent stack's 8 + 10 here), padding 0/10, muted
     /// 11/700 0.06em. Columns match the set rows: badge 32
     /// (44 in a superset group, Patch 178), Previous ≥60,
     /// LBS/REPS flex, EFFORT 52, delete 18. Shared by the
@@ -5398,7 +5398,7 @@ struct LiveWorkoutView: View {
         .tracking(0.66)
         .foregroundStyle(PlatonColor.muted)
         .padding(.horizontal, 10)
-        .padding(.top, 14)
+        .padding(.top, 10)
     }
 
     /// The card body below the header: the `.lset-head` column
@@ -5457,7 +5457,7 @@ struct LiveWorkoutView: View {
             }
             .buttonStyle(LiveFootButtonStyle(state: .normal))
         }
-        .padding(.top, 8)
+        .padding(.top, 6)
     }
 
     /// A superset member's letter by position ("A" for the
@@ -5543,7 +5543,7 @@ struct LiveWorkoutView: View {
             }
             .buttonStyle(LiveFootButtonStyle(state: .normal))
         }
-        .padding(.top, 8)
+        .padding(.top, 6)
     }
 
     /// A superset group card (W-45): one shared card for
@@ -5605,7 +5605,7 @@ struct LiveWorkoutView: View {
                         // second, …) by position in the group
                         // (Patch 181: `supersetLetter(at:)`).
                         let letter = supersetLetter(at: indices.firstIndex(of: itemIndex) ?? 0)
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 6) {
                             exerciseCardHeader(index: itemIndex, groupLetter: letter)
                             exerciseNotesRow(index: itemIndex)
                         }
@@ -5684,7 +5684,7 @@ struct LiveWorkoutView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(noteText != nil ? "Exercise notes. Open notes history." : "Notes. Open notes history.")
-        .padding(.top, 4)
+        .padding(.top, 2)
     }
 
     /// Peak-week AMRAP notes (W-42): after the set rows, the
@@ -5711,7 +5711,7 @@ struct LiveWorkoutView: View {
                 .font(.system(size: PlatonType.sub, weight: .bold))
                 .foregroundStyle(PlatonColor.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 11)
+                .padding(.vertical, 8)
                 .padding(.horizontal, 13)
                 .background(PlatonColor.effortMax.opacity(0.14))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -5730,7 +5730,7 @@ struct LiveWorkoutView: View {
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 11)
+                .padding(.vertical, 8)
                 .padding(.horizontal, 13)
                 .background(PlatonColor.linkSoft)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -5831,7 +5831,7 @@ struct LiveWorkoutView: View {
         let isDone = isExerciseDone(exercise)
         return HStack(alignment: .top, spacing: 12) {
             ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 60)
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 5) {
                 Button {
                     if let entry { detailEntry = entry }
                 } label: {
@@ -5977,8 +5977,8 @@ struct LiveWorkoutView: View {
     }
 
     /// One set row (W-33/W-34/W-37, Patch 178): the `.lset`
-    /// container (r18, 14/10 padding, 78pt min-height, volt 13%
-    /// when done) with the reference columns in order — 32×48
+    /// container (r18, 8/10 padding, 60pt min-height, volt 13%
+    /// when done) with the reference columns in order — 32×40
     /// well badge (44 wide with a superset letter, or the 40px
     /// PR circle), Previous, LBS, REPS, the suggestion
     /// indicator when one applies, the 38px effort circle, and
@@ -6052,7 +6052,7 @@ struct LiveWorkoutView: View {
                         Image(systemName: suggestionUp ? "chevron.up.2" : "chevron.down.2")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(PlatonColor.accent)
-                            .frame(width: 24, height: 44)
+                            .frame(width: 24, height: 40)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(suggestionLabel(weightArrow: weightArrow, repsArrow: repsArrow, suggestion: suggestion))
@@ -6061,9 +6061,9 @@ struct LiveWorkoutView: View {
             }
             deleteCell(exerciseIndex: exerciseIndex, setIndex: setIndex)
         }
-        .padding(.vertical, 14)
+        .padding(.vertical, 8)
         .padding(.horizontal, 10)
-        .frame(minHeight: 78, alignment: .leading)
+        .frame(minHeight: 60, alignment: .leading)
         // Done + warmup/deload rows keep the surface background
         // (the reference overrides the volt fill there); done
         // working/drop rows take the volt 13% fill. Warmup and
@@ -6095,7 +6095,7 @@ struct LiveWorkoutView: View {
     }
 
     /// `.lset-in` (W-34): well fill, 1px line border (link when
-    /// focused), r11, 600/16 centred, 14/2 padding, 54pt
+    /// focused), r11, 600/16 centred, 8/2 padding, 44pt
     /// min-height, tabular, "–" placeholder. The `+/−` focus
     /// ring is the focused border; the raw-typing preservation
     /// from the old fields is kept via `setFieldText`. The
@@ -6135,9 +6135,9 @@ struct LiveWorkoutView: View {
             .multilineTextAlignment(.center)
             .textFieldStyle(.plain)
             .focused($focusedSetField, equals: key)
-            .padding(.vertical, 14)
+            .padding(.vertical, 8)
             .padding(.horizontal, 2)
-            .frame(minHeight: 54)
+            .frame(minHeight: 44)
             .frame(maxWidth: .infinity)
             .background(PlatonColor.well)
             .clipShape(RoundedRectangle(cornerRadius: 11))
@@ -6247,7 +6247,7 @@ struct LiveWorkoutView: View {
                 }
             }
             .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, minHeight: 54)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .background(PlatonColor.well)
             .clipShape(RoundedRectangle(cornerRadius: 11))
             .overlay(
@@ -6443,11 +6443,11 @@ struct LiveWorkoutView: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(PlatonColor.faint)
-                        .frame(width: 18, height: 44)
+                        .frame(width: 18, height: 40)
                 }
                 .buttonStyle(.plain)
             } else {
-                Color.clear.frame(width: 18, height: 44)
+                Color.clear.frame(width: 18, height: 40)
             }
         }
     }
@@ -7050,7 +7050,7 @@ private struct SetTypeBadgeButton: View {
             // the group letter ("1A"), so the chip widens 32 →
             // 44pt to fit. W/D/L/PR keep their existing marks
             // and widths.
-            .frame(width: showsGroupLetter ? 44 : 32, height: 48)
+            .frame(width: showsGroupLetter ? 44 : 32, height: 40)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Set type: \(set.type.rawValue). Change set type.")
@@ -10300,9 +10300,9 @@ private struct LiveFootButtonStyle: ButtonStyle {
         configuration.label
             .font(.system(size: PlatonType.body, weight: .semibold))
             .monospacedDigit()
-            .padding(.vertical, 12)
+            .padding(.vertical, 10)
             .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, minHeight: 52)
+            .frame(maxWidth: .infinity, minHeight: 46)
             .background(configuration.isPressed ? PlatonColor.surface3 : PlatonColor.surfaceSecondary)
             .foregroundStyle(foreground)
             .clipShape(RoundedRectangle(cornerRadius: 18))
