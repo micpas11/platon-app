@@ -545,6 +545,19 @@ struct WorkoutView: View {
                             qoPendingStartDate = qoDate
                         }
                     ) { row, confirmed in
+                        // Patch 187 (F126): NO consumption
+                        // re-check here, deliberately. This
+                        // sheet was already gated before it
+                        // was presented, and the first applied
+                        // Confirm in this sheet consumes the
+                        // block below — re-checking here would
+                        // block the second and later rows of
+                        // the same presented block. The gate
+                        // above is the guard against a consumed
+                        // block re-firing; rows of a block
+                        // presented while unconsumed still
+                        // apply in this visit, mirroring the
+                        // Reviews list's in-visit exception.
                         if confirmed, let change = row.change {
                             let count = sessions.filter { $0.workoutName == workoutName }.count
                             if applyOptimizationChange(change, row: row, workoutName: workoutName, program: activeProgram, context: modelContext, weekday: Calendar.current.component(.weekday, from: qoDate)) {
@@ -1422,7 +1435,15 @@ struct WorkoutView: View {
             // early-return above stays ungated (reference
             // `woStartBtn` never gates reviews). `qoStartGate`
             // checks AND marks shown atomically — call it only
-            // here, at presentation.
+            // here, at presentation. Patch 187 (F126): the
+            // gate also returns false for a block already
+            // consumed (the persisted marker the Progress
+            // Reviews list checks), so a consumed block goes
+            // straight to the live session even after a
+            // relaunch, instead of firing the sheet again and
+            // re-applying. A shown-but-undecided block still
+            // re-arms on relaunch — only consumption suppresses
+            // the gate.
             let workoutName = plan.workoutName.isEmpty ? "Workout" : plan.workoutName
             if qoStartGate(workoutName: workoutName, completionCount: sessions.filter { $0.workoutName == workoutName }.count) {
                 let prior = sessions.filter { $0.workoutName == workoutName }.sorted { $0.date < $1.date }

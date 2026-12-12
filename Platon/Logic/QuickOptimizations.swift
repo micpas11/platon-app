@@ -221,11 +221,18 @@ public func plateauedExercises(completions: [[ExerciseBest]]) -> PlateauResult {
 // only; the store is process-lifetime, like the reference's
 // page-lifetime object, and is intentionally NOT persisted:
 // relaunching re-arms the gate, as reloading the reference page
-// does. The separate review-consumed markers (UserDefaults,
-// `reviewBlockKey` et al. in QuickOptimizationsView.swift) are a
-// native-only bookkeeping layer for the Progress Reviews list
-// and are NOT consulted here — the reference gate does not
-// consult them either.
+// does — for a block that has NOT been consumed. Patch 187
+// (F126) is the one deliberate deviation from the reference
+// gate: `qoDue` ALSO consults the persisted review-consumed
+// markers (UserDefaults, `reviewBlockKey` / `isReviewConsumed`
+// in QuickOptimizationsView.swift) — the SAME state the
+// Progress Reviews list consults. A consumed block must not
+// re-fire after relaunch and re-apply its changes (e.g. a
+// second +1 set), even though the in-memory shown store has
+// forgotten it was shown. The shown store itself is unchanged:
+// a shown-but-undecided block still re-arms on relaunch, and
+// the markers are never written here — only read. Cadence
+// rules are unchanged (Patch 161 owns those decisions).
 
 private var qoShownCounts: [String: Int] = [:]
 
@@ -235,9 +242,17 @@ private func qoShownKey(workoutName: String) -> String {
 
 /// The reference `qoDue` (L38018–L38021): a check-in is due when
 /// the workout has a positive multiple-of-4 completion count that
-/// has not already been shown at this count.
+/// has not already been shown at this count. Patch 187 (F126)
+/// adds the native consumption condition: a block already
+/// consumed (see `isReviewConsumed`, the same check the
+/// Progress Reviews list uses) is never due again at this
+/// count, however many relaunches have reset the in-memory
+/// shown store. "Keep as is" does not consume a block — only
+/// an applied Confirm marks it consumed — so a kept block
+/// stays due exactly as before.
 public func qoDue(workoutName: String, completionCount: Int) -> Bool {
     completionCount > 0 && completionCount % 4 == 0 && qoShownCounts[qoShownKey(workoutName: workoutName)] != completionCount
+        && !isReviewConsumed(workoutName: workoutName, count: completionCount)
 }
 
 /// Records that the check-in for this completion count has been
@@ -254,7 +269,10 @@ public func markQOShown(workoutName: String, completionCount: Int) {
 /// check-in sheet — a speculative call would arm the gate
 /// without showing the sheet. Prefer this over separate
 /// `qoDue` + `markQOShown` calls at the Start action so the
-/// check and the mark cannot drift apart.
+/// check and the mark cannot drift apart. A consumed block
+/// returns false here (Patch 187, F126) without marking
+/// anything shown: the shown marker is irrelevant for a
+/// block that can never fire again at this count.
 public func qoStartGate(workoutName: String, completionCount: Int) -> Bool {
     guard qoDue(workoutName: workoutName, completionCount: completionCount) else { return false }
     markQOShown(workoutName: workoutName, completionCount: completionCount)
