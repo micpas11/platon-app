@@ -1319,6 +1319,16 @@ struct FoodSearchView: View {
     /// bundled database + the user's custom foods, same
     /// favorite-first ordering. The root's `@Query` custom
     /// foods and favorites feed it directly.
+    /// Patch 188 (F129): custom foods are filtered by the SAME
+    /// token/whole-query rule typed search uses (see
+    /// `runSearch`) — every described token in the name/brand,
+    /// or the whole described text as a substring of the name
+    /// or brand. Previously every custom food was merged in
+    /// unfiltered (`mergeCustomFoods` only dedupes), so
+    /// unrelated customs appeared for every description and
+    /// the no-match empty state could never show while any
+    /// custom food existed. The bundled search, ranking,
+    /// favorites, and boost behavior are unchanged.
     private func runDescribeSearch() {
         describeDidSearch = true
         let tokens = descriptionTokens(describeText)
@@ -1328,7 +1338,13 @@ struct FoodSearchView: View {
         }
         let favoriteSet = Set(favoriteKeys)
         let bundled = FoodDatabase.searchByTokens(describeText, favorites: favoriteSet, oftenLogged: [])
+        let q = normalizedSearchText(describeText)
         let customs = customFoods.map { customFoodItem($0) }
+            .filter {
+                matchesDescriptionTokens(name: $0.name, brand: $0.brand, tokens: tokens)
+                    || normalizedSearchText($0.name).contains(q)
+                    || normalizedSearchText($0.brand ?? "").contains(q)
+            }
         describeResults = orderSearchResults(
             bundled + mergeCustomFoods(customs, into: bundled),
             query: describeText,
