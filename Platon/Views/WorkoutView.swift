@@ -7217,6 +7217,34 @@ struct LiveWorkoutView: View {
         // Finishing twice must not insert the session twice: the
         // wrap-up push sits on top of this still-open view.
         guard !didFinish else { return }
+        // Patch 185.2 (F141): a hold timer still running when
+        // Finish is tapped is stopped here, with the elapsed
+        // hold recorded exactly as Stop records it in
+        // `toggleHoldTimer` — the elapsed time becomes the
+        // set's `seconds` and the set is marked complete — so
+        // the hold is saved instead of silently lost, and no
+        // timer is left running under the wrap-up (popping
+        // back from it would otherwise keep counting from
+        // the original start). The rest auto-start from Stop
+        // is deliberately NOT repeated: the workout is
+        // finishing and the wrap-up is pushing on top. A
+        // stale run (indices out of range, or the set id no
+        // longer matches after a delete/swap) is cleared
+        // without writing into another set. Recording runs
+        // before the empty-finish check, so a hold-only
+        // workout finishes without the empty dialog; the
+        // confirmed retry re-enters with the run already
+        // cleared, so nothing is recorded twice.
+        if let run = holdTimerRun {
+            holdTimerRun = nil
+            if run.exerciseIndex < exercises.count,
+               run.setIndex < exercises[run.exerciseIndex].sets.count,
+               exercises[run.exerciseIndex].sets[run.setIndex].id == run.setId {
+                let elapsed = max(0, Date().timeIntervalSince(run.start))
+                exercises[run.exerciseIndex].sets[run.setIndex].seconds = elapsed
+                exercises[run.exerciseIndex].sets[run.setIndex].isComplete = true
+            }
+        }
         // An empty finish (zero completed sets) needs explicit
         // confirmation — see finishNeedsEmptyConfirmation.
         // didFinish stays false while the dialog is up, so the
