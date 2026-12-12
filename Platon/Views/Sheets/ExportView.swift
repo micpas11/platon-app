@@ -435,7 +435,8 @@ struct ExportView: View {
     /// dialog instead of a partial share sheet (all or nothing,
     /// matching the old single-file wording); when the share
     /// sheet completes, every shared section is marked
-    /// downloaded, rewriting their `.td` lines. Building only
+    /// downloaded (Patch 154, F114), rewriting their `.td`
+    /// lines. Building only
     /// the given sections keeps the lazy-builder benefit:
     /// sharing two sections never builds the other fifteen.
     private func shareSections(_ sections: [ExportSection]) {
@@ -489,7 +490,7 @@ struct ExportView: View {
     /// Patch 127: Export All writes ONE merged CSV file with
     /// every section (see `CSVExportService.mergedCSV`), shares
     /// that single file, and marks every section downloaded on
-    /// completion. Same shape as `shareSections`: the merged
+    /// a completed share (Patch 154, F114). Same shape as `shareSections`: the merged
     /// string is built on the main actor (the strings are read
     /// from the `@Query` models), the single file is written
     /// off the main thread, and a failed write shows the
@@ -554,8 +555,9 @@ struct ExportView: View {
     /// entirely: UIKit owns the presentation and the dismissal,
     /// and no SwiftUI binding participates in either. The
     /// completion handler does state work only — it resets
-    /// `isExporting` and marks the shared sections
-    /// downloaded, all on the main actor — and must never
+    /// `isExporting` and, on a completed share only (Patch
+    /// 154, F114), marks the shared sections downloaded,
+    /// all on the main actor — and must never
     /// dismiss anything itself (Patch 122.1: the explicit
     /// dismiss here over-unwound the stack on the Save path).
     /// Dismissing always returns to this Export page;
@@ -567,7 +569,7 @@ struct ExportView: View {
     private func presentShareSheet(urls: [URL], sections: [ExportSection]) {
         let controller = UIActivityViewController(activityItems: urls, applicationActivities: nil)
         let presenter = Self.topViewController()
-        controller.completionWithItemsHandler = { _, _, _, _ in
+        controller.completionWithItemsHandler = { _, completed, _, _ in
             Task { @MainActor in
                 // Patch 122.1: UIKit owns dismissal of the
                 // activity controller in every path (Cancel,
@@ -579,8 +581,17 @@ struct ExportView: View {
                 // `dashboardPath` while the stack showed
                 // the Dashboard root.
                 self.isExporting = false
-                for section in sections {
-                    self.downloadedFilenames.insert(section.filename)
+                // Patch 154 (F114): only a completed share
+                // marks sections downloaded. Cancel (and a
+                // failed save) leaves `completed` false, so
+                // the sublines keep their pre-share wording
+                // instead of rewriting to "Downloaded".
+                // `isExporting` still resets on every path —
+                // the page must never strand disabled.
+                if completed {
+                    for section in sections {
+                        self.downloadedFilenames.insert(section.filename)
+                    }
                 }
             }
         }
@@ -784,11 +795,25 @@ struct ExportView: View {
             }
             lines.append("\(filename): \(counts.inserted) added, \(counts.updated) updated, \(counts.skipped) skipped.")
         }
+        // Patch 154 (F117): the final save is checked, not
+        // swallowed. If it throws, the run reports failure
+        // instead of "Import complete" — nothing persisted,
+        // and the user is told so. Per-file parse failures
+        // above are unchanged: they stay reported on their
+        // own lines, honestly, whether or not the save runs.
+        var saveError: Error?
         if didChange {
-            try? modelContext.save()
+            do {
+                try modelContext.save()
+            } catch {
+                saveError = error
+            }
         }
         let allLines = lines + failedLines
-        if lines.isEmpty {
+        if let saveError {
+            importErrorText = "The import could not be saved: \(saveError.localizedDescription) Nothing was saved — try importing again."
+            showImportError = true
+        } else if lines.isEmpty {
             importErrorText = allLines.isEmpty
                 ? "No files were selected."
                 : allLines.joined(separator: "\n")

@@ -295,7 +295,12 @@ enum CSVExportService {
     /// empty fields for values never set. One row per saved profile
     /// (normally one).
     static func profileCSV(_ profiles: [Profile]) -> String {
-        var rows = ["first_name,sex,age_years,height_inches,weight_lbs,goal,pace_lbs_per_week,activity_level,units_weight,units_length,units_distance,week_start,check_in_weekday,hydration_goal_oz,custom_calorie_center,custom_protein_top,custom_carbs_top,custom_fat_top,mesocycle_enabled,mesocycle_hard_weeks,mesocycle_deload_reps_pct,mesocycle_deload_sets_pct,mesocycle_deload_weight_pct,dexa_enabled,dexa_date,cycle_tracking_enabled,cycle_discreet_mode,health_sync_enabled,created_at,mesocycle_start_date,mesocycle_deload_extension_weeks"]
+        // Patch 154 (F116): `mesocycle_deload_weeks` and
+        // `daily_step_goal` are APPEND-ONLY columns at the end,
+        // so older exports (without them) still parse — import
+        // reads by header name and an absent column leaves the
+        // stored value untouched.
+        var rows = ["first_name,sex,age_years,height_inches,weight_lbs,goal,pace_lbs_per_week,activity_level,units_weight,units_length,units_distance,week_start,check_in_weekday,hydration_goal_oz,custom_calorie_center,custom_protein_top,custom_carbs_top,custom_fat_top,mesocycle_enabled,mesocycle_hard_weeks,mesocycle_deload_reps_pct,mesocycle_deload_sets_pct,mesocycle_deload_weight_pct,dexa_enabled,dexa_date,cycle_tracking_enabled,cycle_discreet_mode,health_sync_enabled,created_at,mesocycle_start_date,mesocycle_deload_extension_weeks,mesocycle_deload_weeks,daily_step_goal"]
         for profile in profiles.sorted(by: { $0.createdAt < $1.createdAt }) {
             rows.append([
                 profile.firstName,
@@ -329,6 +334,10 @@ enum CSVExportService {
                 isoDate(profile.createdAt),
                 optionalDate(profile.mesocycleStartDate),
                 optionalInt(profile.mesocycleDeloadExtensionWeeks),
+                // Patch 154 (F116): append-only columns, same
+                // order as the header above.
+                String(profile.mesocycleDeloadWeeks),
+                String(profile.dailyStepGoal),
             ].map(escape).joined(separator: ","))
         }
         return rows.joined(separator: "\n")
@@ -949,14 +958,37 @@ enum CSVImportService {
     /// field can never fake a boundary. A chunk with no rows
     /// after its marker, or whose header mapping fails, comes
     /// back `.malformed` with its message — the caller reports
-    /// it and keeps the other chunks. A whole-file parse
-    /// failure (unterminated quoted field) still throws, like
-    /// today's single-file import.
+    /// it and keeps the other chunks.
+    ///
+    /// Patch 154 (F118): a whole-file parse failure no longer
+    /// fails the whole import. When the single whole-file
+    /// parse throws (an unterminated quoted field), the text
+    /// is re-split at its marker lines and each chunk is
+    /// parsed on its own, so only the chunk holding the
+    /// broken field degrades to `.malformed` and the other
+    /// sections still import — the per-chunk isolation the
+    /// UI promises. The fallback runs only for text whose
+    /// first line is a section marker; anything else still
+    /// throws, exactly like today's single-file import.
     static func splitMergedSections(_ text: String) throws -> [MergedChunk]? {
-        let rawRows = try parseRawRows(text)
+        let rawRows: [[String]]
+        do {
+            rawRows = try parseRawRows(text)
+        } catch {
+            return try splitMergedSectionsRecovering(from: text, originalError: error)
+        }
         guard let firstFilename = rawRows.first.flatMap(markerFilename(from:)) else {
             return nil
         }
+        return chunks(from: rawRows, firstFilename: firstFilename)
+    }
+
+    /// Walks parsed rows into `.section` / `.malformed`
+    /// chunks: rows after a marker belong to that marker's
+    /// section until the next marker. Shared by the
+    /// whole-file path and the Patch 154 per-chunk fallback,
+    /// so both isolate a chunk the same way.
+    private static func chunks(from rawRows: [[String]], firstFilename: String) -> [MergedChunk] {
         var chunks: [MergedChunk] = []
         var currentFilename = firstFilename
         var currentRows: [[String]] = []
@@ -987,6 +1019,82 @@ enum CSVImportService {
             }
         }
         finishChunk()
+        return chunks
+    }
+
+    /// A marker line at the raw-text level (Patch 154
+    /// fallback only): the parsed-row rule already requires a
+    /// single field, so a text line carrying a comma can never
+    /// be a marker line — it is a data row, even when it
+    /// starts with the marker prefix.
+    private static func markerFilenameFromLine(_ line: String) -> String? {
+        guard !line.contains(",") else { return nil }
+        return markerFilename(from: [line])
+    }
+
+    /// Patch 154 (F118): per-chunk fallback for a merged file
+    /// whose whole-file parse threw. The raw text is split at
+    /// its marker lines (a line whose single field is a
+    /// marker) and each chunk's text is parsed independently:
+    /// a chunk that still fails to parse becomes one
+    /// `.malformed` chunk with the parse error's message, and
+    /// the surviving chunks import unchanged. Text before the
+    /// first marker cannot occur in a merged file — the
+    /// whole-file parse failed, so the first line is checked
+    /// directly, and anything that is not a marker-led file
+    /// rethrows the original error.
+    private static func splitMergedSectionsRecovering(from text: String, originalError: Error) throws -> [MergedChunk]? {
+        let source = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
+        let normalized = source
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        let lines = normalized.components(separatedBy: "\n")
+        guard let firstLine = lines.first,
+              markerFilenameFromLine(firstLine) != nil else {
+            throw originalError
+        }
+        var chunks: [MergedChunk] = []
+        var currentFilename = markerFilenameFromLine(firstLine)!
+        var currentLines: [String] = []
+        func finishChunkLines() {
+            // The marker line itself is not CSV data: drop it
+            // before parsing the chunk on its own.
+            let chunkText = currentLines.dropFirst().joined(separator: "\n")
+            do {
+                let chunkRows = try parseRawRows(chunkText)
+                if chunkRows.isEmpty {
+                    chunks.append(.malformed(
+                        filename: currentFilename,
+                        message: "The section has no header row."))
+                } else {
+                    do {
+                        chunks.append(.section(
+                            filename: currentFilename,
+                            rows: try dictionaries(from: chunkRows)))
+                    } catch {
+                        chunks.append(.malformed(
+                            filename: currentFilename,
+                            message: error.localizedDescription))
+                    }
+                }
+            } catch {
+                chunks.append(.malformed(
+                    filename: currentFilename,
+                    message: error.localizedDescription))
+            }
+            currentLines = []
+        }
+        currentLines.append(firstLine)
+        for line in lines.dropFirst() {
+            if let filename = markerFilenameFromLine(line) {
+                finishChunkLines()
+                currentFilename = filename
+                currentLines.append(line)
+            } else {
+                currentLines.append(line)
+            }
+        }
+        finishChunkLines()
         return chunks
     }
 
@@ -1484,20 +1592,43 @@ enum CSVImportService {
 
     // MARK: Activities (append, exact duplicates skipped; Peloton columns round-trip)
 
+    // Patch 154 (F115): the de-dupe key considers every
+    // distinguishing field the export carries — distance,
+    // watts, speed, heart rate, source, and the Peloton
+    // workout id — so two different rides that share a date,
+    // kind, title, duration, and calories no longer collide.
     private struct ActivityKey: Hashable {
         let date: Date
         let kind: ActivityKind
         let customText: String
         let duration: Double?
         let calories: Double?
+        let distance: Double?
+        let avgWatts: Double?
+        let avgSpeed: Double?
+        let avgHR: Double?
+        let source: String
+        let pelotonWorkoutId: String
     }
 
     static func importActivities(_ rows: [[String: String]], existing: [ActivityLog]) -> ImportOutcome<ActivityLog> {
         var outcome = ImportOutcome<ActivityLog>()
         var seenKeys: Set<ActivityKey> = Set(existing.map {
             ActivityKey(date: $0.date, kind: $0.kind, customText: $0.customText ?? "",
-                        duration: $0.durationMinutes, calories: $0.calories)
+                        duration: $0.durationMinutes, calories: $0.calories,
+                        distance: $0.distance, avgWatts: $0.avgWatts,
+                        avgSpeed: $0.avgSpeed, avgHR: $0.avgHR,
+                        source: $0.source ?? "", pelotonWorkoutId: $0.pelotonWorkoutId ?? "")
         })
+        // Patch 154 (F115): Peloton rows de-dupe by
+        // `peloton_workout_id` FIRST, before the key above, so
+        // re-importing the same workout with a shifted
+        // timestamp does not duplicate it. This is the import
+        // path's own check; the sync path's `shouldImport`
+        // id de-duping (PelotonService) is untouched. A blank
+        // id is no id — it never matches anything.
+        var seenPelotonIds: Set<String> = Set(existing.compactMap { $0.pelotonWorkoutId })
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         for row in rows {
             let kindText = rawText(row, "kind")
             guard let date = parseDate(row["date"]),
@@ -1508,23 +1639,42 @@ enum CSVImportService {
             let customText = optionalString(row, "custom_text")
             let duration = optionalDouble(row, "duration_minutes")
             let calories = optionalDouble(row, "calories")
+            let distance = optionalDouble(row, "distance")
+            let avgWatts = optionalDouble(row, "avg_watts")
+            let avgSpeed = optionalDouble(row, "avg_speed")
+            let avgHR = optionalDouble(row, "avg_hr")
+            let source = optionalString(row, "source")
+            let pelotonWorkoutId = optionalString(row, "peloton_workout_id")
+            if let pelotonWorkoutId,
+               !pelotonWorkoutId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               seenPelotonIds.contains(pelotonWorkoutId) {
+                outcome.counts.skipped += 1
+                continue
+            }
             let key = ActivityKey(date: date, kind: kind, customText: customText ?? "",
-                                  duration: duration, calories: calories)
+                                  duration: duration, calories: calories,
+                                  distance: distance, avgWatts: avgWatts,
+                                  avgSpeed: avgSpeed, avgHR: avgHR,
+                                  source: source ?? "", pelotonWorkoutId: pelotonWorkoutId ?? "")
             guard !seenKeys.contains(key) else {
                 outcome.counts.skipped += 1
                 continue
             }
             seenKeys.insert(key)
+            if let pelotonWorkoutId,
+               !pelotonWorkoutId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                seenPelotonIds.insert(pelotonWorkoutId)
+            }
             let log = ActivityLog(
                 date: date, kind: kind, customText: customText,
                 durationMinutes: duration, calories: calories,
-                distance: optionalDouble(row, "distance"),
+                distance: distance,
                 distanceUnit: nonEmptyString(row, "distance_unit") ?? "mi",
-                avgWatts: optionalDouble(row, "avg_watts"), avgSpeed: optionalDouble(row, "avg_speed"),
-                incline: optionalDouble(row, "incline"), avgHR: optionalDouble(row, "avg_hr"),
+                avgWatts: avgWatts, avgSpeed: avgSpeed,
+                incline: optionalDouble(row, "incline"), avgHR: avgHR,
                 note: optionalString(row, "note"),
-                source: optionalString(row, "source"),
-                pelotonWorkoutId: optionalString(row, "peloton_workout_id"),
+                source: source,
+                pelotonWorkoutId: pelotonWorkoutId,
                 maxWatts: optionalDouble(row, "max_watts"),
                 avgCadence: optionalDouble(row, "avg_cadence"), maxCadence: optionalDouble(row, "max_cadence"),
                 maxHR: optionalDouble(row, "max_hr"),
@@ -1692,6 +1842,13 @@ enum CSVImportService {
             let createdAt = try validatedDate(row, "created_at")
             let mesocycleStartDate = try validatedDate(row, "mesocycle_start_date")
             let mesocycleDeloadExtensionWeeks = try validatedInt(row, "mesocycle_deload_extension_weeks")
+            // Patch 154 (F116): append-only columns added to
+            // the export in this patch. Absent in older exports
+            // (empty/nil here), the stored values stay untouched
+            // — the same empty-leaves-untouched rule as every
+            // other field below.
+            let mesocycleDeloadWeeks = try validatedInt(row, "mesocycle_deload_weeks")
+            let dailyStepGoal = try validatedInt(row, "daily_step_goal")
             // Empty columns leave the existing value untouched:
             // the exporter writes empty for "never set", which
             // cannot mean "clear this". Only non-empty, valid
@@ -1730,6 +1887,14 @@ enum CSVImportService {
                 if let healthSyncEnabled { profile.healthSyncEnabled = healthSyncEnabled }
                 if let mesocycleStartDate { profile.mesocycleStartDate = mesocycleStartDate }
                 if let mesocycleDeloadExtensionWeeks { profile.mesocycleDeloadExtensionWeeks = mesocycleDeloadExtensionWeeks }
+                // Patch 154 (F116): restore the two new columns.
+                if let mesocycleDeloadWeeks { profile.mesocycleDeloadWeeks = mesocycleDeloadWeeks }
+                if let dailyStepGoal { profile.dailyStepGoal = dailyStepGoal }
+                // Patch 154 (G11): restore `createdAt` onto an
+                // existing profile too, not only on the
+                // fresh-insert path below, so ordering by
+                // `createdAt` matches after a restore.
+                if let createdAt { profile.createdAt = createdAt }
             }
             if let existingProfile = existing.first {
                 outcome.toUpdate.append((existing: existingProfile, apply: apply))
