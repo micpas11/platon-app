@@ -63,6 +63,17 @@ struct WorkoutView: View {
     /// Patch 183: whether the resume-bar trash confirmation
     /// is up.
     @State private var showResumeDeleteAlert = false
+    /// Patch 183.3 (F124): the fresh workout held while the
+    /// overwrite warning is up (name + date + template, the
+    /// exact values the fresh branch was about to assign).
+    /// Nil = no start is pending. The stored snapshot is
+    /// read live from `inProgressSnapshot` when the dialog
+    /// acts, so no snapshot is duplicated here.
+    @State private var pendingOverwriteWorkout: (name: String, date: Date, template: [LoggedExercise])?
+    /// Patch 183.3 (F124): whether the overwrite warning is
+    /// up. Cleared, with the pending open, on every dismiss
+    /// path (Resume / Discard / Cancel / scrim / X).
+    @State private var showOverwriteWarning = false
     /// Patch 183: the saved in-progress workout, if any (JSON
     /// string; "" = none). Shared with the live view, which
     /// writes it as the user edits; this tab reads it for the
@@ -772,6 +783,58 @@ struct WorkoutView: View {
                     }
                 }
             }
+            // Patch 183.3 (F124): the overwrite warning, on the
+            // fresh-start path only. `PlatonPopDialog`, never
+            // `.alert`, mirroring the resume-trash dialog above.
+            // The scrim/X close (`onClose`) is Cancel: the
+            // pending open is dropped and nothing changes. The
+            // snapshot is read live here, so the dialog always
+            // names the stored workout; Resume calls the
+            // resume-bar flow exactly, and Discard clears only
+            // the old snapshot (the Finish/trash/183.2 idiom)
+            // before opening the pending workout.
+            .overlay {
+                if showOverwriteWarning, let pending = pendingOverwriteWorkout, let snapshot = inProgressSnapshot {
+                    PlatonPopDialog(
+                        title: "Unfinished workout saved",
+                        subtitle: "\(snapshot.workoutName) · \(snapshot.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())). Starting this workout will replace it.",
+                        onClose: { pendingOverwriteWorkout = nil; showOverwriteWarning = false }
+                    ) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Button("Resume saved workout") {
+                                showOverwriteWarning = false
+                                pendingOverwriteWorkout = nil
+                                resumeInProgressWorkout(snapshot)
+                            }
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
+                                .padding(11)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                                .padding(.top, 14)
+                            Button("Discard & start this workout") {
+                                showOverwriteWarning = false
+                                pendingOverwriteWorkout = nil
+                                liveResumeSnapshot = nil
+                                inProgressWorkoutJSON = ""
+                                liveWorkoutName = pending.name
+                                liveWorkoutDate = pending.date
+                                liveWorkoutTemplate = pending.template
+                                showLiveWorkout = true
+                            }
+                            .platonPopStart()
+                            .padding(.top, 14)
+                            Button("Cancel") { pendingOverwriteWorkout = nil; showOverwriteWarning = false }
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
+                                .padding(11)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                                .padding(.top, 14)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1453,6 +1516,13 @@ struct WorkoutView: View {
             liveSessionToReview = session
             return
         }
+        // Patch 183.3 (F124): the fresh open this branch is
+        // about to make, resolved once so the overwrite check
+        // below and the cover assignment share the exact same
+        // values. Both sub-branches assign all three.
+        let pendingName: String
+        let pendingDate: Date
+        let pendingTemplate: [LoggedExercise]
         if let plan = weekPlans.first(where: { $0.date.isSameDay(as: date) }) {
             // Patch 84 (W-56): QO gate at START. The Review
             // early-return above stays ungated (reference
@@ -1476,14 +1546,39 @@ struct WorkoutView: View {
                 qoCheckInDate = date
                 return
             }
-            liveWorkoutName = plan.workoutName.isEmpty ? "Workout" : plan.workoutName
-            liveWorkoutDate = plan.date
-            liveWorkoutTemplate = templateExercises(for: plan)
+            pendingName = plan.workoutName.isEmpty ? "Workout" : plan.workoutName
+            pendingDate = plan.date
+            pendingTemplate = templateExercises(for: plan)
         } else {
-            liveWorkoutName = "Workout"
-            liveWorkoutDate = date
-            liveWorkoutTemplate = []
+            pendingName = "Workout"
+            pendingDate = date
+            pendingTemplate = []
         }
+        // Patch 183.3 (F124): warn before overwriting. The
+        // single-slot snapshot is destroyed by the first edit
+        // of a different workout (`persistInProgressState`),
+        // so a stored snapshot that is NOT this workout
+        // (different day, or same day under a different name)
+        // holds the start behind this dialog instead of
+        // opening the cover. Placement AFTER the QO gate is
+        // load-bearing: the gate's sheet re-calls this
+        // function on dismiss, and the gate returns false on
+        // re-entry (already shown), so the warn fires exactly
+        // once per user-initiated start on both the gated
+        // and ungated paths. No snapshot, or a corrupt one
+        // (decodes to none), or a snapshot matching this
+        // workout falls straight through, exactly as today,
+        // with the snapshot untouched. The Review branch
+        // above and `resumeInProgressWorkout` are untouched.
+        if let snapshot = inProgressSnapshot,
+           !(snapshot.date.isSameDay(as: date) && snapshot.workoutName == pendingName) {
+            pendingOverwriteWorkout = (name: pendingName, date: pendingDate, template: pendingTemplate)
+            showOverwriteWarning = true
+            return
+        }
+        liveWorkoutName = pendingName
+        liveWorkoutDate = pendingDate
+        liveWorkoutTemplate = pendingTemplate
         showLiveWorkout = true
     }
 
