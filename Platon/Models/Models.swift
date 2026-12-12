@@ -92,15 +92,25 @@ struct LoggedSet: Codable, Identifiable, Equatable {
     var effort: Effort?
     var note: String?
     var isComplete: Bool
+    /// Hold duration in seconds (Patch 185, timed holds only:
+    /// Dead Hang, planks, carries — see `isTimedHold`). Nil
+    /// means "no recorded time", never zero-length: old
+    /// stored sessions decode without this key as nil (the
+    /// synthesized decoder uses `decodeIfPresent` for
+    /// defaulted properties), so no migration is needed and
+    /// rep-based sets are untouched.
+    var seconds: TimeInterval? = nil
 
     init(weight: Double = 0, reps: Int = 0, type: SetType = .working,
-         effort: Effort? = nil, note: String? = nil, isComplete: Bool = false) {
+         effort: Effort? = nil, note: String? = nil, isComplete: Bool = false,
+         seconds: TimeInterval? = nil) {
         self.weight = weight
         self.reps = reps
         self.type = type
         self.effort = effort
         self.note = note
         self.isComplete = isComplete
+        self.seconds = seconds
     }
 }
 

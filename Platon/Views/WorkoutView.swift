@@ -3788,6 +3788,20 @@ struct AddActivityView: View {
 /// wins. A snapshot is written only when the live exercises
 /// differ from a fresh open's baseline (see
 /// `LiveWorkoutView.persistInProgressState`).
+/// A running timed-hold stopwatch (Patch 185): one count-up
+/// run at a time, identified by the set's id so a stale run
+/// (the set was deleted or swapped) can never write into a
+/// different set. Transient by design — never persisted and
+/// never snapshotted (Patch 183 carries the sets verbatim, so
+/// a STORED time resumes; a RUNNING timer does not, same
+/// class as the rest countdown).
+private struct HoldTimerRun: Equatable {
+    var exerciseIndex: Int
+    var setIndex: Int
+    var setId: UUID
+    var start: Date
+}
+
 private struct InProgressWorkoutSnapshot: Codable, Equatable {
     var workoutName: String
     var date: Date
@@ -3889,6 +3903,19 @@ struct LiveWorkoutView: View {
     @State private var effortExerciseIndex: Int?
     @State private var effortSetIndex: Int?
     @State private var showRestPicker = false
+    /// Timed-hold stopwatch + edit-time sheet (Patch 185).
+    /// `holdTimerRun` is the single running count-up run, if
+    /// any; the set itself is never mutated until Stop, so
+    /// leaving the live view discards the run and the set
+    /// keeps its stored value. The edit-time wheel selection
+    /// is prefilled when the sheet opens (stored time, else
+    /// the Previous set's time, else zero).
+    @State private var holdTimerRun: HoldTimerRun?
+    @State private var editTimeExerciseIndex: Int?
+    @State private var editTimeSetIndex: Int?
+    @State private var editTimeHours = 0
+    @State private var editTimeMinutes = 0
+    @State private var editTimeSeconds = 0
     @State private var detailEntry: ExerciseEntry?
     /// Per-exercise / per-superset-group collapse (W-31/W-43):
     /// the reference chevrons toggle each card's body. Cards
@@ -4155,6 +4182,24 @@ struct LiveWorkoutView: View {
                     .presentationBackgroundInteraction(.enabled)
                 }
             }
+            // Patch 185: the edit-time sheet for timed holds —
+            // a SINGLE pinned detent (Patch 174 lesson: an
+            // unbound multi-detent sheet grows with the
+            // keyboard; this sheet has no keyboard, and one
+            // detent cannot grow regardless).
+            .sheet(isPresented: Binding(
+                get: { editTimeExerciseIndex != nil && editTimeSetIndex != nil },
+                set: { if !$0 { editTimeExerciseIndex = nil; editTimeSetIndex = nil } }
+            )) {
+                if let exerciseIndex = editTimeExerciseIndex, let setIndex = editTimeSetIndex,
+                   exerciseIndex < exercises.count, setIndex < exercises[exerciseIndex].sets.count {
+                    PlatonSheet {
+                        editTimeSheetContent(exerciseIndex: exerciseIndex, setIndex: setIndex)
+                    }
+                    .presentationDetents([.medium])
+                    .presentationDragIndicator(.visible)
+                }
+            }
             .navigationDestination(isPresented: Binding(
                 get: { supersetSourceIndex != nil },
                 set: { if !$0 { supersetSourceIndex = nil } }
@@ -4237,6 +4282,11 @@ struct LiveWorkoutView: View {
                                    let setIndex = pendingDeleteSetIndex,
                                    exerciseIndex < exercises.count,
                                    setIndex < exercises[exerciseIndex].sets.count {
+                                    // Patch 185: deleting the timed
+                                    // set drops its running timer.
+                                    if holdTimerRun?.setId == exercises[exerciseIndex].sets[setIndex].id {
+                                        holdTimerRun = nil
+                                    }
                                     exercises[exerciseIndex].sets.remove(at: setIndex)
                                 }
                                 pendingDeleteExerciseIndex = nil
@@ -4267,6 +4317,11 @@ struct LiveWorkoutView: View {
                             Button("Remove") {
                                 showRemoveExerciseAlert = false
                                 if let index = removeExerciseIndex, index < exercises.count {
+                                    // Patch 185: removing the timed
+                                    // exercise drops its running timer.
+                                    if holdTimerRun?.exerciseIndex == index {
+                                        holdTimerRun = nil
+                                    }
                                     exercises.remove(at: index)
                                     // Repair the superset link: if the previous
                                     // exercise was supersetted with the removed
@@ -5309,18 +5364,30 @@ struct LiveWorkoutView: View {
     /// LBS/REPS flex, EFFORT 52, delete 18. Shared by the
     /// single-card body and the superset shared table
     /// (Patch 181) so the two tables can never drift apart.
-    private func setTableHeader(groupLetter: String?) -> some View {
+    /// Set-table column header (Patch 181: shared by single
+    /// cards and the grouped table). Timed holds (Patch 185)
+    /// get SET / PREVIOUS / TIME — no LBS/REPS/EFFORT
+    /// columns, matching the timed row. The 44pt + 18pt
+    /// trailing spacers mirror the play button and delete
+    /// cell so TIME centers over its cell.
+    private func setTableHeader(groupLetter: String?, timed: Bool = false) -> some View {
         HStack(spacing: 7) {
             Text("SET").frame(width: groupLetter == nil ? 32 : 44, alignment: .leading)
             Text("PREVIOUS").frame(minWidth: 60, alignment: .leading)
-            Text("LBS").frame(maxWidth: .infinity, alignment: .center)
-            Text("REPS").frame(maxWidth: .infinity, alignment: .center)
-            // `span.r` (L1669 + JS L37131): right-aligned
-            // with 4px right padding, inside the 52pt
-            // column (padding applied BEFORE the frame
-            // so the 4px sits inside the column).
-            Text("EFFORT").padding(.trailing, 4).frame(width: 52, alignment: .trailing)
-            Text("").frame(width: 18)
+            if timed {
+                Text("TIME").frame(maxWidth: .infinity, alignment: .center)
+                Text("").frame(width: 44)
+                Text("").frame(width: 18)
+            } else {
+                Text("LBS").frame(maxWidth: .infinity, alignment: .center)
+                Text("REPS").frame(maxWidth: .infinity, alignment: .center)
+                // `span.r` (L1669 + JS L37131): right-aligned
+                // with 4px right padding, inside the 52pt
+                // column (padding applied BEFORE the frame
+                // so the 4px sits inside the column).
+                Text("EFFORT").padding(.trailing, 4).frame(width: 52, alignment: .trailing)
+                Text("").frame(width: 18)
+            }
         }
         .font(.system(size: PlatonType.caption, weight: .bold))
         .tracking(0.66)
@@ -5343,7 +5410,7 @@ struct LiveWorkoutView: View {
         let previous = previousSets(for: exercise)
 
         return Group {
-                setTableHeader(groupLetter: groupLetter)
+                setTableHeader(groupLetter: groupLetter, timed: isTimedHold(name: exercise.exerciseName))
 
                 ForEach(exercise.sets.indices, id: \.self) { setIndex in
                     setRow(exerciseIndex: index, setIndex: setIndex, previous: previous, groupLetter: groupLetter)
@@ -5417,7 +5484,13 @@ struct LiveWorkoutView: View {
         let letters = indices.indices.map { supersetLetter(at: $0) }
         let maxSets = indices.map { exercises[$0].sets.count }.max() ?? 0
         return Group {
-            setTableHeader(groupLetter: letters.first)
+            // Patch 185: the shared header is the timed one
+            // only when EVERY member is a hold; a mixed group
+            // keeps the standard header and its hold rows
+            // still render TIME cells (flagged in the
+            // companion — no mixed group exists in the
+            // current program data).
+            setTableHeader(groupLetter: letters.first, timed: indices.allSatisfy { isTimedHold(name: exercises[$0].exerciseName) })
             ForEach(0..<maxSets, id: \.self) { position in
                 ForEach(indices.indices, id: \.self) { memberPosition in
                     let itemIndex = indices[memberPosition]
@@ -5624,7 +5697,11 @@ struct LiveWorkoutView: View {
     /// strings; the reference `wUnit()` reads "lbs".
     @ViewBuilder
     private func amrapNotes(index: Int) -> some View {
-        if currentMesoPhase() == .peak, !exercises[index].sets.isEmpty {
+        // Patch 185: no AMRAP line for timed holds — "push
+        // for max reps" is nonsense for a hold (the same
+        // rationale `isTimedHold` states in Overload.swift).
+        if currentMesoPhase() == .peak, !exercises[index].sets.isEmpty,
+           !isTimedHold(name: exercises[index].exerciseName) {
             Text("AMRAP — push for max reps on this last set.")
                 .font(.system(size: PlatonType.sub, weight: .bold))
                 .foregroundStyle(PlatonColor.text)
@@ -5669,11 +5746,16 @@ struct LiveWorkoutView: View {
         let sameTypePrevious = previous.filter { $0.type == set.type }
         let sameTypePosition = exercises[exerciseIndex].sets.prefix(setIndex).filter { $0.type == set.type }.count
         let previousSet = sameTypePosition < sameTypePrevious.count ? sameTypePrevious[sameTypePosition] : nil
+        // Patch 185: timed holds carry no weight/reps math —
+        // the 1RM/PR computation below is gated off for them
+        // (a hold's "best" is its longest time, shown as
+        // Previous, never a poundage PR).
+        let isHold = isTimedHold(name: exercises[exerciseIndex].exerciseName)
         // Previous best: completed working/drop sets only. An
         // unticked or warmup/deload set never sets the bar.
-        let previousBest1RM = previous
+        let previousBest1RM = isHold ? 0 : (previous
             .filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
-            .map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
+            .map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0)
         // Working-set numbers count WORKING sets only (W-33):
         // warmup/drop/deload sets show their letter, never a
         // number. The PR circle replaces the badge only on the
@@ -5682,11 +5764,11 @@ struct LiveWorkoutView: View {
         let workingNumber: Int? = set.type == .working
             ? exercises[exerciseIndex].sets.prefix(setIndex).filter { $0.type == .working }.count + 1
             : nil
-        let sessionBest1RM = exercises[exerciseIndex].sets
+        let sessionBest1RM = isHold ? 0 : (exercises[exerciseIndex].sets
             .filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
-            .map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
-        let current1RM = estimated1RM(weight: set.weight, reps: set.reps)
-        let isPR = set.isComplete && (set.type == .working || set.type == .drop)
+            .map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0)
+        let current1RM = isHold ? 0 : estimated1RM(weight: set.weight, reps: set.reps)
+        let isPR = !isHold && set.isComplete && (set.type == .working || set.type == .drop)
             && previousBest1RM > 0 && current1RM > 0
             && current1RM == sessionBest1RM && sessionBest1RM > previousBest1RM
 
@@ -5866,7 +5948,9 @@ struct LiveWorkoutView: View {
             specs.append(LiveBadgeSpec(text: "PEAK WEEK — TO FAILURE", style: .peak))
         }
         let isDone = isExerciseDone(exercise)
-        if isDone {
+        // Patch 185: no PR badge for timed holds — a hold's
+        // best is its longest time, never a poundage PR.
+        if isDone, !isTimedHold(name: exercise.exerciseName) {
             let previousBest = previous
                 .filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
                 .map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
@@ -5908,6 +5992,16 @@ struct LiveWorkoutView: View {
         let set = exercises[exerciseIndex].sets[setIndex]
         let isDone = set.isComplete
         let isMutedType = set.type == .warmup || set.type == .deload
+        // Patch 185: timed holds branch the row below (play
+        // button + time cell instead of weight/reps fields,
+        // suggestion chevron, and effort circle).
+        let isHold = isTimedHold(name: exercises[exerciseIndex].exerciseName)
+        // The running stopwatch for THIS row, if any: matched
+        // on the set's id, so a stale run (set deleted or
+        // swapped) can never render or write into another set.
+        let isTimingThisRow = holdTimerRun.map {
+            $0.exerciseIndex == exerciseIndex && $0.setIndex == setIndex && $0.setId == set.id
+        } ?? false
         // `.sug-arrow` (W-37, Patch 178): ONE row-level
         // indicator, judged the way the reference judges it —
         // counting sets only, from a counting previous set, and
@@ -5934,27 +6028,32 @@ struct LiveWorkoutView: View {
                 setTypeExerciseIndex = exerciseIndex
                 setTypeSetIndex = setIndex
             }
-            previousSetCell(previousSet)
-            setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex)
-            setFieldCell(kind: .reps, exerciseIndex: exerciseIndex, setIndex: setIndex)
-            if showSuggestion, let suggestion {
-                Button {
-                    if weightArrow != nil {
-                        exercises[exerciseIndex].sets[setIndex].weight = suggestion.weight
+            previousSetCell(previousSet, timed: isHold)
+            if isHold {
+                holdPlayButton(exerciseIndex: exerciseIndex, setIndex: setIndex, isRunning: isTimingThisRow)
+                holdTimeCell(exerciseIndex: exerciseIndex, setIndex: setIndex, runStart: isTimingThisRow ? holdTimerRun?.start : nil, previousSet: previousSet)
+            } else {
+                setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex)
+                setFieldCell(kind: .reps, exerciseIndex: exerciseIndex, setIndex: setIndex)
+                if showSuggestion, let suggestion {
+                    Button {
+                        if weightArrow != nil {
+                            exercises[exerciseIndex].sets[setIndex].weight = suggestion.weight
+                        }
+                        if repsArrow != nil {
+                            exercises[exerciseIndex].sets[setIndex].reps = suggestion.reps
+                        }
+                    } label: {
+                        Image(systemName: suggestionUp ? "chevron.up.2" : "chevron.down.2")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(PlatonColor.accent)
+                            .frame(width: 24, height: 44)
                     }
-                    if repsArrow != nil {
-                        exercises[exerciseIndex].sets[setIndex].reps = suggestion.reps
-                    }
-                } label: {
-                    Image(systemName: suggestionUp ? "chevron.up.2" : "chevron.down.2")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(PlatonColor.accent)
-                        .frame(width: 24, height: 44)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(suggestionLabel(weightArrow: weightArrow, repsArrow: repsArrow, suggestion: suggestion))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(suggestionLabel(weightArrow: weightArrow, repsArrow: repsArrow, suggestion: suggestion))
+                effortCircleButton(exerciseIndex: exerciseIndex, setIndex: setIndex)
             }
-            effortCircleButton(exerciseIndex: exerciseIndex, setIndex: setIndex)
             deleteCell(exerciseIndex: exerciseIndex, setIndex: setIndex)
         }
         .padding(.vertical, 14)
@@ -6065,10 +6164,12 @@ struct LiveWorkoutView: View {
     /// `.lset-prev` (W-34): muted 12/500 tabular + the 8px
     /// effort dot whenever a previous set exists, coloured by
     /// that set's effort (effort-max when unrated — the
-    /// reference default).
-    private func previousSetCell(_ previousSet: LoggedSet?) -> some View {
+    /// reference default). Timed holds (Patch 185) show the
+    /// previous hold as mm:ss; a previous hold with no stored
+    /// time shows "—", never "0 × 0".
+    private func previousSetCell(_ previousSet: LoggedSet?, timed: Bool = false) -> some View {
         HStack(spacing: 6) {
-            Text(previousSet.map { "\($0.weight.cleanNumber) × \($0.reps)" } ?? "—")
+            Text(previousSet.map { timed ? ($0.seconds.map { fmtRest(Int($0)) } ?? "—") : "\($0.weight.cleanNumber) × \($0.reps)" } ?? "—")
                 .font(.system(size: PlatonType.footnote, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(PlatonColor.muted)
@@ -6084,6 +6185,209 @@ struct LiveWorkoutView: View {
             }
         }
         .frame(minWidth: 60, alignment: .leading)
+    }
+
+    // MARK: - Timed holds (Patch 185)
+
+    /// The play/stop button on a timed-hold row: a 38pt
+    /// circle mirroring the effort circle, centered in a
+    /// 44pt column so it aligns under the TIME header's
+    /// spacer. Idle shows a play glyph; while this row's
+    /// timer runs it shows a stop glyph on the danger fill.
+    private func holdPlayButton(exerciseIndex: Int, setIndex: Int, isRunning: Bool) -> some View {
+        Button {
+            toggleHoldTimer(exerciseIndex: exerciseIndex, setIndex: setIndex)
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(isRunning ? PlatonColor.danger : Color.clear)
+                    .overlay(Circle().strokeBorder(isRunning ? PlatonColor.danger : PlatonColor.surface3, lineWidth: 2))
+                Image(systemName: isRunning ? "stop.fill" : "play.fill")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(isRunning ? .white : PlatonColor.text)
+            }
+            .frame(width: 38, height: 38)
+        }
+        .buttonStyle(.plain)
+        .frame(width: 44)
+        .accessibilityLabel(isRunning ? "Stop timer" : "Start timer")
+    }
+
+    /// The TIME cell on a timed-hold row: the well-styled
+    /// field of `setFieldCell`, as a button opening the
+    /// edit-time sheet. While this row's timer runs it shows
+    /// the live count (TimelineView, the same declarative
+    /// tick as the elapsed-timer cluster) and is not
+    /// tappable — the stop button is the way out of a run.
+    private func holdTimeCell(exerciseIndex: Int, setIndex: Int, runStart: Date?, previousSet: LoggedSet?) -> some View {
+        let set = exercises[exerciseIndex].sets[setIndex]
+        let isRunning = runStart != nil
+        return Button {
+            openEditTime(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet)
+        } label: {
+            Group {
+                if let runStart {
+                    TimelineView(.periodic(from: Date(), by: 1.0)) { context in
+                        Text(fmtRest(Int(max(0, context.date.timeIntervalSince(runStart)))))
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .monospacedDigit()
+                    }
+                } else if let seconds = set.seconds {
+                    Text(fmtRest(Int(seconds)))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .monospacedDigit()
+                } else {
+                    Text("–")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                }
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(PlatonColor.well)
+            .clipShape(RoundedRectangle(cornerRadius: 11))
+            .overlay(
+                RoundedRectangle(cornerRadius: 11)
+                    .stroke(PlatonColor.line, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(isRunning)
+        .accessibilityLabel("Edit hold time")
+    }
+
+    /// Start/stop for the hold stopwatch (count-up per the
+    /// user's call, Dec 11, 2026). Start only records the run
+    /// in transient state — the set is untouched, so an
+    /// abandoned run (another row started, back chevron,
+    /// delete) writes nothing and the set keeps its stored
+    /// value. Stop floors the elapsed time to whole seconds,
+    /// stores it, marks the set complete, and auto-starts
+    /// rest exactly as effort-rating completion does (same
+    /// guards: newly completed, no rest running, live mode).
+    private func toggleHoldTimer(exerciseIndex: Int, setIndex: Int) {
+        guard exerciseIndex < exercises.count, setIndex < exercises[exerciseIndex].sets.count else { return }
+        let set = exercises[exerciseIndex].sets[setIndex]
+        if let run = holdTimerRun, run.exerciseIndex == exerciseIndex, run.setIndex == setIndex, run.setId == set.id {
+            holdTimerRun = nil
+            let elapsed = max(0, Date().timeIntervalSince(run.start))
+            let wasComplete = set.isComplete
+            exercises[exerciseIndex].sets[setIndex].seconds = elapsed
+            exercises[exerciseIndex].sets[setIndex].isComplete = true
+            if !wasComplete, restRemaining == nil, existingSession == nil {
+                startRestCountdown(exerciseName: exercises[exerciseIndex].exerciseName)
+            }
+        } else {
+            // Starting replaces any other running timer; the
+            // abandoned run leaves its set untouched.
+            holdTimerRun = HoldTimerRun(exerciseIndex: exerciseIndex, setIndex: setIndex, setId: set.id, start: Date())
+        }
+    }
+
+    /// Open the edit-time sheet for a hold set, prefilling
+    /// the wheels: the set's stored time, else the Previous
+    /// set's time, else zero (a first-ever hold with no
+    /// Previous starts at 0:00).
+    private func openEditTime(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet?) {
+        guard exerciseIndex < exercises.count, setIndex < exercises[exerciseIndex].sets.count else { return }
+        let total = Int(exercises[exerciseIndex].sets[setIndex].seconds ?? previousSet?.seconds ?? 0)
+        editTimeHours = total / 3600
+        editTimeMinutes = (total % 3600) / 60
+        editTimeSeconds = total % 60
+        focusedSetField = nil
+        editTimeExerciseIndex = exerciseIndex
+        editTimeSetIndex = setIndex
+    }
+
+    /// Save from the edit-time sheet: writes the wheeled
+    /// time and marks the set complete when it is over zero.
+    /// A zero save writes 0 without changing completion —
+    /// the set keeps whatever state it had.
+    private func saveEditTime(exerciseIndex: Int, setIndex: Int) {
+        guard exerciseIndex < exercises.count, setIndex < exercises[exerciseIndex].sets.count else { return }
+        let total = TimeInterval(editTimeHours * 3600 + editTimeMinutes * 60 + editTimeSeconds)
+        exercises[exerciseIndex].sets[setIndex].seconds = total
+        if total > 0 {
+            exercises[exerciseIndex].sets[setIndex].isComplete = true
+        }
+        editTimeExerciseIndex = nil
+        editTimeSetIndex = nil
+    }
+
+    /// The edit-time sheet content (Patch 185): the
+    /// "<Exercise> · Set N" title, h/m/s wheels, Cancel /
+    /// Save. The set number is the set's position in the
+    /// card (the target shot's "Set 1" is the first set).
+    private func editTimeSheetContent(exerciseIndex: Int, setIndex: Int) -> some View {
+        let exercise = exercises[exerciseIndex]
+        return VStack(spacing: 0) {
+            Text("\(exercise.exerciseName) · Set \(setIndex + 1)")
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .foregroundStyle(PlatonColor.text)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.top, 8)
+            ZStack {
+                HStack(spacing: 0) {
+                    Picker("Hours", selection: $editTimeHours) {
+                        ForEach(0...5, id: \.self) { Text("\($0)h").tag($0) }
+                    }
+                    .pickerStyle(.wheel)
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity)
+                    Picker("Minutes", selection: $editTimeMinutes) {
+                        ForEach(0..<60, id: \.self) { Text("\($0)m").tag($0) }
+                    }
+                    .pickerStyle(.wheel)
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity)
+                    Picker("Seconds", selection: $editTimeSeconds) {
+                        ForEach(0..<60, id: \.self) { Text("\($0)s").tag($0) }
+                    }
+                    .pickerStyle(.wheel)
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity)
+                }
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(PlatonColor.muted)
+                .frame(height: 180)
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .black, location: 0.26),
+                            .init(color: .black, location: 0.74),
+                            .init(color: .clear, location: 1),
+                        ],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                )
+                RoundedRectangle(cornerRadius: 11)
+                    .fill(PlatonColor.linkSoft)
+                    .overlay(RoundedRectangle(cornerRadius: 11).stroke(PlatonColor.glassLine, lineWidth: 1))
+                    .frame(height: 40)
+                    .padding(.horizontal, 10)
+                    .allowsHitTesting(false)
+            }
+            .padding(.top, 8)
+            HStack(spacing: 12) {
+                Button("Cancel") {
+                    editTimeExerciseIndex = nil
+                    editTimeSetIndex = nil
+                }
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .foregroundStyle(PlatonColor.accent)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.accent, lineWidth: 1))
+                Button("Save") {
+                    saveEditTime(exerciseIndex: exerciseIndex, setIndex: setIndex)
+                }
+                .frame(maxWidth: .infinity)
+                .platonPopStart()
+            }
+            .padding(.top, 16)
+            .padding(.bottom, 20)
+        }
+        .padding(.horizontal, 20)
     }
 
     /// `.leffort` (W-36): the 38px circle, 2px surface-3
