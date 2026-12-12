@@ -4410,8 +4410,9 @@ struct LiveWorkoutView: View {
                 .foregroundStyle(PlatonColor.muted)
             HStack(alignment: .top, spacing: 10) {
                 Text(workoutName)
-                    .font(.system(size: PlatonType.display, weight: .bold))
+                    .font(.system(size: PlatonType.title, weight: .bold))
                     .tracking(-0.48)
+                    .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 2)
                 Button { finish() } label: {
@@ -4424,9 +4425,10 @@ struct LiveWorkoutView: View {
                     .padding(.vertical, 11)
                     .padding(.horizontal, 18)
                     .frame(minHeight: 46)
-                    .background(PlatonGradient.primaryButton)
-                    .foregroundStyle(PlatonColor.buttonInk)
+                    .background(Color.clear)
+                    .foregroundStyle(PlatonColor.accent)
                     .clipShape(Capsule())
+                    .overlay(Capsule().stroke(PlatonColor.accent, lineWidth: 1.5))
                     .opacity(didFinish ? 0.45 : 1)
                 }
                 .buttonStyle(.plain)
@@ -4463,14 +4465,19 @@ struct LiveWorkoutView: View {
     }
 
     private var header: some View {
-        // `.live-prog` (W-29): a ROW — the bar flex-1 (height
-        // 9, link fill) + the count muted 16/600 tabular as
-        // "done/total" (no word "sets"), gap 12. The 4pt top
-        // padding + the parent stack's 12 = the 16pt
-        // margin-top. The "Started …" line sits below the row
-        // (untouched wording, §10 gap: no reference value).
+        // `.live-prog` (W-29): a ROW — the live elapsed timer
+        // (stopwatch + "11m 24s" in accent, divider) + the bar
+        // flex-1 (height 9, link fill) + the count muted 16/600
+        // tabular as "done/total" (no word "sets"), gap 12. The
+        // 4pt top padding + the parent stack's 12 = the 16pt
+        // margin-top. The old "Started …" line is gone: the
+        // timer row carries the elapsed display instead (Patch
+        // 178). In Review mode the timer shows the stored
+        // duration in whole minutes; with no stored duration
+        // it shows nothing.
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
+                elapsedTimerCluster
                 // Real progress: completed sets / total sets.
                 // Guarded against a zero total (an empty
                 // workout has no bar, only the count).
@@ -4483,11 +4490,56 @@ struct LiveWorkoutView: View {
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.muted)
             }
-            Text("Started \(startTime, style: .time)")
-                .font(.system(size: PlatonType.sub))
-                .foregroundStyle(.secondary)
         }
         .padding(.top, 4)
+    }
+
+    /// Live elapsed timer cluster (Patch 178): stopwatch icon
+    /// + ticking "Nm SSs" + divider, in accent. The tick is a
+    /// `TimelineView` periodic schedule — declarative and
+    /// self-cancelling, no task lifecycle to manage (the rest
+    /// countdown's task loop is a separate, deadline-driven
+    /// mechanism and is untouched).
+    @ViewBuilder
+    private var elapsedTimerCluster: some View {
+        if existingSession == nil {
+            HStack(spacing: 12) {
+                HStack(spacing: 6) {
+                    Image(systemName: "stopwatch")
+                        .font(.system(size: 15, weight: .semibold))
+                    TimelineView(.periodic(from: Date(), by: 1.0)) { context in
+                        Text(elapsedText(since: startTime, now: context.date))
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .monospacedDigit()
+                    }
+                }
+                Rectangle()
+                    .fill(PlatonColor.line)
+                    .frame(width: 1, height: 20)
+            }
+            .foregroundStyle(PlatonColor.accent)
+        } else if let mins = existingSession?.durationMinutes {
+            HStack(spacing: 12) {
+                HStack(spacing: 6) {
+                    Image(systemName: "stopwatch")
+                        .font(.system(size: 15, weight: .semibold))
+                    Text("\(mins)m")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .monospacedDigit()
+                }
+                Rectangle()
+                    .fill(PlatonColor.line)
+                    .frame(width: 1, height: 20)
+            }
+            .foregroundStyle(PlatonColor.accent)
+        }
+    }
+
+    /// "11m 24s" elapsed format (Patch 178): whole minutes +
+    /// zero-padded seconds, never negative.
+    private func elapsedText(since start: Date, now: Date) -> String {
+        let total = max(0, Int(now.timeIntervalSince(start)))
+        return "\(total / 60)m \(String(format: "%02d", total % 60))s"
     }
 
     private func mesocycleGuidance(profile: Profile) -> some View {
@@ -4903,7 +4955,7 @@ struct LiveWorkoutView: View {
         let exercise = exercises[index]
         let isDone = !exercise.sets.isEmpty && exercise.sets.allSatisfy(\.isComplete)
         return PlatonCard {
-            exerciseItem(index: index, showRest: true)
+            exerciseItem(index: index, showRest: true, groupLetter: nil)
                 // W-16: `.live-card` is 16pt on ALL sides
                 // (L1557–1565, `--card-pad-h` 16). `PlatonCard`
                 // is 14/16 and is shared — the extra 2pt vertical
@@ -4921,45 +4973,50 @@ struct LiveWorkoutView: View {
     }
 
     /// One exercise inside a card: the header (thumbnail,
-    /// name, badges, kebab + collapse chevron), then — unless
-    /// collapsed — the body and the foot. Shared by single
-    /// cards and superset-group items; only the foot's Rest
-    /// button differs (`showRest` false inside groups, where
-    /// the group carries the single Rest foot).
-    private func exerciseItem(index: Int, showRest: Bool) -> some View {
+    /// name, badges, kebab + collapse chevron), the notes row
+    /// (visible collapsed and expanded, Patch 178), then —
+    /// unless collapsed — the body and the foot. Shared by
+    /// single cards and superset-group items; only the foot's
+    /// Rest button differs (`showRest` false inside groups,
+    /// where the group carries the single Rest foot).
+    /// `groupLetter` is the item's superset letter ("A", "B",
+    /// …) or nil for a single exercise; it drives the header
+    /// letter badge and the set-chip suffixes.
+    private func exerciseItem(index: Int, showRest: Bool, groupLetter: String?) -> some View {
         let exercise = exercises[index]
         let isCollapsed = collapsedExerciseIDs.contains(exercise.id)
         return VStack(alignment: .leading, spacing: 8) {
-            exerciseCardHeader(index: index)
+            exerciseCardHeader(index: index, groupLetter: groupLetter)
+            exerciseNotesRow(index: index, isCollapsed: isCollapsed)
             if !isCollapsed {
-                exerciseBody(index: index)
+                exerciseBody(index: index, groupLetter: groupLetter)
                 exerciseFoot(index: index, showRest: showRest)
             }
         }
     }
 
-    /// The card body below the header: the tappable NOTES
-    /// button above the sets, the `.lset-head` column row, the
-    /// set rows, and (Peak week) the AMRAP notes after the sets.
-    /// Muscle-percentage rows NEVER render here (W-17a,
+    /// The card body below the header: the `.lset-head` column
+    /// row, the set rows, and (Peak week) the AMRAP notes after
+    /// the sets. The notes row lives in `exerciseItem` above
+    /// the body (Patch 178), so it stays visible on collapsed
+    /// cards. Muscle-percentage rows NEVER render here (W-17a,
     /// preview-only override): the `TargetMusclesView` that
     /// lived at the top of this body is removed. The
     /// per-exercise "Deload target:" text line is gone too: the
     /// deload badge in the header carries the same target (V-35).
-    private func exerciseBody(index: Int) -> some View {
+    private func exerciseBody(index: Int, groupLetter: String?) -> some View {
         let exercise = exercises[index]
         let previous = previousSets(for: exercise)
 
         return Group {
-            exerciseNotesButton(index: index)
-
                 // `.lset-head` (W-33): margin-top 22 (the parent
                 // stack's 8 + 14 here), padding 0/10, muted
                 // 11/700 0.06em. Columns match the set rows:
-                // badge 32, Previous ≥60, LBS/REPS flex, EFFORT
+                // badge 32 (44 in a superset group, Patch 178),
+                // Previous ≥60, LBS/REPS flex, EFFORT
                 // 52, delete 18.
                 HStack(spacing: 7) {
-                    Text("SET").frame(width: 32, alignment: .leading)
+                    Text("SET").frame(width: groupLetter == nil ? 32 : 44, alignment: .leading)
                     Text("PREVIOUS").frame(minWidth: 60, alignment: .leading)
                     Text("LBS").frame(maxWidth: .infinity, alignment: .center)
                     Text("REPS").frame(maxWidth: .infinity, alignment: .center)
@@ -4977,7 +5034,7 @@ struct LiveWorkoutView: View {
                 .padding(.top, 14)
 
                 ForEach(exercise.sets.indices, id: \.self) { setIndex in
-                    setRow(exerciseIndex: index, setIndex: setIndex, previous: previous)
+                    setRow(exerciseIndex: index, setIndex: setIndex, previous: previous, groupLetter: groupLetter)
                 }
 
                 // (The "+ Add Set" button lives in the
@@ -5088,7 +5145,13 @@ struct LiveWorkoutView: View {
                                 .fill(PlatonColor.line)
                                 .frame(height: 1)
                         }
-                        exerciseItem(index: itemIndex, showRest: false)
+                        // Patch 178: the item's superset letter
+                        // ("A" for the first item, "B" for the
+                        // second, …) by position in the group.
+                        let letters = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"]
+                        let position = indices.firstIndex(of: itemIndex) ?? 0
+                        let letter = position < letters.count ? letters[position] : "Z"
+                        exerciseItem(index: itemIndex, showRest: false, groupLetter: letter)
                     }
                     if existingSession == nil {
                         groupRestFoot
@@ -5105,69 +5168,67 @@ struct LiveWorkoutView: View {
         }
     }
 
-    /// Collapse chevron with the governing `.live-iconbtn`
-    /// circle chrome (L2619–2625, the rule the kebab already
-    /// matches): 36px circle, surface-2 fill, glass-line
-    /// border, muted glyph. (The L1584 base rule is transparent;
-    /// the L2619 unified rule governs.)
+    /// Collapse chevron (Patch 178): a BARE glyph, no circle
+    /// chrome — the reference shows a plain chevron, and the
+    /// governing `.live-iconbtn` circle rule does not apply to
+    /// exercise/group headers. The 44pt frame keeps the tap
+    /// target usable; only the visible chrome is gone.
     private func collapseChevronButton(isCollapsed: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            ZStack {
-                Circle()
-                    .fill(PlatonColor.surfaceSecondary)
-                    .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
-                Image(systemName: isCollapsed ? "chevron.down" : "chevron.up")
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(PlatonColor.muted)
-            }
-            .frame(width: 36, height: 36)
+            Image(systemName: isCollapsed ? "chevron.down" : "chevron.up")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(PlatonColor.muted)
+                .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(isCollapsed ? "Expand" : "Collapse")
     }
 
-    /// `.live-notes` (W-44): the NOTES block above the sets
-    /// as a tappable `.live-note-btn` opening Notes History —
-    /// NO in-card editable field. The `.nlabel` (pencil +
-    /// "NOTES", 12/700, 0.07em) with the HISTORY hint (12/700
-    /// 0.05em, link) only when a note exists; the button text
-    /// is the exercise's own note, else the most recent prior
-    /// note, else the faint "Add notes…" placeholder (italic
-    /// 16 muted, padding 8/2/2). Margin-top 16: the parent
-    /// stack's 8 + 8 here.
-    private func exerciseNotesButton(index: Int) -> some View {
+    /// `.live-notes` (Patch 178): one pencil row directly under
+    /// the exercise header, visible collapsed AND expanded —
+    /// NO in-card editable field, and the button still opens
+    /// Notes History. Collapsed cards show the "NOTES" label
+    /// row (reference); expanded cards show the exercise's own
+    /// note (else the most recent prior note, else the faint
+    /// "Add notes…" placeholder) with the HISTORY hint when a
+    /// note exists. Note storage/editing behaviour is
+    /// unchanged — presentation only.
+    private func exerciseNotesRow(index: Int, isCollapsed: Bool) -> some View {
         let exercise = exercises[index]
         let noteText = exercise.note ?? mostRecentNote(for: exercise)?.note
         return Button {
             notesHistoryExercise = exercise
         } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 8) {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(PlatonColor.text)
+            HStack(spacing: 8) {
+                Image(systemName: "pencil")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+                if isCollapsed {
                     Text("NOTES")
                         .font(.system(size: PlatonType.footnote, weight: .bold))
                         .tracking(0.84)
-                    Spacer()
-                    if noteText != nil {
-                        Text("HISTORY")
-                            .font(.system(size: PlatonType.footnote, weight: .bold))
-                            .tracking(0.6)
-                            .foregroundStyle(PlatonColor.accent)
-                    }
+                        .foregroundStyle(PlatonColor.text)
+                } else if let noteText {
+                    Text(noteText)
+                        .font(.system(size: PlatonType.body))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("HISTORY")
+                        .font(.system(size: PlatonType.footnote, weight: .bold))
+                        .tracking(0.6)
+                        .foregroundStyle(PlatonColor.accent)
+                } else {
+                    Text("Add notes…")
+                        .font(.system(size: PlatonType.body))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Text(noteText ?? "Add notes…")
-                    .font(.system(size: PlatonType.body))
-                    .italic()
-                    .foregroundStyle(noteText != nil ? PlatonColor.muted : PlatonColor.muted)
-                    .padding(EdgeInsets(top: 8, leading: 2, bottom: 2, trailing: 2))
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Spacer()
             }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(noteText != nil ? "Exercise notes. Open notes history." : "Add notes for this exercise.")
-        .padding(.top, 8)
+        .padding(.top, 4)
     }
 
     /// Peak-week AMRAP notes (W-42): after the set rows, the
@@ -5218,7 +5279,7 @@ struct LiveWorkoutView: View {
         }
     }
 
-    private func setRow(exerciseIndex: Int, setIndex: Int, previous: [LoggedSet]) -> some View {
+    private func setRow(exerciseIndex: Int, setIndex: Int, previous: [LoggedSet], groupLetter: String?) -> some View {
         let set = exercises[exerciseIndex].sets[setIndex]
         // Previous is aligned by set TYPE and position among
         // same-type sets, not by raw set index: a warmup first set
@@ -5273,30 +5334,32 @@ struct LiveWorkoutView: View {
         // Row gap: `.lset` margin-top 12 — the parent stack's
         // 8 + 4 here. The suggestion caption row below the
         // sets is gone (E-2): the reference carries only the
-        // per-field arrow badges, and the `suggestion`
-        // computation above still feeds those badges.
-        return setRowGrid(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet, workingNumber: workingNumber, isPR: isPR, suggestion: suggestion)
+        // row-level suggestion indicator, and the `suggestion`
+        // computation above still feeds it.
+        return setRowGrid(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet, workingNumber: workingNumber, isPR: isPR, suggestion: suggestion, groupLetter: groupLetter)
             .padding(.top, 4)
     }
 
 
     // MARK: - Set-row grid (UH-8 / UM-24)
 
-    /// Exercise-card header (W-31/W-32): 60×60 thumbnail
-    /// (`.live-thumb`), the name as a 16/600 link-colored button
-    /// opening the form guide (`.live-exname`, tracking
-    /// −0.16pt), the `.lbadge` row, a single 36px ⋮ icon
-    /// button (`.live-iconbtn`) opening the bottom action
-    /// menu, and — AFTER the kebab — the per-exercise
-    /// collapse chevron (a second, transparent
-    /// `.live-iconbtn`). The old "Superset" chip and the
+    /// Exercise-card header (W-31/W-32, Patch 178): 60×60
+    /// thumbnail (`.live-thumb`), the name as a 16/600
+    /// link-colored button opening the form guide
+    /// (`.live-exname`, tracking −0.16pt), the rep-range
+    /// subline (or the DONE pill when complete) plus the
+    /// status-badge row, the superset letter badge in a group,
+    /// a bare ⋮ button opening the bottom action menu, and —
+    /// AFTER the kebab — the per-exercise collapse chevron (a
+    /// second bare glyph). The old "Superset" chip and the
     /// Swap/Superset/Remove text buttons are gone: the menu
     /// owns those actions (W-32). A long name wraps (2 lines)
     /// without pushing the menu button off-screen.
-    private func exerciseCardHeader(index: Int) -> some View {
+    private func exerciseCardHeader(index: Int, groupLetter: String?) -> some View {
         let exercise = exercises[index]
         let entry = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }
         let previous = previousSets(for: exercise)
+        let isDone = !exercise.sets.isEmpty && exercise.sets.allSatisfy(\.isComplete)
         return HStack(alignment: .top, spacing: 12) {
             ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 60)
             VStack(alignment: .leading, spacing: 7) {
@@ -5312,20 +5375,44 @@ struct LiveWorkoutView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(entry == nil)
+                // Patch 178: the rep range is a gray subline
+                // under the name (reference); a fully-completed
+                // exercise shows the DONE pill in the subline's
+                // place instead. Status badges (PEAK WEEK, PR)
+                // stay in the badge row below.
+                if isDone {
+                    LiveBadge(spec: LiveBadgeSpec(text: "DONE", style: .done))
+                } else if let subline = repRangeSubline(for: exercise, entry: entry) {
+                    Text(subline)
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(PlatonColor.muted)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 liveBadges(for: exercise, entry: entry, previous: previous)
             }
             .padding(.top, 2)
+            // Patch 178: superset letter badge — a blue
+            // rounded square at the header's trailing edge.
+            // Single exercises carry no badge.
+            if let groupLetter {
+                Text(groupLetter)
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .foregroundStyle(PlatonColor.buttonInk)
+                    .frame(width: 36, height: 36)
+                    .background(PlatonColor.accent)
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+            }
             Button {
                 closeLiveOverlays()
                 withAnimation(PlatonMotion.spring) { liveMenuIndex = index }
             } label: {
-                ZStack {
-                    Circle()
-                        .fill(PlatonColor.surfaceSecondary)
-                        .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
-                    WkKebabGlyph()
-                }
-                .frame(width: 36, height: 36)
+                // Patch 178: bare kebab glyph, no circle chrome
+                // (reference); the 44pt frame keeps the tap
+                // target. `WkKebabGlyph` itself is untouched —
+                // it is shared with other surfaces.
+                WkKebabGlyph()
+                    .frame(width: 44, height: 44)
             }
             .anchorPreference(key: LiveMenuAnchorKey.self, value: .bounds) { [index: $0] }
             .buttonStyle(.plain)
@@ -5354,29 +5441,34 @@ struct LiveWorkoutView: View {
         }
     }
 
-    /// `.lbadge` specs in reference order: range (or the deload
-    /// target in a deload week), peak, DONE, PR.
+    /// The rep-range subline under the exercise name (Patch
+    /// 178): "N–M reps", or the deload target in a deload week
+    /// (same text the old range/deload badge carried). Nil for
+    /// exercises with no rep range (timed holds, cardio,
+    /// functional, recovery). There is no "per side" qualifier
+    /// in the data — the reference's "reps per side" wording
+    /// has no source field, so the subline shows the range
+    /// only (flagged in the companion).
+    private func repRangeSubline(for exercise: LoggedExercise, entry: ExerciseEntry?) -> String? {
+        guard let entry, let range = defaultRepRange(for: entry) else { return nil }
+        if currentMesoPhase() == .deload, let profile {
+            let target = deloadReps(repRange: range, repsPct: profile.mesocycleDeloadRepsPct)
+            return "Deload target: \(target.lowerBound)–\(target.upperBound) reps · \(Int(profile.mesocycleDeloadWeightPct * 100))% weight"
+        }
+        return "\(range.lowerBound)–\(range.upperBound) reps"
+    }
+
+    /// `.lbadge` specs (Patch 178): status badges only — peak
+    /// and PR. The range/deload text moved to the rep-range
+    /// subline and DONE moved to the subline slot, so neither
+    /// renders in the badge row anymore.
     private func liveBadgeSpecs(for exercise: LoggedExercise, entry: ExerciseEntry?, previous: [LoggedSet]) -> [LiveBadgeSpec] {
         var specs: [LiveBadgeSpec] = []
-        let phase = currentMesoPhase()
-        if let entry, let range = defaultRepRange(for: entry) {
-            if phase == .deload, let profile {
-                let target = deloadReps(repRange: range, repsPct: profile.mesocycleDeloadRepsPct)
-                specs.append(LiveBadgeSpec(
-                    text: "Deload target: \(target.lowerBound)–\(target.upperBound) reps · \(Int(profile.mesocycleDeloadWeightPct * 100))% weight",
-                    style: .deload))
-            } else {
-                specs.append(LiveBadgeSpec(text: "\(range.lowerBound)–\(range.upperBound) REPS", style: .range))
-            }
-        }
-        if phase == .peak {
+        if currentMesoPhase() == .peak {
             specs.append(LiveBadgeSpec(text: "PEAK WEEK — TO FAILURE", style: .peak))
         }
         let isDone = !exercise.sets.isEmpty && exercise.sets.allSatisfy(\.isComplete)
         if isDone {
-            // DONE carries no SF image: `LiveBadge` draws the
-            // reference plain-check path for `.done`.
-            specs.append(LiveBadgeSpec(text: "DONE", style: .done))
             let previousBest = previous
                 .filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
                 .map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
@@ -5397,12 +5489,13 @@ struct LiveWorkoutView: View {
         return phase(startDate: start, today: date, hardWeeks: profile.mesocycleHardWeeks, deloadWeeks: profile.mesocycleDeloadWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0)
     }
 
-    /// One set row (W-33/W-34/W-37): the `.lset` container
-    /// (r18, 14/10 padding, 78pt min-height, volt 13% when
-    /// done) with the six reference columns in order — 32×48
-    /// well badge (or the 40px PR circle), Previous, LBS, REPS,
-    /// the 38px effort circle, and the 18px delete. Column
-    /// widths are fixed frames, so rows align without a Grid
+    /// One set row (W-33/W-34/W-37, Patch 178): the `.lset`
+    /// container (r18, 14/10 padding, 78pt min-height, volt 13%
+    /// when done) with the reference columns in order — 32×48
+    /// well badge (44 wide with a superset letter, or the 40px
+    /// PR circle), Previous, LBS, REPS, the suggestion
+    /// indicator when one applies, the 38px effort circle, and
+    /// the 18px delete. Column widths are fixed frames, so rows align without a Grid
     /// and the single-row form fits at every Dynamic Type size
     /// (the old `ViewThatFits` two-variant grid is retired:
     /// fixed frames cannot overflow the way the proportional
@@ -5413,16 +5506,21 @@ struct LiveWorkoutView: View {
     /// `applyEffort`), and the tick-only path is removed with
     /// the checkmark. This is a deliberate behaviour change
     /// toward the reference; it is flagged in the fix log.
-    private func setRowGrid(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet?, workingNumber: Int?, isPR: Bool, suggestion: (weight: Double, reps: Int, range: ClosedRange<Int>, aboveRange: Bool)?) -> some View {
+    private func setRowGrid(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet?, workingNumber: Int?, isPR: Bool, suggestion: (weight: Double, reps: Int, range: ClosedRange<Int>, aboveRange: Bool)?, groupLetter: String?) -> some View {
         let set = exercises[exerciseIndex].sets[setIndex]
         let isDone = set.isComplete
         let isMutedType = set.type == .warmup || set.type == .deload
-        // `.sug-arrow` badges (W-37): per-field, judged the way
-        // the reference judges them — counting sets only, from a
-        // counting previous set, and only when the suggestion
-        // actually moves that field (a zero-increment suggestion
-        // leaves the weight unchanged, so no weight arrow — the
-        // reference returns null for the weight there).
+        // `.sug-arrow` (W-37, Patch 178): ONE row-level
+        // indicator, judged the way the reference judges it —
+        // counting sets only, from a counting previous set, and
+        // only when the suggestion actually moves a field (a
+        // zero-increment suggestion leaves the weight
+        // unchanged, so no weight arrow — the reference returns
+        // null for the weight there). The per-field computation
+        // is unchanged; only the indicator's placement, glyph,
+        // and color changed: a blue double-chevron in the row
+        // between the REPS field and the effort circle, hidden
+        // on done rows. Up wins when the fields disagree.
         let weightArrow: SugArrowDirection? = {
             guard let suggestion, let previousSet, suggestion.weight != previousSet.weight else { return nil }
             return suggestion.weight > previousSet.weight ? .up : .down
@@ -5431,14 +5529,33 @@ struct LiveWorkoutView: View {
             guard let suggestion, let previousSet, suggestion.reps != previousSet.reps else { return nil }
             return suggestion.reps > previousSet.reps ? .up : .down
         }()
+        let showSuggestion = !isDone && (weightArrow != nil || repsArrow != nil)
+        let suggestionUp = weightArrow == .up || repsArrow == .up
         return HStack(spacing: 7) {
-            SetTypeBadgeButton(workingNumber: workingNumber, set: set, isPR: isPR) {
+            SetTypeBadgeButton(workingNumber: workingNumber, set: set, isPR: isPR, groupLetter: groupLetter) {
                 setTypeExerciseIndex = exerciseIndex
                 setTypeSetIndex = setIndex
             }
             previousSetCell(previousSet)
-            setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex, arrow: weightArrow, suggestion: suggestion)
-            setFieldCell(kind: .reps, exerciseIndex: exerciseIndex, setIndex: setIndex, arrow: repsArrow, suggestion: suggestion)
+            setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex)
+            setFieldCell(kind: .reps, exerciseIndex: exerciseIndex, setIndex: setIndex)
+            if showSuggestion, let suggestion {
+                Button {
+                    if weightArrow != nil {
+                        exercises[exerciseIndex].sets[setIndex].weight = suggestion.weight
+                    }
+                    if repsArrow != nil {
+                        exercises[exerciseIndex].sets[setIndex].reps = suggestion.reps
+                    }
+                } label: {
+                    Image(systemName: suggestionUp ? "chevron.up.2" : "chevron.down.2")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .frame(width: 24, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(suggestionLabel(weightArrow: weightArrow, repsArrow: repsArrow, suggestion: suggestion))
+            }
             effortCircleButton(exerciseIndex: exerciseIndex, setIndex: setIndex)
             deleteCell(exerciseIndex: exerciseIndex, setIndex: setIndex)
         }
@@ -5479,8 +5596,11 @@ struct LiveWorkoutView: View {
     /// focused), r11, 600/16 centred, 14/2 padding, 54pt
     /// min-height, tabular, "–" placeholder. The `+/−` focus
     /// ring is the focused border; the raw-typing preservation
-    /// from the old fields is kept via `setFieldText`.
-    private func setFieldCell(kind: SetFieldKind, exerciseIndex: Int, setIndex: Int, arrow: SugArrowDirection?, suggestion: (weight: Double, reps: Int, range: ClosedRange<Int>, aboveRange: Bool)?) -> some View {
+    /// from the old fields is kept via `setFieldText`. The
+    /// suggestion indicator no longer overlays the field
+    /// (Patch 178): it renders once per row, between the REPS
+    /// field and the effort circle.
+    private func setFieldCell(kind: SetFieldKind, exerciseIndex: Int, setIndex: Int) -> some View {
         let setId = exercises[exerciseIndex].sets[setIndex].id
         let key = "\(setId.uuidString)-\(kind == .weight ? "w" : "r")"
         let isWeight = kind == .weight
@@ -5523,45 +5643,25 @@ struct LiveWorkoutView: View {
                 RoundedRectangle(cornerRadius: 11)
                     .stroke(focusedSetField == key ? PlatonColor.accent : PlatonColor.line, lineWidth: 1)
             )
-        return ZStack(alignment: .topTrailing) {
-            field
-            if let arrow, let suggestion {
-                Button {
-                    if isWeight {
-                        exercises[exerciseIndex].sets[setIndex].weight = suggestion.weight
-                    } else {
-                        exercises[exerciseIndex].sets[setIndex].reps = suggestion.reps
-                    }
-                } label: {
-                    Image(systemName: arrow == .up ? "arrow.up" : "arrow.down")
-                        .font(.system(size: 11, weight: .heavy))
-                        .foregroundStyle(arrow == .up ? PlatonColor.volt : PlatonColor.effortMax)
-                        .frame(width: 22, height: 22)
-                        .background(
-                            ZStack {
-                                Circle().fill(PlatonColor.surfaceSolid)
-                                Circle().fill((arrow == .up ? PlatonColor.volt : PlatonColor.effortMax).opacity(0.26))
-                            }
-                        )
-                        .overlay(Circle().stroke((arrow == .up ? PlatonColor.volt : PlatonColor.effortMax).opacity(0.55), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .offset(x: 5, y: -8)
-                .accessibilityLabel(arrowLabel(kind: kind, arrow: arrow, suggestion: suggestion))
-            }
-        }
-        .frame(maxWidth: .infinity)
+        return field
     }
 
-    private func arrowLabel(kind: SetFieldKind, arrow: SugArrowDirection, suggestion: (weight: Double, reps: Int, range: ClosedRange<Int>, aboveRange: Bool)) -> String {
-        if kind == .weight {
-            return arrow == .up
+    /// Accessibility label for the row-level suggestion
+    /// indicator (Patch 178): one sentence naming every
+    /// suggestion the tap applies.
+    private func suggestionLabel(weightArrow: SugArrowDirection?, repsArrow: SugArrowDirection?, suggestion: (weight: Double, reps: Int, range: ClosedRange<Int>, aboveRange: Bool)) -> String {
+        var parts: [String] = []
+        if weightArrow != nil {
+            parts.append(weightArrow == .up
                 ? "Increase weight to \(suggestion.weight.cleanNumber) pounds"
-                : "Decrease weight to \(suggestion.weight.cleanNumber) pounds"
+                : "Decrease weight to \(suggestion.weight.cleanNumber) pounds")
         }
-        return arrow == .up
-            ? "Increase reps to \(suggestion.reps)"
-            : "Decrease reps to \(suggestion.reps)"
+        if repsArrow != nil {
+            parts.append(repsArrow == .up
+                ? "Increase reps to \(suggestion.reps)"
+                : "Decrease reps to \(suggestion.reps)")
+        }
+        return "Apply suggestion: " + parts.joined(separator: ", ")
     }
 
     /// `.lset-prev` (W-34): muted 12/500 tabular + the 8px
@@ -6187,6 +6287,7 @@ private struct SetTypeBadgeButton: View {
     var workingNumber: Int?
     var set: LoggedSet
     var isPR: Bool
+    var groupLetter: String? = nil
     var onTap: () -> Void
 
     var body: some View {
@@ -6213,15 +6314,25 @@ private struct SetTypeBadgeButton: View {
                         .foregroundStyle(badgeColor)
                 }
             }
-            .frame(width: 32, height: 48)
+            // Patch 178: working sets in a superset group carry
+            // the group letter ("1A"), so the chip widens 32 →
+            // 44pt to fit. W/D/L/PR keep their existing marks
+            // and widths.
+            .frame(width: showsGroupLetter ? 44 : 32, height: 48)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Set type: \(set.type.rawValue). Change set type.")
     }
 
+    /// Whether this chip shows a group letter: working sets
+    /// only, inside a superset group.
+    private var showsGroupLetter: Bool {
+        set.type == .working && groupLetter != nil
+    }
+
     private var badgeText: String {
         switch set.type {
-        case .working: return "\(workingNumber ?? 0)"
+        case .working: return "\(workingNumber ?? 0)\(showsGroupLetter ? groupLetter! : "")"
         case .warmup: return "W"
         case .drop: return "D"
         case .deload: return "L"
