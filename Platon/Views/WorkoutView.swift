@@ -3971,10 +3971,36 @@ struct LiveWorkoutView: View {
         exercises.flatMap(\.sets).count
     }
 
+    /// Patch 184: the per-exercise DONE determination, shared
+    /// by the card border, the DONE pill, the PR badge gate,
+    /// the group border, and the header progress count: an
+    /// exercise is done iff it has at least one set and every
+    /// set is complete. Extracted verbatim from the inline
+    /// expression previously repeated at those sites — the
+    /// determination itself is unchanged.
+    private func isExerciseDone(_ exercise: LoggedExercise) -> Bool {
+        !exercise.sets.isEmpty && exercise.sets.allSatisfy(\.isComplete)
+    }
+
+    /// Patch 184: header progress counts EXERCISES, not sets.
+    /// Denominator = every exercise in the workout (a
+    /// superset member counts as its own exercise);
+    /// numerator = exercises done per `isExerciseDone`.
+    private var completedExercises: Int {
+        exercises.filter(isExerciseDone).count
+    }
+
+    private var totalExercises: Int {
+        exercises.count
+    }
+
     /// Patch 182 (D-FINISH): the workout is complete when it has
-    /// at least one set and every set is ticked complete. Same
-    /// counts the progress row uses, so the Finish pill's fill
-    /// follows the live state with no extra refresh.
+    /// at least one set and every set is ticked complete, so
+    /// the Finish pill's fill follows the live state with no
+    /// extra refresh. Patch 184 (deliberate split, veto-able):
+    /// this stays SETS-based while the header progress row
+    /// counts exercises — the two agree at the boundary (all
+    /// exercises done ⟺ all sets done).
     private var isWorkoutComplete: Bool {
         totalSets > 0 && completedSets == totalSets
     }
@@ -4738,7 +4764,9 @@ struct LiveWorkoutView: View {
         // `.live-prog` (W-29): a ROW — the live elapsed timer
         // (stopwatch + "11m 24s" in accent, divider) + the bar
         // flex-1 (height 9, link fill) + the count muted 16/600
-        // tabular as "done/total" (no word "sets"), gap 12. The
+        // tabular as "done/total" exercises (Patch 184: the
+        // count is exercises, not sets; no word "exercises"),
+        // gap 12. The
         // 4pt top padding + the parent stack's 12 = the 16pt
         // margin-top. The old "Started …" line is gone: the
         // timer row carries the elapsed display instead (Patch
@@ -4748,14 +4776,15 @@ struct LiveWorkoutView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
                 elapsedTimerCluster
-                // Real progress: completed sets / total sets.
-                // Guarded against a zero total (an empty
-                // workout has no bar, only the count).
-                if totalSets > 0 {
-                    PlatonBar(value: Double(completedSets), topOfRange: Double(totalSets), fillColor: PlatonColor.accent, height: 9)
-                        .accessibilityLabel("\(completedSets) of \(totalSets) sets complete")
+                // Real progress: completed exercises / total
+                // exercises (Patch 184 — not sets). Guarded
+                // against a zero total (an empty workout has
+                // no bar, only the count).
+                if totalExercises > 0 {
+                    PlatonBar(value: Double(completedExercises), topOfRange: Double(totalExercises), fillColor: PlatonColor.accent, height: 9)
+                        .accessibilityLabel("\(completedExercises) of \(totalExercises) exercises complete")
                 }
-                Text("\(completedSets)/\(totalSets)")
+                Text("\(completedExercises)/\(totalExercises)")
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.muted)
@@ -5223,7 +5252,7 @@ struct LiveWorkoutView: View {
     /// radius.
     private func exerciseCard(index: Int) -> some View {
         let exercise = exercises[index]
-        let isDone = !exercise.sets.isEmpty && exercise.sets.allSatisfy(\.isComplete)
+        let isDone = isExerciseDone(exercise)
         return PlatonCard {
             exerciseItem(index: index, groupLetter: nil)
                 // W-16: `.live-card` is 16pt on ALL sides
@@ -5451,9 +5480,7 @@ struct LiveWorkoutView: View {
     private func supersetGroupCard(indices: [Int]) -> some View {
         let groupKey = exercises[indices[0]].id
         let isCollapsed = collapsedGroupIDs.contains(groupKey)
-        let isDone = indices.allSatisfy { index in
-            !exercises[index].sets.isEmpty && exercises[index].sets.allSatisfy(\.isComplete)
-        }
+        let isDone = indices.allSatisfy { isExerciseDone(exercises[$0]) }
         return PlatonCard {
             VStack(alignment: .leading, spacing: 8) {
                 // W-16: see `exerciseCard` — the extra 2pt
@@ -5714,7 +5741,7 @@ struct LiveWorkoutView: View {
         let exercise = exercises[index]
         let entry = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }
         let previous = previousSets(for: exercise)
-        let isDone = !exercise.sets.isEmpty && exercise.sets.allSatisfy(\.isComplete)
+        let isDone = isExerciseDone(exercise)
         return HStack(alignment: .top, spacing: 12) {
             ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 60)
             VStack(alignment: .leading, spacing: 7) {
@@ -5838,7 +5865,7 @@ struct LiveWorkoutView: View {
         if currentMesoPhase() == .peak {
             specs.append(LiveBadgeSpec(text: "PEAK WEEK — TO FAILURE", style: .peak))
         }
-        let isDone = !exercise.sets.isEmpty && exercise.sets.allSatisfy(\.isComplete)
+        let isDone = isExerciseDone(exercise)
         if isDone {
             let previousBest = previous
                 .filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
