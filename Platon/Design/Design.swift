@@ -3310,6 +3310,11 @@ struct PlatonPopDialog<Content: View>: View {
     /// `true` (dismissible); pass `false` only for a call site
     /// that must not dismiss on scrim tap.
     var dismissOnScrimTap: Bool = true
+    /// Patch 177: large-title variant (effort dialog only).
+    /// Defaults keep every other dialog at title3 with the
+    /// circled muted X.
+    var titleSize: CGFloat = PlatonType.title3
+    var plainCloseButton: Bool = false
     let content: Content
 
     init(
@@ -3317,12 +3322,16 @@ struct PlatonPopDialog<Content: View>: View {
         subtitle: String? = nil,
         onClose: @escaping () -> Void,
         dismissOnScrimTap: Bool = true,
+        titleSize: CGFloat = PlatonType.title3,
+        plainCloseButton: Bool = false,
         @ViewBuilder content: () -> Content
     ) {
         self.title = title
         self.subtitle = subtitle
         self.onClose = onClose
         self.dismissOnScrimTap = dismissOnScrimTap
+        self.titleSize = titleSize
+        self.plainCloseButton = plainCloseButton
         self.content = content()
     }
 
@@ -3340,7 +3349,7 @@ struct PlatonPopDialog<Content: View>: View {
                     HStack(alignment: .top, spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(title)
-                                .font(.system(size: PlatonType.title3, weight: .bold))
+                                .font(.system(size: titleSize, weight: .bold))
                                 .tracking(-0.36)
                                 .foregroundStyle(PlatonColor.text)
                             if let subtitle {
@@ -3351,14 +3360,23 @@ struct PlatonPopDialog<Content: View>: View {
                         }
                         Spacer()
                         Button(action: onClose) {
-                            Image(systemName: "xmark")
-                                // Patch 67 (V-03): 16×16 SVG,
-                                // stroke 2.4 (was 14pt semibold).
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(PlatonColor.muted)
-                                .frame(width: 32, height: 32)
-                                .background(PlatonColor.surfaceSecondary)
-                                .clipShape(Circle())
+                            if plainCloseButton {
+                                // Patch 177: plain X (effort dialog
+                                // only) — no circled background.
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 20, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.text)
+                                    .frame(width: 44, height: 44)
+                            } else {
+                                Image(systemName: "xmark")
+                                    // Patch 67 (V-03): 16×16 SVG,
+                                    // stroke 2.4 (was 14pt semibold).
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.muted)
+                                    .frame(width: 32, height: 32)
+                                    .background(PlatonColor.surfaceSecondary)
+                                    .clipShape(Circle())
+                            }
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Close")

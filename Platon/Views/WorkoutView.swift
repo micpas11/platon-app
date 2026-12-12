@@ -4803,6 +4803,9 @@ struct LiveWorkoutView: View {
                                 .monospacedDigit()
                                 .frame(minWidth: 126)
                                 .foregroundStyle(restDone ? PlatonColor.volt : PlatonColor.text)
+                            // Patch 177: second spacer balances the
+                            // first, so the time sits centered.
+                            Spacer()
                             Button("+15") { adjustRest(by: 15) }
                                 .font(.system(size: PlatonType.title3, weight: .semibold))
                                 .foregroundStyle(PlatonColor.accent)
@@ -5816,7 +5819,7 @@ struct LiveWorkoutView: View {
 
     private func effortPopContent(exerciseIndex: Int, setIndex: Int) -> some View {
         let set = exercises[exerciseIndex].sets[setIndex]
-        return PlatonPopDialog(title: "Rate Effort Level", subtitle: "Required to complete the set", onClose: { closeLiveOverlays() }) {
+        return PlatonPopDialog(title: "Rate Effort Level", subtitle: "Required to complete the set", titleSize: PlatonType.title, plainCloseButton: true, onClose: { closeLiveOverlays() }) {
                 VStack(spacing: 0) {
                     VStack(spacing: 10) {
                         ForEach([Effort.easy, Effort.ideal, Effort.max], id: \.self) { effort in
@@ -9624,11 +9627,12 @@ private struct StPopRowButtonStyle: ButtonStyle {
     }
 }
 
-/// `.eff-opt` rows (W-36): 60pt min-height, r14, 13/15
-/// padding, 1.5px transparent border, 28×28 dot, 17% tint
-/// fill + 40–45% tint border; `.sel` adds the inset 1.5px
-/// text-coloured ring (rendered as a stroke border) and the
-/// visible check.
+/// `.eff-opt` rows (W-36; Patch 177 proportions from the
+/// reference shot): 80pt min-height, r14, 13/15 padding,
+/// 1.5px tint border, 56×56 ringed dot (44pt disc + tint
+/// ring), 35% tint fill; `.sel` adds the inset 1.5px
+/// text-coloured ring (rendered as a stroke border) — no
+/// trailing checkmark; selection reads from the border.
 private struct EffOptRow: View {
     var effort: Effort
     var isSelected: Bool
@@ -9639,9 +9643,13 @@ private struct EffOptRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Circle().fill(tint).frame(width: 28, height: 28)
+                ZStack {
+                    Circle().stroke(tint.opacity(0.5), lineWidth: 3)
+                    Circle().fill(tint).frame(width: 44, height: 44)
+                }
+                .frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(effort.label.uppercased())
+                    Text(menuLabel)
                         .font(.system(size: PlatonType.body, weight: .heavy))
                         .tracking(0.64)
                     Text(desc)
@@ -9649,15 +9657,11 @@ private struct EffOptRow: View {
                         .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer()
-                Image(systemName: "checkmark")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(PlatonColor.text)
-                    .opacity(isSelected ? 1 : 0)
             }
             .padding(.vertical, 13)
             .padding(.horizontal, 15)
-            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-            .background(tint.opacity(0.17))
+            .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
+            .background(tint.opacity(0.35))
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS).stroke(tint.opacity(borderOpacity), lineWidth: 1.5))
             .overlay {
@@ -9669,8 +9673,16 @@ private struct EffOptRow: View {
         .buttonStyle(.plain)
     }
 
+    /// Menu-only display string (Patch 177): the reference
+    /// third row reads "MAX EFFORT". `Effort.label` stays
+    /// "Max" — it is shared with the set-row accessibility
+    /// label, so the longer wording is scoped to this row.
+    private var menuLabel: String {
+        effort == .max ? "MAX EFFORT" : effort.label.uppercased()
+    }
+
     private var borderOpacity: Double {
-        effort == .easy ? 0.40 : 0.45
+        0.60
     }
 
     private var desc: String {
