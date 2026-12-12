@@ -506,12 +506,19 @@ struct WorkoutView: View {
             .fullScreenCover(isPresented: $showLiveWorkout) {
                 LiveWorkoutView(workoutName: liveWorkoutName, date: liveWorkoutDate, existingSession: nil, profile: profile, templateExercises: liveWorkoutTemplate, resumeSnapshot: liveResumeSnapshot)
             }
+            // Patch 183.1 (F125): the Review cover takes the
+            // same resume snapshot the fresh cover takes, so a
+            // Review edited and left unfinished reopens with
+            // its edits. The snapshot is resolved at entry in
+            // `startWorkoutFromPreview` and cleared here on
+            // dismiss, mirroring the fresh cover's
+            // `showLiveWorkout` handler.
             .fullScreenCover(isPresented: Binding(
                 get: { liveSessionToReview != nil },
-                set: { if !$0 { liveSessionToReview = nil; expandedDay = nil; previewDate = nil } }
+                set: { if !$0 { liveSessionToReview = nil; expandedDay = nil; previewDate = nil; liveResumeSnapshot = nil } }
             )) {
                 if let session = liveSessionToReview {
-                    LiveWorkoutView(workoutName: session.workoutName, date: session.date, existingSession: session, profile: profile, templateExercises: liveWorkoutTemplate)
+                    LiveWorkoutView(workoutName: session.workoutName, date: session.date, existingSession: session, profile: profile, templateExercises: liveWorkoutTemplate, resumeSnapshot: liveResumeSnapshot)
                 }
             }
             // Patch 84 (W-56): the Start-gate check-in sheet.
@@ -1387,6 +1394,25 @@ struct WorkoutView: View {
                 liveWorkoutTemplate = templateExercises(for: plan)
             } else {
                 liveWorkoutTemplate = []
+            }
+            // Patch 183.1 (F125): resolve the saved in-progress
+            // snapshot for this Review, the same snapshot the
+            // resume bar hands the fresh cover. A snapshot for
+            // this day + workout name is passed to the Review
+            // cover in `liveResumeSnapshot`, and the live
+            // view's seed prefers it over the recorded /
+            // merged-template sets (its Patch 183 guard
+            // re-checks day + name at seed time). No match —
+            // or no snapshot — clears the state to nil, so a
+            // stale resume can never leak into this Review or
+            // a later fresh cover. Single-slot semantics,
+            // Finish, and the resume bar are unchanged.
+            if let snapshot = inProgressSnapshot,
+               snapshot.date.isSameDay(as: date),
+               snapshot.workoutName == session.workoutName {
+                liveResumeSnapshot = snapshot
+            } else {
+                liveResumeSnapshot = nil
             }
             liveSessionToReview = session
             return
