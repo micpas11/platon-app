@@ -74,7 +74,11 @@ public func overloadSuggestion(
 
 /// Equipment kind inferred from an exercise's free-text equipment
 /// string, for the overload increment. Keyword matching: "smith"
-/// counts as a machine (fixed bar path, plate increments). Unknown
+/// counts as a machine (fixed bar path, plate increments). EZ-curl
+/// and trap/hex bars count as barbells (Patch 143, F-23: "EZ-curl
+/// bar" and "Trap bar" previously fell through to .other, so the
+/// overload suggestion moved no weight at all). "trap" alone is
+/// deliberately NOT matched: it appears inside "straps". Unknown
 /// equipment falls back to .other (no weight increment: only the
 /// rep suggestion applies).
 public func equipmentKind(forEquipment equipment: String) -> EquipmentKind {
@@ -87,7 +91,9 @@ public func equipmentKind(forEquipment equipment: String) -> EquipmentKind {
         return .dumbbell
     }
     if text.contains("barbell") || text.contains("ez-bar") || text.contains("ez bar")
-        || text.contains("landmine") || text.contains("t-bar") {
+        || text.contains("ez-") || text.contains("landmine") || text.contains("t-bar")
+        || text.contains("trap bar") || text.contains("trap-bar")
+        || text.contains("hex bar") || text.contains("hex-bar") {
         return .barbell
     }
     if text.contains("bodyweight") || text.contains("none") || text.contains("mat")

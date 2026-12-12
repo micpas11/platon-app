@@ -7974,15 +7974,19 @@ struct MuscleRegion {
     enum FigureSide { case front, back }
 }
 
-/// Region lookup, checked against all 157 distinct muscle
-/// strings in exercises.json. Order matters: specific checks
-/// (posterior delt, serratus, neck flexor vs extensor, hip
-/// flexor/tensor fasciae, hamstrings/glutes/biceps femoris/hip
-/// abductors, calves/ankle, lateral delt/triceps, forearm) run
-/// before the generic shoulder/back/chest/"lat"/"ab"/"bicep"
-/// checks that would otherwise swallow them — several real
-/// strings contain those substrings inside other words
-/// ("latae", "stabilisers", "abductors", "femoris"). Strings that are not muscles at all
+/// Region lookup, checked against all 150 distinct muscle
+/// strings in exercises.json (Patch 143 measurement, Dec 12,
+/// 2026: 359 entries, 150 strings, zero case variants). Order
+/// matters: specific checks (posterior delt, serratus, neck
+/// flexor vs extensor, hip flexor/tensor fasciae,
+/// hamstrings/glutes/biceps femoris/hip abductors,
+/// calves/ankle, lateral delt/triceps, forearm, traps, and the
+/// Patch 143 guards — "hip stabilisers", adductor "longus"/
+/// "brevis", "quadratus lumborum") run before the generic
+/// shoulder/back/chest/"lat"/"ab"/"bicep" checks that would
+/// otherwise swallow them — several real strings contain those
+/// substrings inside other words ("latae", "stabilisers",
+/// "abductors", "femoris"). Strings that are not muscles at all
 /// (recovery/mobility markers, circulation, coordination,
 /// flexibility, and generic "arms"/"legs" labels) intentionally
 /// return nil: they get a share row but no figure highlight,
@@ -8033,6 +8037,30 @@ func region(for muscle: String) -> MuscleRegion? {
     if name.contains("chest") || name.contains("pector") || name.contains("pecs") || name.contains("pec major") || name.contains("clavicular") || name.contains("sternal") {
         return MuscleRegion(figure: .front, x: 0.34, y: 0.20, width: 0.32, height: 0.12)
     }
+    // Patch 143 (F80) guards — specific strings BEFORE the
+    // generic branches below, in both this function and
+    // `muscleTileAssetName`, in the same order:
+    // - "hip stabilisers" (single-leg hip thrust) contains "ab"
+    //   in "stabilisers" and would land on the abs; it is hip
+    //   stabiliser work, so it takes the glute/hip-abductor
+    //   region, not the abs.
+    // - "longus"/"brevis" in adductor context (the hip-adduction
+    //   machine's "longus/brevis": adductor longus/brevis) would
+    //   hit the forearm branch's "longus" check; it takes the
+    //   adductor region. A bare "longus" with no adductor/brevis
+    //   context still falls through to the forearm branch.
+    // - "quadratus lumborum" (side bend) would hit the lat/back
+    //   branch's "quadratus" check; it is a deep lumbar muscle,
+    //   so it takes its own low-back rect, not the lats rect.
+    if name.contains("hip stabilisers") {
+        return MuscleRegion(figure: .back, x: 0.34, y: 0.48, width: 0.32, height: 0.14)
+    }
+    if name.contains("longus") && (name.contains("brevis") || name.contains("adductor")) {
+        return MuscleRegion(figure: .front, x: 0.40, y: 0.62, width: 0.20, height: 0.12)
+    }
+    if name.contains("quadratus lumborum") {
+        return MuscleRegion(figure: .back, x: 0.36, y: 0.34, width: 0.28, height: 0.12)
+    }
     // "Lateral" must not fall into the generic "lat" back check
     // below: lateral deltoids are front (shoulder) and lateral
     // triceps heads are back (arm) — neither is the torso.
@@ -8041,6 +8069,13 @@ func region(for muscle: String) -> MuscleRegion? {
     }
     if name.contains("lateral") && name.contains("tricep") {
         return MuscleRegion(figure: .back, x: 0.72, y: 0.24, width: 0.12, height: 0.14)
+    }
+    // Patch 143: the traps check precedes the lat/back branch
+    // below, mirroring `muscleTileAssetName` (Patch 123.1 put it
+    // there only; `region(for:)` still folded traps into the
+    // torso rect). Traps get their own upper-back band instead.
+    if name.contains("trap") {
+        return MuscleRegion(figure: .back, x: 0.34, y: 0.14, width: 0.32, height: 0.10)
     }
     if name.contains("lat") || name.contains("back") || name.contains("trap") || name.contains("rhomb")
         || name.contains("erector") || name.contains("teres") || name.contains("infraspinatus")
@@ -8084,10 +8119,19 @@ func region(for muscle: String) -> MuscleRegion? {
 /// and the fallback figure never disagree about which body part
 /// a name means (the "biceps femoris", "tensor fasciae latae",
 /// "hip abductor", "ankle stabiliser", and "brachioradialis"
-/// traps all resolve the same way in both). Muscles the tile set
-/// does not cover yet (neck, traps, hamstrings, glutes, calves,
-/// serratus, hip adductors) return nil until their tiles are
-/// generated — no placeholder art, the drawn figure shows.
+/// traps all resolve the same way in both; Patch 143 added the
+/// same three guards to both — "hip stabilisers" to the glutes
+/// tile/region, adductor "longus"/"brevis" to the hips
+/// tile/region, and "quadratus lumborum" to neither tile, since
+/// no quadratus tile exists and the lats tile would be wrong —
+/// and the traps-first branch to `region(for:)` to match this
+/// function's Patch 123.1 branch). The tile set now covers 15
+/// tiles (abs, biceps, calves, chest, forearms, glutes,
+/// hamstrings, hips, lats, neck, quads, serratus, shoulders,
+/// traps, triceps). Names with no tile — non-muscle markers,
+/// "quadratus lumborum", generic "arms"/"legs" labels, and
+/// "tibialis posterior" — return nil; no placeholder art, the
+/// drawn figure shows.
 func muscleTileAssetName(for muscle: String) -> String? {
     let name = muscle.lowercased()
     if name.contains("circulation") || name.contains("coordination") || name.contains("flexibility") || name.contains("recovery/mobility") {
@@ -8127,6 +8171,23 @@ func muscleTileAssetName(for muscle: String) -> String? {
     }
     if name.contains("chest") || name.contains("pector") || name.contains("pecs") || name.contains("pec major") || name.contains("clavicular") || name.contains("sternal") {
         return "muscle-tile-chest"
+    }
+    // Patch 143 (F80) guards — same strings, same order as
+    // `region(for:)` above. "hip stabilisers" takes the glutes
+    // tile (not abs, which "ab" in "stabilisers" would hit);
+    // adductor "longus"/"brevis" takes the hips tile (not
+    // forearms, which the "longus" check below would hit);
+    // "quadratus lumborum" returns nil: no quadratus tile
+    // exists, the lats tile would be wrong, and the caller
+    // falls back to the drawn figure at the lumbar rect.
+    if name.contains("hip stabilisers") {
+        return "muscle-tile-glutes"
+    }
+    if name.contains("longus") && (name.contains("brevis") || name.contains("adductor")) {
+        return "muscle-tile-hips"
+    }
+    if name.contains("quadratus lumborum") {
+        return nil
     }
     if name.contains("lateral") && (name.contains("delt") || name.contains("deltoid") || name.contains("shoulder")) {
         return "muscle-tile-shoulders"
@@ -8170,6 +8231,185 @@ func muscleTileAssetName(for muscle: String) -> String? {
     return nil
 }
 
+/// Canonical muscle names for share computation (Patch 143,
+/// F77). Raw muscle strings in `exercises.json` fragment one
+/// muscle across many spellings — 150 distinct strings across
+/// 359 entries as measured Dec 12, 2026, with zero case
+/// variants (the Dec 11 casing sub-claim was disproven) but
+/// dozens of parenthetical qualifiers and slash composites.
+/// Both `dayTargetMuscleShares` and `TargetMusclesView.shares`
+/// run every raw string through this first, so variants
+/// combine into one bucket with combined weight instead of
+/// showing as near-duplicate chips with diluted percentages.
+///
+/// Rules, in order — all measured from the bundled library,
+/// nothing here is guessed from anatomy alone:
+/// 1. The recovery/mobility marker returns verbatim: stripping
+///    its parenthetical would erase the marker the region
+///    lookup keys on.
+/// 2. Lowercase, then drop every parenthetical qualifier
+///    ("triceps (all heads)" -> "triceps"; "neck flexors
+///    (sternocleidomastoid, ...)" -> "neck flexors").
+/// 3. Whole-string overrides for composites whose sides are
+///    meaningless alone ("lateral/medial heads" -> triceps;
+///    "longus/brevis" -> adductors; "mid/upper back" ->
+///    "upper back").
+/// 4. Otherwise split on "/" and canonicalize each side through
+///    the synonym table (delt/deltoid/delts, biceps/biceps
+///    brachii, gluteus maximus/glutes, quads/quadriceps, the
+///    pec-major family, trap subdivisions, erector spellings,
+///    adductor spellings). A bare side word inherits its
+///    sibling's noun ("gluteus maximus/medius" -> glutes +
+///    gluteus medius; "wrist/finger flexors" -> wrist flexors
+///    + finger flexors). Sides that are bare qualifiers
+///    ("mid", "posture") are dropped.
+/// 5. Anything unrecognized passes through unchanged
+///    (lowercased, qualifier-stripped), so no string is
+///    silently lost: it keeps its own bucket. "biceps femoris"
+///    is deliberately NOT folded into "biceps" (it is a
+///    hamstring), and "gluteus medius"/"gluteus minimus" are
+///    NOT folded into "glutes".
+/// Display names stay lowercase, as the raw strings are: chips
+/// render the canonical name verbatim (W-27). Internal (not
+/// private) so tests can assert the mapping for every muscle
+/// string, like `region(for:)`.
+func canonicalMuscleNames(for muscle: String) -> [String] {
+    let recoveryMarker = "— (recovery/mobility, not a strength exercise)"
+    if muscle == recoveryMarker {
+        return [muscle]
+    }
+    // Synonym table: stripped lowercase component -> canonical
+    // display name. Exact matches only — substring matching
+    // would fold "biceps femoris" into "biceps" and "gluteus
+    // medius" into "glutes".
+    let synonyms: [String: String] = [
+        "anterior delt": "anterior deltoid",
+        "anterior deltoid": "anterior deltoid",
+        "anterior deltoids": "anterior deltoid",
+        "anterior delts": "anterior deltoid",
+        "posterior delt": "posterior deltoid",
+        "posterior deltoid": "posterior deltoid",
+        "posterior deltoids": "posterior deltoid",
+        "posterior delts": "posterior deltoid",
+        "rear delt": "posterior deltoid",
+        "rear deltoids": "posterior deltoid",
+        "rear delts": "posterior deltoid",
+        "lateral deltoid": "lateral deltoid",
+        "lateral deltoids": "lateral deltoid",
+        "lateral delt": "lateral deltoid",
+        "lateral delts": "lateral deltoid",
+        "delt": "shoulders",
+        "biceps": "biceps",
+        "biceps brachii": "biceps",
+        "triceps": "triceps",
+        "triceps long head": "triceps",
+        "gluteus maximus": "glutes",
+        "glutes": "glutes",
+        "upper gluteus maximus": "glutes",
+        "gluteus medius": "gluteus medius",
+        "gluteus minimus": "gluteus minimus",
+        "quads": "quadriceps",
+        "quadriceps": "quadriceps",
+        "pec major": "pec major",
+        "pectoralis major": "pec major",
+        "pecs": "pec major",
+        "sternal pecs": "pec major",
+        "chest": "pec major",
+        "upper chest": "pec major",
+        "lower pecs": "pec major",
+        "clavicular head": "pec major",
+        "traps": "traps",
+        "upper traps": "traps",
+        "mid traps": "traps",
+        "lower traps": "traps",
+        "upper trapezius": "traps",
+        "lower trapezius": "traps",
+        "middle trapezius": "traps",
+        "trapezius": "traps",
+        "erectors": "spinal erectors",
+        "spinal erectors": "spinal erectors",
+        "erector spinae": "spinal erectors",
+        "adductors": "adductors",
+        "adductor magnus": "adductors",
+        "hip adductors": "adductors",
+        "mid back": "upper back",
+        "upper back": "upper back",
+        "core stabilisers": "core",
+    ]
+    // Whole-string overrides, keyed on the stripped string.
+    let wholeString: [String: [String]] = [
+        "lateral/medial heads": ["triceps"],
+        "longus/brevis": ["adductors"],
+        "mid/lower traps": ["traps"],
+        "middle/lower trapezius": ["traps"],
+        "mid/upper back": ["upper back"],
+        "upper/mid back": ["upper back"],
+        "lower/sternal fibres": ["pec major"],
+        "sternal/lower fibres": ["pec major"],
+    ]
+    // Lowercase, then drop every parenthetical group (depth
+    // counting, so a qualifier containing "(" still strips).
+    var stripped = ""
+    var depth = 0
+    for character in muscle.lowercased() {
+        if character == "(" {
+            depth += 1
+        } else if character == ")" {
+            depth = max(0, depth - 1)
+        } else if depth == 0 {
+            stripped.append(character)
+        }
+    }
+    let collapsed = stripped.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    guard !collapsed.isEmpty else { return [] }
+    if let overridden = wholeString[collapsed] {
+        return overridden
+    }
+    // Split on "/" and drop bare qualifiers.
+    let droppedQualifiers: Set<String> = ["mid", "middle", "upper", "lower", "posture", "moving handles"]
+    let rawParts = collapsed.split(separator: "/").map {
+        $0.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }.filter { !$0.isEmpty }
+    let parts = rawParts.filter { !droppedQualifiers.contains($0) }
+    guard !parts.isEmpty else { return [collapsed] }
+    // Noun inheritance: a bare single-word side that is not
+    // itself a known muscle takes its sibling's noun — the
+    // sibling's last word when the bare side comes first
+    // ("anterior/lateral deltoids"), the sibling's leading
+    // words when it comes second ("gluteus maximus/medius",
+    // "wrist flexors/extensors"). Read from the unmutated
+    // parts so two bare sides cannot inherit from each other.
+    let knownSingleWords: Set<String> = [
+        "glutes", "hamstrings", "core", "obliques", "traps", "lats",
+        "shoulders", "serratus", "rhomboids", "forearms", "grip",
+        "arms", "legs", "back", "calves", "biceps", "triceps",
+        "peroneals", "brachialis", "brachioradialis", "soleus",
+        "gastrocnemius", "anconeus", "gracilis", "pectineus",
+        "infraspinatus", "supraspinatus", "circulation",
+        "coordination", "flexibility",
+    ]
+    var inherited = parts
+    for index in parts.indices {
+        let part = parts[index]
+        guard !part.contains(" "), synonyms[part] == nil, !knownSingleWords.contains(part) else { continue }
+        guard let siblingIndex = parts.indices.first(where: { $0 != index && parts[$0].contains(" ") }) else { continue }
+        let siblingWords = parts[siblingIndex].split(separator: " ").map(String.init)
+        if index < siblingIndex {
+            inherited[index] = part + " " + (siblingWords.last ?? "")
+        } else {
+            inherited[index] = siblingWords.dropLast().joined(separator: " ") + " " + part
+        }
+    }
+    var canonical: [String] = []
+    for part in inherited {
+        let name = synonyms[part] ?? part
+        if !canonical.contains(name) {
+            canonical.append(name)
+        }
+    }
+    return canonical
+}
+
 /// Day-level target-muscle shares (N-09, delegated counting
 /// rule): each exercise contributes 1.0 per primary muscle
 /// and 0.5 per secondary; share = muscle weight ÷ total day
@@ -8180,10 +8420,13 @@ func muscleTileAssetName(for muscle: String) -> String? {
 /// substitutes for the reference muscle art. PROPORTIONAL
 /// EQUIVALENCE (verified): 1.0/0.5 here equals the 2/1
 /// weights in `TargetMusclesView.shares` — both reduce to
-/// the same fractions — so that per-exercise view is left
-/// untouched. A muscle listed as both primary and secondary
-/// by one exercise contributes both weights (literal
-/// application of the rule).
+/// the same fractions. Patch 143 (F77): raw muscle strings
+/// are normalized through `canonicalMuscleNames(for:)` before
+/// accumulating, so spelling variants combine into one chip
+/// with combined weight; a slash composite splits its weight
+/// evenly across its muscles. A muscle listed as both primary
+/// and secondary by one exercise contributes both weights
+/// (literal application of the rule).
 func dayTargetMuscleShares(exerciseIds: [String]) -> [(name: String, percent: Int, exerciseId: String)] {
     let library = ExerciseLibrary.loadAll()
     var weights: [String: Double] = [:]
@@ -8192,21 +8435,23 @@ func dayTargetMuscleShares(exerciseIds: [String]) -> [(name: String, percent: In
     var order = 0
     for id in exerciseIds {
         guard let entry = library.first(where: { $0.id == id }) else { continue }
-        for muscle in entry.primaryMuscles {
-            if firstSeen[muscle] == nil {
-                firstSeen[muscle] = order
-                order += 1
-                firstExercise[muscle] = id
+        for (muscles, weight) in [(entry.primaryMuscles, 1.0), (entry.secondaryMuscles, 0.5)] {
+            for muscle in muscles {
+                // Patch 143: normalize before accumulating, so
+                // spelling variants combine; a slash composite
+                // splits its weight evenly across its muscles.
+                let names = canonicalMuscleNames(for: muscle)
+                guard !names.isEmpty else { continue }
+                let each = weight / Double(names.count)
+                for name in names {
+                    if firstSeen[name] == nil {
+                        firstSeen[name] = order
+                        order += 1
+                        firstExercise[name] = id
+                    }
+                    weights[name, default: 0] += each
+                }
             }
-            weights[muscle, default: 0] += 1.0
-        }
-        for muscle in entry.secondaryMuscles {
-            if firstSeen[muscle] == nil {
-                firstSeen[muscle] = order
-                order += 1
-                firstExercise[muscle] = id
-            }
-            weights[muscle, default: 0] += 0.5
         }
     }
     let total = weights.values.reduce(0, +)
@@ -8414,17 +8659,39 @@ struct TargetMusclesView: View {
     /// fractional remainders (primaries first on ties, then
     /// listed order), so the displayed shares always sum to
     /// exactly 100. (Independent rounding could sum to 99 or 101.)
+    /// Patch 143 (F77): names are normalized through
+    /// `canonicalMuscleNames(for:)` and combined — one row per
+    /// canonical muscle with summed weight, instead of one row
+    /// per raw spelling. A muscle listed as both primary and
+    /// secondary shows once, labelled PRIMARY; a slash
+    /// composite splits its weight evenly across its muscles.
+    /// The total is the sum of the combined weights, so an
+    /// empty/whitespace-only raw string (which canonicalizes
+    /// to nothing) cannot dilute the shares.
     private var shares: [(name: String, isPrimary: Bool, percent: Int)] {
-        let primary = entry.primaryMuscles
-        let secondary = entry.secondaryMuscles
-        let totalWeight = Double(primary.count * 2 + secondary.count)
-        guard totalWeight > 0 else { return [] }
         var exact: [(name: String, isPrimary: Bool, exact: Double)] = []
-        exact += primary.map { ($0, true, 200.0 / totalWeight) }
-        exact += secondary.map { ($0, false, 100.0 / totalWeight) }
-        // Primaries are listed first, so on tied remainders the
+        var indexByName: [String: Int] = [:]
+        // Primaries are added first, so on tied remainders the
         // stable sort in largestRemainderPercents favours them.
-        let percents = largestRemainderPercents(exactPercents: exact.map { $0.exact })
+        for (muscles, weight, isPrimary) in [(entry.primaryMuscles, 2.0, true), (entry.secondaryMuscles, 1.0, false)] {
+            for muscle in muscles {
+                let names = canonicalMuscleNames(for: muscle)
+                guard !names.isEmpty else { continue }
+                let each = weight / Double(names.count)
+                for name in names {
+                    if let index = indexByName[name] {
+                        exact[index].exact += each
+                        exact[index].isPrimary = exact[index].isPrimary || isPrimary
+                    } else {
+                        indexByName[name] = exact.count
+                        exact.append((name: name, isPrimary: isPrimary, exact: each))
+                    }
+                }
+            }
+        }
+        let totalWeight = exact.reduce(0) { $0 + $1.exact }
+        guard totalWeight > 0 else { return [] }
+        let percents = largestRemainderPercents(exactPercents: exact.map { $0.exact / totalWeight * 100 })
         return zip(exact, percents).map { (name: $0.0.name, isPrimary: $0.0.isPrimary, percent: $0.1) }
     }
 
@@ -8444,9 +8711,9 @@ struct TargetMusclesView: View {
             // library), the same overflow the day row uses.
             // Patch 171: tiles render at 66pt here (+50% over the
             // 44pt day cards); 4 fit across, wider rows scroll.
-            // `\.offset` ids: a muscle can appear twice in
-            // `shares` (primary + secondary), so `\.name` would
-            // collide — the list below keeps its existing ids.
+            // `\.offset` ids: Patch 143 combines `shares` to one
+            // row per canonical muscle, so names are unique; the
+            // list below keeps its existing offset ids.
             if !shares.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
@@ -9351,20 +9618,39 @@ private struct EquipmentGlyphView: View {
 
 /// The reference `exIconFor` fallback classification, adapted
 /// to the native free-text `equipment` strings (the JSON has
-/// no canonical `eq` field): cable / barbell / dumbbell
-/// substring wins in that order, then bodyweight for
-/// "bodyweight" or a leading "None", else the machine
-/// fallback — the same default the reference uses for every
-/// other equipment value. An approximation, flagged: the
-/// strings name combinations ("barbell + pad, else
-/// bodyweight") the reference's single canonical value
-/// never had to resolve.
+/// no canonical `eq` field). Order: cable first, then the
+/// barbell family (barbell, EZ/Trap/hex bars, T-bar, landmine),
+/// then dumbbell/kettlebell, then bodyweight (bodyweight,
+/// a leading "None", pull-up/parallel bars, TRX/suspension,
+/// towel), then resistance bands to the cable glyph, else the
+/// machine fallback — the same default the reference uses for
+/// every other equipment value. Patch 143 (F-23): EZ-curl/Trap
+/// bar, bands, TRX, kettlebell, pull-up bar, and towel strings
+/// previously all fell through to the machine glyph; bands
+/// take the cable glyph (the closest resistance-line glyph in
+/// the five-glyph set — no band glyph exists), TRX/towel/
+/// pull-up bar take bodyweight. An approximation, flagged:
+/// the strings name combinations ("barbell + pad, else
+/// bodyweight") the reference's single canonical value never
+/// had to resolve, and plate/ball/rope/sled/cardio-machine
+/// strings still take the machine fallback — no glyph exists
+/// for them in this set.
 private func thumbnailGlyph(forEquipment equipment: String) -> ThumbnailGlyph {
     let eq = equipment.lowercased()
     if eq.contains("cable") { return .cable }
-    if eq.contains("barbell") { return .barbell }
-    if eq.contains("dumbbell") { return .dumbbell }
-    if eq.contains("bodyweight") || eq.hasPrefix("none") { return .bodyweight }
+    if eq.contains("barbell") || eq.contains("ez-") || eq.contains("ez bar")
+        || eq.contains("trap bar") || eq.contains("trap-bar")
+        || eq.contains("hex bar") || eq.contains("hex-bar")
+        || eq.contains("t-bar") || eq.contains("landmine") {
+        return .barbell
+    }
+    if eq.contains("dumbbell") || eq.contains("kettlebell") { return .dumbbell }
+    if eq.contains("bodyweight") || eq.hasPrefix("none") || eq.contains("pull-up bar")
+        || eq.contains("parallel bars") || eq.contains("trx") || eq.contains("suspension")
+        || eq.contains("towel") {
+        return .bodyweight
+    }
+    if eq.contains("band") { return .cable }
     return .machine
 }
 
