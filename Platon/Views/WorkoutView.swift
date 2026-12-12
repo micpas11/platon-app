@@ -3807,6 +3807,14 @@ struct LiveWorkoutView: View {
         exercises.flatMap(\.sets).count
     }
 
+    /// Patch 182 (D-FINISH): the workout is complete when it has
+    /// at least one set and every set is ticked complete. Same
+    /// counts the progress row uses, so the Finish pill's fill
+    /// follows the live state with no extra refresh.
+    private var isWorkoutComplete: Bool {
+        totalSets > 0 && completedSets == totalSets
+    }
+
     private var workingVolume: Double {
         exercises.flatMap(\.sets)
             .filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
@@ -4416,6 +4424,13 @@ struct LiveWorkoutView: View {
     /// same row. The pill reuses the shared link gradient + ink
     /// (the `.pop-start` fill) — it is NOT a `PlatonButtonStyle`
     /// composition, so no 52pt/700 stacking applies.
+    /// Patch 182 (D-FINISH): the pill is state-driven — the
+    /// FILLED link-gradient form (pre-178 values, restored
+    /// verbatim) when every set is complete, the OUTLINED form
+    /// (Patch 178) otherwise, including an empty workout. Same
+    /// rule in Review mode: a recorded session's sets are all
+    /// complete at seed, so the filled form is correct there
+    /// too, and it reverts if a set is edited to incomplete.
     /// Patch 179 (D1): the philosopher mark in the live header —
     /// the round avatar + green presence dot next to Finish, as in
     /// the reference. Rendering mirrors the Dashboard header
@@ -4493,10 +4508,20 @@ struct LiveWorkoutView: View {
                     .padding(.vertical, 11)
                     .padding(.horizontal, 18)
                     .frame(minHeight: 46)
-                    .background(Color.clear)
-                    .foregroundStyle(PlatonColor.accent)
+                    .background {
+                        if isWorkoutComplete {
+                            PlatonGradient.primaryButton
+                        } else {
+                            Color.clear
+                        }
+                    }
+                    .foregroundStyle(isWorkoutComplete ? PlatonColor.buttonInk : PlatonColor.accent)
                     .clipShape(Capsule())
-                    .overlay(Capsule().stroke(PlatonColor.accent, lineWidth: 1.5))
+                    .overlay {
+                        if !isWorkoutComplete {
+                            Capsule().stroke(PlatonColor.accent, lineWidth: 1.5)
+                        }
+                    }
                     .opacity(didFinish ? 0.45 : 1)
                 }
                 .buttonStyle(.plain)
