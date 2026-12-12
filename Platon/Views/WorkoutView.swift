@@ -4175,8 +4175,9 @@ struct LiveWorkoutView: View {
             } else {
                 // Consecutive superset-linked exercises share one
                 // group card (`.live-sup` grouping); every other
-                // exercise is its own card. Each card carries its
-                // own foot (Rest + "+ Add Set"); the "+ Add
+                // exercise is its own card. Singles carry their
+                // own foot (Rest + "+ Add Set"); a group card
+                // carries ONE shared foot (Patch 181). The "+ Add
                 // Exercise" row follows all cards.
                 ForEach(exerciseGroups, id: \.first) { group in
                     if group.count == 1 {
@@ -4522,13 +4523,19 @@ struct LiveWorkoutView: View {
         return .normal
     }
 
+    // Patch 181: the Rest foot shows the picked duration
+    // ("Rest: 1:30", reference shared footer). `restFootLabel`
+    // is the ONE label for both the single-card feet and the
+    // group foot, so the duration shows on singles too
+    // (uniformity — PROMINENT veto flag: the reference shows
+    // no single foot fully, so this is a judgment call).
     /// Patch 100 (N13): the per-card Rest button never
     /// shows the running time (or "Rest done") — the small
     /// bottom card (`restBarOverlay`) is the ONLY running-rest
     /// display. The button's running/finished state is still
     /// carried by its `LiveFootButtonStyle` state.
     private var restFootLabel: String {
-        "Rest"
+        "Rest: \(fmtRest(restSeconds))"
     }
 
     private var header: some View {
@@ -5022,7 +5029,7 @@ struct LiveWorkoutView: View {
         let exercise = exercises[index]
         let isDone = !exercise.sets.isEmpty && exercise.sets.allSatisfy(\.isComplete)
         return PlatonCard {
-            exerciseItem(index: index, showRest: true, groupLetter: nil)
+            exerciseItem(index: index, groupLetter: nil)
                 // W-16: `.live-card` is 16pt on ALL sides
                 // (L1557–1565, `--card-pad-h` 16). `PlatonCard`
                 // is 14/16 and is shared — the extra 2pt vertical
@@ -5041,15 +5048,15 @@ struct LiveWorkoutView: View {
 
     /// One exercise inside a card: the header (thumbnail,
     /// name, badges, kebab + collapse chevron), the notes row
-    /// (visible collapsed and expanded, Patch 178), then —
-    /// unless collapsed — the body and the foot. Shared by
-    /// single cards and superset-group items; only the foot's
-    /// Rest button differs (`showRest` false inside groups,
-    /// where the group carries the single Rest foot).
-    /// `groupLetter` is the item's superset letter ("A", "B",
-    /// …) or nil for a single exercise; it drives the header
-    /// letter badge and the set-chip suffixes.
-    private func exerciseItem(index: Int, showRest: Bool, groupLetter: String?) -> some View {
+    /// (expanded-only, Patch 180: collapsed cards show header
+    /// only), then — unless collapsed — the body and the
+    /// foot. Single cards only since Patch 181: superset-group
+    /// items render their headers + notes in
+    /// `supersetGroupCard` and share one interleaved table +
+    /// foot. `groupLetter` is nil for a single exercise; it
+    /// drives the header letter badge and the set-chip
+    /// suffixes in groups.
+    private func exerciseItem(index: Int, groupLetter: String?) -> some View {
         let exercise = exercises[index]
         // Patch 180: group members have no individual collapse
         // — the group chevron controls the group (reference
@@ -5065,9 +5072,36 @@ struct LiveWorkoutView: View {
                 // collapsed singles show header only (reference).
                 exerciseNotesRow(index: index)
                 exerciseBody(index: index, groupLetter: groupLetter)
-                exerciseFoot(index: index, showRest: showRest)
+                exerciseFoot(index: index)
             }
         }
+    }
+
+    /// The `.lset-head` column row (W-33): margin-top 22 (the
+    /// parent stack's 8 + 14 here), padding 0/10, muted
+    /// 11/700 0.06em. Columns match the set rows: badge 32
+    /// (44 in a superset group, Patch 178), Previous ≥60,
+    /// LBS/REPS flex, EFFORT 52, delete 18. Shared by the
+    /// single-card body and the superset shared table
+    /// (Patch 181) so the two tables can never drift apart.
+    private func setTableHeader(groupLetter: String?) -> some View {
+        HStack(spacing: 7) {
+            Text("SET").frame(width: groupLetter == nil ? 32 : 44, alignment: .leading)
+            Text("PREVIOUS").frame(minWidth: 60, alignment: .leading)
+            Text("LBS").frame(maxWidth: .infinity, alignment: .center)
+            Text("REPS").frame(maxWidth: .infinity, alignment: .center)
+            // `span.r` (L1669 + JS L37131): right-aligned
+            // with 4px right padding, inside the 52pt
+            // column (padding applied BEFORE the frame
+            // so the 4px sits inside the column).
+            Text("EFFORT").padding(.trailing, 4).frame(width: 52, alignment: .trailing)
+            Text("").frame(width: 18)
+        }
+        .font(.system(size: PlatonType.caption, weight: .bold))
+        .tracking(0.66)
+        .foregroundStyle(PlatonColor.muted)
+        .padding(.horizontal, 10)
+        .padding(.top, 14)
     }
 
     /// The card body below the header: the `.lset-head` column
@@ -5084,29 +5118,7 @@ struct LiveWorkoutView: View {
         let previous = previousSets(for: exercise)
 
         return Group {
-                // `.lset-head` (W-33): margin-top 22 (the parent
-                // stack's 8 + 14 here), padding 0/10, muted
-                // 11/700 0.06em. Columns match the set rows:
-                // badge 32 (44 in a superset group, Patch 178),
-                // Previous ≥60, LBS/REPS flex, EFFORT
-                // 52, delete 18.
-                HStack(spacing: 7) {
-                    Text("SET").frame(width: groupLetter == nil ? 32 : 44, alignment: .leading)
-                    Text("PREVIOUS").frame(minWidth: 60, alignment: .leading)
-                    Text("LBS").frame(maxWidth: .infinity, alignment: .center)
-                    Text("REPS").frame(maxWidth: .infinity, alignment: .center)
-                    // `span.r` (L1669 + JS L37131): right-aligned
-                    // with 4px right padding, inside the 52pt
-                    // column (padding applied BEFORE the frame
-                    // so the 4px sits inside the column).
-                    Text("EFFORT").padding(.trailing, 4).frame(width: 52, alignment: .trailing)
-                    Text("").frame(width: 18)
-                }
-                .font(.system(size: PlatonType.caption, weight: .bold))
-                .tracking(0.66)
-                .foregroundStyle(PlatonColor.muted)
-                .padding(.horizontal, 10)
-                .padding(.top, 14)
+                setTableHeader(groupLetter: groupLetter)
 
                 ForEach(exercise.sets.indices, id: \.self) { setIndex in
                     setRow(exerciseIndex: index, setIndex: setIndex, previous: previous, groupLetter: groupLetter)
@@ -5125,13 +5137,12 @@ struct LiveWorkoutView: View {
     /// flex 1 in the shared foot geometry (surface-2, line
     /// border, r18, 600/16, 14/10, 52pt, tabular); Rest
     /// carries the `.running` / `.finished` states and opens
-    /// the rest wheel popup. Inside a superset group
-    /// (`showRest` false) the foot is "+ Add Set" only — the
-    /// group carries the single Rest foot. No Rest button in
-    /// Review mode.
-    private func exerciseFoot(index: Int, showRest: Bool) -> some View {
+    /// the rest wheel popup. Superset groups use the shared
+    /// `groupSharedFoot` instead of this foot (Patch 181). No
+    /// Rest button in Review mode.
+    private func exerciseFoot(index: Int) -> some View {
         HStack(spacing: 12) {
-            if showRest, existingSession == nil {
+            if existingSession == nil {
                 Button {
                     closeLiveOverlays()
                     showRestPicker = true
@@ -5152,28 +5163,91 @@ struct LiveWorkoutView: View {
         .padding(.top, 8)
     }
 
-    /// The single Rest foot of a superset group card: one
-    /// full-width Rest button in the foot geometry. Hidden in
-    /// Review mode (the group items still show "+ Add Set").
-    private var groupRestFoot: some View {
-        Button {
-            closeLiveOverlays()
-            showRestPicker = true
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "timer")
-                    .font(.system(size: 17))
-                Text(restFootLabel)
+    /// A superset member's letter by position ("A" for the
+    /// first item, "B" for the second, …, clamped to "Z").
+    /// Patch 181 helper — the letters array previously lived
+    /// inline in `supersetGroupCard`.
+    private func supersetLetter(at position: Int) -> String {
+        let letters = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"]
+        return position < letters.count ? letters[position] : "Z"
+    }
+
+    /// The ONE shared set table of a superset group (Patch 181,
+    /// reference): a single column header, then the members'
+    /// sets interleaved round-robin by set position (1A, 1B,
+    /// 2A, 2B), then each member's AMRAP/1RM notes. Sets stay
+    /// stored per exercise — the interleave is render-time
+    /// only; every row reuses `setRow` with its own exercise
+    /// index, so Previous alignment, working numbers, effort
+    /// circles, delete buttons, and keyboard focus behave
+    /// exactly as in a single card. Ragged groups zip by
+    /// position (A 3 sets, B 2 → 1A, 1B, 2A, 2B, 3A).
+    /// Non-working sets interleave by position too — no rule
+    /// is proven for them in the reference (veto-flagged).
+    private func groupSetsTable(indices: [Int]) -> some View {
+        // Previous sets are looked up per member ONCE — the
+        // lookup walks past sessions, so it must not run per
+        // row (it runs once per card in `exerciseBody`).
+        let previousByMember = indices.map { previousSets(for: exercises[$0]) }
+        let letters = indices.indices.map { supersetLetter(at: $0) }
+        let maxSets = indices.map { exercises[$0].sets.count }.max() ?? 0
+        return Group {
+            setTableHeader(groupLetter: letters.first)
+            ForEach(0..<maxSets, id: \.self) { position in
+                ForEach(indices.indices, id: \.self) { memberPosition in
+                    let itemIndex = indices[memberPosition]
+                    if position < exercises[itemIndex].sets.count {
+                        setRow(exerciseIndex: itemIndex, setIndex: position, previous: previousByMember[memberPosition], groupLetter: letters[memberPosition])
+                    }
+                }
+            }
+            ForEach(indices, id: \.self) { itemIndex in
+                amrapNotes(index: itemIndex)
             }
         }
-        .buttonStyle(LiveFootButtonStyle(state: restFootState))
+    }
+
+    /// The ONE shared foot of a superset group (Patch 181,
+    /// reference): Rest (picked duration, same wheel picker
+    /// and countdown as a single card) + a single "+ Add Set"
+    /// that appends one blank set to EVERY member — a full
+    /// round (user decision D-ADD, Dec 11, 2026; each member
+    /// gets the same blank `LoggedSet()` the per-item button
+    /// appended, no new prefill). Replaces the old full-width
+    /// `groupRestFoot` and the per-item Add Set buttons inside
+    /// groups. The Rest button hides in Review mode, exactly
+    /// as in `exerciseFoot`; Add Set stays available there,
+    /// as the per-item buttons were.
+    private func groupSharedFoot(indices: [Int]) -> some View {
+        HStack(spacing: 12) {
+            if existingSession == nil {
+                Button {
+                    closeLiveOverlays()
+                    showRestPicker = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "timer")
+                            .font(.system(size: 17))
+                        Text(restFootLabel)
+                    }
+                }
+                .buttonStyle(LiveFootButtonStyle(state: restFootState))
+            }
+            Button("+ Add Set") {
+                for index in indices {
+                    exercises[index].sets.append(LoggedSet())
+                }
+            }
+            .buttonStyle(LiveFootButtonStyle(state: .normal))
+        }
         .padding(.top, 8)
     }
 
     /// A superset group card (W-45): one shared card for
     /// consecutive superset-linked exercises, with the
     /// `.lss-head` (`.ss-pill` + group collapse chevron), the
-    /// items separated by dividers, and a single Rest foot.
+    /// items separated by dividers, one shared interleaved
+    /// set table, and one shared foot (Patch 181).
     /// The per-exercise "Superset" chip stays gone — the
     /// group header is the only superset marker. A group with
     /// every exercise complete carries the volt border, like
@@ -5214,6 +5288,11 @@ struct LiveWorkoutView: View {
                     }
                 }
                 if !isCollapsed {
+                    // Patch 181: member headers + notes only —
+                    // the sets live in ONE shared interleaved
+                    // table below (reference), with ONE shared
+                    // foot. The per-item bodies/feet are gone;
+                    // `exerciseItem` is singles-only now.
                     ForEach(indices, id: \.self) { itemIndex in
                         if itemIndex != indices[0] {
                             Rectangle()
@@ -5222,15 +5301,16 @@ struct LiveWorkoutView: View {
                         }
                         // Patch 178: the item's superset letter
                         // ("A" for the first item, "B" for the
-                        // second, …) by position in the group.
-                        let letters = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"]
-                        let position = indices.firstIndex(of: itemIndex) ?? 0
-                        let letter = position < letters.count ? letters[position] : "Z"
-                        exerciseItem(index: itemIndex, showRest: false, groupLetter: letter)
+                        // second, …) by position in the group
+                        // (Patch 181: `supersetLetter(at:)`).
+                        let letter = supersetLetter(at: indices.firstIndex(of: itemIndex) ?? 0)
+                        VStack(alignment: .leading, spacing: 8) {
+                            exerciseCardHeader(index: itemIndex, groupLetter: letter)
+                            exerciseNotesRow(index: itemIndex)
+                        }
                     }
-                    if existingSession == nil {
-                        groupRestFoot
-                    }
+                    groupSetsTable(indices: indices)
+                    groupSharedFoot(indices: indices)
                 } else {
                     // Patch 180: a collapsed group shows every
                     // member's header-only variant (reference):
