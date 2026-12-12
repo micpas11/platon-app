@@ -3802,7 +3802,7 @@ private struct HoldTimerRun: Equatable {
     var start: Date
 }
 
-private struct InProgressWorkoutSnapshot: Codable, Equatable {
+struct InProgressWorkoutSnapshot: Codable, Equatable {
     var workoutName: String
     var date: Date
     var startTime: Date
@@ -6386,8 +6386,8 @@ struct LiveWorkoutView: View {
                 Button("Save") {
                     saveEditTime(exerciseIndex: exerciseIndex, setIndex: setIndex)
                 }
-                .frame(maxWidth: .infinity)
                 .platonPopStart()
+                .frame(maxWidth: .infinity)
             }
             .padding(.top, 16)
             .padding(.bottom, 20)
@@ -6626,7 +6626,7 @@ struct LiveWorkoutView: View {
 
     private func effortPopContent(exerciseIndex: Int, setIndex: Int) -> some View {
         let set = exercises[exerciseIndex].sets[setIndex]
-        return PlatonPopDialog(title: "Rate Effort Level", subtitle: "Required to complete the set", titleSize: PlatonType.title, plainCloseButton: true, onClose: { closeLiveOverlays() }) {
+        return PlatonPopDialog(title: "Rate Effort Level", subtitle: "Required to complete the set", onClose: { closeLiveOverlays() }, titleSize: PlatonType.title, plainCloseButton: true) {
                 VStack(spacing: 0) {
                     VStack(spacing: 10) {
                         ForEach([Effort.easy, Effort.ideal, Effort.max], id: \.self) { effort in
@@ -7058,9 +7058,7 @@ private struct SetTypeBadgeButton: View {
 
     /// Whether this chip shows a group letter: working sets
     /// only, inside a superset group.
-    private var showsGroupLetter: Bool {
-        set.type == .working && groupLetter != nil
-    }
+    private var showsGroupLetter: Bool { get { set.type == .working && groupLetter != nil } }
 
     private var badgeText: String {
         switch set.type {
