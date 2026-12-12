@@ -1177,14 +1177,17 @@ struct WorkoutView: View {
     /// Edit Sets & Reps): the recorded sets resize to
     /// `sets`, and every set's reps become `reps` —
     /// recorded sets have no rep range, so the one value
-    /// applies uniformly. Each set's weight, type, and
-    /// notes are kept; new sets start uncompleted at 0 lb.
+    /// applies uniformly. Each set's weight, type, notes,
+    /// and recorded hold duration are kept; new sets start uncompleted at 0 lb.
     private func editSessionSets(at index: Int, sets: Int, reps: Int, date: Date) {
         guard let session = session(for: date),
               session.exercises.indices.contains(index) else { return }
         var exercises = session.exercises
         var recorded = exercises[index].sets
-        recorded = recorded.map { LoggedSet(weight: $0.weight, reps: reps, type: $0.type, effort: $0.effort, note: $0.note, isComplete: $0.isComplete) }
+        // Patch 185.1 (F127): preserve each set's recorded
+        // hold duration (`seconds`) — rebuilding without it
+        // defaulted every hold time to nil on save.
+        recorded = recorded.map { LoggedSet(weight: $0.weight, reps: reps, type: $0.type, effort: $0.effort, note: $0.note, isComplete: $0.isComplete, seconds: $0.seconds) }
         while recorded.count < sets {
             recorded.append(LoggedSet(weight: 0, reps: reps, type: .working, isComplete: false))
         }
