@@ -3029,11 +3029,21 @@ struct NutritionTargetsDetailView: View {
         isInvalid(calorieText) || isInvalid(proteinText) || isInvalid(carbsText) || isInvalid(fatText)
     }
 
-    private var allBlank: Bool {
+    /// Patch 193 (F133): the clear signal is a blank CALORIE field
+    /// alone. Since Patch 106 (F18) the macro texts are
+    /// display-only and never clearable, so requiring all four
+    /// texts empty made the clear path unreachable: clearing
+    /// calories left stale macro text behind, and Save froze
+    /// the recommendation as a new override instead of
+    /// clearing. The macro texts are never read by `save()`
+    /// (F18) and never displayed (the locked rows show the
+    /// split/recommendation), so only the one editable field
+    /// can signal "return to the recommendation" — exactly
+    /// what the on-screen hint says. Blank means trimmed-empty
+    /// only: an invalid entry ("abc", 0) is not blank and
+    /// never clears (see `hasInvalid` / `canSave`).
+    private var calorieBlank: Bool {
         calorieText.trimmingCharacters(in: .whitespaces).isEmpty
-            && proteinText.trimmingCharacters(in: .whitespaces).isEmpty
-            && carbsText.trimmingCharacters(in: .whitespaces).isEmpty
-            && fatText.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     /// Unsaved edits: a field text differs from the saved override
@@ -3110,7 +3120,7 @@ struct NutritionTargetsDetailView: View {
 
     private var canSave: Bool {
         if hasInvalid { return false }
-        if allBlank { return hasOverride }
+        if calorieBlank { return hasOverride }
         guard parsed(calorieText) ?? recommendationCenter != nil else { return false }
         // Saving can do nothing only when macros cannot be derived:
         // with no weigh-in-derived weight and no entered calories,
@@ -3120,13 +3130,13 @@ struct NutritionTargetsDetailView: View {
 
     private var saveHint: String? {
         if hasInvalid { return "Check the values — enter numbers greater than zero, or leave a field blank. Decimals are accepted." }
-        if allBlank && !hasOverride {
+        if calorieBlank && !hasOverride {
             return "No override is set. Enter values above to set one, or complete your profile to see a recommendation."
         }
-        if !allBlank && derivedMacros == nil && calculationWeight == nil {
+        if !calorieBlank && derivedMacros == nil && calculationWeight == nil {
             return "Enter calories, or log your weight for a few days so the macros can be worked out from your weight trend."
         }
-        if !allBlank && parsed(calorieText) == nil && recommendationCenter == nil {
+        if !calorieBlank && parsed(calorieText) == nil && recommendationCenter == nil {
             return "Log your weight for a few days to get a recommendation to override from."
         }
         return nil
@@ -3607,7 +3617,7 @@ struct NutritionTargetsDetailView: View {
     }
 
     private func save() {
-        if allBlank {
+        if calorieBlank {
             clearOverride()
             return
         }
