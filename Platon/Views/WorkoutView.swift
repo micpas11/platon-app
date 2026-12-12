@@ -4869,7 +4869,7 @@ struct LiveWorkoutView: View {
     private var philosopherHeaderButton: some View {
         Button { showPhilosopher = true } label: {
             Group {
-                if let uiImage = UIImage(named: "philosopher") ?? UIImage(named: "PlatonAvatar") {
+                if let uiImage = UIImage(named: "philosopher") {
                     Image(uiImage: uiImage)
                         .resizable()
                         .scaledToFill()

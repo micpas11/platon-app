@@ -222,7 +222,7 @@ struct LaunchScreenView: View {
             PlatonField()
             VStack(spacing: 16) {
                 ZStack {
-                    if let uiImage = UIImage(named: "philosopher") ?? UIImage(named: "PlatonAvatar") {
+                    if let uiImage = UIImage(named: "philosopher") {
                         Image(uiImage: uiImage)
                             .resizable()
                             .scaledToFit()

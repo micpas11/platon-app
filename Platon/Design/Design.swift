@@ -58,8 +58,7 @@ enum PlatonLayout {
     /// log-row Delete, the Hydration picker-row Delete, and the
     /// Nutrition Copy/Delete pair (whose `actionsWidth` is 2×
     /// this). Single source of truth; the live rows alias it
-    /// locally. The unused shared `SwipeableRow` keeps its
-    /// caller-supplied width parameter unchanged.
+    /// locally; live rows pass their caller-supplied width.
     static let swipeActionWidth: CGFloat = 76
     /// Icon-button circle diameter (Patch 91.9): `--icon-btn:
     /// 36px` (v.126 L2580), the one 36px circle per context pair
@@ -363,12 +362,6 @@ enum PlatonColor {
         light: UIColor(red: 0.231, green: 0.561, blue: 0.878, alpha: 1),
         dark: UIColor(red: 0.612, green: 0.800, blue: 0.969, alpha: 1)
     )
-    /// Solid danger (`--danger-solid`): #e5484d in both themes,
-    /// white text on it.
-    static let dangerSolid = dynamic(
-        light: UIColor(red: 0.898, green: 0.282, blue: 0.302, alpha: 1),
-        dark: UIColor(red: 0.898, green: 0.282, blue: 0.302, alpha: 1)
-    )
     /// Delete-action fill (Patch 91, user-directed softening):
     /// the reference Dark `--danger` salmon #ff8a73 in BOTH
     /// themes, used ONLY for the swipe-delete fills (Hydration
@@ -395,12 +388,6 @@ enum PlatonColor {
         light: UIColor(red: 0.090, green: 0.212, blue: 0.365, alpha: 0.36),
         dark: UIColor(red: 0.012, green: 0.035, blue: 0.071, alpha: 0.55)
     )
-    /// Menu backdrop (`--backdrop`): Light rgba(23,54,93,0.26),
-    /// Dark rgba(3,9,18,0.40).
-    static let backdrop = dynamic(
-        light: UIColor(red: 0.090, green: 0.212, blue: 0.365, alpha: 0.26),
-        dark: UIColor(red: 0.012, green: 0.035, blue: 0.071, alpha: 0.40)
-    )
     /// Well / inset fill (`--well`): Light rgba(31,78,140,0.10),
     /// Dark black 0.30.
     static let well = dynamic(
@@ -418,18 +405,6 @@ enum PlatonColor {
     static let figFill = dynamic(
         light: UIColor(red: 0.490, green: 0.576, blue: 0.678, alpha: 1),
         dark: UIColor(red: 0.553, green: 0.600, blue: 0.651, alpha: 1)
-    )
-    /// Anatomy-figure line (`--fig-line`): Light #47617e,
-    /// Dark #5d6874.
-    static let figLine = dynamic(
-        light: UIColor(red: 0.278, green: 0.380, blue: 0.494, alpha: 1),
-        dark: UIColor(red: 0.365, green: 0.408, blue: 0.455, alpha: 1)
-    )
-    /// Anatomy-figure highlight (`--fig-hi`): Light #cf4526,
-    /// Dark #f4533f.
-    static let figHi = dynamic(
-        light: UIColor(red: 0.812, green: 0.271, blue: 0.149, alpha: 1),
-        dark: UIColor(red: 0.957, green: 0.325, blue: 0.247, alpha: 1)
     )
     /// Work set-type color (`--st-work`): Light #0f6fd6 (= `accent`),
     /// Dark #6db3f2.
@@ -485,30 +460,14 @@ enum PlatonColor {
         light: UIColor(red: 0.737, green: 0.278, blue: 0.388, alpha: 0.14),
         dark: UIColor(red: 0.929, green: 0.627, blue: 0.659, alpha: 0.15)
     )
-    /// Field glow A (`--glow-a`): Light white 0.50,
-    /// Dark rgba(96,165,250,0.22).
-    static let glowA = dynamic(
-        light: UIColor(white: 1.0, alpha: 0.50),
-        dark: UIColor(red: 0.376, green: 0.647, blue: 0.980, alpha: 0.22)
-    )
-    /// Field glow B (`--glow-b`): Light rgba(96,165,250,0.28),
-    /// Dark rgba(74,163,232,0.16).
-    static let glowB = dynamic(
-        light: UIColor(red: 0.376, green: 0.647, blue: 0.980, alpha: 0.28),
-        dark: UIColor(red: 0.290, green: 0.639, blue: 0.910, alpha: 0.16)
-    )
-    /// Field glow C (`--glow-c`): Light rgba(147,197,253,0.30),
-    /// Dark rgba(147,197,253,0.12).
-    static let glowC = dynamic(
-        light: UIColor(red: 0.576, green: 0.773, blue: 0.992, alpha: 0.30),
-        dark: UIColor(red: 0.576, green: 0.773, blue: 0.992, alpha: 0.12)
-    )
 }
 
 /// The ONE primary-button gradient (Patch 31, UM-32): previously
 /// the same raw `Color(red:)` literal was duplicated in
-/// `PlatonButtonStyle` and `PlatonCompactButtonStyle`. Both styles
-/// now use this token, so a gradient change lands in both.
+/// `PlatonButtonStyle` and `PlatonCompactButtonStyle`. Patch 156
+/// deleted the compact style (zero call sites); `PlatonButtonStyle`
+/// uses this token, so a gradient change lands in the one style
+/// that remains.
 /// Patch 93.1 (G4): the stops are the dynamic
 /// `PlatonColor.primaryButtonTop/Bottom` tokens — the old fixed
 /// literals never adapted, so Dark Mode showed dark ink on a
@@ -1199,17 +1158,10 @@ struct PlatonButtonStyle: ButtonStyle {
                         // (`isGhost: false`, the default) and
                         // text for `.logbtn.ghost` (`isGhost:
                         // true`, L814) — NOT surface-2 +
-                        // `.primary` text. The ONE exception,
-                        // Hydration's "+ Create custom drink"
-                        // button, does NOT use this style: it
-                        // uses `.platonCompactSecondary()`
-                        // (`PlatonCompactButtonStyle`, whose
-                        // surface-2 fill is unchanged), so its
-                        // surface-2/text colors are preserved
-                        // without a call-site change. Do NOT
-                        // migrate that button to
-                        // `.platonSecondary()` — it would change
-                        // its colors. Phase 2 owns the call site.
+                        // `.primary` text. (Patch 156 deleted
+                        // `PlatonCompactButtonStyle`, zero call
+                        // sites; Hydration's create-custom-drink
+                        // row uses a plain button, not this style.)
                         PlatonColor.surface
                     }
                 }
@@ -1223,58 +1175,6 @@ struct PlatonButtonStyle: ButtonStyle {
 extension Button {
     func platonPrimary() -> some View { buttonStyle(PlatonButtonStyle(isPrimary: true)) }
     func platonSecondary() -> some View { buttonStyle(PlatonButtonStyle(isPrimary: false)) }
-    func platonCompactPrimary() -> some View { buttonStyle(PlatonCompactButtonStyle(isPrimary: true)) }
-    func platonCompactSecondary() -> some View { buttonStyle(PlatonCompactButtonStyle(isPrimary: false)) }
-}
-
-/// Compact row-action size of `PlatonButtonStyle`: the same
-/// gradient/fill, font, capsule shape, and pressed opacity, but
-/// sized for in-row buttons (e.g. a beverage row's Log button)
-/// instead of full-width standalone actions. Unlike
-/// `PlatonButtonStyle` it does NOT force `maxWidth: .infinity`:
-/// the button sizes to its label plus padding. Added in Patch 22
-/// as an additive helper; no existing call site was migrated, and
-/// no other worker should depend on these names.
-struct PlatonCompactButtonStyle: ButtonStyle {
-    var isPrimary: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        // Patch 40: a compact button's label never wraps. The
-        // adaptive grids that used this style gave long labels
-        // ("Hypertrophy") a narrow cell and the word broke
-        // mid-word on device. One line + shrink-to-fit is the
-        // app-wide safety net; call sites own the widths.
-        // Patch 59 (D-32): label weight 700 and horizontal padding
-        // 20, matching the unified button. Total-height arithmetic
-        // re-checked after D-31 and again in Patch 93.1 (G4):
-        // minHeight 36 + 4pt vertical padding on each side =
-        // 44pt total, the same total as `PlatonButtonStyle` by
-        // a different route (36pt frame + outside padding here,
-        // padding inside the 44pt frame there). Fills are DELIBERATELY unchanged: the secondary
-        // fill stays surface-2 (`surfaceSecondary`) with `.primary`
-        // text — that is the preserved Hydration "+ Create custom
-        // drink" override (see `PlatonButtonStyle`); do not
-        // "align" it to the new secondary pair.
-        configuration.label
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .font(.system(size: PlatonType.body, weight: .bold))
-            .frame(minHeight: 36)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 4)
-            .background(
-                Group {
-                    if isPrimary {
-                        PlatonGradient.primaryButton
-                    } else {
-                        PlatonColor.surfaceSecondary
-                    }
-                }
-            )
-            .foregroundStyle(isPrimary ? PlatonColor.buttonInk : .primary)
-            .clipShape(Capsule())
-            .opacity(configuration.isPressed ? 0.8 : 1)
-    }
 }
 
 extension View {
@@ -1435,11 +1335,12 @@ struct PlatonSheet<Content: View>: View {
 /// title stays centered; when no Done is given, a clear 36pt
 /// spacer balances the row. The Done placement is scaffold-API
 /// preservation, not a reference value — the reference puts
-/// sheet actions in content footers. The ONLY consumer is
-/// `CycleViews.swift:256` (`CycleLogSheet`), which passes no
-/// Done label and puts its Save button in content, so it renders
-/// back circle + centered title + spacer; its Save behavior and
-/// `@Environment(\.dismiss)` handling are untouched. Content
+/// sheet actions in content footers. Seven call sites use this
+/// scaffold (CycleViews, WorkoutPreviewView, ProgramViews —
+/// counted live for Patch 156); a consumer that passes no Done
+/// label renders back circle + centered title + spacer, with
+/// its Save behavior and `@Environment(\.dismiss)` handling
+/// untouched. Content
 /// must carry its own side padding (CycleViews pads 20pt); the
 /// top row pads 20pt horizontally and 20pt on top, matching
 /// `.sheet-in` (20px + safe-area top; the system supplies the
@@ -2165,7 +2066,9 @@ struct PlatonPressedWashStyle: ButtonStyle {
     }
 }
 
-/// Width of the actions revealed by a swipe, for `SwipeableRow`:
+/// Width of the actions revealed by a swipe (Patch 156: the
+/// shared `SwipeableRow` component was deleted — zero call sites —
+/// and this helper is kept for its reveal-arithmetic tests):
 /// the open/closed rest state blended with the live drag, clamped
 /// to `[0, actionsWidth]`. A left drag is negative, so it increases
 /// the revealed width; a right drag decreases it. Pure helper, kept
@@ -2205,182 +2108,6 @@ struct PlatonSwipeDeleteButton: View {
         .frame(maxHeight: .infinity)
         .background(PlatonColor.deleteFill)
         .foregroundStyle(Color.white)
-    }
-}
-
-/// Swipe-left-to-reveal row actions. SwiftUI's `.swipeActions` only
-/// works inside a `List`; these rows live in a ScrollView, so the
-/// stock modifier compiled fine and silently did nothing. This
-/// component reproduces the behavior with a drag gesture: drag left
-/// to reveal the actions, release past halfway to stay open, tap the
-/// row to close it, tap it while closed to run `onTap`.
-///
-/// Geometry (Patch 67, N-01): the content TRANSLATES left to
-/// reveal the actions beneath it (reference `.swipe .food`,
-/// L995: `transition: transform 0.22s ease`). The actions sit
-/// fixed at the trailing edge, under the content; the content
-/// offsets left by the revealed width, tracking the finger
-/// while dragging (CSS `transition: none` while dragging,
-/// L1000) and animating with `PlatonMotion.spring` on release (Patch 100: the shared spring replaces the ad-hoc 0.22s curve). The clip
-/// radius is 14 (reference `.swipe`). Actions are tappable
-/// only when fully open. No per-row field gradient is painted
-/// here (UN-1g): the row sits on its parent's background, so
-/// no gradient seam can appear. The actions width stays
-/// caller-supplied; the Copy action fill stays caller-supplied
-/// — nothing about fills changed here. NOTE: this shared
-/// component currently has NO live call site (Nutrition's
-/// `FoodRow` owns a local translate variant; Hydration rows
-/// are local too), so this motion change alters no live
-/// surface until a caller adopts the component.
-struct SwipeableRow<Content: View, Actions: View>: View {
-    var onTap: () -> Void
-    var actionsWidth: CGFloat
-    var content: Content
-    var actions: Actions
-
-    @State private var isOpen = false
-    /// Live drag offset (Patch 91.5): @State, NOT @GestureState —
-    /// the same fix as the live rows. This component currently
-    /// has no call site, so nothing on screen changes; the
-    /// pattern is fixed here so a future caller does not inherit
-    /// the double-take (a @GestureState reset is framework-driven
-    /// and outside the release `withAnimation` transaction).
-    @State private var dragOffset: CGFloat = 0
-
-    /// Direction lock (Patch 91.14, ported from Hydration's
-    /// 91.7): once vertical dominance is established, the drag
-    /// is vertical for the rest of the gesture and the slot
-    /// stays pinned shut. No live call site exists, so this
-    /// changes nothing on screen; it is here so a future
-    /// adopter does not inherit the scroll stick. Reset in
-    /// `onEnded` on every path; a system-cancelled gesture
-    /// skips `onEnded` and the next normally-ending drag
-    /// clears it (same edge as the live rows).
-    @State private var verticalLocked = false
-
-    /// Swipe-commit flag (Patch 91.14, ported from Hydration's
-    /// 91.13): no sample may move the slot until horizontal
-    /// intent is COMMITTED — at least 24pt traveled and more
-    /// than twice as horizontal as vertical (the Hydration
-    /// values, quoted verbatim). Reset in `onEnded` on every
-    /// path; a system-cancelled gesture skips `onEnded` and
-    /// leaves it latched for one gesture (same edge as
-    /// `verticalLocked`).
-    @State private var swipeCommitted = false
-
-    init(
-        onTap: @escaping () -> Void,
-        actionsWidth: CGFloat,
-        @ViewBuilder content: () -> Content,
-        @ViewBuilder actions: () -> Actions
-    ) {
-        self.onTap = onTap
-        self.actionsWidth = actionsWidth
-        self.content = content()
-        self.actions = actions()
-    }
-
-    private var revealedWidth: CGFloat {
-        swipeableRevealedWidth(isOpen: isOpen, dragTranslation: dragOffset, actionsWidth: actionsWidth)
-    }
-
-    var body: some View {
-        ZStack(alignment: .trailing) {
-            // Actions sit beneath, fixed at the trailing edge.
-            actions
-                .frame(width: actionsWidth)
-                .disabled(revealedWidth < actionsWidth)
-            content
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // Patch 67 (N-01): content translates left by the
-                // revealed width, revealing the actions beneath.
-                // CSS `ease` is cubic-bezier(0.25, 0.1, 0.25, 1).
-                .offset(x: -revealedWidth)
-                .onTapGesture {
-                    if isOpen {
-                        // Patch 100: shared spring (beauty #1).
-                        withAnimation(PlatonMotion.spring) {
-                            isOpen = false
-                        }
-                    } else {
-                        onTap()
-                    }
-                }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
-        .gesture(
-            DragGesture(minimumDistance: 12)
-                .onChanged { value in
-                    // Direction lock + commit gate + decisive-
-                    // horizontal gate (Patch 91.14, ported from
-                    // Hydration 91.7 / 91.13 / 91.11): the slot
-                    // must not move until horizontal intent is
-                    // COMMITTED (≥24pt traveled, more than 2x as
-                    // horizontal as vertical), and only a CLEARLY
-                    // horizontal drag may move it after commit
-                    // (1.4 ratio, 12pt floor — the Hydration
-                    // values, quoted verbatim). No live call site
-                    // exists, so this changes nothing on screen;
-                    // it is here so a future adopter does not
-                    // inherit the scroll stick. After commit,
-                    // tracking is byte-identical to before.
-                    let t = value.translation
-                    if verticalLocked {
-                        dragOffset = 0
-                        return
-                    }
-                    if abs(t.height) > abs(t.width), abs(t.height) >= 12 {
-                        verticalLocked = true
-                        dragOffset = 0
-                        return
-                    }
-                    if !swipeCommitted {
-                        guard abs(t.width) >= 24, abs(t.width) > abs(t.height) * 2.0 else {
-                            dragOffset = 0
-                            return
-                        }
-                        swipeCommitted = true
-                    }
-                    dragOffset = abs(t.width) > abs(t.height) * 1.4 && abs(t.width) >= 12 ? t.width : 0
-                }
-                .onEnded { value in
-                    // Direction lock + commit flag reset on EVERY
-                    // end path (Patch 91.14, ported from Hydration
-                    // 91.7 / 91.13): the guard below returns early
-                    // for vertical drags, and neither flag must
-                    // survive into the next gesture.
-                    verticalLocked = false
-                    swipeCommitted = false
-                    let drag = value.translation.width
-                    guard abs(drag) > abs(value.translation.height) else {
-                        // Park shut (Patch 91.14, ported from
-                        // Hydration 91.13): a committed swipe whose
-                        // finger returned near the origin can end
-                        // here with a small nonzero offset; the
-                        // slot would otherwise sit visibly peeked.
-                        // No-op when the offset is already 0.
-                        withAnimation(PlatonMotion.spring) { dragOffset = 0 }
-                        return
-                    }
-                    let revealed = swipeableRevealedWidth(
-                        isOpen: isOpen,
-                        dragTranslation: value.translation.width,
-                        actionsWidth: actionsWidth
-                    )
-                    // Single-transaction settle (Patch 91.5):
-                    // the @State drag offset resets inside the
-                    // same transaction as the open-state change.
-                    // Threshold formula unchanged; the settle
-                    // animation is now the shared spring (Patch 100).
-                    // The translation is now gated pre-commit
-                    // (Patch 91.14), where it was previously
-                    // ungated.
-                    withAnimation(PlatonMotion.spring) {
-                        isOpen = revealed > actionsWidth / 2
-                        dragOffset = 0
-                    }
-                }
-        )
     }
 }
 
@@ -2905,7 +2632,7 @@ struct PlatonEmptyState: View {
     private var emptyStateIcon: some View {
         Group {
             if systemImage == "philosopher" {
-                if let uiImage = UIImage(named: "philosopher") ?? UIImage(named: "PlatonAvatar") {
+                if let uiImage = UIImage(named: "philosopher") {
                     Image(uiImage: uiImage)
                         .resizable()
                         .scaledToFill()

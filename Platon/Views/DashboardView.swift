@@ -703,7 +703,7 @@ struct DashboardView: View {
                     // chrome — 1px glass-line ring + card shadow
                     // — on top of the filled circle.
                     Group {
-                        if let uiImage = UIImage(named: "philosopher") ?? UIImage(named: "PlatonAvatar") {
+                        if let uiImage = UIImage(named: "philosopher") {
                             Image(uiImage: uiImage)
                                 .resizable()
                                 .scaledToFill()
