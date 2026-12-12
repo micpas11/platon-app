@@ -49,16 +49,17 @@ struct WrapUpExerciseRow: Equatable {
 /// real duration, exercise count, and "all sets done" only when
 /// every set was ticked. A best-moment callout appears only
 /// when the data supports one (a PR, else the largest positive
-/// volume change); there is no Done button and no per-row done
-/// checkmarks — finishing the workout is the statement. Rows
-/// are expandable cards (collapsed by default) revealing one
-/// card per completed set with its position-paired previous
-/// value, plus the comparison chips and a small PR badge only
-/// on rows that hit a PR. The trend chart stays below the list
-/// with its ≥3-completion gate and volume series. Exit is the
-/// pushed-page chrome back affordance; share is the chrome
-/// trailing action and shares a plain-text summary built only
-/// from this view's in-memory data.
+/// volume change); no per-row done checkmarks — finishing
+/// the workout is the statement. Rows are expandable cards
+/// (collapsed by default) revealing one card per completed
+/// set with its position-paired previous value, plus the
+/// comparison chips and a small PR badge only on rows that
+/// hit a PR. Patch 186.2: the trend chart is gone (the user
+/// asked for it removed), and a sticky Done button pins the
+/// bottom — the same `dismiss()` as the chrome back
+/// affordance. Share is the chrome trailing action and
+/// shares a plain-text summary built only from this view's
+/// in-memory data.
 ///
 /// Pushed page (PATCH24-MENU): no own NavigationStack — the caller
 /// presents this inside its flow's single NavigationStack, so it no
@@ -127,6 +128,12 @@ struct WrapUpView: View {
     /// pattern (every Workout day starts collapsed).
     @State private var expandedRows: Set<Int> = []
 
+    /// Patch 186.2: the sticky Done footer dismisses exactly
+    /// like the chrome back chevron — `dismiss()`; the chrome
+    /// back is `onBack ?? { dismiss() }` and no `onBack` is
+    /// passed here, so both pop this pushed page the same way.
+    @Environment(\.dismiss) private var dismiss
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -134,7 +141,8 @@ struct WrapUpView: View {
                 // launch screen's trim technique + success
                 // haptic, as before, at celebration size),
                 // "Workout complete.", then the name + date.
-                // No Done button, no per-row done marks.
+                // No per-row done marks; exit is the chrome
+                // back affordance or the sticky Done footer.
                 PlatonCompletionCheck(isComplete: true, animateOnAppear: true, diameter: 64, checkSize: 28, lineWidth: 4)
                     .padding(.top, 18)
                 Text("Workout complete.")
@@ -272,23 +280,6 @@ struct WrapUpView: View {
                             .overlay(RoundedRectangle(cornerRadius: 16).stroke(PlatonColor.line, lineWidth: 1))
                         }
                     }
-                    // Trend (L37998–L38001): gated on ≥3
-                    // completions, BELOW the exercise list
-                    // (Patch 186 — kept, volume series and
-                    // gate unchanged, no date labels added).
-                    // Heading "{name} trend" (`.wo-sec`), the
-                    // line chart, and the note. No gating copy:
-                    // below 3 completions the block is simply
-                    // absent.
-                    if completionCount >= 3 {
-                        Text("\(workoutName) trend")
-                            .font(.system(size: PlatonType.title3, weight: .bold))
-                            .tracking(-0.27)
-                            .padding(.top, 26)
-                            .padding(.bottom, 14)
-                        WrapTrendChart(points: trendPoints)
-                        setNote("Total volume across \(completionCount) completions of this workout.")
-                    }
                 } else {
                     // Empty-exercises notes (L37978–L37982):
                     // `.set-note` with inline margin-top 16.
@@ -308,9 +299,9 @@ struct WrapUpView: View {
         // (Patch 73, SH-02) — the field background is painted by
         // the chrome wrapper. The chrome title stays the workout
         // name. Patch 186: the trailing slot carries Share
-        // (plain-text summary, real data only); exit is the
-        // chrome back affordance — there is no Done button and
-        // no Continue button on this page.
+        // (plain-text summary, real data only). Patch 186.2:
+        // Done is a sticky footer below (same `dismiss()` as
+        // the chrome back affordance); no Continue button.
         .platonSheetTopChrome(title: workoutName) {
             Button {
                 presentShare()
@@ -321,6 +312,22 @@ struct WrapUpView: View {
                     .frame(minWidth: 36, minHeight: 36)
             }
             .accessibilityLabel("Share workout summary")
+        }
+        // Patch 186.2: sticky Done footer — the pre-186
+        // `.logbtn` construction verbatim (`.platonPrimary()`,
+        // 18pt top / 2pt bottom padding, sheet-bg background),
+        // pinned with `safeAreaInset` so it stays visible over
+        // the scroll content. Same `dismiss()` as back; it
+        // re-saves, re-records, and re-logs nothing.
+        .safeAreaInset(edge: .bottom) {
+            Button("Done") {
+                dismiss()
+            }
+            .platonPrimary()
+            .padding(.horizontal, PlatonLayout.margin)
+            .padding(.top, 18)
+            .padding(.bottom, 2)
+            .background(PlatonColor.sheetBg)
         }
     }
 
@@ -664,87 +671,5 @@ struct WrapUpView: View {
             .padding(.vertical, 3)
             .padding(.horizontal, 9)
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(PlatonColor.amber, lineWidth: 1.5))
-    }
-}
-
-/// The trend line chart: a SwiftUI `Path` reproduction of the
-/// reference `wrapTrendSVG` (index.html L37946–L37959), read in
-/// full. There are NO axes, NO gridlines, and NO labels in the
-/// reference construction — the SVG is only the polyline plus
-/// dots (FLAGGED per the task: the absence is quoted from the
-/// function itself, not assumed). Geometry: viewBox 320×92,
-/// padding left/right 6, top 10, bottom 8; the value range is
-/// `max − min` (or 1 when all volumes are equal); the polyline
-/// is `var(--link)` (native `PlatonColor.accent`, the `--link`
-/// token) at stroke-width 2.4 with round caps/joins; dots are
-/// r 3.4 filled `var(--link)`. Points render in supplied order
-/// (the caller sorts by date, matching `WO_LOG` order).
-private struct WrapTrendChart: View {
-    var points: [(date: Date, volume: Double)]
-
-    var body: some View {
-        if points.isEmpty {
-            Color.clear.frame(height: 0)
-        } else {
-            GeometryReader { geometry in
-                WrapTrendChartContent(size: geometry.size, points: points)
-            }
-            .aspectRatio(320 / 92, contentMode: .fit)
-            .accessibilityLabel("Volume trend across completions")
-        }
-    }
-}
-
-/// The chart's drawing surface, sized by the parent
-/// `GeometryReader`. Point positions are computed in plain code
-/// (not inside a ViewBuilder) from the `wrapTrendSVG` formulas.
-private struct WrapTrendChartContent: View {
-    var size: CGSize
-    var points: [(date: Date, volume: Double)]
-
-    /// Polyline/dot centres in the rendered frame, from the
-    /// reference `X(i)` / `Y(v)` formulas (L37950–L37951).
-    private var positions: [CGPoint] {
-        let scaleX = size.width / 320
-        let scaleY = size.height / 92
-        let volumes = points.map(\.volume)
-        let lo = volumes.min() ?? 0
-        let hi = volumes.max() ?? 0
-        let range = (hi - lo) == 0 ? 1 : (hi - lo)
-        return points.indices.map { index in
-            // A single point has no interval to spread over
-            // (the reference divides by `vols.length - 1`);
-            // it is centred defensively — unreachable when
-            // the ≥3-completion gate holds.
-            let x = points.count > 1
-                ? (6 + 308 * Double(index) / Double(points.count - 1)) * scaleX
-                : 160 * scaleX
-            let y = (10 + 74 * (1 - (volumes[index] - lo) / range)) * scaleY
-            return CGPoint(x: x, y: y)
-        }
-    }
-
-    private var strokeWidth: CGFloat { 2.4 * (size.width / 320) }
-    private var dotDiameter: CGFloat { 6.8 * (size.width / 320) }
-
-    var body: some View {
-        ZStack {
-            Path { path in
-                for (index, position) in positions.enumerated() {
-                    if index == 0 {
-                        path.move(to: position)
-                    } else {
-                        path.addLine(to: position)
-                    }
-                }
-            }
-            .stroke(PlatonColor.accent, style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round))
-            ForEach(positions.indices, id: \.self) { index in
-                Circle()
-                    .fill(PlatonColor.accent)
-                    .frame(width: dotDiameter, height: dotDiameter)
-                    .position(positions[index])
-            }
-        }
     }
 }
