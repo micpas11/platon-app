@@ -3766,25 +3766,28 @@ struct ProgramExercisePickerList: View {
     /// `review` summary ("improving" / "Early signal" framing) is NOT
 /// rendered: `renderReviews` has no summary line.
 ///
-/// DECISION KEYING (Patch 84, coordinator wiring): per-row
-/// decisions are recorded in the in-memory `PR_DECISIONS`
-/// store (`qoDecisionKey` / `recordPRDecision` /
+/// DECISION KEYING (Patch 84, coordinator wiring; Patch 145
+/// persistence): per-row decisions are recorded in the
+/// `PR_DECISIONS` store (`qoDecisionKey` / `recordPRDecision` /
 /// `prDecision`, keyed `name|count|ex`, values
-/// confirmed/kept) — the reference store, same process
-/// lifetime — AND in the session-only `decidedOutcomes`
-/// dict below, which drives the in-visit re-render. The
-/// BLOCK-level UserDefaults marker
+/// confirmed/kept) — the reference store, now backed by
+/// UserDefaults so outcomes survive relaunch (Patch 145; the
+/// store was in-memory-only before, which is F83) — AND in the
+/// session-only `decidedOutcomes` dict below, which drives the
+/// in-visit re-render. The BLOCK-level UserDefaults marker
 /// (`reviewBlockKey`/`isReviewConsumed`/`markReviewConsumed`,
 /// keyed `name#count`, no program identity) still governs
 /// consumption: the first applied Confirm consumes the whole
 /// block. Consequences: (1) per-row outcomes survive leaving
-/// and re-entering the sheet within the process lifetime
-/// (they do not survive relaunch — the reference store is
-/// in-memory too); (2) a block already consumed on entry
-/// reopens read-only, but its per-row outcome notes now
-/// render from the `PR_DECISIONS` store; (3) a decision made
-/// in-session stays visible until the sheet is dismissed,
-/// even after its block is marked consumed.
+/// and re-entering the sheet within the process lifetime AND
+/// survive relaunch, rendering from the `PR_DECISIONS` store;
+/// (2) a block already consumed on entry reopens read-only, but
+/// its per-row outcome notes now render from the `PR_DECISIONS`
+/// store, and a consumed row with no recorded outcome renders
+/// an "Already reviewed" note instead of a dead, unexplained
+/// row (Patch 145, F83); (3) a decision made in-session stays
+/// visible until the sheet is dismissed, even after its block
+/// is marked consumed.
 struct ProgressReviewsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -3793,10 +3796,11 @@ struct ProgressReviewsView: View {
 
     /// In-session per-row decisions, keyed `name|count|ex` (the
     /// reference `PR_DECISIONS` key format): true = Confirmed,
-    /// false = Kept as is. Mirrored into the in-memory
-    /// `PR_DECISIONS` store on every decision (see `decide`),
-    /// so outcomes survive re-entering the sheet within the
-    /// process lifetime; the dict itself drives re-renders.
+    /// false = Kept as is. Mirrored into the UserDefaults-backed
+    /// `PR_DECISIONS` store on every decision (see `decide`,
+    /// Patch 145 persistence), so outcomes survive re-entering
+    /// the sheet within the process lifetime and relaunch; the
+    /// dict itself drives re-renders.
     @State private var decidedOutcomes: [String: Bool] = [:]
 
     // No active program = no program: never fall back to the
@@ -4008,6 +4012,19 @@ struct ProgressReviewsView: View {
                     .font(.system(size: PlatonType.sub, weight: .bold))
                     .foregroundStyle(PlatonColor.volt)
                     .padding(.top, 12)
+            } else if readOnly {
+                // Patch 145 (F83): a consumed block's row with no
+                // recorded outcome must not reopen as a dead,
+                // unexplained row (no buttons, no note). This
+                // note says only that the BLOCK was decided
+                // earlier — it does not claim this row was
+                // confirmed or kept, because no outcome was
+                // recorded for it. Muted, not volt, for the same
+                // reason: it is an explanation, not a decision.
+                Text("Already reviewed — this block was decided earlier, so this row can no longer be changed.")
+                    .font(.system(size: PlatonType.sub, weight: .bold))
+                    .foregroundStyle(PlatonColor.muted)
+                    .padding(.top, 12)
             }
         }
         .padding(.vertical, 14)
@@ -4024,7 +4041,8 @@ struct ProgressReviewsView: View {
     /// was actually applied (a no-match Confirm must not consume
     /// the block); Keep never consumes. The outcome is recorded
     /// in-session under the reference key format, and mirrored
-    /// into the in-memory `PR_DECISIONS` store.
+    /// into the UserDefaults-backed `PR_DECISIONS` store
+    /// (Patch 145 persistence).
     private func decide(row: OptimizationRow, name: String, count: Int, weekday: Int?, confirmed: Bool) {
         if confirmed, let change = row.change {
             if applyOptimizationChange(change, row: row, workoutName: name, program: activeProgram, context: modelContext, weekday: weekday) {

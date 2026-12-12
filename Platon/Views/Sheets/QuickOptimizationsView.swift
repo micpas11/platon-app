@@ -145,7 +145,17 @@ struct QuickOptimizationsView: View {
                     // line-height 1.2; inline margin-top 8 in
                     // `openQO` (L38092/L38099). The count span
                     // is `.qo-count` link color (L2866).
-                    if rows.isEmpty {
+                    // Patch 145 (F84): the "Everything is
+                    // progressing" heading shows ONLY when
+                    // there are no building-data rows either.
+                    // `rows.isEmpty` alone is not enough: with
+                    // building exercises and no exercise at 4
+                    // appearances, nothing has been judged yet,
+                    // so the heading says "Still building data"
+                    // and the footer note below carries the
+                    // count. The heading copy change is
+                    // rendering only; no threshold changes.
+                    if rows.isEmpty && buildingCount == 0 {
                         Text("Everything is progressing — nothing changes")
                             .font(.system(size: PlatonType.title2, weight: .bold))
                             .tracking(-0.4)
@@ -154,6 +164,15 @@ struct QuickOptimizationsView: View {
                         // line-height 1.45. Verbatim from
                         // `openQO` (L38099–L38100).
                         Text("Every exercise in this workout beat or matched its benchmark over the last 4 workouts, so your plan stays exactly as it is.")
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .lineSpacing(3)
+                            .foregroundStyle(PlatonColor.muted)
+                    } else if rows.isEmpty {
+                        Text("Still building data")
+                            .font(.system(size: PlatonType.title2, weight: .bold))
+                            .tracking(-0.4)
+                            .padding(.top, 8)
+                        Text("Your plan stays exactly as it is for now.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .lineSpacing(3)
                             .foregroundStyle(PlatonColor.muted)
@@ -213,6 +232,15 @@ struct QuickOptimizationsView: View {
                                                 onDecision(row, true)
                                                 decided.insert(row.decisionKey)
                                                 decisionOutcomes[row.decisionKey] = true
+                                                // Patch 145 (F83): record into the
+                                                // canonical per-row store too, so
+                                                // the decided state survives
+                                                // relaunch. `onDecision` (the
+                                                // start-gate caller) still owns
+                                                // applying the change and the
+                                                // block marker; this call only
+                                                // records the outcome.
+                                                recordPRDecision(workoutName: workoutName, count: completionCount, exerciseId: row.exerciseId, confirmed: true)
                                             }
                                             .font(.system(size: PlatonType.sub, weight: .bold))
                                             .frame(maxWidth: .infinity, minHeight: 46)
@@ -223,6 +251,10 @@ struct QuickOptimizationsView: View {
                                                 onDecision(row, false)
                                                 decided.insert(row.decisionKey)
                                                 decisionOutcomes[row.decisionKey] = false
+                                                // Patch 145 (F83): record into the
+                                                // canonical per-row store too (see
+                                                // the Confirm button above).
+                                                recordPRDecision(workoutName: workoutName, count: completionCount, exerciseId: row.exerciseId, confirmed: false)
                                             }
                                             .font(.system(size: PlatonType.sub, weight: .bold))
                                             .frame(maxWidth: .infinity, minHeight: 46)
@@ -232,18 +264,24 @@ struct QuickOptimizationsView: View {
                                             .overlay(Capsule().stroke(PlatonColor.line, lineWidth: 1))
                                         }
                                         .buttonStyle(.plain)
-                                        .disabled(decided.contains(row.decisionKey))
-                                        .opacity(decided.contains(row.decisionKey) ? 0.55 : 1)
+                                        // Patch 145 (F83): a row decided in an
+                                        // earlier visit (persisted store)
+                                        // renders decided too, not just one
+                                        // decided in this visit (local state).
+                                        .disabled(isRowDecided(row))
+                                        .opacity(isRowDecided(row) ? 0.55 : 1)
                                         .padding(.top, 12)
                                     }
-                                    if decided.contains(row.decisionKey) {
+                                    if let outcome = rowOutcome(row) {
                                         // `.qo-done-note` (W-52,
                                         // VERIFIED): volt 700/14,
                                         // 12pt top margin. Wording
                                         // is the `qoMarkDecided` pair
                                         // (L38131–38133), chosen by
-                                        // the recorded outcome.
-                                        Text(decisionOutcomes[row.decisionKey] == true
+                                        // the recorded outcome — in
+                                        // this visit or a persisted
+                                        // earlier one (Patch 145).
+                                        Text(outcome
                                             ? "Confirmed — this change applies from today's workout."
                                             : "Kept as is — your plan is unchanged.")
                                             .font(.system(size: PlatonType.sub, weight: .bold))
@@ -299,6 +337,38 @@ struct QuickOptimizationsView: View {
         // exit (reference `qo-close`, L38139, closes without
         // starting). Title is "{name} Check-in" (L38087).
         .platonSheetTopChrome(title: "\(workoutName) Check-in")
+    }
+
+    /// Patch 145 (F83): the completion count this check-in
+    /// reviews, derived from the same recorded sessions the
+    /// start-gate caller counts
+    /// (`sessions.filter { $0.workoutName == workoutName }.count`
+    /// in WorkoutView). It keys the canonical per-row decision
+    /// store (`prDecision`/`recordPRDecision` below), whose key
+    /// is `name|count|ex` — the count the caller knew when it
+    /// built the rows. No new parameter: the caller is outside
+    /// this patch's file list, and the derivation matches it.
+    private var completionCount: Int {
+        sessions.filter { $0.workoutName == workoutName }.count
+    }
+
+    /// The persisted decision for one row, if it was decided in
+    /// an earlier visit (Patch 145, F83). Nil when undecided.
+    private func persistedDecision(for row: OptimizationRow) -> Bool? {
+        prDecision(workoutName: workoutName, count: completionCount, exerciseId: row.exerciseId)
+    }
+
+    /// Whether a row renders decided: decided in this visit
+    /// (local `@State`) or in an earlier visit (persisted
+    /// store). Either one disables the buttons.
+    private func isRowDecided(_ row: OptimizationRow) -> Bool {
+        decided.contains(row.decisionKey) || persistedDecision(for: row) != nil
+    }
+
+    /// Which way a decided row went: this visit's outcome first,
+    /// else the persisted one. Nil when undecided.
+    private func rowOutcome(_ row: OptimizationRow) -> Bool? {
+        decisionOutcomes[row.decisionKey] ?? persistedDecision(for: row)
     }
 
     /// The `.qb` Best line (L38096–L38098): `fmtW(bestW) + " " +
@@ -577,26 +647,64 @@ func applyOptimizationChange(_ change: OptimizationChange, row: OptimizationRow,
 
 // MARK: - Per-row decisions (reference `PR_DECISIONS`, L42692/L43359/L43384/L43389)
 //
-// The reference records each Progress Reviews decision in an
-// in-memory map keyed `name|count|ex` (workout name, completion
-// count at render time, exercise id) with value "confirmed" or
-// "kept", and decided rows render their done-note from it.
-// These helpers mirror that store exactly (same key shape, same
-// values, same process-lifetime semantics).
+// The reference records each Progress Reviews decision in a
+// map keyed `name|count|ex` (workout name, completion count at
+// render time, exercise id) with value "confirmed" or "kept",
+// and decided rows render their done-note from it. These
+// helpers mirror that store exactly (same key shape, same
+// values).
 //
-// FLAGGED — NOT YET WIRED: no caller records or reads these
-// yet. The existing block-level markers below
-// (`reviewBlockKey`/`isReviewConsumed`/`markReviewConsumed`) and
-// the view's local `decided` state remain the live mechanisms.
-// The coordinator must wire `recordPRDecision` into the
-// `onDecision` handlers (ProgramViews + the start-gate caller,
-// which know the completion count) and pre-seed decided rows
-// from `prDecision(...)` before this store changes anything
-// visible. Do not remove the block markers: they gate the
-// Progress Reviews Ready/Reviewed lists, which this store does
-// not.
+// RECONCILIATION (Patch 145, F83) — which store is canonical,
+// after reading both call sites and the conflicting comments:
+//
+// * CANONICAL: this `prDecisions` store. The comment that used
+//   to sit here said "NOT YET WIRED: no caller records or reads
+//   these yet" — that was stale. ProgramViews (`decide` /
+//   `reviewQoRow`) already recorded into it and read from it
+//   before this patch; the start-gate view (this file) did not,
+//   keeping decisions only in its local `decided` /
+//   `decisionOutcomes` `@State` and never reading `prDecision`.
+//   Patch 145 wires the start-gate view in too: its buttons
+//   record here, and its rendering ORs the persisted outcome
+//   with the local state. Both surfaces now read and write the
+//   same store under the same key.
+// * PERSISTENCE: unlike the reference's page-lifetime object,
+//   this store is backed by UserDefaults (key below, same
+//   standard store the block markers use), because the native
+//   defect was relaunch: an in-memory-only store made consumed
+//   blocks reopen with neither buttons nor a decided note.
+//   Every `recordPRDecision` writes the whole map back, so a
+//   decision recorded in either surface survives relaunch and
+//   renders decided in both. This changes state persistence
+//   only — no review cadence or gate rule changes (Patch 161
+//   owns those decisions).
+// * NOT a decision store: the start-gate shown-marker
+//   (`qoShownCounts` in QuickOptimizations.swift) only records
+//   that a check-in was shown at a count, is intentionally NOT
+//   persisted, and is never consulted for decisions. The gate
+//   re-arming on relaunch does not erase decisions, because
+//   decisions live here, not there.
+// * The local `@State` dicts (`decided` / `decisionOutcomes`
+//   here; `decidedOutcomes` in ProgramViews) remain as
+//   in-visit render mirrors that drive re-renders; they are
+//   not a second source of truth across launches.
+// * Do not remove the block markers below: they gate the
+//   Progress Reviews Ready/Reviewed lists, which this store
+//   does not.
 
-private var prDecisions: [String: String] = [:]
+private let prDecisionsDefaultsKey = "platon.prDecisions"
+
+/// The persisted per-row decisions, loaded once from
+/// UserDefaults. Only string values are kept; `prDecision`
+/// treats anything other than "confirmed"/"kept" as undecided.
+private var prDecisions: [String: String] = {
+    guard let stored = UserDefaults.standard.dictionary(forKey: prDecisionsDefaultsKey) else { return [:] }
+    var loaded: [String: String] = [:]
+    for (key, value) in stored {
+        if let outcome = value as? String { loaded[key] = outcome }
+    }
+    return loaded
+}()
 
 /// Per-row decision key: `name|count|ex`, exactly as the
 /// reference builds it (L43358: `name + "|" + cnt + "|" +
@@ -616,11 +724,14 @@ public func prDecision(workoutName: String, count: Int, exerciseId: String) -> B
     }
 }
 
-/// Records one row's decision under its `name|count|ex` key.
+/// Records one row's decision under its `name|count|ex` key,
+/// and persists the whole store to UserDefaults (Patch 145,
+/// F83) so the decided state survives relaunch.
 /// Idempotent per key: re-recording overwrites with the latest
 /// outcome, mirroring the reference's plain assignment.
 public func recordPRDecision(workoutName: String, count: Int, exerciseId: String, confirmed: Bool) {
     prDecisions[qoDecisionKey(workoutName: workoutName, count: count, exerciseId: exerciseId)] = confirmed ? "confirmed" : "kept"
+    UserDefaults.standard.set(prDecisions, forKey: prDecisionsDefaultsKey)
 }
 
 // MARK: - Review-consumed markers (C-5 seam)
