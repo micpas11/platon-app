@@ -1663,7 +1663,18 @@ enum CSVImportService {
             let unitsDistance: UnitPreference? = try optionalEnum(row, "units_distance")
             let weekStart: WeekStart? = try optionalEnum(row, "week_start")
             let checkInWeekday = try validatedInt(row, "check_in_weekday")
-            let hydrationGoalOz = try validatedDouble(row, "hydration_goal_oz")
+            // Patch 142 (F104) — STANDALONE IMPORT CLAMP, PRESERVE VERBATIM:
+            // clamp `hydrationGoalOz` to the dialog's 1–1000 oz
+            // range (H-29) at the import boundary. An imported 0
+            // otherwise renders permanently "Goal reached" and
+            // 5000 is unreachable, while the goal dialog
+            // prefills the out-of-range value it refuses to
+            // save. Empty stays nil (untouched), so an absent
+            // column never overwrites the stored goal. Patch 154
+            // must preserve this clamp verbatim when it reworks
+            // this file — do not fold it into another expression
+            // or move it into the `apply` closure below.
+            let hydrationGoalOz = try validatedDouble(row, "hydration_goal_oz").map { min(1000, max(1, $0)) }
             let customCalorieCenter = try validatedDouble(row, "custom_calorie_center")
             let customProteinTop = try validatedDouble(row, "custom_protein_top")
             let customCarbsTop = try validatedDouble(row, "custom_carbs_top")

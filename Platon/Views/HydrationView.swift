@@ -254,7 +254,7 @@ struct HydrationView: View {
     private var goalCaption: String {
         if ozOverRounded > 0 { return "\(ozOverRounded.cleanNumber) oz over" }
         if totalOz >= goalOz { return "Goal reached" }
-        return "\(ozToGo.cleanNumber) oz to go"
+        return "\(hydrationOzDisplayText(ozToGo)) oz to go"
     }
 
     /// "Today" wording is used only when the displayed day is today.
@@ -362,7 +362,7 @@ struct HydrationView: View {
                                 .buttonStyle(.plain)
                             }
                             HStack(alignment: .lastTextBaseline, spacing: 4) {
-                                Text("\(totalOz.cleanNumber)")
+                                Text("\(hydrationOzDisplayText(totalOz))")
                                     .font(.system(size: PlatonType.hero, weight: .bold).monospacedDigit())
                                     .tracking(-0.68)
                                     // Patch 100 Delta 3 (beauty #2):
@@ -1024,7 +1024,7 @@ private struct HydrationRow: View {
                 // picker fix; revert here if picker-only was meant.
                 // Trailing clearance stays the existing 14pt
                 // horizontal padding — already clear of the edge.
-                Text("\(entry.amountOz.cleanNumber) oz")
+                Text("\(hydrationOzDisplayText(entry.amountOz)) oz")
                     .font(.system(size: PlatonType.sub, weight: .semibold).monospacedDigit())
                     .foregroundStyle(PlatonColor.text)
             }
@@ -1406,13 +1406,13 @@ private struct BeverageDetailPage: View {
     /// when the body shows the prompt instead.
     private var totalNumberText: String? {
         if let oz = typedOz {
-            return oz.cleanNumber
+            return hydrationOzDisplayText(oz)
         }
         if !amountText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "0"
         }
         if defaultOz.isFinite, defaultOz > 0 {
-            return defaultOz.cleanNumber
+            return hydrationOzDisplayText(defaultOz)
         }
         return nil
     }
@@ -2483,7 +2483,7 @@ private struct DrinkRowView: View {
                     // clearance (Patch 91.4, assistant-chosen):
                     // the amount previously sat flush on the row's
                     // trailing edge and read as cropped.
-                    Text("\(defaultOz.cleanNumber) oz")
+                    Text("\(hydrationOzDisplayText(defaultOz)) oz")
                         .font(.system(size: PlatonType.sub, weight: .semibold).monospacedDigit())
                         .foregroundStyle(PlatonColor.text)
                         .padding(.vertical, 7)
@@ -2562,6 +2562,10 @@ private struct DrinkRowView: View {
 /// close — not a pushed page. Save behaviour (Patch 76, H-29):
 /// the reference accepts 1–1000 oz with no error element;
 /// invalid input refocuses the field instead of saving.
+/// Patch 142 (F104): an invalid Save ALSO shows the range
+/// message below the field, so the refocus is no longer
+/// silent, and the dialog carries the Patch 105 floating
+/// Done pill (see `goalDonePill`).
 private struct HydrationGoalDialog: View {
     var profile: Profile
     var onDismiss: () -> Void
@@ -2569,6 +2573,10 @@ private struct HydrationGoalDialog: View {
     @Environment(\.modelContext) private var modelContext
     @State private var goalText: String = ""
     @FocusState private var goalFieldFocused: Bool
+    /// Patch 142 (F104): shown by an invalid Save, alongside
+    /// the refocus, instead of the silent refocus alone.
+    /// Cleared when the typed text changes.
+    @State private var showsGoalRangeError = false
 
     /// Patch 105: keyboard lift state, mirroring Patch 104.3's
     /// `AddFoodView` wiring — the shared
@@ -2592,6 +2600,43 @@ private struct HydrationGoalDialog: View {
     /// fix log).
     private var dialogKeyboardLift: CGFloat {
         dialogKeyboardHeight > 0.5 ? dialogKeyboardHeight / 2 : 0
+    }
+
+    /// Patch 142 (F104): the floating Done pill's lift — the
+    /// FULL reported keyboard height, the Patch 105 pattern
+    /// the beverage and new-drink pages use (their
+    /// `beverageKeyboardLift` / `newDrinkKeyboardLift`), not
+    /// the dialog card's half-height lift above. The pill is
+    /// an overlay on the full-tab frame, so the full height
+    /// puts it directly above the keyboard, with the same
+    /// 0.5pt threshold Patch 104.3 uses.
+    private var dialogDonePillLift: CGFloat {
+        dialogKeyboardHeight > 0.5 ? dialogKeyboardHeight : 0
+    }
+
+    /// The floating Done pill (Patch 142, F104): capsule
+    /// styling matching Patch 104.3's pills, copied verbatim
+    /// from the Patch 105 `newDrinkDonePill` in this file
+    /// (same font, padding, fill, stroke, plain style). The
+    /// goal field binds the view's focus state, so the pill
+    /// clears it; it never saves. Shown only while the
+    /// keyboard is up, by the overlay on the dialog's outer
+    /// frame below. No ScrollView is added: the Patch 105
+    /// pattern in this file needs none — the pill is an
+    /// overlay, and the dialog's content is one field plus
+    /// Save — and the shared dialog carries no ScrollView.
+    private var goalDonePill: some View {
+        Button("Done") {
+            goalFieldFocused = false
+        }
+        .font(.system(size: PlatonType.body, weight: .semibold))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+        .buttonStyle(.plain)
     }
 
     /// Reference bound (Patch 76, H-29): 1–1000 oz
@@ -2646,6 +2691,21 @@ private struct HydrationGoalDialog: View {
                     .background(PlatonColor.surfaceSecondary)
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                     .padding(.top, 16)
+                    .onChange(of: goalText) { _, _ in showsGoalRangeError = false }
+                    // Patch 142 (F104): the range message an
+                    // invalid Save shows, instead of silently
+                    // refocusing. Exact wording, shown only
+                    // after an invalid Save until the text
+                    // changes. Same sub size + danger ink as
+                    // the file's other inline message.
+                    if showsGoalRangeError {
+                        Text("Enter a goal between 1 and 1000 oz")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(PlatonColor.danger)
+                            .frame(maxWidth: .infinity)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 12)
+                    }
                     Button("Save goal") {
                         if let value = goalValue {
                             // Reference rounds to 1 decimal
@@ -2654,10 +2714,13 @@ private struct HydrationGoalDialog: View {
                             try? modelContext.save()
                             onDismiss()
                         } else {
-                            // Invalid input: refocus the field
-                            // (Patch 76, H-29/H-31). Select-all
-                            // has no SwiftUI API and is not
+                            // Invalid input: show the range
+                            // message (Patch 142, F104) AND
+                            // refocus the field (Patch 76,
+                            // H-29/H-31). Select-all has no
+                            // SwiftUI API and is not
                             // replicated — flagged in the fix log.
+                            showsGoalRangeError = true
                             goalFieldFocused = true
                         }
                     }
@@ -2667,14 +2730,17 @@ private struct HydrationGoalDialog: View {
             }
             // Patch 105: lift the WHOLE dialog — card and scrim
             // together — while the keyboard is up, by half the
-            // keyboard's height (see `dialogKeyboardLift`): a
-            // pill does not fit a centered dialog, and the full
-            // height would push the header off small phones.
-            // The scrim's bottom band rides behind the keyboard,
-            // which is taller than the lift. No toolbar of any
-            // kind — the Patch 91.7 ban stands; the dialog has
-            // no ScrollView, so dismissal is unchanged (scrim
-            // tap, the close control, or Save). The offset sits
+            // keyboard's height (see `dialogKeyboardLift`):
+            // the full height would push the header off small
+            // phones. Patch 142 (F104) adds the floating Done
+            // pill as an overlay on the outer frame below —
+            // it sits above the keyboard, clear of the lifted
+            // card — without changing this lift. The scrim's
+            // bottom band rides behind the keyboard, which is
+            // taller than the lift. No toolbar of any kind —
+            // the Patch 91.7 ban stands; the dialog has no
+            // ScrollView, so dismissal is scrim tap, the close
+            // control, Save, or the Done pill. The offset sits
             // on the dialog only, never on the outer ZStack:
             // the reader's host must not move, or the measured
             // overlap would chase its own lift.
@@ -2690,6 +2756,29 @@ private struct HydrationGoalDialog: View {
         // UIKit's keyboard layout guide — no frame measurement,
         // no coordinate-space assumption.
         .background(KeyboardOverlapReader(overlap: $dialogKeyboardHeight, isKeyboardUp: $isDialogKeyboardUp))
+        // Patch 142 (F104): the floating Done pill, following
+        // the Patch 105 pattern in this file exactly — it
+        // exists only while the keyboard is up, sits directly
+        // above the keyboard (the reported overlap plus a 12pt
+        // gap, with the page margin on the side), and carries
+        // the fixed 0.25s ease-out of Patch 104.3. Only the
+        // Done pill floats: the in-flow Save stays in the card.
+        // `.offset` (not padding) carries the lift, so only
+        // the pill's own rect is tappable — the scrim beneath
+        // keeps its tap-to-dismiss. No toolbar of any kind —
+        // the Patch 91.7 ban stands.
+        .overlay(alignment: .bottom) {
+            if isDialogKeyboardUp {
+                HStack {
+                    Spacer()
+                    goalDonePill
+                }
+                .padding(.horizontal, PlatonLayout.margin)
+                .offset(y: -(dialogDonePillLift + 12))
+                .transition(.opacity)
+                .animation(.easeOut(duration: 0.25), value: dialogDonePillLift)
+            }
+        }
         .onAppear {
             goalText = profile.hydrationGoalOz.cleanNumber
             // Reference focuses + selects the input after 60ms
@@ -3180,6 +3269,25 @@ func hydrationAmountFromOz(_ ounces: Double, unit: String) -> Double {
     case "L": return ounces / 33.8140227
     default: return ounces
     }
+}
+
+/// Patch 142 (F106): display text for a logged amount in
+/// ounces. Surface-local on purpose — `cleanNumber` in
+/// Design.swift is NOT touched (gated behind the separate
+/// Patch 178.2), so this helper lives in this file only and
+/// is used only at the amount-display sites in this file. Values
+/// of 1 oz or more read exactly as `cleanNumber` (whole
+/// numbers bare, otherwise one decimal); values under 1 oz
+/// read with two decimals, so a logged 1 ml (0.0338 oz)
+/// reads "0.03", never "0.0". Display only: storage stays
+/// ounces and reconversion is untouched. Non-finite values
+/// read "—", like `cleanNumber`. Editable field prefills
+/// and change-detection comparisons keep `cleanNumber`
+/// deliberately, so a save never writes a rounded value.
+func hydrationOzDisplayText(_ oz: Double) -> String {
+    guard oz.isFinite else { return "—" }
+    if oz > 0, oz < 1 { return String(format: "%.2f", oz) }
+    return oz.cleanNumber
 }
 
 /// Reference `trim2` (v.126 L31780): round to 2 decimals,
