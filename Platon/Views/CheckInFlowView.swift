@@ -250,12 +250,15 @@ struct CheckInFlowView: View {
 
     // MARK: - Card tiers (Q2 proposal)
 
+    // Patch 151 (W4-18): 0 days is .none, so the NO WEIGH-INS /
+    // NO FOOD LOGGED explainer branches are reachable instead
+    // of dead code behind a LOW pill.
     private var weighInTier: CheckInCardTier {
-        weighInDayCount >= 6 ? .great : weighInDayCount >= 3 ? .good : .low
+        weighInDayCount == 0 ? .none : weighInDayCount >= 6 ? .great : weighInDayCount >= 3 ? .good : .low
     }
 
     private var foodLogTier: CheckInCardTier {
-        loggedFoodDayCount >= 6 ? .great : loggedFoodDayCount >= 3 ? .good : .low
+        loggedFoodDayCount == 0 ? .none : loggedFoodDayCount >= 6 ? .great : loggedFoodDayCount >= 3 ? .good : .low
     }
 
     private var intakeTier: CheckInCardTier {
@@ -698,11 +701,14 @@ struct CheckInFlowView: View {
         tdeeUsedBlend && estimatedTDEE != nil ? .delta : .gold
     }
 
+    // Patch 151 (F79): the non-blended branch must match the
+    // ESTIMATE pill and the info dialog — it must not claim
+    // high confidence when the TDEE estimate was not blended.
     private var confidenceBoxText: String {
         if tdeeUsedBlend && estimatedTDEE != nil {
             return "Your consistent weigh-ins and food logs give us enough solid data to have high confidence in this adjustment. Keep logging at this pace and we'll continue refining your target as you progress."
         }
-        return "Your consistent weigh-ins and food logs give us enough solid data to have high confidence in this assessment. Keep logging at this pace and we'll continue refining your target as you progress."
+        return "Your weigh-ins and food logs give us useful data for this assessment, but confidence is limited: the TDEE estimate uses your profile activity level only, since no recent logged activity was available to blend in. Log cardio activity and keep logging at this pace to raise confidence as we refine your target."
     }
 
     private var confidenceInfoText: String {
