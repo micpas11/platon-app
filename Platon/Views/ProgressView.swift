@@ -2277,7 +2277,7 @@ private struct MicroSettingsPage: View {
                         Text("Pick up to 4 — turn one off first.")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                     }
-                    Text("Only Fiber, Sodium, and Sugar have data from logged foods in this build. The others will read “not listed”.")
+                    Text("Values show only what was listed for logged foods. A nutrient no logged food listed reads “not listed”.")
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(PlatonColor.muted)
                     ForEach(allMicros, id: \.self) { micro in

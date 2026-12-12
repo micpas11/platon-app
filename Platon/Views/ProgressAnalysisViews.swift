@@ -1867,15 +1867,20 @@ struct AnalysisMicroTile: View {
     var selectedMicros: Set<String>
     var onOpenMicroSettings: () -> Void
 
-    /// Mirrors ProgressView's private `microAverages`: a nutrient
-    /// no entry lists returns nil ("not listed"), never zero.
+    /// A nutrient no entry lists returns nil ("not listed"),
+    /// never zero. Patch 189 (F132): the five nutrients below
+    /// now pass the entry's stored values through — the same
+    /// `FoodEntry` field reads the Full Breakdown path uses
+    /// for its `microDaySums` mapping — instead of hardcoded
+    /// nils. The averaging itself is unchanged: `microAverage`
+    /// still divides the listed sum by logged days.
     private var microAverages: [MicroKey: Double?] {
         let loggedDaysCount = Set(foodEntries.map(\.date.dayStart)).count
         return microAverage(
             entries: foodEntries.map { entry in
                 (fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
-                 calcium: nil as Double?, iron: nil as Double?, potassium: nil as Double?,
-                 vitaminC: nil as Double?, vitaminD: nil as Double?)
+                 calcium: entry.calcium, iron: entry.iron, potassium: entry.potassium,
+                 vitaminC: entry.vitaminC, vitaminD: entry.vitaminD)
             },
             loggedDays: loggedDaysCount
         )
