@@ -1738,6 +1738,12 @@ private struct DexaResultEntryView: View {
     /// the Nutrition targets / step-3 guards in this app.
     @State private var showDexaDiscardAlert = false
 
+    /// Patch 191 (F135): the message for the out-of-range dialog
+    /// `saveResult()` shows instead of saving. Nil means no
+    /// validation error is showing; the entered text stays
+    /// untouched so the user can fix it in place.
+    @State private var dexaValidationMessage: String? = nil
+
     @State private var entryDate = Date()
     @State private var weightText = ""
     @State private var fieldTexts: [String: String] = [:]
@@ -1958,6 +1964,26 @@ private struct DexaResultEntryView: View {
                 }
             }
         }
+        // Patch 191 (F135): the out-of-range dialog — the same
+        // custom centered dialog as the discard guard above
+        // (Patch 126), not a system alert. It names the first
+        // invalid field only; nothing is saved while it shows,
+        // and closing it leaves every entered value in place.
+        .overlay {
+            if let message = dexaValidationMessage {
+                PlatonPopDialog(title: "Check this value", onClose: { dexaValidationMessage = nil }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(message)
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("OK") { dexaValidationMessage = nil }
+                            .platonPopStart()
+                            .padding(.top, 14)
+                    }
+                }
+            }
+        }
     }
 
     /// Patch 152 (W4-17): Cancel asks first when any typed
@@ -2061,6 +2087,99 @@ private struct DexaResultEntryView: View {
         dexaParsedDouble(fieldTexts[key] ?? "")
     }
 
+    /// Patch 191 (F135): which optional fields carry a range
+    /// that the field's own meaning fixes, keyed by the same
+    /// `DEXAResult` property names the entry fields use. Every
+    /// one of the 52 optional fields is in exactly one set
+    /// below, except T-Score and Z-Score, which are in none:
+    /// they are signed standard-deviation scores, so a
+    /// negative value is a real result and no bound in the
+    /// code or the DexaFit report fixes a range for them —
+    /// they are checked for a readable number only (see
+    /// `dexaValidationError`). No upper bound is fixed for
+    /// masses, indices, the A/G ratio, or BMD values: the
+    /// code fixes only their lower bound, so none is invented.
+    private static let dexaPercentKeys: Set<String> = [
+        "bodyFatPct", "armsFatPct", "armsLeanPct",
+        "trunkFatPct", "trunkLeanPct", "legsFatPct", "legsLeanPct",
+        "androidFatPct", "gynoidFatPct",
+    ]
+    private static let dexaPercentileKeys: Set<String> = [
+        "totalBMDPercentile", "trunkBMDPercentile", "headBMDPercentile",
+        "armsBMDPercentile", "legsBMDPercentile", "ribsBMDPercentile",
+        "spineBMDPercentile", "pelvisBMDPercentile",
+    ]
+    private static let dexaMassKeys: Set<String> = [
+        "fatMassLbs", "leanMassLbs", "visceralFatLbs",
+        "armsFatLbs", "armsFatLeftLbs", "armsFatRightLbs",
+        "armsLeanLbs", "armsLeanLeftLbs", "armsLeanRightLbs",
+        "trunkFatLbs", "trunkFatLeftLbs", "trunkFatRightLbs",
+        "trunkLeanLbs", "trunkLeanLeftLbs", "trunkLeanRightLbs",
+        "legsFatLbs", "legsFatLeftLbs", "legsFatRightLbs",
+        "legsLeanLbs", "legsLeanLeftLbs", "legsLeanRightLbs",
+        "boneMineralLbs",
+    ]
+    private static let dexaIndexKeys: Set<String> = ["almi", "ffmi"]
+    private static let dexaRatioKeys: Set<String> = ["agRatio"]
+    private static let dexaBMDKeys: Set<String> = [
+        "totalBMD", "trunkBMD", "headBMD", "armsBMD",
+        "legsBMD", "ribsBMD", "spineBMD", "pelvisBMD",
+    ]
+
+    /// Patch 191 (F135): the first invalid optional field's
+    /// message, or nil when every entered field is in range.
+    /// Blank fields are skipped ("not entered", as before);
+    /// text that is not blank but does not parse as a number
+    /// is invalid too — it used to be silently dropped. The
+    /// check runs on the ENTERED value, in the entered unit:
+    /// a metric user's kg mass is checked before Patch 152's
+    /// `kgToLbs` conversion, never after it, so no value is
+    /// converted twice. Percentages and percentiles must lie
+    /// between 0 and 100 inclusive; masses and the A/G ratio
+    /// must be 0 or more; ALMI, FFMI, and BMD values must be
+    /// more than 0; T-Score and Z-Score have no range check
+    /// (see the key sets above). Nothing is clamped: an
+    /// out-of-range value is reported and the save does not
+    /// happen, so the number on screen is never rewritten.
+    private func dexaValidationError() -> String? {
+        let sections: [(title: String, fields: [DexaEntryField])] = [
+            (title: "Core", fields: coreFields),
+            (title: "Arms", fields: armsFields),
+            (title: "Trunk", fields: trunkFields),
+            (title: "Legs", fields: legsFields),
+            (title: "Indices", fields: indicesFields),
+            (title: "Android–Gynoid", fields: distributionFields),
+            (title: "Bone", fields: boneFields),
+        ]
+        for section in sections {
+            for field in section.fields {
+                let raw = fieldTexts[field.key] ?? ""
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                guard let value = dexaParsedDouble(raw) else {
+                    return "\(section.title) · \(field.label): “\(trimmed)” is not a number. Clear the field or enter a number."
+                }
+                let label = "\(section.title) · \(field.label)"
+                if Self.dexaPercentKeys.contains(field.key) || Self.dexaPercentileKeys.contains(field.key) {
+                    guard (0...100).contains(value) else {
+                        return "\(label) is \(trimmed), but it must be between 0 and 100."
+                    }
+                } else if Self.dexaMassKeys.contains(field.key) || Self.dexaRatioKeys.contains(field.key) {
+                    guard value >= 0 else {
+                        return "\(label) is \(trimmed), but it must be 0 or more."
+                    }
+                } else if Self.dexaIndexKeys.contains(field.key) || Self.dexaBMDKeys.contains(field.key) {
+                    guard value > 0 else {
+                        return "\(label) is \(trimmed), but it must be more than 0."
+                    }
+                }
+                // T-Score / Z-Score: no range check by design —
+                // a negative score is a real result.
+            }
+        }
+        return nil
+    }
+
     /// Patch 152 (F78): an entered mass value as stored lbs —
     /// a metric user's kg input converts via the existing
     /// `kgToLbs` helper; imperial input passes through.
@@ -2076,6 +2195,15 @@ private struct DexaResultEntryView: View {
     /// unit above); nothing else is computed in-app.
     private func saveResult() {
         guard let weight = parsedWeight else { return }
+        // Patch 191 (F135): an out-of-range optional field
+        // shows the dialog and nothing is saved or changed —
+        // the entered text stays so it can be fixed in place.
+        // The conversion and assignments below are Patch 152's,
+        // unchanged; they run only once validation passes.
+        if let message = dexaValidationError() {
+            dexaValidationMessage = message
+            return
+        }
         // Patch 152 (F78): the entered weight is in the
         // preference unit; stored values stay lbs, so a metric
         // user typing 68 stores ~149.9 lbs, never 68 lbs.
