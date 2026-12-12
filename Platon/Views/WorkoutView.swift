@@ -5051,11 +5051,19 @@ struct LiveWorkoutView: View {
     /// letter badge and the set-chip suffixes.
     private func exerciseItem(index: Int, showRest: Bool, groupLetter: String?) -> some View {
         let exercise = exercises[index]
-        let isCollapsed = collapsedExerciseIDs.contains(exercise.id)
+        // Patch 180: group members have no individual collapse
+        // — the group chevron controls the group (reference
+        // group items show no per-item chevron, so a member
+        // must never strand in a collapsed state with no way
+        // to expand). Per-item collapse still applies to
+        // singles.
+        let isCollapsed = groupLetter == nil && collapsedExerciseIDs.contains(exercise.id)
         return VStack(alignment: .leading, spacing: 8) {
             exerciseCardHeader(index: index, groupLetter: groupLetter)
-            exerciseNotesRow(index: index, isCollapsed: isCollapsed)
             if !isCollapsed {
+                // Patch 180: the notes row renders expanded-only;
+                // collapsed singles show header only (reference).
+                exerciseNotesRow(index: index)
                 exerciseBody(index: index, groupLetter: groupLetter)
                 exerciseFoot(index: index, showRest: showRest)
             }
@@ -5065,8 +5073,8 @@ struct LiveWorkoutView: View {
     /// The card body below the header: the `.lset-head` column
     /// row, the set rows, and (Peak week) the AMRAP notes after
     /// the sets. The notes row lives in `exerciseItem` above
-    /// the body (Patch 178), so it stays visible on collapsed
-    /// cards. Muscle-percentage rows NEVER render here (W-17a,
+    /// the body (Patch 178) and renders expanded-only
+    /// (Patch 180: collapsed cards show header only). Muscle-percentage rows NEVER render here (W-17a,
     /// preview-only override): the `TargetMusclesView` that
     /// lived at the top of this body is removed. The
     /// per-exercise "Deload target:" text line is gone too: the
@@ -5223,6 +5231,15 @@ struct LiveWorkoutView: View {
                     if existingSession == nil {
                         groupRestFoot
                     }
+                } else {
+                    // Patch 180: a collapsed group shows every
+                    // member's header-only variant (reference):
+                    // thumbnail, name, DONE pill, kebab — no
+                    // letter badge, notes row, or per-item
+                    // chevron.
+                    ForEach(indices, id: \.self) { itemIndex in
+                        exerciseCardHeader(index: itemIndex, groupLetter: nil, headerOnly: true)
+                    }
                 }
             }
             .padding(.vertical, 2)
@@ -5251,16 +5268,16 @@ struct LiveWorkoutView: View {
         .accessibilityLabel(isCollapsed ? "Expand" : "Collapse")
     }
 
-    /// `.live-notes` (Patch 178): one pencil row directly under
-    /// the exercise header, visible collapsed AND expanded —
-    /// NO in-card editable field, and the button still opens
-    /// Notes History. Collapsed cards show the "NOTES" label
-    /// row (reference); expanded cards show the exercise's own
-    /// note (else the most recent prior note, else the faint
-    /// "Add notes…" placeholder) with the HISTORY hint when a
-    /// note exists. Note storage/editing behaviour is
-    /// unchanged — presentation only.
-    private func exerciseNotesRow(index: Int, isCollapsed: Bool) -> some View {
+    /// `.live-notes` (Patch 180): one pencil row directly under
+    /// the exercise header, on EXPANDED cards only — collapsed
+    /// cards show header only (reference). Expanded cards show
+    /// the exercise's own note (else the most recent prior
+    /// note); with no note the row is the pencil + "NOTES"
+    /// label (reference dimensions shot: Seated Cable Row,
+    /// chevron up, pencil + NOTES). No HISTORY hint — no shot
+    /// shows it. Note storage/editing behaviour is unchanged
+    /// — presentation only.
+    private func exerciseNotesRow(index: Int) -> some View {
         let exercise = exercises[index]
         let noteText = exercise.note ?? mostRecentNote(for: exercise)?.note
         return Button {
@@ -5270,31 +5287,22 @@ struct LiveWorkoutView: View {
                 Image(systemName: "pencil")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
-                if isCollapsed {
-                    Text("NOTES")
-                        .font(.system(size: PlatonType.footnote, weight: .bold))
-                        .tracking(0.84)
-                        .foregroundStyle(PlatonColor.text)
-                } else if let noteText {
+                if let noteText {
                     Text(noteText)
                         .font(.system(size: PlatonType.body))
                         .foregroundStyle(PlatonColor.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("HISTORY")
-                        .font(.system(size: PlatonType.footnote, weight: .bold))
-                        .tracking(0.6)
-                        .foregroundStyle(PlatonColor.accent)
                 } else {
-                    Text("Add notes…")
-                        .font(.system(size: PlatonType.body))
-                        .foregroundStyle(PlatonColor.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("NOTES")
+                        .font(.system(size: PlatonType.footnote, weight: .bold))
+                        .tracking(0.84)
+                        .foregroundStyle(PlatonColor.text)
                 }
                 Spacer()
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(noteText != nil ? "Exercise notes. Open notes history." : "Add notes for this exercise.")
+        .accessibilityLabel(noteText != nil ? "Exercise notes. Open notes history." : "Notes. Open notes history.")
         .padding(.top, 4)
     }
 
@@ -5422,7 +5430,11 @@ struct LiveWorkoutView: View {
     /// Swap/Superset/Remove text buttons are gone: the menu
     /// owns those actions (W-32). A long name wraps (2 lines)
     /// without pushing the menu button off-screen.
-    private func exerciseCardHeader(index: Int, groupLetter: String?) -> some View {
+    /// `headerOnly` (Patch 180) renders the collapsed-group
+    /// member variant: thumbnail, name, DONE pill, kebab —
+    /// no letter badge, badge row, notes row, or per-item
+    /// chevron (reference collapsed-group crop).
+    private func exerciseCardHeader(index: Int, groupLetter: String?, headerOnly: Bool = false) -> some View {
         let exercise = exercises[index]
         let entry = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }
         let previous = previousSets(for: exercise)
@@ -5456,19 +5468,28 @@ struct LiveWorkoutView: View {
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                liveBadges(for: exercise, entry: entry, previous: previous)
+                // Patch 180: no badge row in header-only mode
+                // (collapsed group members — reference).
+                if !headerOnly {
+                    liveBadges(for: exercise, entry: entry, previous: previous)
+                }
             }
             .padding(.top, 2)
             // Patch 178: superset letter badge — a blue
             // rounded square at the header's trailing edge.
-            // Single exercises carry no badge.
-            if let groupLetter {
+            // Single exercises carry no badge. Patch 180:
+            // hidden in header-only mode (collapsed group
+            // members show no badge — reference), and a ~7pt
+            // top offset centers the badge on the name block
+            // (reference); size, color, and letter unchanged.
+            if let groupLetter, !headerOnly {
                 Text(groupLetter)
                     .font(.system(size: PlatonType.body, weight: .bold))
                     .foregroundStyle(PlatonColor.buttonInk)
                     .frame(width: 36, height: 36)
                     .background(PlatonColor.accent)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+                    .padding(.top, 7)
             }
             Button {
                 closeLiveOverlays()
@@ -5484,14 +5505,21 @@ struct LiveWorkoutView: View {
             .anchorPreference(key: LiveMenuAnchorKey.self, value: .bounds) { [index: $0] }
             .buttonStyle(.plain)
             .accessibilityLabel("Exercise options")
-            collapseChevronButton(isCollapsed: collapsedExerciseIDs.contains(exercise.id)) {
-                if collapsedExerciseIDs.contains(exercise.id) {
-                    collapsedExerciseIDs.remove(exercise.id)
-                } else {
-                    collapsedExerciseIDs.insert(exercise.id)
+            // Patch 180: no per-item chevron inside groups —
+            // reference group items show a kebab but no
+            // chevron; only the group-level chevron controls
+            // the group. Per-item collapse still applies to
+            // singles (and never to header-only variants).
+            if groupLetter == nil && !headerOnly {
+                collapseChevronButton(isCollapsed: collapsedExerciseIDs.contains(exercise.id)) {
+                    if collapsedExerciseIDs.contains(exercise.id) {
+                        collapsedExerciseIDs.remove(exercise.id)
+                    } else {
+                        collapsedExerciseIDs.insert(exercise.id)
+                    }
                 }
+                .accessibilityLabel(collapsedExerciseIDs.contains(exercise.id) ? "Expand exercise" : "Collapse exercise")
             }
-            .accessibilityLabel(collapsedExerciseIDs.contains(exercise.id) ? "Expand exercise" : "Collapse exercise")
         }
     }
 
