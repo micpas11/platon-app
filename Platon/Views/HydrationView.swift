@@ -59,7 +59,10 @@ private enum BeverageCatalog {
 /// `beverages.json`), used only when the SQLite database is
 /// unavailable (Patch 115). Synthetic rowids −1…−10 (Patch
 /// 130.1): fixed, stable, and never colliding with real rowids
-/// (≥ 1), so the ten rows keep unique picker identities.
+/// (Patch 157, W3-F12: measured minimum real rowid is 0, not
+/// ≥ 1 as this comment previously claimed — one row sits at
+/// rowid 0, so the −1…−10 synthetics still cannot collide),
+/// so the ten rows keep unique picker identities.
 private let fallbackBundledDrinks: [(rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?)] = [
     (-1, "Water bottle", 10, "Water", nil),
     (-2, "Water", 12, "Water", nil),

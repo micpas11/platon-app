@@ -386,18 +386,6 @@ public enum FoodDatabase {
         return try? JSONDecoder().decode([String: Double].self, from: data)
     }
 
-    /// All bundled foods, in bundle (rowid) order. Returns `[]` if
-    /// the bundle resource is missing or unreadable — never crashes.
-    ///
-    /// EXPENSIVE: a full scan of all 500,000 rows. Kept for
-    /// compatibility; no UI path calls it. UI paths use the
-    /// targeted lookups below.
-    public static func loadAll() -> [FoodItem] {
-        BundledSQLiteStore.withDatabase { db in
-            sqliteQuery(db, sql: "SELECT \(foodColumns) FROM foods ORDER BY rowid", bind: { _ in }, map: { foodItem(from: $0) })
-        } ?? []
-    }
-
     /// Ranked food search (capped at 100 results).
     ///
     /// - Empty query: favorites first (bundle order), then
@@ -711,7 +699,6 @@ public enum FoodDatabase {
                 if tokens.allSatisfy({ haystack.contains($0) }) { matched.append(row) }
             }
             guard !matched.isEmpty else { return [] }
-            let items = fetchFoodItems(db: db, rowids: matched.map(\.rowid))
             let oftenIndex: [String: Int] = Dictionary(
                 oftenLogged.enumerated().map { ($0.element, $0.offset) },
                 uniquingKeysWith: { first, _ in first }
@@ -719,23 +706,40 @@ public enum FoodDatabase {
             // N-P3-4: GTIN-normalised favorite membership,
             // computed once per search call.
             let normalizedFavorites = normalizedFavoriteBarcodes(from: favorites)
-            return Array(items.sorted {
-                let aFav = isFavoriteKey($0.foodKey, favorites: favorites, normalizedFavoriteBarcodes: normalizedFavorites)
-                let bFav = isFavoriteKey($1.foodKey, favorites: favorites, normalizedFavoriteBarcodes: normalizedFavorites)
+            // Patch 139 (F97): sort the LIGHT rows with exactly
+            // the comparator below — it reads only light
+            // columns (foodKey from barcode/source/name, brand,
+            // name) — and materialize full rows, including the
+            // `unitWeightsGrams` JSON parse, only for the
+            // displayed 100. The candidate set, the fetch order,
+            // and every sort key are unchanged, so the returned
+            // rows and their order are identical to sorting the
+            // full rows; only the wasted materialization is
+            // gone. The fetches themselves stay uncapped:
+            // Describe's candidate set is exactly today's, and
+            // the bound on work here is the 100-row display cap
+            // (the FTS fetch cap in `tieredFoodSearch` is the
+            // separate N-P3-2 guard and does not serve this path).
+            let ordered = matched.sorted { a, b in
+                let aKey = foodKeyForRow(barcode: a.barcode, source: a.source, name: a.name)
+                let bKey = foodKeyForRow(barcode: b.barcode, source: b.source, name: b.name)
+                let aFav = isFavoriteKey(aKey, favorites: favorites, normalizedFavoriteBarcodes: normalizedFavorites)
+                let bFav = isFavoriteKey(bKey, favorites: favorites, normalizedFavoriteBarcodes: normalizedFavorites)
                 if aFav != bFav { return aFav }
                 // Patch 117 boost: log-count map, highest first,
                 // after favorites, before the generic tier.
-                let aBoost = boost?[$0.foodKey] ?? 0
-                let bBoost = boost?[$1.foodKey] ?? 0
+                let aBoost = boost?[aKey] ?? 0
+                let bBoost = boost?[bKey] ?? 0
                 if aBoost != bBoost { return aBoost > bBoost }
-                let aGeneric = isGenericFood($0)
-                let bGeneric = isGenericFood($1)
+                let aGeneric = isGenericBrand(a.brand)
+                let bGeneric = isGenericBrand(b.brand)
                 if aGeneric != bGeneric { return aGeneric }
-                let aOften = oftenIndex[$0.name] ?? Int.max
-                let bOften = oftenIndex[$1.name] ?? Int.max
+                let aOften = oftenIndex[a.name] ?? Int.max
+                let bOften = oftenIndex[b.name] ?? Int.max
                 if aOften != bOften { return aOften < bOften }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }.prefix(100))
+                return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+            }
+            return fetchFoodItems(db: db, rowids: ordered.prefix(100).map(\.rowid))
         } ?? []
     }
 }
@@ -759,7 +763,14 @@ func normalizedSearchText(_ text: String) -> String {
 /// optional) means the food is unbranded, and is treated the same
 /// way. The `source` field carries no generic flag and is not used.
 func isGenericFood(_ item: FoodItem) -> Bool {
-    guard let brand = item.brand?.trimmingCharacters(in: .whitespacesAndNewlines), !brand.isEmpty else {
+    isGenericBrand(item.brand)
+}
+
+/// The generic test on a bare brand value: the brand half of
+/// `isGenericFood`, shared with the light-row sort in
+/// `searchByTokens` (Patch 139) so the two cannot drift.
+private func isGenericBrand(_ brand: String?) -> Bool {
+    guard let brand = brand?.trimmingCharacters(in: .whitespacesAndNewlines), !brand.isEmpty else {
         return true
     }
     return brand.lowercased() == "generic"
@@ -1011,12 +1022,133 @@ extension FoodDatabase {
         return row
     }
 
-    /// One FTS5 tier fetch (light rows, no LIMIT: the index
-    /// narrows; Swift filtering + sorting decide, so a favorite
-    /// at a high rowid is never truncated away by the fetch).
-    private static func fetchFoodTierFTS(db: OpaquePointer, match: String) -> [LightFoodRow] {
-        let sql = "SELECT foods.rowid, foods.search_name, foods.search_brand, foods.brand, foods.barcode, foods.source, foods.name FROM foods JOIN foods_fts ON foods.rowid = foods_fts.rowid WHERE foods_fts MATCH ?"
-        return sqliteQuery(db, sql: sql, bind: { sqliteBindText($0, 1, match) }, map: { lightFoodRow(from: $0) })
+    /// Patch 139 (N-P3-2): FTS tier fetches are bounded at the same
+    /// 5,000 rows as the LIKE side (`fetchFoodTierLIKE`). A broad
+    /// query's FTS tiers return tens of thousands of light rows
+    /// today (measured on the widened database: 21,325 rows for
+    /// one "chocolate" tier; 99,469 light rows for the whole
+    /// search), all gathered and sorted to fill 100 slots.
+    private static let tierFetchLimit = 5000
+
+    /// One bound value in a capped FTS fetch's ORDER BY: text binds
+    /// in placeholder order, counts as integers.
+    private enum TierFetchOrderBind {
+        case text(String)
+        case int(Int64)
+    }
+
+    /// The ORDER BY of a capped FTS tier fetch (Patch 139): the
+    /// fragments, in order, plus the values bound after the MATCH
+    /// text, in placeholder order. The LIMIT is `tierFetchLimit`.
+    private struct CappedFTSFetch {
+        let orderBy: String
+        let binds: [TierFetchOrderBind]
+    }
+
+    /// Builds the capped-fetch ordering for one tiered-search tier
+    /// (Patch 139, N-P3-2). The order is the merged sort's
+    /// promotion order — favorites (exact foodKey, then the
+    /// GTIN-normalised barcode form), log-count boost highest
+    /// first, often-logged membership — then the tier's keep
+    /// predicate first (`keepFirstSQL`, the SQL form of the
+    /// `keep` check the caller applies in Swift), then folded
+    /// name, then rowid. A row that can reach the merged top 100
+    /// therefore ranks near the top of its tier's fetch: every
+    /// row ahead of it in this order either precedes it in the
+    /// merged sort or fails the keep check, and the keep rows
+    /// ahead of it in folded-name order are the ones the merged
+    /// sort puts ahead of it. The cap truncates only rows that
+    /// cannot reach the top 100 (measured: the worst top-100 row
+    /// ranks 206th in its tier's fetch across the probe, broad,
+    /// typo, gibberish, boost-sim, and adversarial-boost sets —
+    /// see the companion). The rowid tail keeps the fetch order
+    /// deterministic and equal to the uncapped order for rows
+    /// tied on every earlier term, so the merged sort's sequence
+    /// tiebreak is unchanged.
+    private static func cappedFTSFetch(
+        favorites: Set<String>,
+        oftenNames: [String],
+        boost: [String: Int]?,
+        keepFirstSQL: String,
+        keepFirstBinds: [String]
+    ) -> CappedFTSFetch {
+        // The foodKey expression, exactly `foodKeyForRow`: the
+        // barcode when non-empty, else "source:name".
+        let keyExpression = "CASE WHEN foods.barcode <> '' THEN foods.barcode ELSE foods.source || ':' || foods.name END"
+        var orderTerms: [String] = []
+        var binds: [TierFetchOrderBind] = []
+        // Favorites: exact foodKey membership first (every
+        // currently-matching favorite still matches), then the
+        // GTIN-normalised barcode form (N-P3-4).
+        let normalizedFavorites = normalizedFavoriteBarcodes(from: favorites)
+        if !favorites.isEmpty || !normalizedFavorites.isEmpty {
+            var conditions: [String] = []
+            if !favorites.isEmpty {
+                conditions.append("\(keyExpression) IN (\(favorites.sorted().map { _ in "?" }.joined(separator: ",")))")
+                binds += favorites.sorted().map { TierFetchOrderBind.text($0) }
+            }
+            if !normalizedFavorites.isEmpty {
+                conditions.append("foods.barcode <> '' AND foods.barcode_norm IN (\(normalizedFavorites.sorted().map { _ in "?" }.joined(separator: ",")))")
+                binds += normalizedFavorites.sorted().map { TierFetchOrderBind.text($0) }
+            }
+            orderTerms.append("CASE WHEN (\(conditions.joined(separator: " OR "))) THEN 0 ELSE 1 END")
+        }
+        // Boost: log-count map, highest first. Keys and counts
+        // are both bound (keys as text, counts as integers).
+        // Omitted entirely when there is no boost, so callers
+        // that pass none get the pre-117 order exactly.
+        if let boost, !boost.isEmpty {
+            var whens: [String] = []
+            for key in boost.keys.sorted() {
+                whens.append("WHEN ? THEN ?")
+                binds.append(TierFetchOrderBind.text(key))
+                binds.append(TierFetchOrderBind.int(Int64(boost[key] ?? 0)))
+            }
+            orderTerms.append("(CASE \(keyExpression) \(whens.joined(separator: " ")) ELSE 0 END) DESC")
+        }
+        if !oftenNames.isEmpty {
+            orderTerms.append("CASE WHEN foods.name IN (\(oftenNames.map { _ in "?" }.joined(separator: ","))) THEN 0 ELSE 1 END")
+            binds += oftenNames.map { TierFetchOrderBind.text($0) }
+        }
+        orderTerms.append("CASE WHEN \(keepFirstSQL) THEN 0 ELSE 1 END")
+        binds += keepFirstBinds.map { TierFetchOrderBind.text($0) }
+        orderTerms.append("foods.search_name")
+        orderTerms.append("foods.rowid")
+        return CappedFTSFetch(orderBy: orderTerms.joined(separator: ", "), binds: binds)
+    }
+
+    /// One FTS5 tier fetch (light rows). Uncapped when `cap` is
+    /// nil — the index narrows; Swift filtering + sorting
+    /// decide, so a favorite at a high rowid is never truncated
+    /// away by the fetch. `searchByTokens` (Describe) uses the
+    /// uncapped form: its candidate set is exactly today's, and
+    /// its bound is the materialization cap in that function.
+    /// `tieredFoodSearch` passes a cap (Patch 139, N-P3-2): the
+    /// ORDER BY puts promotion + keep-passing rows first, so the
+    /// LIMIT truncates only rows that cannot reach the top 100.
+    private static func fetchFoodTierFTS(
+        db: OpaquePointer,
+        match: String,
+        cap: CappedFTSFetch? = nil
+    ) -> [LightFoodRow] {
+        var sql = "SELECT foods.rowid, foods.search_name, foods.search_brand, foods.brand, foods.barcode, foods.source, foods.name FROM foods JOIN foods_fts ON foods.rowid = foods_fts.rowid WHERE foods_fts MATCH ?"
+        if let cap {
+            sql += " ORDER BY \(cap.orderBy) LIMIT \(tierFetchLimit)"
+        }
+        return sqliteQuery(db, sql: sql, bind: { statement in
+            sqliteBindText(statement, 1, match)
+            guard let cap else { return }
+            var index: Int32 = 2
+            for bind in cap.binds {
+                switch bind {
+                case .text(let value):
+                    sqliteBindText(statement, index, value)
+                case .int(let value):
+                    sqliteBindInt64(statement, index, value)
+                }
+                index += 1
+            }
+        }, map: { lightFoodRow(from: $0) })
     }
 
     /// One LIKE tier fetch (light rows). LIKE is the fallback that
@@ -1150,7 +1282,11 @@ extension FoodDatabase {
 
         // Tier 0: exact folded name.
         gather(
-            fetchFoodTierFTS(db: db, match: ftsPhraseMatch(column: "search_name", foldedQuery: foldedQuery)),
+            fetchFoodTierFTS(
+                db: db,
+                match: ftsPhraseMatch(column: "search_name", foldedQuery: foldedQuery),
+                cap: cappedFTSFetch(favorites: favorites, oftenNames: oftenLogged, boost: boost, keepFirstSQL: "foods.search_name = ?", keepFirstBinds: [foldedQuery])
+            ),
             keep: { $0.searchName == foldedQuery },
             tier: 0
         )
@@ -1158,7 +1294,11 @@ extension FoodDatabase {
         // (the LIKE side covers short first tokens, which the
         // FTS prefix cannot see).
         if let firstToken = foldedQuery.split(separator: " ").first.map(String.init), !firstToken.isEmpty {
-            var rows = fetchFoodTierFTS(db: db, match: ftsPrefixMatch(column: "search_name", token: firstToken))
+            var rows = fetchFoodTierFTS(
+                db: db,
+                match: ftsPrefixMatch(column: "search_name", token: firstToken),
+                cap: cappedFTSFetch(favorites: favorites, oftenNames: oftenLogged, boost: boost, keepFirstSQL: "foods.search_name LIKE ? ESCAPE '\\'", keepFirstBinds: [likeEscaped(foldedQuery) + "%"])
+            )
             rows += fetchFoodTierLIKE(
                 db: db,
                 whereClause: "search_name LIKE ? ESCAPE '\\'",
@@ -1170,7 +1310,11 @@ extension FoodDatabase {
         }
         // Tier 2: every query token in the folded name.
         if !tokens.isEmpty {
-            var rows = fetchFoodTierFTS(db: db, match: ftsAndMatch(column: "search_name", tokens: tokens))
+            var rows = fetchFoodTierFTS(
+                db: db,
+                match: ftsAndMatch(column: "search_name", tokens: tokens),
+                cap: cappedFTSFetch(favorites: favorites, oftenNames: oftenLogged, boost: boost, keepFirstSQL: tokens.map { _ in "foods.search_name LIKE ? ESCAPE '\\'" }.joined(separator: " AND "), keepFirstBinds: tokens.map { "%" + likeEscaped($0) + "%" })
+            )
             rows += fetchFoodTierLIKE(
                 db: db,
                 whereClause: tokens.map { _ in "search_name LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
@@ -1182,7 +1326,11 @@ extension FoodDatabase {
         }
         // Tier 3: every query token in name + brand.
         if !tokens.isEmpty {
-            var rows = fetchFoodTierFTS(db: db, match: ftsAndMatch(column: nil, tokens: tokens))
+            var rows = fetchFoodTierFTS(
+                db: db,
+                match: ftsAndMatch(column: nil, tokens: tokens),
+                cap: cappedFTSFetch(favorites: favorites, oftenNames: oftenLogged, boost: boost, keepFirstSQL: tokens.map { _ in "(foods.search_name || ' ' || foods.search_brand) LIKE ? ESCAPE '\\'" }.joined(separator: " AND "), keepFirstBinds: tokens.map { "%" + likeEscaped($0) + "%" })
+            )
             rows += fetchFoodTierLIKE(
                 db: db,
                 whereClause: tokens.map { _ in "(search_name || ' ' || search_brand) LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
