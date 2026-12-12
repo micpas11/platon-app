@@ -135,17 +135,36 @@ struct AddFoodView: View {
         guard let existingEntry else { return food }
         let amount = existingEntry.servingAmount
         guard amount > 0, amount.isFinite else { return food }
-        return FoodItem(
-            id: food.id, name: food.name, brand: food.brand,
-            serving: 1, servingUnit: existingEntry.servingUnit,
-            calories: food.calories / amount, protein: food.protein / amount,
-            carbs: food.carbs.map { $0 / amount }, fat: food.fat.map { $0 / amount },
-            fiber: food.fiber.map { $0 / amount }, sugar: food.sugar.map { $0 / amount },
-            sodium: food.sodium.map { $0 / amount },
-            barcode: food.barcode, source: food.source,
-            servingWeightGrams: gramsPerMassUnit(existingEntry.servingUnit),
-            unitWeightsGrams: food.unitWeightsGrams
-        )
+        // Patch 148 (F72): copy-then-mutate, not a fresh
+        // initializer — every field `food` carries survives
+        // unless divided below, so a nutrient a fresh
+        // initializer argument would omit cannot silently
+        // drop to nil here. The nine micronutrients divide
+        // exactly like fiber/sugar/sodium: nil stays nil
+        // ("not listed"), a listed value divides by the
+        // logged amount, and saving at the same amount/unit
+        // reproduces the entry totals exactly.
+        var divided = food
+        divided.serving = 1
+        divided.servingUnit = existingEntry.servingUnit
+        divided.calories /= amount
+        divided.protein /= amount
+        divided.carbs = divided.carbs.map { $0 / amount }
+        divided.fat = divided.fat.map { $0 / amount }
+        divided.fiber = divided.fiber.map { $0 / amount }
+        divided.sugar = divided.sugar.map { $0 / amount }
+        divided.sodium = divided.sodium.map { $0 / amount }
+        divided.cholesterol = divided.cholesterol.map { $0 / amount }
+        divided.vitaminC = divided.vitaminC.map { $0 / amount }
+        divided.vitaminD = divided.vitaminD.map { $0 / amount }
+        divided.vitaminB12 = divided.vitaminB12.map { $0 / amount }
+        divided.calcium = divided.calcium.map { $0 / amount }
+        divided.iron = divided.iron.map { $0 / amount }
+        divided.magnesium = divided.magnesium.map { $0 / amount }
+        divided.potassium = divided.potassium.map { $0 / amount }
+        divided.zinc = divided.zinc.map { $0 / amount }
+        divided.servingWeightGrams = gramsPerMassUnit(existingEntry.servingUnit)
+        return divided
     }
 
     /// Scale factor from the chosen amount/unit to one listed serving.
