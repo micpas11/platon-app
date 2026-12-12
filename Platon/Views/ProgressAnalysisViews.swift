@@ -515,6 +515,19 @@ struct AnalysisLinkButton: View {
 struct AnalysisPRRow: View {
     var record: AnalysisPR
 
+    /// Patch 152 (W4-16): the unit preference for the delta
+    /// pill; stored weights stay lbs, display converts.
+    @Query private var profiles: [Profile]
+    private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
+
+    /// Patch 152 (W4-16): the vs-previous-best delta in the
+    /// preference unit, via the existing `lbsToKg` helper.
+    private func deltaText(previous: Double) -> String {
+        let delta = record.estimate - previous
+        let display = isMetric ? lbsToKg(delta) : delta
+        return "+\(display.cleanNumber) \(isMetric ? "kg" : "lb")"
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             ExerciseThumbnailView(exerciseId: record.exerciseId, size: 48)
@@ -538,7 +551,7 @@ struct AnalysisPRRow: View {
                     .foregroundStyle(PlatonColor.volt)
                     .clipShape(Capsule())
                 if let previous = record.previousBest, record.estimate - previous > 0 {
-                    Text("+\((record.estimate - previous).cleanNumber) lb")
+                    Text(deltaText(previous: previous))
                         .font(.system(size: PlatonType.footnote, weight: .bold))
                         .monospacedDigit()
                         .padding(.horizontal, 10)
@@ -2015,6 +2028,18 @@ struct LastCompletedCardView: View {
     var session: WorkoutSession
     var previousSession: WorkoutSession?
 
+    /// Patch 152 (W4-16): the unit preference for the Lifted
+    /// tile; the stored working volume stays in lb·reps.
+    @Query private var profiles: [Profile]
+    private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
+
+    /// Patch 152 (W4-16): a stored volume as displayed, via
+    /// the existing `lbsToKg` helper.
+    private func volumeText(_ volume: Double) -> String {
+        let display = isMetric ? lbsToKg(volume) : volume
+        return "\(display.cleanNumber) \(isMetric ? "kg" : "lb")·reps"
+    }
+
     private var changePillText: String? {
         guard let previous = previousSession, previous.workingVolume > 0 else { return nil }
         let pct = (session.workingVolume - previous.workingVolume) / previous.workingVolume * 100
@@ -2065,7 +2090,7 @@ struct LastCompletedCardView: View {
                     )
                     SessionStatTile(
                         title: "Lifted",
-                        value: "\(session.workingVolume.cleanNumber) lb·reps"
+                        value: volumeText(session.workingVolume)
                     )
                     if let equivalent {
                         let noun = equivalent.count == 1 ? equivalent.object.singular : equivalent.object.plural
@@ -2191,6 +2216,18 @@ struct ExerciseProgressSectionView: View {
     @State private var pickerQuery = ""
     @State private var metric: ExerciseProgressMetric = .weight
     @State private var range = "14d"
+
+    /// Patch 152 (W4-16): the unit preference for the Max
+    /// Weight / Max Volume / Est. 1RM tiles; stored values
+    /// stay lbs, display converts via `lbsToKg`.
+    @Query private var profiles: [Profile]
+    private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
+    private var weightUnit: String { isMetric ? "kg" : "lb" }
+    private var volumeUnit: String { isMetric ? "kg·reps" : "lb·reps" }
+    private func convertedValue(_ value: Double?) -> Double? {
+        guard let value else { return nil }
+        return isMetric ? lbsToKg(value) : value
+    }
 
     private var loggedExercises: [(exerciseId: String, name: String, latestDate: Date)] {
         var map: [String: (name: String, latest: Date)] = [:]
@@ -2392,21 +2429,21 @@ struct ExerciseProgressSectionView: View {
             HStack(spacing: PlatonLayout.gap) {
                 maxTile(
                     title: "Max Weight",
-                    value: rangedPoints.map(\.weight).max(),
+                    value: convertedValue(rangedPoints.map(\.weight).max()),
                     date: rangedPoints.max(by: { $0.weight < $1.weight })?.date,
-                    unit: "lb"
+                    unit: weightUnit
                 )
                 maxTile(
                     title: "Max Volume",
-                    value: rangedPoints.map(\.volume).max(),
+                    value: convertedValue(rangedPoints.map(\.volume).max()),
                     date: rangedPoints.max(by: { $0.volume < $1.volume })?.date,
-                    unit: "lb·reps"
+                    unit: volumeUnit
                 )
                 maxTile(
                     title: "Est. 1RM",
-                    value: rangedPoints.map(\.oneRM).max(),
+                    value: convertedValue(rangedPoints.map(\.oneRM).max()),
                     date: rangedPoints.max(by: { $0.oneRM < $1.oneRM })?.date,
-                    unit: "lb"
+                    unit: weightUnit
                 )
             }
 
@@ -2433,6 +2470,11 @@ struct MuscleFigureBlockView: View {
     @Binding var weekOffset: Int
     @Binding var showBackFigure: Bool
     @Binding var muscleMetric: MuscleMetric
+
+    /// Patch 152 (W4-16): the unit preference for the volume
+    /// metric row; stored volumes stay lbs.
+    @Query private var profiles: [Profile]
+    private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
 
     private var coverage: (rows: [(name: String, count: Int)], pct: Int) {
         let muscles = ["Chest", "Back", "Shoulders", "Biceps", "Triceps", "Quadriceps", "Hamstrings", "Glutes", "Calves", "Abs"]
@@ -2481,7 +2523,11 @@ struct MuscleFigureBlockView: View {
 
     private func metricValue(for row: (workoutName: String, latestDate: Date, latestVolume: Double, sessionCount: Int, exerciseCount: Int)) -> String {
         switch muscleMetric {
-        case .volume: return "\(row.latestVolume.cleanNumber) lb·reps"
+        case .volume:
+            // Patch 152 (W4-16): the volume in the preference
+            // unit, via the existing `lbsToKg` helper.
+            let display = isMetric ? lbsToKg(row.latestVolume) : row.latestVolume
+            return "\(display.cleanNumber) \(isMetric ? "kg" : "lb")·reps"
         case .sessions: return "\(row.sessionCount) sessions"
         case .exercises: return "\(row.exerciseCount) exercises"
         }
@@ -2630,6 +2676,17 @@ struct MuscleFigureBlockView: View {
 struct VolumeTrendSectionView: View {
     var sessions: [WorkoutSession]
 
+    /// Patch 152 (W4-16): the unit preference for the volume
+    /// lines; stored volumes stay lbs, display converts via
+    /// the existing `lbsToKg` helper.
+    @Query private var profiles: [Profile]
+    private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
+
+    private func volumeText(_ volume: Double) -> String {
+        let display = isMetric ? lbsToKg(volume) : volume
+        return "\(display.cleanNumber) \(isMetric ? "kg" : "lb")·reps"
+    }
+
     private var trend: [(workoutName: String, latestDate: Date, latestVolume: Double, previousDate: Date?, previousVolume: Double?)] {
         workoutVolumeTrend(sessions: sessions.map {
             (date: $0.date, workoutName: $0.workoutName, volume: $0.workingVolume)
@@ -2652,18 +2709,18 @@ struct VolumeTrendSectionView: View {
                         Text(row.workoutName)
                             .font(.system(size: PlatonType.sub, weight: .bold))
                         Spacer()
-                        Text("\(row.latestVolume.cleanNumber) lb·reps")
+                        Text(volumeText(row.latestVolume))
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(PlatonColor.muted)
                     }
-                    Text("Latest · \(row.latestDate, style: .date): \(row.latestVolume.cleanNumber) lb·reps")
+                    Text("Latest · \(row.latestDate, style: .date): \(volumeText(row.latestVolume))")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.muted)
                     if let previousDate = row.previousDate, let previousVolume = row.previousVolume {
                         let change = row.latestVolume - previousVolume
-                        Text("Previous · \(previousDate, style: .date): \(previousVolume.cleanNumber) lb·reps · \(volumeChangeText(change))")
+                        Text("Previous · \(previousDate, style: .date): \(volumeText(previousVolume)) · \(volumeChangeText(change, isMetric: isMetric))")
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(PlatonColor.muted)
@@ -2761,6 +2818,17 @@ struct ExerciseHistoryView: View {
 
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
 
+    /// Patch 152 (W4-16): the unit preference for the per-
+    /// session volume; stored volumes stay lbs, display
+    /// converts via the existing `lbsToKg` helper.
+    @Query private var profiles: [Profile]
+    private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
+
+    private func volumeText(_ volume: Double) -> String {
+        let display = isMetric ? lbsToKg(volume) : volume
+        return "\(display.cleanNumber) \(isMetric ? "kg" : "lb")·reps"
+    }
+
     private var matching: [WorkoutSession] {
         sessions.filter { $0.exercises.contains { $0.exerciseId == exerciseId } }
     }
@@ -2785,7 +2853,7 @@ struct ExerciseHistoryView: View {
                                             .foregroundStyle(PlatonColor.muted)
                                     }
                                     Spacer()
-                                    Text("\(volume.cleanNumber) lb·reps")
+                                    Text(volumeText(volume))
                                         .font(.system(size: PlatonType.sub, weight: .semibold))
                                         .monospacedDigit()
                                         .foregroundStyle(PlatonColor.muted)

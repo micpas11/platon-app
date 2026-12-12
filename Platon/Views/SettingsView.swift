@@ -1440,6 +1440,20 @@ private struct DexaDetailContent: View {
         return (previous, dexaResults.last)
     }
 
+    /// Patch 152 (F78): the unit preference for mass values.
+    /// Stored DEXA values stay in lbs; display converts, like
+    /// `profileSummary`.
+    private var dexaIsMetric: Bool { profile.unitsWeight == .kilograms }
+    private var dexaMassUnit: String { dexaIsMetric ? "kg" : "lbs" }
+
+    /// Patch 152 (F78): a stored-lbs mass value as displayed —
+    /// converted to kg for metric users, unchanged otherwise.
+    /// Non-mass values (% / indices / BMD) never pass through here.
+    private func dexaDisplayMass(_ value: Double?) -> Double? {
+        guard let value else { return nil }
+        return dexaIsMetric ? lbsToKg(value) : value
+    }
+
     /// A stored marker as display text, or "not entered" — never
     /// a zero, never a guess. `%` attaches with no space.
     private func dexaFormattedValue(_ value: Double?, decimals: Int, unit: String) -> String {
@@ -1485,15 +1499,16 @@ private struct DexaDetailContent: View {
 
     /// Scan-row subline, exactly the marker file's labeled form:
     /// "160.5 lbs · BF 20.8% · LM 119.6 lbs", with "not entered"
-    /// standing in for any missing slot.
+    /// standing in for any missing slot. Patch 152 (F78): the
+    /// mass values convert to the unit preference.
     private func dexaScanSummary(_ result: DEXAResult) -> String {
-        let weight = dexaFormattedValue(result.weightLbs, decimals: 1, unit: "lbs")
+        let weight = dexaFormattedValue(dexaDisplayMass(result.weightLbs), decimals: 1, unit: dexaMassUnit)
         let bodyFatPart = result.bodyFatPct == nil
             ? "not entered"
             : "BF \(dexaFormattedValue(result.bodyFatPct, decimals: 1, unit: "%"))"
         let leanPart = result.leanMassLbs == nil
             ? "not entered"
-            : "LM \(dexaFormattedValue(result.leanMassLbs, decimals: 1, unit: "lbs"))"
+            : "LM \(dexaFormattedValue(dexaDisplayMass(result.leanMassLbs), decimals: 1, unit: dexaMassUnit))"
         return "\(weight) · \(bodyFatPart) · \(leanPart)"
     }
 
@@ -1558,22 +1573,22 @@ private struct DexaDetailContent: View {
         return VStack(alignment: .leading, spacing: 8) {
             dexaDetailGroup(title: "Core") {
                 dexaDetailRow(
-                    label: "Weight", value: result.weightLbs, decimals: 1, unit: "lbs",
-                    delta: dexaDeltaText(current: result.weightLbs, previous: neighbors.previous?.weightLbs, baseline: neighbors.baseline?.weightLbs, decimals: 1, unit: "lbs", isBaseline: isBaseline)
+                    label: "Weight", value: dexaDisplayMass(result.weightLbs), decimals: 1, unit: dexaMassUnit,
+                    delta: dexaDeltaText(current: dexaDisplayMass(result.weightLbs), previous: dexaDisplayMass(neighbors.previous?.weightLbs), baseline: dexaDisplayMass(neighbors.baseline?.weightLbs), decimals: 1, unit: dexaMassUnit, isBaseline: isBaseline)
                 )
                 dexaDetailRow(
                     label: "Body fat", value: result.bodyFatPct, decimals: 1, unit: "%",
                     delta: dexaDeltaText(current: result.bodyFatPct, previous: neighbors.previous?.bodyFatPct, baseline: neighbors.baseline?.bodyFatPct, decimals: 1, unit: "pts", isBaseline: isBaseline)
                 )
                 dexaDetailRow(
-                    label: "Fat mass", value: result.fatMassLbs, decimals: 1, unit: "lbs",
-                    delta: dexaDeltaText(current: result.fatMassLbs, previous: neighbors.previous?.fatMassLbs, baseline: neighbors.baseline?.fatMassLbs, decimals: 1, unit: "lbs", isBaseline: isBaseline)
+                    label: "Fat mass", value: dexaDisplayMass(result.fatMassLbs), decimals: 1, unit: dexaMassUnit,
+                    delta: dexaDeltaText(current: dexaDisplayMass(result.fatMassLbs), previous: dexaDisplayMass(neighbors.previous?.fatMassLbs), baseline: dexaDisplayMass(neighbors.baseline?.fatMassLbs), decimals: 1, unit: dexaMassUnit, isBaseline: isBaseline)
                 )
                 dexaDetailRow(
-                    label: "Lean mass", value: result.leanMassLbs, decimals: 1, unit: "lbs",
-                    delta: dexaDeltaText(current: result.leanMassLbs, previous: neighbors.previous?.leanMassLbs, baseline: neighbors.baseline?.leanMassLbs, decimals: 1, unit: "lbs", isBaseline: isBaseline)
+                    label: "Lean mass", value: dexaDisplayMass(result.leanMassLbs), decimals: 1, unit: dexaMassUnit,
+                    delta: dexaDeltaText(current: dexaDisplayMass(result.leanMassLbs), previous: dexaDisplayMass(neighbors.previous?.leanMassLbs), baseline: dexaDisplayMass(neighbors.baseline?.leanMassLbs), decimals: 1, unit: dexaMassUnit, isBaseline: isBaseline)
                 )
-                dexaDetailRow(label: "Visceral fat", value: result.visceralFatLbs, decimals: 2, unit: "lbs")
+                dexaDetailRow(label: "Visceral fat", value: dexaDisplayMass(result.visceralFatLbs), decimals: 2, unit: dexaMassUnit)
             }
             dexaRegionGroup(
                 title: "Arms",
@@ -1606,7 +1621,7 @@ private struct DexaDetailContent: View {
                 dexaDetailRow(label: "Gynoid fat", value: result.gynoidFatPct, decimals: 1, unit: "%")
             }
             dexaDetailGroup(title: "Bone") {
-                dexaDetailRow(label: "Bone mineral content", value: result.boneMineralLbs, decimals: 1, unit: "lbs")
+                dexaDetailRow(label: "Bone mineral content", value: dexaDisplayMass(result.boneMineralLbs), decimals: 1, unit: dexaMassUnit)
                 dexaDetailRow(label: "T-Score", value: result.tScore, decimals: 2, unit: "")
                 dexaDetailRow(label: "Z-Score", value: result.zScore, decimals: 2, unit: "")
                 dexaDetailRow(label: "Total BMD", value: result.totalBMD, decimals: 3, unit: "g/cm²")
@@ -1642,15 +1657,17 @@ private struct DexaDetailContent: View {
     /// One region (arms/trunk/legs): fat + lean, each with
     /// left/right splits.
     private func dexaRegionGroup(title: String, fatPct: Double?, fatLbs: Double?, fatLeftLbs: Double?, fatRightLbs: Double?, leanPct: Double?, leanLbs: Double?, leanLeftLbs: Double?, leanRightLbs: Double?) -> some View {
+        // Patch 152 (F78): every mass value converts to the unit
+        // preference; % values pass through unchanged.
         dexaDetailGroup(title: title) {
             dexaDetailRow(label: "Fat %", value: fatPct, decimals: 1, unit: "%")
-            dexaDetailRow(label: "Fat mass", value: fatLbs, decimals: 1, unit: "lbs")
-            dexaDetailRow(label: "Fat mass · left", value: fatLeftLbs, decimals: 1, unit: "lbs")
-            dexaDetailRow(label: "Fat mass · right", value: fatRightLbs, decimals: 1, unit: "lbs")
+            dexaDetailRow(label: "Fat mass", value: dexaDisplayMass(fatLbs), decimals: 1, unit: dexaMassUnit)
+            dexaDetailRow(label: "Fat mass · left", value: dexaDisplayMass(fatLeftLbs), decimals: 1, unit: dexaMassUnit)
+            dexaDetailRow(label: "Fat mass · right", value: dexaDisplayMass(fatRightLbs), decimals: 1, unit: dexaMassUnit)
             dexaDetailRow(label: "Lean %", value: leanPct, decimals: 1, unit: "%")
-            dexaDetailRow(label: "Lean mass", value: leanLbs, decimals: 1, unit: "lbs")
-            dexaDetailRow(label: "Lean mass · left", value: leanLeftLbs, decimals: 1, unit: "lbs")
-            dexaDetailRow(label: "Lean mass · right", value: leanRightLbs, decimals: 1, unit: "lbs")
+            dexaDetailRow(label: "Lean mass", value: dexaDisplayMass(leanLbs), decimals: 1, unit: dexaMassUnit)
+            dexaDetailRow(label: "Lean mass · left", value: dexaDisplayMass(leanLeftLbs), decimals: 1, unit: dexaMassUnit)
+            dexaDetailRow(label: "Lean mass · right", value: dexaDisplayMass(leanRightLbs), decimals: 1, unit: dexaMassUnit)
         }
     }
 
@@ -1711,6 +1728,16 @@ private struct DexaResultEntryView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
 
+    /// Patch 152 (F78): the unit preference, read from the same
+    /// store as the detail — imperial when no profile exists.
+    @Query private var entryProfiles: [Profile]
+    private var entryIsMetric: Bool { entryProfiles.first?.unitsWeight == .kilograms }
+    private var entryMassUnit: String { entryIsMetric ? "kg" : "lbs" }
+
+    /// Patch 152 (W4-17): the Cancel discard guard, mirroring
+    /// the Nutrition targets / step-3 guards in this app.
+    @State private var showDexaDiscardAlert = false
+
     @State private var entryDate = Date()
     @State private var weightText = ""
     @State private var fieldTexts: [String: String] = [:]
@@ -1742,48 +1769,48 @@ private struct DexaResultEntryView: View {
     private var coreFields: [DexaEntryField] {
         [
             DexaEntryField(key: "bodyFatPct", label: "Body fat (%)"),
-            DexaEntryField(key: "fatMassLbs", label: "Fat mass (lbs)"),
-            DexaEntryField(key: "leanMassLbs", label: "Lean mass (lbs)"),
-            DexaEntryField(key: "visceralFatLbs", label: "Visceral fat (lbs)"),
+            DexaEntryField(key: "fatMassLbs", label: "Fat mass (\(entryMassUnit))"),
+            DexaEntryField(key: "leanMassLbs", label: "Lean mass (\(entryMassUnit))"),
+            DexaEntryField(key: "visceralFatLbs", label: "Visceral fat (\(entryMassUnit))"),
         ]
     }
 
     private var armsFields: [DexaEntryField] {
         [
             DexaEntryField(key: "armsFatPct", label: "Fat %"),
-            DexaEntryField(key: "armsFatLbs", label: "Fat mass (lbs)"),
-            DexaEntryField(key: "armsFatLeftLbs", label: "Fat mass · left (lbs)"),
-            DexaEntryField(key: "armsFatRightLbs", label: "Fat mass · right (lbs)"),
+            DexaEntryField(key: "armsFatLbs", label: "Fat mass (\(entryMassUnit))"),
+            DexaEntryField(key: "armsFatLeftLbs", label: "Fat mass · left (\(entryMassUnit))"),
+            DexaEntryField(key: "armsFatRightLbs", label: "Fat mass · right (\(entryMassUnit))"),
             DexaEntryField(key: "armsLeanPct", label: "Lean %"),
-            DexaEntryField(key: "armsLeanLbs", label: "Lean mass (lbs)"),
-            DexaEntryField(key: "armsLeanLeftLbs", label: "Lean mass · left (lbs)"),
-            DexaEntryField(key: "armsLeanRightLbs", label: "Lean mass · right (lbs)"),
+            DexaEntryField(key: "armsLeanLbs", label: "Lean mass (\(entryMassUnit))"),
+            DexaEntryField(key: "armsLeanLeftLbs", label: "Lean mass · left (\(entryMassUnit))"),
+            DexaEntryField(key: "armsLeanRightLbs", label: "Lean mass · right (\(entryMassUnit))"),
         ]
     }
 
     private var trunkFields: [DexaEntryField] {
         [
             DexaEntryField(key: "trunkFatPct", label: "Fat %"),
-            DexaEntryField(key: "trunkFatLbs", label: "Fat mass (lbs)"),
-            DexaEntryField(key: "trunkFatLeftLbs", label: "Fat mass · left (lbs)"),
-            DexaEntryField(key: "trunkFatRightLbs", label: "Fat mass · right (lbs)"),
+            DexaEntryField(key: "trunkFatLbs", label: "Fat mass (\(entryMassUnit))"),
+            DexaEntryField(key: "trunkFatLeftLbs", label: "Fat mass · left (\(entryMassUnit))"),
+            DexaEntryField(key: "trunkFatRightLbs", label: "Fat mass · right (\(entryMassUnit))"),
             DexaEntryField(key: "trunkLeanPct", label: "Lean %"),
-            DexaEntryField(key: "trunkLeanLbs", label: "Lean mass (lbs)"),
-            DexaEntryField(key: "trunkLeanLeftLbs", label: "Lean mass · left (lbs)"),
-            DexaEntryField(key: "trunkLeanRightLbs", label: "Lean mass · right (lbs)"),
+            DexaEntryField(key: "trunkLeanLbs", label: "Lean mass (\(entryMassUnit))"),
+            DexaEntryField(key: "trunkLeanLeftLbs", label: "Lean mass · left (\(entryMassUnit))"),
+            DexaEntryField(key: "trunkLeanRightLbs", label: "Lean mass · right (\(entryMassUnit))"),
         ]
     }
 
     private var legsFields: [DexaEntryField] {
         [
             DexaEntryField(key: "legsFatPct", label: "Fat %"),
-            DexaEntryField(key: "legsFatLbs", label: "Fat mass (lbs)"),
-            DexaEntryField(key: "legsFatLeftLbs", label: "Fat mass · left (lbs)"),
-            DexaEntryField(key: "legsFatRightLbs", label: "Fat mass · right (lbs)"),
+            DexaEntryField(key: "legsFatLbs", label: "Fat mass (\(entryMassUnit))"),
+            DexaEntryField(key: "legsFatLeftLbs", label: "Fat mass · left (\(entryMassUnit))"),
+            DexaEntryField(key: "legsFatRightLbs", label: "Fat mass · right (\(entryMassUnit))"),
             DexaEntryField(key: "legsLeanPct", label: "Lean %"),
-            DexaEntryField(key: "legsLeanLbs", label: "Lean mass (lbs)"),
-            DexaEntryField(key: "legsLeanLeftLbs", label: "Lean mass · left (lbs)"),
-            DexaEntryField(key: "legsLeanRightLbs", label: "Lean mass · right (lbs)"),
+            DexaEntryField(key: "legsLeanLbs", label: "Lean mass (\(entryMassUnit))"),
+            DexaEntryField(key: "legsLeanLeftLbs", label: "Lean mass · left (\(entryMassUnit))"),
+            DexaEntryField(key: "legsLeanRightLbs", label: "Lean mass · right (\(entryMassUnit))"),
         ]
     }
 
@@ -1804,7 +1831,7 @@ private struct DexaResultEntryView: View {
 
     private var boneFields: [DexaEntryField] {
         [
-            DexaEntryField(key: "boneMineralLbs", label: "Bone mineral content (lbs)"),
+            DexaEntryField(key: "boneMineralLbs", label: "Bone mineral content (\(entryMassUnit))"),
             DexaEntryField(key: "tScore", label: "T-Score"),
             DexaEntryField(key: "zScore", label: "Z-Score"),
             DexaEntryField(key: "totalBMD", label: "Total BMD (g/cm²)"),
@@ -1834,7 +1861,7 @@ private struct DexaResultEntryView: View {
                         .font(.system(size: PlatonType.title3, weight: .bold))
                         .foregroundStyle(PlatonColor.text)
                     Spacer()
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") { dexaCancelTapped() }
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.accent)
                         .frame(minHeight: 44)
@@ -1844,7 +1871,7 @@ private struct DexaResultEntryView: View {
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
                     .frame(maxWidth: .infinity, minHeight: 44)
-                entryFieldRow(label: "Weight (lbs)", placeholder: "Required", text: $weightText)
+                entryFieldRow(label: "Weight (\(entryMassUnit))", placeholder: "Required", text: $weightText)
                 entrySection(title: "Core", fields: coreFields)
                 entrySection(title: "Arms", fields: armsFields)
                 entrySection(title: "Trunk", fields: trunkFields)
@@ -1903,6 +1930,50 @@ private struct DexaResultEntryView: View {
         // Patch 105: the lift animates with a fixed 0.25s
         // ease-out, matching Patch 104.3.
         .animation(.easeOut(duration: 0.25), value: dexaKeyboardLift)
+        // Patch 152 (W4-17): the Cancel discard guard, mirroring
+        // the Nutrition targets / step-3 guards — a custom
+        // centered dialog, not a system alert (Patch 126).
+        .overlay {
+            if showDexaDiscardAlert {
+                PlatonPopDialog(title: "Discard unsaved changes?", onClose: { showDexaDiscardAlert = false }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Your DEXA entry has not been saved.")
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("Discard changes") {
+                            showDexaDiscardAlert = false
+                            dismiss()
+                        }
+                        .platonPopStart()
+                        .padding(.top, 14)
+                        Button("Keep editing") { showDexaDiscardAlert = false }
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .padding(11)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                            .padding(.top, 14)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Patch 152 (W4-17): Cancel asks first when any typed
+    /// field holds text; an untouched form dismisses at once.
+    /// The scan date alone does not count — it is not typed.
+    private var dexaHasUnsavedEntry: Bool {
+        if !weightText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        return fieldTexts.values.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    private func dexaCancelTapped() {
+        if dexaHasUnsavedEntry {
+            showDexaDiscardAlert = true
+        } else {
+            dismiss()
+        }
     }
 
     /// The floating "Save result" copy (Patch 105): the same
@@ -1990,46 +2061,60 @@ private struct DexaResultEntryView: View {
         dexaParsedDouble(fieldTexts[key] ?? "")
     }
 
+    /// Patch 152 (F78): an entered mass value as stored lbs —
+    /// a metric user's kg input converts via the existing
+    /// `kgToLbs` helper; imperial input passes through.
+    /// Non-mass values (% / indices / BMD) use `parsedValue`.
+    private func parsedMassValue(for key: String) -> Double? {
+        guard let value = parsedValue(for: key) else { return nil }
+        return entryIsMetric ? kgToLbs(value) : value
+    }
+
     /// Constructed only via `DEXAResult(date:weightLbs:)` plus
-    /// direct property assignment, in declaration order. Values
-    /// are stored as entered — never computed in-app.
+    /// direct property assignment, in declaration order. Mass
+    /// values are stored in lbs (converted from the preference
+    /// unit above); nothing else is computed in-app.
     private func saveResult() {
         guard let weight = parsedWeight else { return }
-        let result = DEXAResult(date: entryDate, weightLbs: weight)
+        // Patch 152 (F78): the entered weight is in the
+        // preference unit; stored values stay lbs, so a metric
+        // user typing 68 stores ~149.9 lbs, never 68 lbs.
+        let weightLbs = entryIsMetric ? kgToLbs(weight) : weight
+        let result = DEXAResult(date: entryDate, weightLbs: weightLbs)
         result.bodyFatPct = parsedValue(for: "bodyFatPct")
-        result.fatMassLbs = parsedValue(for: "fatMassLbs")
-        result.leanMassLbs = parsedValue(for: "leanMassLbs")
-        result.visceralFatLbs = parsedValue(for: "visceralFatLbs")
+        result.fatMassLbs = parsedMassValue(for: "fatMassLbs")
+        result.leanMassLbs = parsedMassValue(for: "leanMassLbs")
+        result.visceralFatLbs = parsedMassValue(for: "visceralFatLbs")
         result.armsFatPct = parsedValue(for: "armsFatPct")
-        result.armsFatLbs = parsedValue(for: "armsFatLbs")
-        result.armsFatLeftLbs = parsedValue(for: "armsFatLeftLbs")
-        result.armsFatRightLbs = parsedValue(for: "armsFatRightLbs")
+        result.armsFatLbs = parsedMassValue(for: "armsFatLbs")
+        result.armsFatLeftLbs = parsedMassValue(for: "armsFatLeftLbs")
+        result.armsFatRightLbs = parsedMassValue(for: "armsFatRightLbs")
         result.armsLeanPct = parsedValue(for: "armsLeanPct")
-        result.armsLeanLbs = parsedValue(for: "armsLeanLbs")
-        result.armsLeanLeftLbs = parsedValue(for: "armsLeanLeftLbs")
-        result.armsLeanRightLbs = parsedValue(for: "armsLeanRightLbs")
+        result.armsLeanLbs = parsedMassValue(for: "armsLeanLbs")
+        result.armsLeanLeftLbs = parsedMassValue(for: "armsLeanLeftLbs")
+        result.armsLeanRightLbs = parsedMassValue(for: "armsLeanRightLbs")
         result.trunkFatPct = parsedValue(for: "trunkFatPct")
-        result.trunkFatLbs = parsedValue(for: "trunkFatLbs")
-        result.trunkFatLeftLbs = parsedValue(for: "trunkFatLeftLbs")
-        result.trunkFatRightLbs = parsedValue(for: "trunkFatRightLbs")
+        result.trunkFatLbs = parsedMassValue(for: "trunkFatLbs")
+        result.trunkFatLeftLbs = parsedMassValue(for: "trunkFatLeftLbs")
+        result.trunkFatRightLbs = parsedMassValue(for: "trunkFatRightLbs")
         result.trunkLeanPct = parsedValue(for: "trunkLeanPct")
-        result.trunkLeanLbs = parsedValue(for: "trunkLeanLbs")
-        result.trunkLeanLeftLbs = parsedValue(for: "trunkLeanLeftLbs")
-        result.trunkLeanRightLbs = parsedValue(for: "trunkLeanRightLbs")
+        result.trunkLeanLbs = parsedMassValue(for: "trunkLeanLbs")
+        result.trunkLeanLeftLbs = parsedMassValue(for: "trunkLeanLeftLbs")
+        result.trunkLeanRightLbs = parsedMassValue(for: "trunkLeanRightLbs")
         result.legsFatPct = parsedValue(for: "legsFatPct")
-        result.legsFatLbs = parsedValue(for: "legsFatLbs")
-        result.legsFatLeftLbs = parsedValue(for: "legsFatLeftLbs")
-        result.legsFatRightLbs = parsedValue(for: "legsFatRightLbs")
+        result.legsFatLbs = parsedMassValue(for: "legsFatLbs")
+        result.legsFatLeftLbs = parsedMassValue(for: "legsFatLeftLbs")
+        result.legsFatRightLbs = parsedMassValue(for: "legsFatRightLbs")
         result.legsLeanPct = parsedValue(for: "legsLeanPct")
-        result.legsLeanLbs = parsedValue(for: "legsLeanLbs")
-        result.legsLeanLeftLbs = parsedValue(for: "legsLeanLeftLbs")
-        result.legsLeanRightLbs = parsedValue(for: "legsLeanRightLbs")
+        result.legsLeanLbs = parsedMassValue(for: "legsLeanLbs")
+        result.legsLeanLeftLbs = parsedMassValue(for: "legsLeanLeftLbs")
+        result.legsLeanRightLbs = parsedMassValue(for: "legsLeanRightLbs")
         result.almi = parsedValue(for: "almi")
         result.ffmi = parsedValue(for: "ffmi")
         result.agRatio = parsedValue(for: "agRatio")
         result.androidFatPct = parsedValue(for: "androidFatPct")
         result.gynoidFatPct = parsedValue(for: "gynoidFatPct")
-        result.boneMineralLbs = parsedValue(for: "boneMineralLbs")
+        result.boneMineralLbs = parsedMassValue(for: "boneMineralLbs")
         result.tScore = parsedValue(for: "tScore")
         result.zScore = parsedValue(for: "zScore")
         result.totalBMD = parsedValue(for: "totalBMD")
@@ -3175,7 +3260,13 @@ struct NutritionTargetsDetailView: View {
         // the hold path confirms only.
         .overlay {
             if let kind = targetsAlert {
-                PlatonPopDialog(title: targetsAlertTitle, onClose: { targetsAlert = nil }) {
+                // Patch 152 (F108): dismissal by scrim/× runs
+                // this same `onClose`, so it resets `holdDidSave`
+                // here too — a scrim-dismissed Confirmed dialog
+                // no longer leaves a dead-tap Save. The OK
+                // button's own reset below stays as the
+                // acknowledged-dismissal path.
+                PlatonPopDialog(title: targetsAlertTitle, onClose: { holdDidSave = false; targetsAlert = nil }) {
                     VStack(alignment: .leading, spacing: 0) {
                         switch kind {
                         case .confirmOverride:
@@ -3321,8 +3412,9 @@ struct NutritionTargetsDetailView: View {
         // The tap action fires after release, and if the reset
         // ran before it, a completed hold would raise the
         // Save/Cancel dialog on release. It resets on the next
-        // press-down and when the hold confirmation is
-        // acknowledged instead.
+        // press-down, when the hold confirmation is
+        // acknowledged, and when the dialog is dismissed
+        // (Patch 152, F108).
     }
 
     private func completeHold() {

@@ -1543,11 +1543,14 @@ func workoutVolumeTrend(
 
 /// Signed change wording for one volume comparison: "+123
 /// lb·reps vs previous", "-123 lb·reps vs previous", or "No
-/// change vs previous" at exactly zero.
-func volumeChangeText(_ change: Double) -> String {
+/// change vs previous" at exactly zero. Patch 152 (W4-16):
+/// metric users read the change in kg·reps, converted via the
+/// existing `lbsToKg` helper; stored volumes stay lbs.
+func volumeChangeText(_ change: Double, isMetric: Bool = false) -> String {
     if change == 0 { return "No change vs previous" }
-    let signed = change > 0 ? "+\(change.cleanNumber)" : change.cleanNumber
-    return "\(signed) lb·reps vs previous"
+    let displayChange = isMetric ? lbsToKg(change) : change
+    let signed = displayChange > 0 ? "+\(displayChange.cleanNumber)" : displayChange.cleanNumber
+    return "\(signed) \(isMetric ? "kg" : "lb")·reps vs previous"
 }
 
 private struct GoalPickerPage: View {
