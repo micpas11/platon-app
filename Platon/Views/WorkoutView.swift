@@ -1245,6 +1245,9 @@ struct WorkoutView: View {
     /// deleted, the name is cleared, the day becomes a rest day,
     /// and its template exercises are cleared (persisted by
     /// `savePlanEdits`); `ActivityLog` rows are untouched.
+    /// Patch 183.2 (F128): a saved in-progress snapshot for
+    /// this day is cleared too, or the resume bar resurrects
+    /// the deleted workout.
     private func deleteWorkout(for plan: WeekDayPlan) {
         guard let index = weekPlans.firstIndex(where: { $0.id == plan.id }) else { return }
         if let recorded = session(for: plan.date) {
@@ -1262,6 +1265,23 @@ struct WorkoutView: View {
         }
         for record in dayNames where Calendar.current.startOfDay(for: record.date) == dayStart {
             modelContext.delete(record)
+        }
+        // Patch 183.2 (F128): a saved in-progress snapshot for
+        // this day must go too. The resume bar performs no
+        // validity check, so leaving the snapshot behind lets
+        // it reopen the workout just deleted. The match is by
+        // day only: delete removes the whole day's workout
+        // whatever its stored name, so requiring a name match
+        // would leave a renamed snapshot behind. A snapshot
+        // for another day is untouched — it is still a valid
+        // in-progress workout. Same storage as Patch 183 (the
+        // `platon.inProgressWorkout.v1` AppStorage string;
+        // "" = none), same clearing as Finish and the
+        // resume-bar trash confirmation.
+        if let snapshot = inProgressSnapshot,
+           snapshot.date.isSameDay(as: plan.date) {
+            inProgressWorkoutJSON = ""
+            liveResumeSnapshot = nil
         }
         savePlanEdits()
         try? modelContext.save()
