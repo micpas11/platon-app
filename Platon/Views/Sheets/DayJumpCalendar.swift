@@ -28,6 +28,25 @@ struct DayJumpCalendarPopover: View {
 
     @State private var visibleMonth: Date = Calendar.current.startOfDay(for: Date())
 
+    /// Patch 192 (F137): the popover must open on the viewed
+    /// day's month, not today's. Derive the initial visible
+    /// month from `selectedDate` here so the first frame is
+    /// already correct; `onAppear`/`onChange` below re-sync it
+    /// if this view's state survives across presentations or
+    /// the viewed day changes while it is open.
+    init(selectedDate: Date, allowFutureDays: Bool = false, onSelect: @escaping (Date) -> Void) {
+        self.selectedDate = selectedDate
+        self.allowFutureDays = allowFutureDays
+        self.onSelect = onSelect
+        self._visibleMonth = State(initialValue: Self.startOfMonth(for: selectedDate))
+    }
+
+    private static func startOfMonth(for date: Date) -> Date {
+        let calendar = Calendar.current
+        return calendar.date(from: calendar.dateComponents([.year, .month], from: date))
+            ?? calendar.startOfDay(for: date)
+    }
+
     private var calendar: Calendar { Calendar.current }
     private var today: Date { calendar.startOfDay(for: Date()) }
 
@@ -97,6 +116,19 @@ struct DayJumpCalendarPopover: View {
         }
         .padding(14)
         .frame(width: 300)
+        .onAppear {
+            // Patch 192 (F137): re-sync on every presentation,
+            // in case state survived a previous opening on a
+            // different viewed day. Month stepping inside the
+            // popover only moves `visibleMonth`, never
+            // `selectedDate`, so this cannot fight the chevrons.
+            visibleMonth = Self.startOfMonth(for: selectedDate)
+        }
+        .onChange(of: selectedDate) { _, newValue in
+            // Patch 192 (F137): keep the visible month in step
+            // when the viewed day changes.
+            visibleMonth = Self.startOfMonth(for: newValue)
+        }
     }
 
     @ViewBuilder
