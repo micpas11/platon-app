@@ -141,20 +141,33 @@ enum CSVExportService {
     }
 
     static func workoutsCSV(_ sessions: [WorkoutSession]) -> String {
-        var rows = ["date,workout_name,duration_minutes,exercise,set_index,set_type,weight_lbs,reps,effort,is_complete"]
+        // Patch 154.1 (F130): `set_note`, `exercise_note`,
+        // `is_superset_with_next`, and `is_outside_workout` are
+        // APPEND-ONLY columns at the end, so older exports
+        // (without them) still parse — import reads by header
+        // name and an absent column leaves the stored value
+        // untouched (see `importWorkouts`). No `seconds`
+        // column: hold durations stay out by the known Patch
+        // 185 veto — do not add one here.
+        var rows = ["date,workout_name,duration_minutes,exercise,set_index,set_type,weight_lbs,reps,effort,is_complete,set_note,exercise_note,is_superset_with_next,is_outside_workout"]
         for session in sessions.sorted(by: { $0.date < $1.date }) {
             if session.exercises.isEmpty {
                 rows.append([isoDate(session.date), session.workoutName,
-                             optionalInt(session.durationMinutes), "", "", "", "", "", "", ""]
+                             optionalInt(session.durationMinutes), "", "", "", "", "", "", "", "", "", "",
+                             session.isOutsideWorkout ? "true" : "false"]
                     .map(escape).joined(separator: ","))
             }
             for exercise in session.exercises {
                 if exercise.sets.isEmpty {
                     // A set-less exercise still gets a placeholder
-                    // row, so it does not silently disappear.
+                    // row, so it does not silently disappear. It
+                    // carries the exercise-level columns; only
+                    // the set note is empty (there is no set).
                     rows.append([isoDate(session.date), session.workoutName,
                                  optionalInt(session.durationMinutes), exercise.exerciseName,
-                                 "", "", "", "", "", ""]
+                                 "", "", "", "", "", "", "", exercise.note ?? "",
+                                 exercise.isSupersetWithNext ? "true" : "false",
+                                 session.isOutsideWorkout ? "true" : "false"]
                         .map(escape).joined(separator: ","))
                 }
                 for (index, set) in exercise.sets.enumerated() {
@@ -169,6 +182,10 @@ enum CSVExportService {
                         String(set.reps),
                         set.effort?.rawValue ?? "",
                         set.isComplete ? "true" : "false",
+                        set.note ?? "",
+                        exercise.note ?? "",
+                        exercise.isSupersetWithNext ? "true" : "false",
+                        session.isOutsideWorkout ? "true" : "false",
                     ].map(escape).joined(separator: ","))
                 }
             }
@@ -1348,6 +1365,11 @@ enum CSVImportService {
     private struct PendingExercise {
         let name: String
         var sets: [PendingSet]
+        // Patch 154.1 (F130): exercise-level columns, captured
+        // from the exercise's first row (mirroring the
+        // first-wins duration rule below).
+        var note: String? = nil
+        var isSupersetWithNext: Bool = false
     }
 
     private struct PendingSession {
@@ -1356,9 +1378,36 @@ enum CSVImportService {
         let firstDate: Date
         var durationMinutes: Int?
         var exercises: [PendingExercise]
+        // Patch 154.1 (F130): session-level column, captured
+        // from the session's first row (so an exercise-less
+        // session's placeholder row still carries it).
+        var isOutsideWorkout: Bool = false
+        var hasOutsideWorkoutValue: Bool = false
     }
 
     static func importWorkouts(_ rows: [[String: String]], existing: [WorkoutSession]) -> ImportOutcome<WorkoutSession> {
+        // Patch 154.1 (F130): the four new columns round-trip
+        // here. Column presence is per column, read from the
+        // row dictionaries themselves: `dictionaries(from:)`
+        // keys a column only when it is in the header, so a
+        // key present in any row means the column exists in
+        // this file. When a column is ABSENT (an older
+        // export), the same-day+name upsert keeps the
+        // existing session's values for that field — set
+        // notes by set position within the matching exercise,
+        // exercise note/superset flag by matching exercise
+        // name, `isOutsideWorkout` from the session — instead
+        // of replacing the session stripped of them. When a
+        // column is PRESENT, its file values apply exactly
+        // (empty = no note / false), including clearing a
+        // stored value. A fresh insert has nothing to keep,
+        // so absent columns stay nil/false. No `seconds`
+        // column is read: hold durations stay out by the
+        // known Patch 185 veto.
+        let hasSetNoteColumn = rows.contains { $0["set_note"] != nil }
+        let hasExerciseNoteColumn = rows.contains { $0["exercise_note"] != nil }
+        let hasSupersetColumn = rows.contains { $0["is_superset_with_next"] != nil }
+        let hasOutsideWorkoutColumn = rows.contains { $0["is_outside_workout"] != nil }
         var outcome = ImportOutcome<WorkoutSession>()
         var sessions: [PendingSession] = []
         var sessionIndexes: [SessionKey: Int] = [:]
@@ -1381,16 +1430,38 @@ enum CSVImportService {
             if sessions[sessionIndex].durationMinutes == nil {
                 sessions[sessionIndex].durationMinutes = parseInt(row["duration_minutes"])
             }
+            // Patch 154.1 (F130): first row wins for the
+            // session-level flag, captured before the
+            // exercise guard so an exercise-less session's
+            // placeholder row still carries it. An unparseable
+            // value reads as false, like `is_complete` below.
+            if !sessions[sessionIndex].hasOutsideWorkoutValue {
+                sessions[sessionIndex].isOutsideWorkout = parseBool(row["is_outside_workout"]) ?? false
+                sessions[sessionIndex].hasOutsideWorkoutValue = true
+            }
             guard let exerciseName = nonEmptyString(row, "exercise") else {
                 // Placeholder row for a session with no exercises.
                 continue
             }
             let exerciseIndex: Int
+            let isNewExercise: Bool
             if let found = sessions[sessionIndex].exercises.firstIndex(where: { $0.name == exerciseName }) {
                 exerciseIndex = found
+                isNewExercise = false
             } else {
                 exerciseIndex = sessions[sessionIndex].exercises.count
+                isNewExercise = true
                 sessions[sessionIndex].exercises.append(PendingExercise(name: exerciseName, sets: []))
+            }
+            if isNewExercise {
+                // Patch 154.1 (F130): exercise-level columns,
+                // captured from the exercise's first row —
+                // before the set-cells guard, so a set-less
+                // exercise's placeholder row carries them.
+                // An unparseable flag reads as false, like
+                // `is_complete` below.
+                sessions[sessionIndex].exercises[exerciseIndex].note = optionalString(row, "exercise_note")
+                sessions[sessionIndex].exercises[exerciseIndex].isSupersetWithNext = parseBool(row["is_superset_with_next"]) ?? false
             }
             // A set row carries a set index, a weight, or reps. A
             // row with none of those is a set-less exercise
@@ -1410,33 +1481,61 @@ enum CSVImportService {
             let setType = SetType(rawValue: rawText(row, "set_type")) ?? .working
             let effort = Effort(rawValue: rawText(row, "effort"))
             let isComplete = parseBool(row["is_complete"]) ?? false
+            // Patch 154.1 (F130): the set note comes from the
+            // file only when the column exists; otherwise nil
+            // here, and the upsert below keeps the existing
+            // set's note by position.
+            let setNote = hasSetNoteColumn ? optionalString(row, "set_note") : nil
             let set = LoggedSet(weight: weight, reps: reps, type: setType,
-                                effort: effort, note: nil, isComplete: isComplete)
+                                effort: effort, note: setNote, isComplete: isComplete)
             sessions[sessionIndex].exercises[exerciseIndex].sets.append(
                 PendingSet(sortIndex: parseInt(row["set_index"]), order: order, set: set))
         }
         for pending in sessions {
+            let match = existing.first(where: { startOfDay($0.date) == pending.day && $0.workoutName == pending.name })
             let exercises = pending.exercises.map { pendingExercise in
                 let orderedSets = pendingExercise.sets
                     .sorted { ($0.sortIndex ?? Int.max, $0.order) < ($1.sortIndex ?? Int.max, $1.order) }
                     .map(\.set)
+                // Patch 154.1 (F130): when a column is absent,
+                // keep the matching existing values (exercise
+                // by name, set by position within it); when
+                // present, the pending values above apply.
+                let existingExercise = match?.exercises.first(where: { $0.exerciseName == pendingExercise.name })
+                var resolvedSets = orderedSets
+                if !hasSetNoteColumn, let existingExercise {
+                    for index in resolvedSets.indices where index < existingExercise.sets.count {
+                        resolvedSets[index].note = existingExercise.sets[index].note
+                    }
+                }
+                let exerciseNote = hasExerciseNoteColumn ? pendingExercise.note : existingExercise?.note
+                let isSupersetWithNext = hasSupersetColumn
+                    ? pendingExercise.isSupersetWithNext
+                    : (existingExercise?.isSupersetWithNext ?? false)
                 // workouts.csv carries the exercise NAME only, no
                 // library id — exerciseId falls back to the name
                 // (FLAGGED gap; never a guessed slug).
                 return LoggedExercise(exerciseId: pendingExercise.name,
-                                      exerciseName: pendingExercise.name, sets: orderedSets)
+                                      exerciseName: pendingExercise.name, sets: resolvedSets,
+                                      note: exerciseNote, isSupersetWithNext: isSupersetWithNext)
             }
-            if let match = existing.first(where: { startOfDay($0.date) == pending.day && $0.workoutName == pending.name }) {
+            let isOutsideWorkout = hasOutsideWorkoutColumn
+                ? pending.isOutsideWorkout
+                : (match?.isOutsideWorkout ?? false)
+            if let match {
                 let firstDate = pending.firstDate
                 let duration = pending.durationMinutes
+                let outsideWorkout = isOutsideWorkout
                 outcome.toUpdate.append((existing: match, apply: { session in
                     session.date = firstDate
                     session.durationMinutes = duration
+                    session.isOutsideWorkout = outsideWorkout
                     session.exercises = exercises
                 }))
                 outcome.counts.updated += 1
             } else {
                 let session = WorkoutSession(date: pending.firstDate, workoutName: pending.name,
+                                             isOutsideWorkout: isOutsideWorkout,
                                              durationMinutes: pending.durationMinutes, exercises: exercises)
                 outcome.toInsert.append(session)
                 outcome.counts.inserted += 1
