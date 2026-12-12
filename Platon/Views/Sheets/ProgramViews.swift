@@ -1810,7 +1810,13 @@ struct ProgramWeekEditorView: View {
                                     .font(.system(size: PlatonType.body, weight: .semibold))
                                     .foregroundStyle(PlatonColor.muted)
                             } else {
-                                Text(day.workoutName)
+                                // Patch 144 (F86): a training day
+                                // whose stored name is blank renders
+                                // "Workout", never a blank label
+                                // (the fallback other surfaces
+                                // already use; `persist()` below
+                                // stores the same fallback).
+                                Text(day.workoutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Workout" : day.workoutName)
                                     .font(.system(size: PlatonType.body, weight: .semibold))
                                     .foregroundStyle(PlatonColor.text)
                                 Text("\(day.exercises.count) exercise\(day.exercises.count == 1 ? "" : "s")")
@@ -2759,7 +2765,12 @@ struct ProgramDayEditorView: View {
                 isDanger: true
             ) {
                 withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
+                // Patch 144 (F81): delete repairs the superset
+                // links through the shared helper, so the
+                // remaining grouping survives the removal.
+                let before = exercises
                 exercises.remove(at: index)
+                repairSupersetLinks(afterMutationFrom: before)
                 persist()
             }
         }
@@ -2800,18 +2811,56 @@ struct ProgramDayEditorView: View {
         }
     }
 
+    /// Patch 144 (F81): the shared superset-link repair,
+    /// used by BOTH delete (above) and reorder (below).
+    /// Superset grouping is positional forward chain-links
+    /// (`isSupersetWithNext`), so a removal or a move can
+    /// leave a link pointing at an exercise that was never
+    /// in the same group — Preview then renders a phantom
+    /// group. `before` is the draft snapshot taken BEFORE
+    /// the mutation; grouping is re-derived from it: two
+    /// exercises stay linked only when they were in the
+    /// same chain group before AND are still adjacent
+    /// afterwards. Survivors of a deleted middle member
+    /// re-link (A–B–C minus B stays A–C); a moved member
+    /// keeps its group only with the neighbors it is still
+    /// adjacent to. No new group is ever created: an
+    /// exercise absent from `before` (freshly added) links
+    /// to nothing, and the last exercise never links
+    /// forward. This deliberately differs from
+    /// `removePlanExercise` in WorkoutView, which splits a
+    /// group on delete instead of re-linking the survivors
+    /// — flagged in the Patch 144 companion.
+    private func repairSupersetLinks(afterMutationFrom before: [ProgramExercise]) {
+        var groupOf: [UUID: Int] = [:]
+        var groupIndex = 0
+        for exercise in before {
+            groupOf[exercise.id] = groupIndex
+            if !exercise.isSupersetWithNext { groupIndex += 1 }
+        }
+        for index in exercises.indices {
+            guard index + 1 < exercises.count,
+                  let group = groupOf[exercises[index].id],
+                  groupOf[exercises[index + 1].id] == group else {
+                exercises[index].isSupersetWithNext = false
+                continue
+            }
+            exercises[index].isSupersetWithNext = true
+        }
+    }
+
     /// Patch 100.10: moves one exercise a single step earlier
-    /// (-1) or later (+1) and persists immediately. The
-    /// superset link travels with its exercise (it is
-    /// positional, as in the live view) — moving an exercise
-    /// out of a superset group re-links it to its new
-    /// neighbor; the day editor has no superset UI to repair
-    /// that, and the preview/live menus own superset edits.
+    /// (-1) or later (+1) and persists immediately. Patch 144
+    /// (F81): the superset links are repaired through the
+    /// shared helper — the moved exercise's link no longer
+    /// travels positionally into a new neighbor.
     private func moveExercise(at index: Int, by offset: Int) {
         let target = index + offset
         guard exercises.indices.contains(index), exercises.indices.contains(target) else { return }
+        let before = exercises
         let item = exercises.remove(at: index)
         exercises.insert(item, at: target)
+        repairSupersetLinks(afterMutationFrom: before)
         persist()
     }
 
@@ -2839,9 +2888,14 @@ struct ProgramDayEditorView: View {
         let currentExercises = exercisesOverride ?? exercises
         var days = program.days
         let existing = days.first { $0.weekday == weekday }
+        // Patch 144 (F86): an empty training-day name falls
+        // back to "Workout" on persist (the rest→training
+        // toggle's convention), so a cleared name never
+        // stores a blank label. Rest days keep the empty name.
+        let trimmedName = workoutName.trimmingCharacters(in: .whitespaces)
         var day = ProgramDay(
             weekday: weekday,
-            workoutName: isRest ? "" : workoutName.trimmingCharacters(in: .whitespaces),
+            workoutName: isRest ? "" : (trimmedName.isEmpty ? "Workout" : trimmedName),
             isRest: isRest,
             exercises: isRest ? [] : currentExercises
         )
@@ -3299,6 +3353,11 @@ struct AddWorkoutBuilderView: View {
     @Environment(\.dismiss) private var dismiss
     @Query private var dayAdditions: [DayPlanAddition]
     @Query private var dayNames: [DayPlanName]
+    // Patch 144 (F76): the active program, read-only — only
+    // to dedupe the builder picker against the template day
+    // for this date (mirrors `pickWorkout`'s template lookup
+    // in the menu above). The builder never writes it.
+    @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
 
     @State private var workoutName: String = ""
     @State private var exercises: [ProgramExercise] = []
@@ -3316,6 +3375,21 @@ struct AddWorkoutBuilderView: View {
     }
 
     private var dayStart: Date { Calendar.current.startOfDay(for: date) }
+
+    /// Patch 144 (F76): the exercise ids already on this
+    /// date's template day (the active program's day for
+    /// the date's weekday, when it is a training day) —
+    /// the same lookup `pickWorkout` uses. The builder
+    /// persists day-only, so template rows survive Save:
+    /// adding one of these ids to the draft would show
+    /// the exercise twice.
+    private var templateExerciseIds: Set<String> {
+        let weekday = Calendar.current.component(.weekday, from: date)
+        guard let active = programs.first(where: { $0.isActive }),
+              let templateDay = active.day(forWeekday: weekday),
+              !templateDay.isRest else { return [] }
+        return Set(templateDay.exercises.map(\.exerciseId))
+    }
 
     var body: some View {
         if isPushed {
@@ -3443,10 +3517,16 @@ struct AddWorkoutBuilderView: View {
                 // builder is not added twice. Added exercises
                 // default to 3 sets + `defaultRepRange`, as in
                 // the day editor / preview `+` flows.
-                guard !exercises.contains(where: { $0.exerciseId == entry.id }) else { return }
+                // Patch 144 (F76): dedupe against the template
+                // day as well as the draft — a template
+                // exercise added here would otherwise appear
+                // twice after Save (`persistDayOnly` leaves
+                // template rows intact).
+                guard !exercises.contains(where: { $0.exerciseId == entry.id }),
+                      !templateExerciseIds.contains(entry.id) else { return }
                 let range = defaultRepRange(for: entry) ?? 8...12
                 exercises.append(ProgramExercise(exerciseId: entry.id, sets: 3, repRangeLower: range.lowerBound, repRangeUpper: range.upperBound))
-            }, addedIds: Set(exercises.map(\.exerciseId)))
+            }, addedIds: Set(exercises.map(\.exerciseId)).union(templateExerciseIds))
         }
         .sheet(isPresented: $showWarmup) {
             DayWarmupSheetView(
@@ -4287,7 +4367,10 @@ struct AccessoryWorkoutsView: View {
 /// editable text. Text edits commit on submit/disappear (the
 /// reference `change` event, L43460–43472): a Sets value
 /// outside 1...10, or an unparseable Reps value, reverts to the
-/// last committed value instead of being stored.
+/// last committed value instead of being stored. Patch 144
+/// (F-26): a reverted Sets value also raises
+/// `setsOutOfRange`, so the row can show feedback instead of
+/// reverting silently; editing the field clears it again.
 private struct AccessoryItemDraft: Identifiable, Equatable {
     var id = UUID()
     var exerciseId: String
@@ -4296,6 +4379,9 @@ private struct AccessoryItemDraft: Identifiable, Equatable {
     var repLower: Int
     var repUpper: Int
     var repsText: String
+    /// Patch 144 (F-26): true when the last Sets commit
+    /// reverted an out-of-range value to `sets`.
+    var setsOutOfRange: Bool = false
 
     init(exerciseId: String, sets: Int, repLower: Int, repUpper: Int) {
         self.exerciseId = exerciseId
@@ -4310,8 +4396,10 @@ private struct AccessoryItemDraft: Identifiable, Equatable {
         if let value = Int(setsText.trimmingCharacters(in: .whitespaces)), (1...10).contains(value) {
             sets = value
             setsText = "\(value)"
+            setsOutOfRange = false
         } else {
             setsText = "\(sets)"
+            setsOutOfRange = true
         }
     }
 
@@ -4362,6 +4450,10 @@ struct AccessoryRoutineEditorView: View {
     @State private var items: [AccessoryItemDraft] = []
     @State private var showPicker = false
     @State private var showError = false
+    /// Patch 144 (F-26): true when Save Routine was tapped
+    /// with an out-of-range Sets value — the save is held
+    /// so the feedback stays visible (see `save()`).
+    @State private var showSetsError = false
     @State private var loaded = false
 
     private var library: [ExerciseEntry] { ExerciseLibrary.loadAll() }
@@ -4436,6 +4528,17 @@ struct AccessoryRoutineEditorView: View {
                     Button("Cancel") { dismiss() }
                         .buttonStyle(PgmGhostButtonStyle(minHeight: 50))
                         .padding(.top, 10)
+                    // Patch 144 (F-26): the Sets feedback at
+                    // save time, in the same danger-caption
+                    // shape as `showError` below.
+                    if showSetsError {
+                        Text("Sets must be between 1 and 10 — the out-of-range values were changed back to their previous values.")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.danger)
+                            .frame(maxWidth: .infinity)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 10)
+                    }
                     if showError {
                         Text("Give the routine a name and at least one exercise.")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -4484,7 +4587,10 @@ struct AccessoryRoutineEditorView: View {
     private func accessoryItemRow(item: Binding<AccessoryItemDraft>) -> some View {
         let entry = library.first { $0.id == item.wrappedValue.exerciseId }
         let meta = entry.map { "\($0.group.capitalized) · \($0.equipment)" } ?? ""
-        return HStack(spacing: 8) {
+        // Patch 144 (F-26): the VStack wrapper carries the
+        // out-of-range Sets caption under the row.
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(entry?.name ?? item.wrappedValue.exerciseId)
                     .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -4500,7 +4606,21 @@ struct AccessoryRoutineEditorView: View {
                 Text("Sets")
                     .font(.system(size: PlatonType.footnote, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
-                TextField("Sets", text: item.setsText, onCommit: {
+                // Patch 144 (F-26): editing the field clears
+                // the out-of-range flag and the save-time
+                // feedback, so the caption goes away as soon
+                // as the user corrects the value; the next
+                // commit re-checks it.
+                TextField("Sets", text: Binding(
+                    get: { item.wrappedValue.setsText },
+                    set: { newText in
+                        var draft = item.wrappedValue
+                        draft.setsText = newText
+                        draft.setsOutOfRange = false
+                        item.wrappedValue = draft
+                        showSetsError = false
+                    }
+                ), onCommit: {
                     var draft = item.wrappedValue
                     draft.commitSets()
                     item.wrappedValue = draft
@@ -4547,6 +4667,15 @@ struct AccessoryRoutineEditorView: View {
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)
+            }
+            // Patch 144 (F-26): the visible feedback for a
+            // reverted Sets value — the rule and the value
+            // it changed back to.
+            if item.wrappedValue.setsOutOfRange {
+                Text("Sets must be between 1 and 10 — changed back to \(item.wrappedValue.sets).")
+                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                    .foregroundStyle(PlatonColor.danger)
+            }
         }
         .padding(.vertical, 9)
         .overlay(alignment: .bottom) {
@@ -4572,6 +4701,18 @@ struct AccessoryRoutineEditorView: View {
         for index in drafts.indices {
             drafts[index].commitSets()
             drafts[index].commitReps()
+        }
+        // Patch 144 (F-26): a Sets value that reverted on
+        // commit holds the save instead of reverting
+        // silently — the reverted drafts are written back
+        // so the row captions show, `showSetsError` names
+        // the rule, and tapping Save Routine again (with
+        // the now-valid values) saves. Editing a Sets
+        // field clears the feedback (see the row below).
+        if drafts.contains(where: { $0.setsOutOfRange }) {
+            items = drafts
+            showSetsError = true
+            return
         }
         let saved = AccessoryRoutine(
             name: trimmed,
