@@ -160,6 +160,23 @@ struct PlatonApp: App {
                 }
             }
             .modelContainer(sharedModelContainer)
+            // Patch 195: tap-back from the rest Live Activity.
+            // The widget URL is `platon://rest` (the `platon`
+            // scheme is declared in Info.plist). Only that
+            // scheme + host is answered, and only by posting
+            // `.platonOpenRestWorkout`, which `WorkoutView`
+            // observes: the resume decision (cover already
+            // showing = no-op, else resume the saved workout)
+            // stays in WorkoutView, which owns the snapshot
+            // and the cover state. This scene-level handler is
+            // the one extra app file Patch 195 touches beyond
+            // WorkoutView: an `onOpenURL` on WorkoutView alone
+            // could miss the tap when that tab is not mounted,
+            // and no navigation state is added here.
+            .onOpenURL { url in
+                guard url.scheme == "platon", url.host == "rest" else { return }
+                NotificationCenter.default.post(name: .platonOpenRestWorkout, object: nil)
+            }
             .onReceive(minuteTimer) { date in
                 // Patch 100: only the System appearance follows
                 // the clock; explicit Light/Dark ignore the tick.

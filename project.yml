@@ -32,6 +32,16 @@ targets:
       - path: Platon/Models
       - path: Platon/Services
       - path: Platon/Views
+      # Patch 195: the rest Live Activity's SHARED attributes
+      # file ONLY. This one file is compiled into both the app
+      # and the PlatonLiveActivity extension (listed in both
+      # targets' sources) so the two sides agree on the
+      # activity type with no shared framework. The widget
+      # file itself must NEVER join this target: its `@main`
+      # bundle would collide with PlatonApp's. The extension
+      # target below lists both Swift files explicitly; the
+      # LiveActivity folder is never scanned as a whole here.
+      - path: Platon/LiveActivity/RestActivityAttributes.swift
       # Bundle resources as sources with buildPhase: resources. The
       # target-level `resources:` list was SILENTLY DROPPED by XcodeGen
       # 2.48: the generated project had zero references to these files
@@ -91,6 +101,13 @@ targets:
         # Platon/Info.plist; no behavior change. Project
         # regeneration required for this to take effect.
         INFOPLIST_KEY_UIRequiresFullScreen: YES
+        # Patch 195: the app supports Live Activities (rest
+        # timer only). Set here as a build-setting key — the
+        # preferred mechanism in this project (see Patch 108
+        # above) — so the static Platon/Info.plist is left
+        # untouched for this key. The extension target carries
+        # the same key in its own Info.plist.
+        INFOPLIST_KEY_NSSupportsLiveActivities: YES
         # Launch screen: a REAL LaunchScreen.storyboard, named here.
         # History: Patch 8 only REMOVED an empty UILaunchStoryboardName
         # and relied on the empty UILaunchScreen dict in Info.plist — iOS
@@ -100,7 +117,52 @@ targets:
         # screen size. The storyboard file itself is a buildPhase resource
         # below so Xcode compiles it into the bundle.
         INFOPLIST_KEY_UILaunchStoryboardName: LaunchScreen
+    # Patch 195: the Live Activity widget extension. Depending
+    # on an app-extension target embeds it (the .appex lands in
+    # the .app's PlugIns) — the same `target:` dependency form
+    # PlatonTests uses below, with `embed: true` stated
+    # explicitly. No `schemes:` block is added (this project
+    # has none; CI builds `-scheme Platon` from the generated
+    # project) — the first CI run must show the extension
+    # target building and the .appex embedded (see the Patch
+    # 195 companion for exactly what to look for in the log).
+    dependencies:
+      - target: PlatonLiveActivity
+        embed: true
     # No `entitlements:` key on purpose (see header comment).
+
+  # Patch 195: the rest-timer Live Activity widget extension
+  # (the app's first Live Activity; rest timer ONLY). The
+  # deployment target is the project-wide iOS 17.0 in
+  # `options` above — Live Activities need iOS 16.1+, so no
+  # per-target deployment setting is needed. Sources are the
+  # two Swift files ONLY: the extension Info.plist is consumed
+  # via `info.path` below and is deliberately not a source.
+  # The attributes file is the same path the app target lists
+  # above (shared, no framework); the widget file is
+  # extension-only. Bundle ID is the app's ID plus
+  # `.liveactivity` — a distinct App ID, which is the
+  # bridge re-sign risk flagged first in the companion.
+  PlatonLiveActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Platon/LiveActivity/RestActivityAttributes.swift
+      - path: Platon/LiveActivity/RestLiveActivityWidget.swift
+    info:
+      path: Platon/LiveActivity/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.platon.app.liveactivity
+        # Pins the module name the extension Info.plist's
+        # NSExtensionPrincipalClass expands from
+        # ($(PRODUCT_MODULE_NAME).RestLiveActivityBundle).
+        PRODUCT_NAME: PlatonLiveActivity
+        MARKETING_VERSION: 1.0.0
+        CURRENT_PROJECT_VERSION: 1
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Manual
+        DEVELOPMENT_TEAM: ""
 
   PlatonTests:
     type: bundle.unit-test

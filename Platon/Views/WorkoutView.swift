@@ -523,10 +523,13 @@ struct WorkoutView: View {
             // its edits. The snapshot is resolved at entry in
             // `startWorkoutFromPreview` and cleared here on
             // dismiss, mirroring the fresh cover's
-            // `showLiveWorkout` handler.
+            // `showLiveWorkout` handler. Patch 195: dismissing
+            // the Review cover ends the rest Live Activity too
+            // (the second dismiss choke point, mirroring the
+            // fresh cover's `onChange` handler).
             .fullScreenCover(isPresented: Binding(
                 get: { liveSessionToReview != nil },
-                set: { if !$0 { liveSessionToReview = nil; expandedDay = nil; previewDate = nil; liveResumeSnapshot = nil } }
+                set: { if !$0 { liveSessionToReview = nil; expandedDay = nil; previewDate = nil; liveResumeSnapshot = nil; RestLiveActivity.end() } }
             )) {
                 if let session = liveSessionToReview {
                     LiveWorkoutView(workoutName: session.workoutName, date: session.date, existingSession: session, profile: profile, templateExercises: liveWorkoutTemplate, resumeSnapshot: liveResumeSnapshot)
@@ -727,7 +730,20 @@ struct WorkoutView: View {
                 // The preview stays pushed under the live cover
                 // and pops when the workout is dismissed, so the
                 // user lands back on the schedule (Patch 68).
-                if !isShowing { expandedDay = nil; previewDate = nil; liveResumeSnapshot = nil }
+                // Patch 195: dismissing the live cover also ends
+                // the rest Live Activity — the in-app countdown
+                // is destroyed with the cover (Patch 183), so
+                // the island must not outlive it. Ending here
+                // and in the Review setter below are the two
+                // dismiss choke points; `end()` is idempotent,
+                // so the `finish()` end below is harmless here.
+                if !isShowing { expandedDay = nil; previewDate = nil; liveResumeSnapshot = nil; RestLiveActivity.end() }
+            }
+            // Patch 195: tap-back from the rest Live Activity
+            // (see `handleRestActivityTap`). Observed here, on
+            // the tab that owns the snapshot and the covers.
+            .onReceive(NotificationCenter.default.publisher(for: .platonOpenRestWorkout)) { _ in
+                handleRestActivityTap()
             }
             // Patch 93.3: hide the floating tab bar on any
             // pushed page — the seven destinations above all
@@ -1421,6 +1437,24 @@ struct WorkoutView: View {
         liveWorkoutName = snapshot.workoutName
         liveResumeSnapshot = snapshot
         showLiveWorkout = true
+    }
+
+    /// Patch 195: answer a tap on the rest Live Activity
+    /// (`platon://rest`, posted as `.platonOpenRestWorkout`
+    /// by `PlatonApp`'s scene-level `onOpenURL`). If the live
+    /// cover is already showing (fresh or Review), foreground
+    /// restore has already returned to it — no-op. Otherwise,
+    /// if a saved in-progress workout exists, resume it
+    /// through the existing resume path above; with no
+    /// snapshot there is nothing to return to. The rest
+    /// countdown itself is transient and never resumes
+    /// (Patch 183); a tap only ever reopens the workout, it
+    /// never restarts a rest.
+    private func handleRestActivityTap() {
+        guard liveSessionToReview == nil, !showLiveWorkout else { return }
+        if let snapshot = inProgressSnapshot {
+            resumeInProgressWorkout(snapshot)
+        }
     }
 
     /// Patch 183: the resume bar above the floating tab bar:
@@ -5360,6 +5394,13 @@ struct LiveWorkoutView: View {
         restBannerVisible = false
         restExerciseName = exerciseName
         resumeRestCountdown()
+        // Patch 195: mirror the deadline into the rest Live
+        // Activity (start ends any existing rest activity
+        // first, so at most one is live). The deadline is the
+        // single source of truth here and in the activity.
+        if let deadline = restDeadline {
+            RestLiveActivity.start(deadline: deadline, workoutName: workoutName)
+        }
     }
 
     /// (Re)starts the countdown task against the persisted
@@ -5383,6 +5424,12 @@ struct LiveWorkoutView: View {
                 restDone = true
                 restBannerVisible = true
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
+                // Patch 195: natural completion ends the rest
+                // Live Activity — the island vanishes at 0:00
+                // by design; there is no lingering "done"
+                // state. The in-app done banner above is
+                // unchanged.
+                RestLiveActivity.end()
             }
         }
     }
@@ -5400,6 +5447,10 @@ struct LiveWorkoutView: View {
             restDeadline = nil
             restDone = true
             restBannerVisible = true
+            // Patch 195: the deadline passed while away, so the
+            // rest already finished — end the Live Activity
+            // here, mirroring the natural-completion branch.
+            RestLiveActivity.end()
         } else {
             restRemaining = remaining
             resumeRestCountdown()
@@ -5412,6 +5463,11 @@ struct LiveWorkoutView: View {
         restDeadline = nil
         restDone = false
         restBannerVisible = false
+        // Patch 195: stopping ends the rest Live Activity.
+        // This one call covers SKIP, the rest-wheel "Stop
+        // timer", and the adjust-to-zero path (which calls
+        // this function before setting its done state).
+        RestLiveActivity.end()
     }
 
     // MARK: - Rest overlays (W-38)
@@ -5468,6 +5524,13 @@ struct LiveWorkoutView: View {
             restDone = false
             restBannerVisible = false
             resumeRestCountdown()
+            // Patch 195: the finished rest's activity was
+            // ended on completion, so this fresh 15s rest
+            // STARTS a new activity — an update would no-op
+            // with no activity to update.
+            if let deadline = restDeadline {
+                RestLiveActivity.start(deadline: deadline, workoutName: workoutName)
+            }
             return
         }
         guard let deadline = restDeadline else { return }
@@ -5480,6 +5543,9 @@ struct LiveWorkoutView: View {
         } else {
             restDeadline = newDeadline
             restRemaining = Int(ceil(newDeadline.timeIntervalSinceNow))
+            // Patch 195: mirror the moved deadline into the
+            // running Live Activity.
+            RestLiveActivity.update(deadline: newDeadline, workoutName: workoutName)
         }
     }
 
@@ -7352,6 +7418,14 @@ struct LiveWorkoutView: View {
         // Patch 183: finishing clears the resumable snapshot, so
         // no stale resume bar appears for a completed workout.
         inProgressWorkoutJSON = ""
+        // Patch 195: finishing ends the rest Live Activity.
+        // Placed AFTER the empty-finish check above on
+        // purpose: the check returns early with the
+        // confirmation dialog up and the workout still open,
+        // so the island must stay until the finish is really
+        // confirmed (the retry re-enters here past the check).
+        // The cover-dismiss handlers end it again, idempotently.
+        RestLiveActivity.end()
         // Truly blank exercises are dropped before anything
         // else: they were never performed, so they save nothing,
         // appear in no comparison, and count toward no totals. A
