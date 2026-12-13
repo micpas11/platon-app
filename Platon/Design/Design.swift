@@ -3085,12 +3085,21 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
     func layoutChildren(in hostView: SwipeRowHostView) {
         let bounds = hostView.bounds
         let revealed = revealedWidth
+        // Patch 211 (user video, Dec 13, 2026): reset the
+        // transform BEFORE setting frames. A view's frame is
+        // undefined while a non-identity transform is applied —
+        // setting `frame = bounds` mid-swipe shifted the
+        // content's center by the current reveal on every
+        // layout pass, so the row drifted and ghosted against
+        // the actions instead of tracking the finger. Identity
+        // first, frames second, transform last: the layout is
+        // then a pure function of `revealedWidth` again.
+        contentHost.view.transform = .identity
         switch layout {
         case .growSlot:
             let contentWidth = max(0, bounds.width - revealed)
             contentHost.view.frame = CGRect(x: 0, y: 0, width: contentWidth, height: bounds.height)
             actionsHost.view.frame = CGRect(x: contentWidth, y: 0, width: revealed, height: bounds.height)
-            contentHost.view.transform = .identity
         case .translateContent:
             actionsHost.view.frame = CGRect(
                 x: bounds.width - actionsWidth, y: 0, width: actionsWidth, height: bounds.height
@@ -3649,6 +3658,15 @@ struct PlatonSegmentControl<Value: Hashable>: View {
                             Image(systemName: iconName)
                         }
                         Text(title(option))
+                            // Patch 211 (user video, Dec 13, 2026):
+                            // a segment label never wraps — squeezed
+                            // beside the Full Breakdown pill,
+                            // "Consumed" broke onto two lines
+                            // ("Consume / d"). One line always,
+                            // shrinking slightly under pressure,
+                            // mirroring the pill beside it.
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     // Patch 73 (SH-05): governing unified `.seg`

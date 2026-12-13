@@ -640,9 +640,15 @@ struct ProgressView: View {
                     }
                 }
                 .padding(PlatonLayout.margin)
-                // Patch 206 (F170): root bottom padding is the
-                // margin; the tab bar inset already clears it.
-                .padding(.bottom, PlatonLayout.margin)
+                // Patch 211 (user video, Dec 13, 2026): full
+                // bottom clearance, like Workout (Patch 209).
+                // Patch 206 (F170) cut every tab root to the
+                // page margin on the theory that the tab bar's
+                // safe-area inset reserves its height; on
+                // device it does not reach the scroll content,
+                // so the last card on every tab was trapped
+                // behind the floating tab bar.
+                .padding(.bottom, PlatonLayout.bottomClearance)
             }
             .background(PlatonField())
             .overlay {
