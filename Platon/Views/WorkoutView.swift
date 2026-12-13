@@ -4426,6 +4426,11 @@ struct LiveWorkoutView: View {
     /// time (see `onAppear`); this helper is also the
     /// in-progress baseline, so opening an unedited Review
     /// writes no resume marker for the merged rows.
+    /// Patch 204: template rows the user removed in Review are
+    /// NOT re-appended — `session.removedExerciseIds`
+    /// tombstones them (see the filter below). The template
+    /// itself is never changed: future weeks keep the
+    /// exercise.
     private var reviewSeedExercises: [LoggedExercise] {
         guard let session = existingSession, !session.exercises.isEmpty else { return templateExercises }
         var claimedTemplateIndices: Set<Int> = []
@@ -4434,7 +4439,17 @@ struct LiveWorkoutView: View {
                 claimedTemplateIndices.insert(index)
             }
         }
-        let templateOnly = templateExercises.enumerated().filter { !claimedTemplateIndices.contains($0.offset) }.map(\.element)
+        // Patch 204: template rows the user deliberately removed
+        // in Review stay removed. Without the tombstone filter,
+        // every re-entry re-appended the template row for an
+        // exercise the user had deleted (it is unclaimed by the
+        // saved session, which Finish wrote without it), so the
+        // deletion could never stick. Tombstones are per-session
+        // and only suppress template-only rows — a recorded row
+        // always wins, so re-adding the exercise live and
+        // finishing restores it despite the tombstone.
+        let removedIds = Set(session.removedExerciseIds)
+        let templateOnly = templateExercises.enumerated().filter { !claimedTemplateIndices.contains($0.offset) && !removedIds.contains($0.element.exerciseId) }.map(\.element)
         return session.exercises + templateOnly
     }
 
@@ -4712,6 +4727,37 @@ struct LiveWorkoutView: View {
                                     // exercise drops its running timer.
                                     if holdTimerRun?.exerciseIndex == index {
                                         holdTimerRun = nil
+                                    }
+                                    // Patch 204: a removal in Review
+                                    // mode is a deliberate deletion
+                                    // from the recorded session —
+                                    // tombstone the id on the session
+                                    // so the Review seed's template
+                                    // merge never re-appends the row
+                                    // on re-entry. Without this, the
+                                    // deletion lived only in the
+                                    // in-memory array, and Finish
+                                    // saved a session the merge then
+                                    // rebuilt from the template. Fresh
+                                    // workouts (no session) are
+                                    // untouched: nothing tombstones,
+                                    // and the template keeps the
+                                    // exercise. The save is immediate,
+                                    // not only at Finish: leaving via
+                                    // back writes no session record
+                                    // (plain dismiss), so the
+                                    // tombstone must already be durable.
+                                    // (A computed-property value copy:
+                                    // read-modify-write, never append
+                                    // through the getter.)
+                                    if let session = existingSession {
+                                        let removedId = exercises[index].exerciseId
+                                        var tombstoned = session.removedExerciseIds
+                                        if !tombstoned.contains(removedId) {
+                                            tombstoned.append(removedId)
+                                            session.removedExerciseIds = tombstoned
+                                            try? modelContext.save()
+                                        }
                                     }
                                     exercises.remove(at: index)
                                     // Repair the superset link: if the previous
@@ -5044,6 +5090,20 @@ struct LiveWorkoutView: View {
     /// removes the exercise from the session, mirroring the
     /// reference filter that drops all items with the id).
     private func handleRemoveExercise(_ entry: ExerciseEntry) {
+        // Patch 204: same tombstone as the kebab Remove dialog —
+        // this toggle is the second removal entry point, and in
+        // Review mode it is the same deliberate deletion. Without
+        // the tombstone the merge in `reviewSeedExercises`
+        // re-appends the template row on re-entry. Fresh
+        // workouts (no session) are untouched.
+        if let session = existingSession {
+            var tombstoned = session.removedExerciseIds
+            if !tombstoned.contains(entry.id) {
+                tombstoned.append(entry.id)
+                session.removedExerciseIds = tombstoned
+                try? modelContext.save()
+            }
+        }
         exercises.removeAll { $0.exerciseId == entry.id }
     }
 

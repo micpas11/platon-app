@@ -610,6 +610,27 @@ final class WorkoutSession {
         set { exercisesData = JSONStore.encode(newValue) }
     }
 
+    /// Patch 204: exerciseIds the user deliberately removed while
+    /// reviewing this completed session. The Review seed
+    /// (`reviewSeedExercises`) re-appends template exercises no
+    /// recorded row claims — without this tombstone list, a
+    /// removal made in Review resurrects on every re-entry,
+    /// because the template (which must keep the exercise for
+    /// future weeks) re-supplies the row. Optional with a nil
+    /// default, like ActivityLog's Peloton fields: existing
+    /// on-device stores migrate without a custom plan, and nil
+    /// reads as "nothing removed". Only Review-mode removals
+    /// write here; fresh workouts never touch it.
+    var removedExerciseIdsData: Data? = nil
+
+    var removedExerciseIds: [String] {
+        get {
+            guard let data = removedExerciseIdsData else { return [] }
+            return JSONStore.decode([String].self, from: data) ?? []
+        }
+        set { removedExerciseIdsData = JSONStore.encode(newValue) }
+    }
+
     init(date: Date = Date(), workoutName: String, isOutsideWorkout: Bool = false,
          durationMinutes: Int? = nil, exercises: [LoggedExercise] = []) {
         self.date = date
