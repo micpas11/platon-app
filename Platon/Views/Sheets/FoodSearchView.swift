@@ -586,6 +586,73 @@ struct FoodSearchView: View {
         )
     }
 
+    /// Patch 214 (user video, Dec 13, 2026): the user's OWN
+    /// foods as one merge pool for typed + Describe search —
+    /// custom foods, cached live foods (Patch 208), and foods
+    /// reconstructed from log history. Before this, typed
+    /// search merged customs only: a live food he had already
+    /// logged (Beef Short Rib Lasagna, Giovanni Roma Rana —
+    /// not in the bundled database) was unfindable by typing
+    /// unless the live fetch happened to re-surface it, even
+    /// though it sat in his Recents. His foods rank first,
+    /// always — that includes foods only his history knows.
+    /// Priority on duplicate id: custom > cached live >
+    /// history (the history row carries the logged portion's
+    /// macros; the cache carries the product's own serving).
+    /// History rows dedupe by foodKey, most recent entry wins;
+    /// entries without a foodKey (Quick Log) name no food and
+    /// are skipped. Snapshot on the main thread, like the
+    /// customs snapshot it replaces.
+    private func ownFoodsSnapshot() -> [FoodItem] {
+        var seenIDs = Set<String>()
+        var pool: [FoodItem] = []
+        for item in customFoods.map({ customFoodItem($0) })
+            + Array(LiveFoodCache.itemsByFoodKey().values) {
+            if seenIDs.insert(item.id).inserted {
+                pool.append(item)
+            }
+        }
+        var seenKeys = Set<String>()
+        for entry in recentEntries {
+            guard let key = entry.foodKey, !key.isEmpty,
+                  seenKeys.insert(canonicalFoodKey(key)).inserted else { continue }
+            let item = historyFoodItem(entry, foodKey: key)
+            if seenIDs.insert(item.id).inserted {
+                pool.append(item)
+            }
+        }
+        return pool
+    }
+
+    /// A logged entry rebuilt as a FoodItem at its logged
+    /// portion (Patch 214): name/brand/macros/serving exactly
+    /// as logged, barcode/source recovered from the stored
+    /// foodKey. Nothing invented — Add Food scales from this
+    /// portion like any listed serving.
+    private func historyFoodItem(_ entry: FoodEntry, foodKey: String) -> FoodItem {
+        let isBarcodeKey = !foodKey.contains(":")
+        // A barcode key alone does not prove the source (bundled
+        // and live foods both key by barcode), so the honest
+        // label is "Logged food" unless the key carries one.
+        let source = isBarcodeKey
+            ? "Logged food"
+            : String(foodKey.split(separator: ":", maxSplits: 1).first ?? "Logged food")
+        return FoodItem(
+            name: entry.foodName, brand: entry.brand,
+            serving: entry.servingAmount, servingUnit: entry.servingUnit,
+            calories: entry.calories, protein: entry.protein,
+            carbs: entry.carbs, fat: entry.fat,
+            fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
+            barcode: isBarcodeKey ? foodKey : nil, source: source,
+            servingWeightGrams: entry.servingWeightGrams,
+            cholesterol: entry.cholesterol, vitaminC: entry.vitaminC,
+            vitaminD: entry.vitaminD, vitaminB12: entry.vitaminB12,
+            calcium: entry.calcium, iron: entry.iron,
+            magnesium: entry.magnesium, potassium: entry.potassium,
+            zinc: entry.zinc
+        )
+    }
+
     /// Recents: foods logged most recently, most recent first,
     /// resolved to bundled/custom records by name. A clearly
     /// labelled section of its own, never mixed into the
@@ -1483,7 +1550,9 @@ struct FoodSearchView: View {
         let favoriteSet = expandedFavoriteKeys
         let boost = logCountBoost
         let often = oftenLoggedKeys
-        let customsSnapshot = customFoods.map { customFoodItem($0) }
+        // Patch 214: the user's own foods (customs + cached
+        // live + log history), same pool as typed search.
+        let customsSnapshot = ownFoodsSnapshot()
         Task {
             let bundled = await Task.detached(priority: .userInitiated) {
                 FoodDatabase.searchByTokens(text, favorites: favoriteSet, oftenLogged: often, boost: boost)
@@ -1500,7 +1569,8 @@ struct FoodSearchView: View {
                 mergeRankedResults(
                     bundled: bundled,
                     customs: mergeCustomFoods(customs, into: bundled),
-                    favorites: favoriteSet, boost: boost, oftenLogged: often
+                    favorites: favoriteSet, boost: boost, oftenLogged: often,
+                    query: text
                 ),
                 query: text,
                 favoriteKeys: favoriteSet
@@ -1845,10 +1915,12 @@ struct FoodSearchView: View {
         // canonical; Quick Log entries (no key) promote
         // nothing.
         let boostCounts = logCountBoost
-        // Custom foods live in SwiftData, not the bundled database:
-        // snapshot them on the main thread (small N) so the detached
-        // search below never touches @Query state.
-        let customsSnapshot = customFoods.map { customFoodItem($0) }
+        // The user's own foods (Patch 214: customs + cached
+        // live foods + log-history reconstructions) live outside
+        // the bundled database: snapshot them on the main thread
+        // (small N) so the detached search below never touches
+        // @Query state.
+        let customsSnapshot = ownFoodsSnapshot()
         // Patch 208: live text search, alongside the bundled
         // search and under the same generation guard. Typed
         // food search only — drinks, Describe, and barcode are
@@ -1907,7 +1979,8 @@ struct FoodSearchView: View {
             results = orderSearchResults(
                 mergeRankedResults(
                     bundled: found, customs: newCustoms,
-                    favorites: favoriteSet, boost: boostCounts, oftenLogged: often
+                    favorites: favoriteSet, boost: boostCounts, oftenLogged: often,
+                    query: searched
                 ),
                 query: searched, favoriteKeys: favoriteSet
             )
@@ -3934,33 +4007,38 @@ func orderSearchResults(_ items: [FoodItem], query: String, favoriteKeys: Set<St
     items
 }
 
-/// Interleaves custom foods into the bundled ranked order by
+/// Interleaves the user's own foods (Patch 214 pool: customs,
+/// cached live, log history) into the bundled ranked order by
 /// the same promotion keys the engine uses (Patch 206, F154):
-/// favorites first, then log-count boost, then often-logged
-/// order; ties keep bundled rows ahead of customs and each
-/// list's own order (the bundled order among bundled rows is
-/// therefore unchanged, since the engine already sorted by
-/// these keys). Capped at 100 like the engine list: a
-/// favorited custom displaces the last bundled row, which is
-/// the Dec 11 rule working as intended.
+/// exact-name pin first (Patch 215 — folded name exactly the
+/// query, either list), then favorites, log-count boost,
+/// often-logged order; ties keep bundled rows ahead of own
+/// foods and each list's own order (the bundled order among
+/// bundled rows is therefore unchanged, since the engine
+/// already sorted by these keys). Capped at 100 like the
+/// engine list: a favorited own food displaces the last
+/// bundled row, which is the Dec 11 rule working as intended.
 func mergeRankedResults(
     bundled: [FoodItem],
     customs: [FoodItem],
     favorites: Set<String>,
     boost: [String: Int],
-    oftenLogged: [String]
+    oftenLogged: [String],
+    query: String
 ) -> [FoodItem] {
     guard !customs.isEmpty else { return bundled }
     let oftenIndex: [String: Int] = Dictionary(
         oftenLogged.enumerated().map { ($0.element, $0.offset) },
         uniquingKeysWith: { first, _ in first }
     )
-    func rank(_ item: FoodItem, origin: Int) -> (Int, Int, Int, Int) {
+    let foldedQuery = foldedSearchText(query)
+    func rank(_ item: FoodItem, origin: Int) -> (Int, Int, Int, Int, Int) {
         let key = item.foodKey
+        let exact = !foldedQuery.isEmpty && foldedSearchText(item.name) == foldedQuery ? 0 : 1
         let favorite = favorites.contains { foodKeysAreEquivalent($0, key) } ? 0 : 1
         let boostCount = boost[key] ?? boost[legacyCustomName(of: key) ?? ""] ?? 0
         let often = oftenIndex[key] ?? Int.max
-        return (favorite, -boostCount, often, origin)
+        return (exact, favorite, -boostCount, often, origin)
     }
     let tagged = bundled.enumerated().map { (item: $0.element, rank: rank($0.element, origin: $0.offset)) }
         + customs.enumerated().map { (item: $0.element, rank: rank($0.element, origin: bundled.count + $0.offset)) }

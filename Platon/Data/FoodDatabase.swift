@@ -764,6 +764,11 @@ public enum FoodDatabase {
             // the fetch. Flagged: the candidate set is bounded
             // where it was exhaustive.
             let ordered = matched.sorted { a, b in
+                // Patch 215: exact-name pin, same rule as typed
+                // search — folded name exactly the query leads.
+                let aExact = a.searchName == folded
+                let bExact = b.searchName == folded
+                if aExact != bExact { return aExact }
                 let aKey = foodKeyForRow(barcode: a.barcode, source: a.source, name: a.name)
                 let bKey = foodKeyForRow(barcode: b.barcode, source: b.source, name: b.name)
                 let aFav = isFavoriteKey(aKey, favorites: favorites, normalizedFavoriteBarcodes: normalizedFavorites)
@@ -1585,11 +1590,19 @@ extension FoodDatabase {
             }
         }
 
-        // One merged sort (P49 §5A): favorites, boost,
-        // often-logged, tier, within-tier key. The view layer
-        // must not re-sort this order (F71 — see
-        // `orderSearchResults`).
+        // One merged sort (P49 §5A): exact-name pin, favorites,
+        // boost, often-logged, tier, within-tier key. The view
+        // layer must not re-sort this order (F71 — see
+        // `orderSearchResults`). Patch 215 (user, Dec 13, 2026):
+        // a tier-0 row — folded name exactly the query — pins
+        // above favorites/boost. Typing a food's full name is
+        // unambiguous intent; everything below the pin keeps
+        // the Dec 11 order (his foods first, then match tier),
+        // so generic repeat searches still lead with his usual.
         let ordered = gathered.sorted {
+            let aExact = $0.tier == 0
+            let bExact = $1.tier == 0
+            if aExact != bExact { return aExact }
             let aKey = foodKeyForRow(barcode: $0.row.barcode, source: $0.row.source, name: $0.row.name)
             let bKey = foodKeyForRow(barcode: $1.row.barcode, source: $1.row.source, name: $1.row.name)
             let aFav = isFavoriteKey(aKey, favorites: favorites, normalizedFavoriteBarcodes: normalizedFavorites)
