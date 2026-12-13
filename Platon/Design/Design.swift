@@ -1473,6 +1473,17 @@ struct PlatonChip: View {
     /// Patch 206 (F228): fill kind; default `.soft` preserves
     /// every existing call site exactly.
     var kind: PlatonChipKind = .soft
+    /// Patch 216 (user, Dec 13, 2026): optional fixed column
+    /// width for tabular chip rows (meal macro pills) — the
+    /// capsule stretches to at least this width and the label
+    /// centers, so columns align across rows instead of each
+    /// pill sizing to its own text. Nil (default) preserves
+    /// content-sized geometry at every existing call site.
+    var minWidth: CGFloat? = nil
+    /// Patch 216: horizontal padding, defaulting to the
+    /// `.mchip` 9pt; tabular rows pass a tighter value so
+    /// fixed columns fit beside a long meal name.
+    var horizontalPadding: CGFloat = 9
 
     private var fill: Color {
         if let background { return background }
@@ -1508,10 +1519,14 @@ struct PlatonChip: View {
                 .tracking(uppercase ? PlatonType.trackingCaption : 0)
         }
         .lineLimit(1) // Patch 40: a chip's label never wraps.
+        // Patch 216: under squeeze the label shrinks slightly
+        // instead of truncating ("110 Cal" read "110…").
+        .minimumScaleFactor(0.8)
         .font(.system(size: PlatonType.caption, weight: .bold))
         .monospacedDigit()
-        .padding(.horizontal, 9)
+        .padding(.horizontal, horizontalPadding)
         .padding(.vertical, 4)
+        .frame(minWidth: minWidth)
         .background(fill)
         .foregroundStyle(ink)
         .clipShape(Capsule())

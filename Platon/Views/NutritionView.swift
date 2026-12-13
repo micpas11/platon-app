@@ -2908,7 +2908,12 @@ private struct MealChips: View {
     var showFat: Bool = true
 
     var body: some View {
-        HStack(spacing: 4) {
+        // Patch 216 (user, Dec 13, 2026): fixed columns — every
+        // Cal pill one width, every macro pill one width,
+        // tighter padding — so pills align across meal rows
+        // instead of sizing to their text and truncating beside
+        // a long meal name ("110 Cal" read "110…" on Breakfast).
+        HStack(spacing: 3) {
             // V-18 / Patch 67: `.mchip` pairings (L711–715) via the
             // shared PlatonChip's fill/ink API — no tracking, no
             // uppercase, tabular numerals (shared component, fixed
@@ -2917,16 +2922,16 @@ private struct MealChips: View {
             // shared chip's default (ink at 0.15 opacity) is NOT
             // the reference pairing for any of these four.
             if showCalories {
-                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.calories }.macroWholeNumber) Cal", color: PlatonColor.linkLight, uppercase: false, background: PlatonColor.linkSoft)
+                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.calories }.macroWholeNumber) Cal", color: PlatonColor.linkLight, uppercase: false, background: PlatonColor.linkSoft, minWidth: 58, horizontalPadding: 6)
             }
             if showProtein {
-                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.protein }.macroWholeNumber) P", color: PlatonColor.protein, uppercase: false, background: PlatonColor.macroProteinSoft)
+                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.protein }.macroWholeNumber) P", color: PlatonColor.protein, uppercase: false, background: PlatonColor.macroProteinSoft, minWidth: 42, horizontalPadding: 6)
             }
             if showCarbs {
-                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.carbs }.macroWholeNumber) C", color: PlatonColor.carbs, uppercase: false, background: PlatonColor.macroCarbsSoft)
+                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.carbs }.macroWholeNumber) C", color: PlatonColor.carbs, uppercase: false, background: PlatonColor.macroCarbsSoft, minWidth: 42, horizontalPadding: 6)
             }
             if showFat {
-                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.fat }.macroWholeNumber) F", color: PlatonColor.fat, uppercase: false, background: PlatonColor.macroFatSoft)
+                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.fat }.macroWholeNumber) F", color: PlatonColor.fat, uppercase: false, background: PlatonColor.macroFatSoft, minWidth: 42, horizontalPadding: 6)
             }
         }
     }
