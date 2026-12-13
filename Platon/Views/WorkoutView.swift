@@ -5621,19 +5621,19 @@ struct LiveWorkoutView: View {
     }
 
     /// `.restbar` (W-38): surface-solid, top glass-line border,
-    /// 24pt top corners, padding 12/20/(18 + safe area), grab
-    /// 44×5, label 20/600, time 38/700 tabular min-width 126,
-    /// `−15`/`+15` adjust + SKIP in link 18/16. Shown while a
-    /// countdown is running AND after it finishes (the
+    /// 24pt top corners, padding 8/20/(8 + safe area), no
+    /// grab handle (Patch 198), label 20/600, time 30/700
+    /// tabular min-width 126, `−15`/`+15` adjust + SKIP in
+    /// link 18/16. Shown while a countdown is running AND after it finishes (the
     /// reference `finishRestBar`: the bar stays visible in
     /// its volt done state — label "Rest done", time "00:00"
     /// — until Skip dismisses it or a new rest starts).
     @ViewBuilder
     private var restBarOverlay: some View {
         if existingSession == nil, restRemaining != nil || restDone {
-            // W-19: the 18pt bottom padding gains the bottom
-            // safe area (`.restbar`: `padding: 12px 20px calc(18px
-            // + env(safe-area-inset-bottom))`, L1824–1833).
+            // W-19: the 8pt bottom padding gains the bottom
+            // safe area (reference `.restbar`: `padding: 12px 20px
+            // calc(18px + env(safe-area-inset-bottom))`, L1824–1833).
             GeometryReader { proxy in
                 // Patch 176: the full-height positioning frame
                 // lives on this outer (transparent) stack. The
@@ -5653,10 +5653,6 @@ struct LiveWorkoutView: View {
                             .allowsHitTesting(false)
                     }
                     VStack(spacing: 0) {
-                        RoundedRectangle(cornerRadius: 2.5)
-                            .fill(PlatonColor.surface3)
-                            .frame(width: 44, height: 5)
-                            .padding(.bottom, 12)
                         HStack(spacing: 4) {
                             Text(restDone ? "Rest done" : "Rest")
                                 .font(.system(size: PlatonType.title2, weight: .semibold))
@@ -5667,8 +5663,11 @@ struct LiveWorkoutView: View {
                                 .font(.system(size: PlatonType.title3, weight: .semibold))
                                 .foregroundStyle(PlatonColor.accent)
                                 .frame(minWidth: 44, minHeight: 44)
+                            // Patch 198: 30pt local size in this bar
+                            // only — the shared PlatonType.timer
+                            // token stays 38pt for any other use.
                             Text(restDone ? "00:00" : fmtRest(restRemaining ?? 0))
-                                .font(.system(size: PlatonType.timer, weight: .bold))
+                                .font(.system(size: 30, weight: .bold))
                                 .monospacedDigit()
                                 .frame(minWidth: 126)
                                 .foregroundStyle(restDone ? PlatonColor.volt : PlatonColor.text)
@@ -5686,9 +5685,9 @@ struct LiveWorkoutView: View {
                                 .frame(minHeight: 44)
                         }
                     }
-                    .padding(.top, 12)
+                    .padding(.top, 8)
                     .padding(.horizontal, 20)
-                    .padding(.bottom, 18 + proxy.safeAreaInsets.bottom)
+                    .padding(.bottom, 8 + proxy.safeAreaInsets.bottom)
                     .background(PlatonColor.surfaceSolid)
                     .clipShape(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24))
                     .overlay(alignment: .top) {
