@@ -3188,6 +3188,10 @@ private struct FoodFormProw: View {
     var keyboardType: UIKeyboardType = .decimalPad
     var unitSuffix: String? = nil
     var textAlignment: TextAlignment = .trailing
+    /// Patch 220: optional label ink — Quick Log's macro rows
+    /// carry their macro colors, like every other macro
+    /// surface. Default preserves every existing call site.
+    var labelColor: Color = PlatonColor.text
     /// Barcode-style fields: no autocapitalization/correction
     /// (Code39 codes carry letters).
     var disableCorrections: Bool = false
@@ -3202,7 +3206,7 @@ private struct FoodFormProw: View {
         HStack(spacing: PlatonLayout.gap) {
             Text(label)
                 .font(.system(size: PlatonType.body, weight: .semibold))
-                .foregroundStyle(PlatonColor.text)
+                .foregroundStyle(labelColor)
             Spacer()
             if keyboardType == .default {
                 PlatonTextInput(placeholder: placeholder, text: $text)
@@ -3303,56 +3307,28 @@ private struct QuickLogPage: View {
                     .foregroundStyle(PlatonColor.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 FoodFormProw(label: "Name", text: $name, placeholder: "Quick log", keyboardType: .default, textAlignment: .leading, focus: $fieldFocused)
-                FoodFormProw(label: "Calories", text: $caloriesText, focus: $fieldFocused)
-                FoodFormProw(label: "Protein", text: $proteinText, unitSuffix: "g", focus: $fieldFocused)
-                FoodFormProw(label: "Carbs", text: $carbsText, unitSuffix: "g", focus: $fieldFocused)
-                FoodFormProw(label: "Fat", text: $fatText, unitSuffix: "g", focus: $fieldFocused)
+                // Patch 220 (user, Dec 13, 2026): macro rows
+                // carry their macro colors, like every other
+                // macro surface in the app.
+                FoodFormProw(label: "Calories", text: $caloriesText, focus: $fieldFocused, labelColor: PlatonColor.linkLight)
+                FoodFormProw(label: "Protein", text: $proteinText, unitSuffix: "g", focus: $fieldFocused, labelColor: PlatonColor.protein)
+                FoodFormProw(label: "Carbs", text: $carbsText, unitSuffix: "g", focus: $fieldFocused, labelColor: PlatonColor.carbs)
+                FoodFormProw(label: "Fat", text: $fatText, unitSuffix: "g", focus: $fieldFocused, labelColor: PlatonColor.fat)
+                // Patch 220: live consistency note — advisory
+                // only, never blocks, and calories are NEVER
+                // auto-filled from macros (user, Dec 13, 2026).
+                if let note = quickLogConsistencyNote {
+                    Text(note)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 if let message = quickLogErrorMessage {
                     Text(message)
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.danger)
                 }
-                Button("Log it") {
-                    guard quickLogErrorMessage == nil,
-                          let calories = Double(caloriesText.trimmingCharacters(in: .whitespacesAndNewlines)),
-                          calories > 0,
-                          let protein = nonNegativeMacroValue(proteinText),
-                          let carbs = nonNegativeMacroValue(carbsText),
-                          let fat = nonNegativeMacroValue(fatText) else { return }
-                    // Blank macros stay 0 in storage: FoodEntry's
-                    // protein/carbs/fat are non-optional Doubles
-                    // (Models.swift), so there is no nil/"not
-                    // listed" value to store. The 0 is never
-                    // presented as listed data: no per-entry
-                    // macro display in this app shows it, and
-                    // day totals sum it as nothing.
-                    // Making the macro fields optional is a model
-                    // change owned by another worker (see the
-                    // SEAM note at the end of this file).
-                    // foodKey stays nil here: a Quick Log entry
-                    // has no searchable counterpart, so no
-                    // stable favorite key exists for it (see N7).
-                    // Inventing one would fragment favorites.
-                    let entry = FoodEntry(
-                        date: date, meal: meal,
-                        foodName: effectiveQuickLogName,
-                        calories: calories,
-                        protein: protein,
-                        carbs: carbs,
-                        fat: fat,
-                        servingAmount: 1, servingUnit: "serving",
-                        isCustom: true
-                    )
-                    modelContext.insert(entry)
-                    // Patch 150 (F102): a failed save does not
-                    // dismiss as if the entry logged — the form
-                    // stays open with its values, so it can be
-                    // retried.
-                    guard modelContext.platonSave() else { return }
-                    dismiss()
-                }
-                .platonPrimary()
-                .disabled(quickLogErrorMessage != nil)
+                quickLogButton
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
@@ -3381,10 +3357,15 @@ private struct QuickLogPage: View {
         // animates with a fixed 0.25s ease-out, scoped to the
         // pill (Patch 129). No toolbar of any kind — the Patch
         // 91.7 ban stands.
-        .overlay(alignment: .bottomTrailing) {
+        // Patch 220 (user, Dec 13, 2026): floating Log button
+        // above the keyboard, full width, no Done pill — the
+        // Add Food / Add Beverage rule (Patches 212/213)
+        // applied to Quick Log. The in-flow button remains
+        // for the keyboard-down state.
+        .overlay(alignment: .bottom) {
             if isQuickLogKeyboardUp {
-                quickLogDonePill
-                    .padding(.trailing, PlatonLayout.margin)
+                quickLogButton
+                    .padding(.horizontal, PlatonLayout.margin)
                     .offset(y: -(quickLogKeyboardLift + 12))
                     .transition(.opacity)
                     .animation(PlatonMotion.keyboard, value: quickLogKeyboardLift)
@@ -3396,13 +3377,75 @@ private struct QuickLogPage: View {
         // floating Done pill (Patch 150).
     }
 
-    /// The floating Done pill (Patch 150, F103): the shared
-    /// `PlatonDonePill` (Patch 206, F169). Every field shares
-    /// the view's existing `fieldFocused` state, so the pill
-    /// resigns through it; it never saves.
-    private var quickLogDonePill: some View {
-        PlatonDonePill { fieldFocused = false }
+
+    /// Patch 220: the Log button, shared by the in-flow form
+    /// and the floating copy above the keyboard — logging is
+    /// the done action, same rule as Add Food / Add Beverage
+    /// (Patches 212/213); the floating Done pill is gone.
+    private var quickLogButton: some View {
+        Button("Log it") { logQuickEntry() }
+            .platonPrimary()
+            .disabled(quickLogErrorMessage != nil)
     }
+
+    private func logQuickEntry() {
+        guard quickLogErrorMessage == nil,
+              let calories = Double(caloriesText.trimmingCharacters(in: .whitespacesAndNewlines)),
+              calories > 0,
+              let protein = nonNegativeMacroValue(proteinText),
+              let carbs = nonNegativeMacroValue(carbsText),
+              let fat = nonNegativeMacroValue(fatText) else { return }
+        // Blank macros stay 0 in storage: FoodEntry's
+        // protein/carbs/fat are non-optional Doubles
+        // (Models.swift), so there is no nil/"not
+        // listed" value to store. The 0 is never
+        // presented as listed data: no per-entry
+        // macro display in this app shows it, and
+        // day totals sum it as nothing.
+        // Making the macro fields optional is a model
+        // change owned by another worker (see the
+        // SEAM note at the end of this file).
+        // foodKey stays nil here: a Quick Log entry
+        // has no searchable counterpart, so no
+        // stable favorite key exists for it (see N7).
+        // Inventing one would fragment favorites.
+        let entry = FoodEntry(
+            date: date, meal: meal,
+            foodName: effectiveQuickLogName,
+            calories: calories,
+            protein: protein,
+            carbs: carbs,
+            fat: fat,
+            servingAmount: 1, servingUnit: "serving",
+            isCustom: true
+        )
+        modelContext.insert(entry)
+        // Patch 150 (F102): a failed save does not
+        // dismiss as if the entry logged — the form
+        // stays open with its values, so it can be
+        // retried.
+        guard modelContext.platonSave() else { return }
+        dismiss()
+    }
+
+    /// Patch 220: advisory consistency note. When calories
+    /// and at least one macro are entered and the macros'
+    /// implied calories (4/4/9) disagree with the entered
+    /// calories by more than max(30, 15%), say so — a typo
+    /// check, never a block, and never an auto-fill (user,
+    /// Dec 13, 2026: "dont add the auto fill").
+    private var quickLogConsistencyNote: String? {
+        guard let calories = Double(caloriesText.trimmingCharacters(in: .whitespacesAndNewlines)),
+              calories > 0,
+              let protein = nonNegativeMacroValue(proteinText),
+              let carbs = nonNegativeMacroValue(carbsText),
+              let fat = nonNegativeMacroValue(fatText),
+              protein + carbs + fat > 0 else { return nil }
+        let implied = protein * 4 + carbs * 4 + fat * 9
+        guard abs(implied - calories) > max(30, calories * 0.15) else { return nil }
+        return "Macros add up to about \(Int(implied.rounded())) Cal — you entered \(Int(calories.rounded())) Cal."
+    }
+
 }
 
 private struct CustomFoodPage: View {
