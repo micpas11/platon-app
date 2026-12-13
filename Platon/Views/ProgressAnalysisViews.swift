@@ -1355,9 +1355,9 @@ struct WeightAnalysisView: View {
                     overallChange: overallChange,
                     weeklyDelta: weeklyDelta,
                     rangeTitle: analysisRangeTitle(range),
+                    isMetric: profile?.unitsWeight == .kilograms,
                     sparkValues: sparkValues,
-                    weeklySparkValues: weeklySparkValues,
-                    isMetric: profile?.unitsWeight == .kilograms
+                    weeklySparkValues: weeklySparkValues
                 ))
                 AnyView(WeightChartView(
                     weighIns: weighIns,
