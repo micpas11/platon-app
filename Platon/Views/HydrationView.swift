@@ -84,6 +84,20 @@ private let fallbackBundledDrinks: [(rowid: Int64, name: String, amountOz: Doubl
 /// loaded from the SQLite database (Patch 115) with the fallback above.
 private let bundledDrinks: [(rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?)] = BeverageCatalog.load()
 
+/// Patch 206.5: the catalogue's folded names, index-aligned
+/// with `bundledDrinks`, computed ONCE on first access (the
+/// same lazy one-time cost `bundledDrinks` itself already
+/// pays). Before this, `visibleDrinks` re-folded every one of
+/// the ~120,000 catalogue names on EVERY picker redraw —
+/// once to stamp the star, again to stamp the log-count
+/// boost — which made opening Add Beverage and every
+/// interaction in it visibly lag, worst in Debug builds.
+/// Folding is the expensive step (ASCII normalization +
+/// lowercasing + punctuation spacing); the picker now reads
+/// these precomputed values and folds only the handful of
+/// custom-drink and typed-result names per redraw.
+private let bundledDrinkFoldedNames: [String] = bundledDrinks.map { foldedDrinkName($0.name) }
+
 // MARK: - Favorite drinks
 //
 // ASSISTANT-CHOSEN persistence, flagged: starred drinks are kept
@@ -1751,6 +1765,11 @@ private struct PickerDrink: Identifiable {
     /// favorites JSON per row. Name-keyed, like the star
     /// itself: same-name rows share the star.
     var isStarred: Bool = false
+    /// The row name's folded form (Patch 206.5), stamped by
+    /// `visibleDrinks` from the precomputed catalogue folds
+    /// (bundled rows) or a one-off fold (custom rows), so the
+    /// star stamp and the boost stamp never re-fold a name.
+    var foldedName: String = ""
 }
 private struct BeverageSearchView: View {
     var date: Date
@@ -1840,19 +1859,25 @@ private struct BeverageSearchView: View {
         // patch): folding either of those would break their
         // exact-name comparisons, so they keep raw names.
         let foldedFavoriteSet: Set<String> = Set(favoriteSet.map { foldedDrinkName($0) }.filter { !$0.isEmpty })
-        func isFavoriteRow(named name: String) -> Bool {
-            let folded = foldedDrinkName(name)
-            return !folded.isEmpty && foldedFavoriteSet.contains(folded)
+        // Patch 206.5: the star check reads a PRE-folded name
+        // (catalogue folds are precomputed once; custom and
+        // typed-result names fold once per evaluation, a
+        // handful of rows) instead of folding per row.
+        func isFavorite(folded: String) -> Bool {
+            !folded.isEmpty && foldedFavoriteSet.contains(folded)
         }
-        func bundledPickerRow(_ drink: (rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?)) -> PickerDrink {
-            PickerDrink(id: "bundled-\(drink.rowid)|\(drink.name)|\(drink.brand ?? "")", name: drink.name, defaultOz: drink.amountOz, kind: drink.category ?? "", isCustom: false, drink: nil, category: drink.category, brand: drink.brand, isStarred: isFavoriteRow(named: drink.name))
+        func bundledPickerRow(_ drink: (rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?), foldedName: String) -> PickerDrink {
+            PickerDrink(id: "bundled-\(drink.rowid)|\(drink.name)|\(drink.brand ?? "")", name: drink.name, defaultOz: drink.amountOz, kind: drink.category ?? "", isCustom: false, drink: nil, category: drink.category, brand: drink.brand, isStarred: isFavorite(folded: foldedName), foldedName: foldedName)
         }
-        let customRows: [PickerDrink] = customDrinks.map {
-            PickerDrink(id: "custom-\(ObjectIdentifier($0))", name: $0.name, defaultOz: $0.defaultAmountOz, kind: customDrinkKind($0), isCustom: true, drink: $0, category: nil, brand: nil, isStarred: isFavoriteRow(named: $0.name))
+        let customRows: [PickerDrink] = customDrinks.map { drink in
+            let folded = foldedDrinkName(drink.name)
+            return PickerDrink(id: "custom-\(ObjectIdentifier(drink))", name: drink.name, defaultOz: drink.defaultAmountOz, kind: customDrinkKind(drink), isCustom: true, drink: drink, category: nil, brand: nil, isStarred: isFavorite(folded: folded), foldedName: folded)
         }
         let rows: [PickerDrink]
         if trimmedQuery.isEmpty {
-            rows = bundledDrinks.map(bundledPickerRow) + customRows
+            // Patch 206.5: index-aligned precomputed folds —
+            // no per-redraw folding of the full catalogue.
+            rows = zip(bundledDrinks, bundledDrinkFoldedNames).map { bundledPickerRow($0, foldedName: $1) } + customRows
         } else {
             // Patch 115: bundled rows come from the tiered FTS5
             // drink search (same folded/tiered ranking as the
@@ -1872,7 +1897,9 @@ private struct BeverageSearchView: View {
                 let haystack = $0.name + " " + $0.kind + " " + ($0.brand ?? "") + " " + ($0.category ?? "")
                 return q.isEmpty ? haystack.lowercased().contains(trimmedQuery.lowercased()) : foldedSearchText(haystack).contains(q)
             }
-            rows = searched.map(bundledPickerRow) + matchingCustoms
+            // Patch 206.5: typed results are engine-capped, so
+            // folding each result name once here stays cheap.
+            rows = searched.map { bundledPickerRow($0, foldedName: foldedDrinkName($0.name)) } + matchingCustoms
         }
         // Patch 117: the filter applied to typed searches only
         // (see `drinkFilter`); the idle list stayed unfiltered.
@@ -1886,39 +1913,67 @@ private struct BeverageSearchView: View {
         // @State), so leaving a search restores the filtered
         // browse view.
         let filtered = trimmedQuery.isEmpty ? rows.filter { drinkFilter.passesDrink(name: $0.name, isCustom: $0.isCustom, favorites: favoriteSet) } : rows
+        // Patch 206.5: with no custom rows in the filtered
+        // list the dedupe below is the identity (every bundled
+        // row passes `!customNames.contains`), so skip its
+        // per-row lowercasing over the full idle catalogue.
+        // With customs present the original pass runs
+        // unchanged.
         let customNames = Set(filtered.filter(\.isCustom).map { $0.name.lowercased() })
-        var seenCustomNames: Set<String> = []
-        let deduped = filtered.filter { row in
-            let key = row.name.lowercased()
-            if row.isCustom {
-                guard !seenCustomNames.contains(key) else { return false }
-                seenCustomNames.insert(key)
-                return true
+        let deduped: [PickerDrink]
+        if customNames.isEmpty {
+            deduped = filtered
+        } else {
+            var seenCustomNames: Set<String> = []
+            deduped = filtered.filter { row in
+                let key = row.name.lowercased()
+                if row.isCustom {
+                    guard !seenCustomNames.contains(key) else { return false }
+                    seenCustomNames.insert(key)
+                    return true
+                }
+                return !customNames.contains(key)
             }
-            return !customNames.contains(key)
         }
         // Patch 206 (F154 drinks half): favorites first, then
         // log-count boost, then stable pre-sort order — custom
         // drinks merge by how often they were logged instead
         // of trailing the whole bundled list (the engine's
         // boost only ever ranked bundled rows). Boost keys are
-        // folded, like the favorite stamp. `sorted(by:)` is
-        // not documented stable, so stability is explicit via
-        // the pre-sort offsets; the comparator reads the
-        // stamped `isStarred` flag (Patch 93.1, H1), never a
-        // fresh favorites decode per comparison.
+        // folded, like the favorite stamp.
+        // Patch 206.5: the ordering is a partition, not a
+        // full sort of the ~120,000-row idle catalogue on
+        // every redraw. Starred rows (boost desc, then
+        // pre-sort offset), then unstarred boosted rows
+        // (boost desc, then offset), then everything else in
+        // its original order — exactly the total order the
+        // previous `sorted(by:)` produced (starred desc,
+        // boost desc, offset asc), with only the two small
+        // head groups ever sorted. The boost stamp reads the
+        // row's precomputed folded name; no name is folded
+        // here.
         let foldedBoost = Dictionary(drinkBoostCounts.map { (foldedDrinkName($0.key), $0.value) }, uniquingKeysWith: +)
-        // Boost stamped once per row before sorting — folding
-        // inside the comparator over the full idle catalogue
-        // would re-fold names millions of times.
-        let stamped = deduped.enumerated().map { entry in
-            (offset: entry.offset, row: entry.element, boost: foldedBoost[foldedDrinkName(entry.element.name)] ?? 0)
+        var starred: [(offset: Int, row: PickerDrink, boost: Int)] = []
+        var boosted: [(offset: Int, row: PickerDrink, boost: Int)] = []
+        var rest: [PickerDrink] = []
+        rest.reserveCapacity(deduped.count)
+        for (offset, row) in deduped.enumerated() {
+            let boost = foldedBoost[row.foldedName] ?? 0
+            if row.isStarred {
+                starred.append((offset: offset, row: row, boost: boost))
+            } else if boost > 0 {
+                boosted.append((offset: offset, row: row, boost: boost))
+            } else {
+                rest.append(row)
+            }
         }
-        return stamped.sorted { lhs, rhs in
-            if lhs.row.isStarred != rhs.row.isStarred { return lhs.row.isStarred }
+        func headOrder(_ lhs: (offset: Int, row: PickerDrink, boost: Int), _ rhs: (offset: Int, row: PickerDrink, boost: Int)) -> Bool {
             if lhs.boost != rhs.boost { return lhs.boost > rhs.boost }
             return lhs.offset < rhs.offset
-        }.map(\.row)
+        }
+        return starred.sorted(by: headOrder).map(\.row)
+            + boosted.sorted(by: headOrder).map(\.row)
+            + rest
     }
 
     /// Log-count boost map for the drink engine (Patch 117):
