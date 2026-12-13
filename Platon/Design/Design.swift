@@ -3523,7 +3523,8 @@ struct PlatonPInput: View {
             // Patch 206 (F227): 44pt floor, matching
             // `PlatonUnitPill`, so field + unit pill align in
             // a row (previously ~39 vs ~41).
-            .frame(width: width, minHeight: 44)
+            .frame(width: width)
+            .frame(minHeight: 44)
             .background(PlatonColor.surfaceSecondary)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
             .overlay(
