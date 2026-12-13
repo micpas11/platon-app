@@ -1603,6 +1603,18 @@ extension FoodDatabase {
             let aExact = $0.tier == 0
             let bExact = $1.tier == 0
             if aExact != bExact { return aExact }
+            // Patch 217 (user screenshot, Dec 13, 2026): strong
+            // matches (tiers 0–3, every query token present)
+            // always rank above fuzzy partials (tier 4), even
+            // favorited ones. "butterball turkey bacon" led
+            // with favorited Biscoff Cookie Butter and Jif
+            // Peanut Butter — fuzzy "butter" hits — above the
+            // actual Turkey Bacon by Butterball. Favorites and
+            // boost still lead WITHIN the strong matches, so
+            // the Dec 11 rule holds where the match is real.
+            let aWeak = $0.tier == 4
+            let bWeak = $1.tier == 4
+            if aWeak != bWeak { return bWeak }
             let aKey = foodKeyForRow(barcode: $0.row.barcode, source: $0.row.source, name: $0.row.name)
             let bKey = foodKeyForRow(barcode: $1.row.barcode, source: $1.row.source, name: $1.row.name)
             let aFav = isFavoriteKey(aKey, favorites: favorites, normalizedFavoriteBarcodes: normalizedFavorites)

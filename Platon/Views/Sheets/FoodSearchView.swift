@@ -4032,13 +4032,21 @@ func mergeRankedResults(
         uniquingKeysWith: { first, _ in first }
     )
     let foldedQuery = foldedSearchText(query)
-    func rank(_ item: FoodItem, origin: Int) -> (Int, Int, Int, Int, Int) {
+    let queryTokens = descriptionTokens(query)
+    func rank(_ item: FoodItem, origin: Int) -> (Int, Int, Int, Int, Int, Int) {
         let key = item.foodKey
         let exact = !foldedQuery.isEmpty && foldedSearchText(item.name) == foldedQuery ? 0 : 1
+        // Patch 217: strong matches (every query token in
+        // name+brand) rank above fuzzy partials, even
+        // favorited ones — mirroring the engine sort, so a
+        // favorited fuzzy bundled row cannot jump above a
+        // strong own food in the interleave either.
+        let haystack = foldedSearchText(item.name + " " + (item.brand ?? ""))
+        let weak = !queryTokens.isEmpty && !queryTokens.allSatisfy { haystack.contains($0) } ? 1 : 0
         let favorite = favorites.contains { foodKeysAreEquivalent($0, key) } ? 0 : 1
         let boostCount = boost[key] ?? boost[legacyCustomName(of: key) ?? ""] ?? 0
         let often = oftenIndex[key] ?? Int.max
-        return (exact, favorite, -boostCount, often, origin)
+        return (exact, weak, favorite, -boostCount, often, origin)
     }
     let tagged = bundled.enumerated().map { (item: $0.element, rank: rank($0.element, origin: $0.offset)) }
         + customs.enumerated().map { (item: $0.element, rank: rank($0.element, origin: bundled.count + $0.offset)) }
