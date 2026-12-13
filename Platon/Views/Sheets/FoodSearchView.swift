@@ -896,32 +896,44 @@ struct FoodSearchView: View {
         PlatonSheet {
             NavigationStack(path: $navPath) {
                 VStack(spacing: PlatonLayout.gap) {
-                    if tab == .food || isPickMode {
-                        // Patch 120 (N-04): the reference order is
-                        // search field FIRST, tiles second,
-                        // underline tabs third (below). The ONE
-                        // search field (PlatonSearchField in
-                        // Design.swift) — the local pill-field
-                        // helper that duplicated it was removed in
-                        // Patch 28. Typing still searches debounced
-                        // via the onChange below; Return also runs
-                        // it.
-                        PlatonSearchField(placeholder: "Search for a food", text: $query)
-                            .onSubmit(runSearch)
-                            .onChange(of: query) { _, _ in
-                                // Patch 120 (N-18): typing in the
-                                // main field collapses the inline
-                                // Describe bar — the two searches
-                                // never share the list area.
-                                if describeExpanded { collapseDescribe() }
-                                scheduleSearch()
+                    // Patch 120 (N-04): the reference order is
+                    // search field FIRST, tiles second,
+                    // underline tabs third (below). The ONE
+                    // search field (PlatonSearchField in
+                    // Design.swift) — the local pill-field
+                    // helper that duplicated it was removed in
+                    // Patch 28. Typing still searches debounced
+                    // via the onChange below; Return also runs
+                    // it.
+                    // Patch 207 (user verdict, Dec 13, 2026):
+                    // the field + tiles render on BOTH tabs.
+                    // They used to be Food-tab-only, so tapping
+                    // Meals removed the whole header block and
+                    // the tabs jumped to the top — the whole
+                    // screen changed instead of just the list
+                    // switching (the Patch 120 tabs comment
+                    // always said the field/tiles stay in
+                    // place). Typing on the Meals tab switches
+                    // to Food, since the search drives the
+                    // food list.
+                    PlatonSearchField(placeholder: "Search for a food", text: $query)
+                        .onSubmit(runSearch)
+                        .onChange(of: query) { _, newValue in
+                            if tab == .meals, !newValue.isEmpty {
+                                tab = .food
                             }
-                        searchTiles
-                        // Patch 120 (N-18): the inline Describe
-                        // bar, below the tiles and above the tabs.
-                        if describeExpanded {
-                            describeBar
+                            // Patch 120 (N-18): typing in the
+                            // main field collapses the inline
+                            // Describe bar — the two searches
+                            // never share the list area.
+                            if describeExpanded { collapseDescribe() }
+                            scheduleSearch()
                         }
+                    searchTiles
+                    // Patch 120 (N-18): the inline Describe
+                    // bar, below the tiles and above the tabs.
+                    if describeExpanded {
+                        describeBar
                     }
 
                     // Pick mode (Patch 92.1, F4) has no Meals
@@ -1175,7 +1187,15 @@ struct FoodSearchView: View {
             SearchTile(title: "Barcode", systemImage: "barcode.viewfinder") { pushDestination(.barcode) }
             SearchTile(title: "AI Scan", systemImage: "camera.viewfinder") { pushDestination(.aiScan) }
             SearchTile(title: "Describe", systemImage: "text.bubble", isOn: describeExpanded) {
-                if describeExpanded { collapseDescribe() } else { describeExpanded = true }
+                if describeExpanded {
+                    collapseDescribe()
+                } else {
+                    // Patch 207: Describe results live in the
+                    // food list, so opening the bar from the
+                    // Meals tab switches to Food.
+                    if tab == .meals { tab = .food }
+                    describeExpanded = true
+                }
             }
             // Quick Log hides in pick mode (Patch 93.4): it
             // inserts a real entry with no detail step, so no
