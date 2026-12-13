@@ -6594,7 +6594,7 @@ struct LiveWorkoutView: View {
                         Image(systemName: suggestionUp ? "chevron.up.2" : "chevron.down.2")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(PlatonColor.accent)
-                            .frame(width: 24, height: 40)
+                            .frame(width: 24, height: 44)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(suggestionLabel(weightArrow: weightArrow, repsArrow: repsArrow, suggestion: suggestion))
@@ -6603,9 +6603,14 @@ struct LiveWorkoutView: View {
             }
             deleteCell(exerciseIndex: exerciseIndex, setIndex: setIndex)
         }
-        .padding(.vertical, 8)
+        // Patch 196: 3pt layout padding — the row's tappable
+        // controls carry 44pt hit frames (chip, effort, delete,
+        // hold play), so 44 + 3 + 3 lands the row at the
+        // 50pt reference height while the visible elements keep
+        // ~6pt of clearance.
+        .padding(.vertical, 3)
         .padding(.horizontal, 10)
-        .frame(minHeight: 60, alignment: .leading)
+        .frame(minHeight: 50, alignment: .leading)
         // Done + warmup/deload rows keep the surface background
         // (the reference overrides the volt fill there); done
         // working/drop rows take the volt 13% fill. Warmup and
@@ -6638,7 +6643,7 @@ struct LiveWorkoutView: View {
 
     /// `.lset-in` (W-34): well fill, borderless when unfocused
     /// (Patch 178.2, T1) with a 1px accent border when focused,
-    /// r11, 600/16 centred, 8/2 padding, 44pt min-height,
+    /// r11, 600/16 centred, 8/2 padding, 36pt min-height,
     /// tabular, "–" placeholder. The `+/−` focus
     /// ring is the focused border; the raw-typing preservation
     /// from the old fields is kept via `setFieldText`. The
@@ -6691,7 +6696,7 @@ struct LiveWorkoutView: View {
             .foregroundStyle(isDimmed ? PlatonColor.muted : PlatonColor.text)
             .padding(.vertical, 8)
             .padding(.horizontal, 2)
-            .frame(minHeight: 44)
+            .frame(minHeight: 36)
             .frame(maxWidth: .infinity)
             .background(PlatonColor.well)
             .clipShape(RoundedRectangle(cornerRadius: 11))
@@ -6752,8 +6757,8 @@ struct LiveWorkoutView: View {
     // MARK: - Timed holds (Patch 185)
 
     /// The play/stop button on a timed-hold row: a 38pt
-    /// circle mirroring the effort circle, centered in a
-    /// 44pt column so it aligns under the TIME header's
+    /// circle mirroring the effort circle, in a 44×44 hit
+    /// frame (Patch 196) so it aligns under the TIME header's
     /// spacer. Idle shows a play glyph; while this row's
     /// timer runs it shows a stop glyph on the danger fill.
     private func holdPlayButton(exerciseIndex: Int, setIndex: Int, isRunning: Bool) -> some View {
@@ -6771,7 +6776,7 @@ struct LiveWorkoutView: View {
             .frame(width: 38, height: 38)
         }
         .buttonStyle(.plain)
-        .frame(width: 44)
+        .frame(width: 44, height: 44)
         .accessibilityLabel(isRunning ? "Stop timer" : "Start timer")
     }
 
@@ -6804,7 +6809,7 @@ struct LiveWorkoutView: View {
                 }
             }
             .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: 36)
             .background(PlatonColor.well)
             .clipShape(RoundedRectangle(cornerRadius: 11))
             // Patch 178.2 (T1): no stroke — the TIME cell is
@@ -6980,7 +6985,9 @@ struct LiveWorkoutView: View {
         .buttonStyle(.plain)
         // Patch 175: the 38pt circle stays 38pt, centered in the
         // 52pt EFFORT column so it aligns under the header.
-        .frame(width: 52)
+        // Patch 196: the button's hit frame is 44pt tall, matching
+        // the other row controls; the circle itself is unchanged.
+        .frame(width: 52, height: 44)
         .accessibilityLabel("Effort\(set.effort.map { ": \($0.label)" } ?? "")")
     }
 
@@ -6999,11 +7006,11 @@ struct LiveWorkoutView: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(PlatonColor.faint)
-                        .frame(width: 18, height: 40)
+                        .frame(width: 18, height: 44)
                 }
                 .buttonStyle(.plain)
             } else {
-                Color.clear.frame(width: 18, height: 40)
+                Color.clear.frame(width: 18, height: 44)
             }
         }
     }
@@ -7642,14 +7649,14 @@ private struct SetTypeBadgeButton: View {
         Button(action: onTap) {
             ZStack {
                 if isPR {
-                    // `.lset-num.pr` (W-33): 40×40 circle, NO
+                    // `.lset-num.pr` (W-33): 32×32 circle, NO
                     // background, 1.5px amber-65% border, amber
                     // 17px trophy — not a number. The circle
-                    // overflows the 32pt column by 4pt a side,
-                    // as the reference grid cell does.
+                    // matches the chip column, as the reference
+                    // grid cell does.
                     Circle()
                         .stroke(PlatonColor.amber.opacity(0.65), lineWidth: 1.5)
-                        .frame(width: 40, height: 40)
+                        .frame(width: 32, height: 32)
                     Image(systemName: "trophy.fill")
                         .font(.system(size: 17))
                         .foregroundStyle(PlatonColor.amber)
@@ -7664,11 +7671,15 @@ private struct SetTypeBadgeButton: View {
             }
             // Patch 178: working sets in a superset group carry
             // the group letter ("1A"), so the chip widens 32 →
-            // 44pt to fit. W/D/L/PR keep their existing marks
-            // and widths.
-            .frame(width: showsGroupLetter ? 44 : 32, height: 40)
+            // 36pt to fit. W/D/L/PR keep their existing marks
+            // and widths. Patch 196: chip height 40 → 32pt, to
+            // the reference measurement.
+            .frame(width: showsGroupLetter ? 36 : 32, height: 32)
         }
         .buttonStyle(.plain)
+        // Patch 196: the visible chip is 32pt tall, but the
+        // button keeps a 44pt hit frame so set-type taps stay easy.
+        .frame(height: 44)
         .accessibilityLabel("Set type: \(set.type.rawValue). Change set type.")
     }
 
