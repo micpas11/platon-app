@@ -5645,10 +5645,15 @@ struct LiveWorkoutView: View {
                     // dim backdrop over the content ABOVE the
                     // bar, shown ONLY while the countdown is
                     // running (`restRemaining != nil` — not in
-                    // the finished/done state). It never blocks
-                    // taps and adds no state; opacity is a
-                    // screenshot estimate (veto-flagged).
-                    if restRemaining != nil {
+                    // the finished/done state). Patch 199: it
+                    // is also hidden while a set field is focused
+                    // (`focusedSetField == nil`), so typing the
+                    // next set during a rest is never dimmed;
+                    // clearing focus restores it at once, with
+                    // no new state. It never blocks taps and
+                    // adds no state; opacity is a screenshot
+                    // estimate (veto-flagged).
+                    if restRemaining != nil, focusedSetField == nil {
                         Color.black.opacity(0.35)
                             .allowsHitTesting(false)
                     }
