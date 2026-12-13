@@ -3247,6 +3247,11 @@ private struct QuickLogPage: View {
     /// floating Done pill (Patch 150) resigns whichever field
     /// is focused, through this state.
     @FocusState private var fieldFocused: Bool
+    /// Patch 220.2 (user, Dec 13, 2026): the Name field has
+    /// its own focus state — the floating Log button must not
+    /// show while typing the name, only over the numeric
+    /// fields where logging is the next action.
+    @FocusState private var nameFocused: Bool
 
     /// Patch 150 (F103): keyboard lift state, mirroring Patch
     /// 105's `CustomFoodPage` wiring — the shared
@@ -3308,11 +3313,11 @@ private struct QuickLogPage: View {
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                FoodFormProw(label: "Name", text: $name, placeholder: "Quick log", keyboardType: .default, textAlignment: .leading, focus: $fieldFocused)
+                FoodFormProw(label: "Name", text: $name, placeholder: "Quick log", keyboardType: .default, textAlignment: .leading, focus: $nameFocused)
                 // Patch 220 (user, Dec 13, 2026): macro rows
                 // carry their macro colors, like every other
                 // macro surface in the app.
-                FoodFormProw(label: "Calories", text: $caloriesText, focus: $fieldFocused, labelColor: PlatonColor.linkLight)
+                FoodFormProw(label: "Calories", text: $caloriesText, unitSuffix: "Cal", focus: $fieldFocused, labelColor: PlatonColor.linkLight)
                 FoodFormProw(label: "Protein", text: $proteinText, unitSuffix: "g", focus: $fieldFocused, labelColor: PlatonColor.protein)
                 FoodFormProw(label: "Carbs", text: $carbsText, unitSuffix: "g", focus: $fieldFocused, labelColor: PlatonColor.carbs)
                 FoodFormProw(label: "Fat", text: $fatText, unitSuffix: "g", focus: $fieldFocused, labelColor: PlatonColor.fat)
@@ -3330,7 +3335,14 @@ private struct QuickLogPage: View {
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.danger)
                 }
+                // Patch 220.2 (user screenshot, Dec 13, 2026):
+                // never two Log buttons — the in-flow copy
+                // hides (holding its space) while the floating
+                // copy rides above the keyboard.
                 quickLogButton
+                    .opacity(isQuickLogKeyboardUp && fieldFocused ? 0 : 1)
+                    .disabled(isQuickLogKeyboardUp && fieldFocused)
+                    .accessibilityHidden(isQuickLogKeyboardUp && fieldFocused)
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
@@ -3365,7 +3377,7 @@ private struct QuickLogPage: View {
         // applied to Quick Log. The in-flow button remains
         // for the keyboard-down state.
         .overlay(alignment: .bottom) {
-            if isQuickLogKeyboardUp {
+            if isQuickLogKeyboardUp && fieldFocused {
                 quickLogButton
                     .padding(.horizontal, PlatonLayout.margin)
                     .offset(y: -(quickLogKeyboardLift + 12))
