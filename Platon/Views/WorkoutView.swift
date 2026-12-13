@@ -7227,19 +7227,17 @@ struct LiveWorkoutView: View {
 
     private func effortPopContent(exerciseIndex: Int, setIndex: Int) -> some View {
         let set = exercises[exerciseIndex].sets[setIndex]
-        // Patch 178.2 (E1/E2): the effort dialog alone takes
-        // the wider 358pt card (~15–20pt side margins on a
-        // 393pt phone; screenshot estimate, veto-flagged) and
-        // a 17pt subtitle matching its enlarged rows/footnote.
-        // Both parameters are defaulted in `PlatonPopDialog`,
-        // so the other 20+ dialogs are unchanged.
-        return PlatonPopDialog(title: "Rate Effort Level", subtitle: "Required to complete the set", onClose: { closeLiveOverlays() }, titleSize: PlatonType.title, plainCloseButton: true, cardMaxWidth: 358, subtitleSize: 17) {
+        // Patch 203: whole-dialog compaction (user-directed
+        // Dec 13, 2026): the effort dialog keeps the wider 358pt
+        // card, with a 22pt title and 15pt subtitle. Both
+        // parameters are defaulted in `PlatonPopDialog`, so the
+        // other 20+ dialogs are unchanged.
+        return PlatonPopDialog(title: "Rate Effort Level", subtitle: "Required to complete the set", onClose: { closeLiveOverlays() }, titleSize: 22, plainCloseButton: true, cardMaxWidth: 358, subtitleSize: 15) {
                 VStack(spacing: 0) {
-                    // Patch 178.2 (E3): row gaps 10 → 15pt and
-                    // top padding 16 → 26pt (reference ~14–16pt
-                    // gaps, ~24–28pt top padding; screenshot
-                    // estimates, veto-flagged).
-                    VStack(spacing: 15) {
+                    // Patch 203: row gaps 15 → 10pt and
+                    // top padding 26 → 16pt (whole-dialog
+                    // compaction, user-directed Dec 13, 2026).
+                    VStack(spacing: 10) {
                         ForEach([Effort.easy, Effort.ideal, Effort.max], id: \.self) { effort in
                             EffOptRow(effort: effort, isSelected: set.isComplete && set.effort == effort) {
                                 applyEffort(effort, exerciseIndex: exerciseIndex, setIndex: setIndex)
@@ -7247,7 +7245,7 @@ struct LiveWorkoutView: View {
                             }
                         }
                     }
-                    .padding(.top, 26)
+                    .padding(.top, 16)
                     if set.isComplete {
                         Button("Mark set not done") {
                             applyEffort(nil, exerciseIndex: exerciseIndex, setIndex: setIndex)
@@ -7264,35 +7262,29 @@ struct LiveWorkoutView: View {
                         Rectangle().fill(PlatonColor.line).frame(height: 1)
                         HStack(alignment: .top, spacing: 9) {
                             Image(systemName: "sparkles")
-                                // Patch 178.2 (E5): sparkle
-                                // 18 → 24pt (screenshot estimate,
-                                // veto-flagged).
-                                .font(.system(size: 24))
+                                // Patch 203: sparkle 24 → 18pt
+                                // (whole-dialog compaction,
+                                // user-directed Dec 13, 2026).
+                                .font(.system(size: 18))
                                 .foregroundStyle(PlatonColor.accent)
-                            // `.pop-note` (L1771–1774): 17pt
-                            // regular muted, line-height 1.5 —
-                            // for 17pt that is lineSpacing(8)
-                            // (W-62; the SH-09 deferred formula
-                            // does not apply here — 1.5 is
-                            // quoted explicitly). Patch 178.2
-                            // (E2): the old comment claimed
-                            // 14/500 while the code rendered
-                            // 14 regular; the comment now matches
-                            // the code (17 regular), enlarged
-                            // toward the ~17–18pt reference
-                            // estimate (veto-flagged).
+                            // Patch 203: footnote 17 → 15pt
+                            // regular muted, lineSpacing 8 → 4
+                            // (whole-dialog compaction,
+                            // user-directed Dec 13, 2026).
                             Text("Your effort score is a key factor in determining progressive overload recommendations.")
-                                .font(.system(size: 17))
+                                .font(.system(size: 15))
                                 .foregroundStyle(PlatonColor.muted)
-                                .lineSpacing(8)
+                                .lineSpacing(4)
                         }
-                        // Patch 178.2 (E5): divider-to-footnote
-                        // gap 15 → 24pt (screenshot estimate).
-                        .padding(.top, 24)
+                        // Patch 203: divider-to-footnote gap
+                        // 24 → 14pt (whole-dialog compaction,
+                        // user-directed Dec 13, 2026).
+                        .padding(.top, 14)
                     }
-                    // Patch 178.2 (E5): gap above the divider
-                    // 16 → 24pt (screenshot estimate).
-                    .padding(.top, 24)
+                    // Patch 203: gap above the divider 24 → 14pt
+                    // (whole-dialog compaction, user-directed
+                    // Dec 13, 2026).
+                    .padding(.top, 14)
                 }
             }
     }
@@ -11467,26 +11459,29 @@ private struct EffOptRow: View {
     private var tint: Color { effortColor(effort) }
 
     var body: some View {
+        // Patch 203: compacted whole-dialog sizes (user-directed
+        // Dec 13, 2026): 36pt circle frame / 28pt fill, 17pt label,
+        // 15pt desc, 8pt vertical padding, 56pt min height.
         Button(action: action) {
             HStack(spacing: 12) {
                 ZStack {
-                    Circle().stroke(tint.opacity(0.5), lineWidth: 3)
-                    Circle().fill(tint).frame(width: 44, height: 44)
+                    Circle().stroke(tint.opacity(0.5), lineWidth: 2)
+                    Circle().fill(tint).frame(width: 28, height: 28)
                 }
-                .frame(width: 56, height: 56)
+                .frame(width: 36, height: 36)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(menuLabel)
-                        .font(.system(size: 19, weight: .heavy))
+                        .font(.system(size: 17, weight: .heavy))
                         .tracking(0.64)
                     Text(desc)
-                        .font(.system(size: 17))
+                        .font(.system(size: 15))
                         .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer()
             }
-            .padding(.vertical, 13)
+            .padding(.vertical, 8)
             .padding(.horizontal, 15)
-            .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
             .background(tint.opacity(fillOpacity))
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS).stroke(tint.opacity(borderOpacity), lineWidth: 1.5))
