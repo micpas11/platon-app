@@ -3188,14 +3188,16 @@ private struct FoodFormProw: View {
     var keyboardType: UIKeyboardType = .decimalPad
     var unitSuffix: String? = nil
     var textAlignment: TextAlignment = .trailing
-    /// Patch 220: optional label ink — Quick Log's macro rows
-    /// carry their macro colors, like every other macro
-    /// surface. Default preserves every existing call site.
-    var labelColor: Color = PlatonColor.text
     /// Barcode-style fields: no autocapitalization/correction
     /// (Code39 codes carry letters).
     var disableCorrections: Bool = false
     var focus: FocusState<Bool>.Binding
+    /// Patch 220: optional label ink — Quick Log's macro rows
+    /// carry their macro colors, like every other macro
+    /// surface. Declared after `focus` (Patch 220.1) so call
+    /// sites read focus-then-color; default preserves every
+    /// existing call site.
+    var labelColor: Color = PlatonColor.text
 
     var body: some View {
         // Patch 206 (F227): the field itself is the shared
