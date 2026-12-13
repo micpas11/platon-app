@@ -349,7 +349,7 @@ struct SettingsView: View {
         title: String,
         subtitle: String,
         isSelected: Bool,
-        @ViewBuilder swatch: () -> Swatch,
+        @ViewBuilder swatch: @escaping () -> Swatch,
         action: @escaping () -> Void
     ) -> some View {
         // Patch 206 (F236): shared picker option row with the
