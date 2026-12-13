@@ -591,4 +591,27 @@ final class Patch206DataTests: XCTestCase {
         XCTAssertEqual(again.counts.skipped, 1)
     }
 
+    /// Patch 210 regression: local food search with a non-empty
+    /// log-count boost map must return bundled rows. Patch 206
+    /// (W2-11) built the boost ORDER BY term without its outer
+    /// CASE keyword — invalid SQL, every tier fetch failed at
+    /// prepare, and local search silently returned empty for
+    /// any user with log history. Skips when the bundled
+    /// database is unavailable in the test environment.
+    func testLocalSearchWithBoostReturnsBundledRows() throws {
+        // Skip when the bundled database is unavailable in the
+        // test environment (unboosted search empty too).
+        let unboosted = FoodDatabase.search(
+            "rana lasagna", favorites: [], oftenLogged: [])
+        try XCTSkipIf(
+            unboosted.isEmpty,
+            "bundled foods.sqlite unavailable in this test environment")
+        let results = FoodDatabase.search(
+            "rana lasagna",
+            favorites: [],
+            oftenLogged: [],
+            boost: ["8480001": 5])
+        XCTAssertFalse(results.isEmpty)
+    }
+
 }

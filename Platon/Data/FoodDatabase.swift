@@ -1240,7 +1240,14 @@ extension FoodDatabase {
             }
             // Canonical boost keys match the row's normalised
             // barcode or its source:name key (Patch 206, F180).
-            orderTerms.append("(CASE WHEN \(barcodeExpression) <> '' THEN \(barcodeNormExpression) ELSE \(keyExpression) END \(whens.joined(separator: " ")) ELSE 0 END) DESC")
+            // Patch 210: the outer CASE keyword is load-bearing —
+            // without it the term is a syntax error, every tier
+            // fetch fails at prepare, and local food search
+            // returns empty for any user with log history (the
+            // boost map is non-empty). Proven against the real
+            // database Dec 13, 2026 (user video: live results
+            // only, local catalogue silent since Patch 206).
+            orderTerms.append("(CASE (CASE WHEN \(barcodeExpression) <> '' THEN \(barcodeNormExpression) ELSE \(keyExpression) END) \(whens.joined(separator: " ")) ELSE 0 END) DESC")
         }
         if !oftenLogged.isEmpty {
             let placeholders = oftenLogged.map { _ in "?" }.joined(separator: ",")
