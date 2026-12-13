@@ -2006,9 +2006,11 @@ private struct BeverageSearchView: View {
     /// two rows must stay in step by hand). It opens the empty
     /// create form (`onCreateCustomDrink` → `.newDrink`,
     /// which takes no prefill — the drink form always opens
-    /// empty). It renders at the bottom of typed results, in
-    /// empty states, and (Patch 206, F189) atop the idle
-    /// list. Patch 128 (user verdict, Dec 10,
+    /// empty). It renders at the bottom of typed results and
+    /// in the typed no-match empty state only — never on the
+    /// idle list (user rule, reaffirmed Dec 13, 2026; Patch
+    /// 206.4 removed the Patch 206 F189 idle-list and
+    /// filtered-empty instances). Patch 128 (user verdict, Dec 10,
     /// 2026): the "+ Create custom drink" button is removed,
     /// so this row is the single affordance in the empty
     /// state; the `centered` variant centers the circle +
@@ -2016,9 +2018,7 @@ private struct BeverageSearchView: View {
     /// and both instances render centered (Patch 128
     /// centered the empty state only; Patch 128.2 centers
     /// the results-bottom instance too, per the user's
-    /// "center it everywhere" verdict). Patch 206 (F189):
-    /// also the idle list's first row and every filtered
-    /// empty state's action.
+    /// "center it everywhere" verdict).
     private func createCustomDrinkRow(centered: Bool = false) -> some View {
         Button {
             onCreateCustomDrink()
@@ -2174,18 +2174,19 @@ private struct BeverageSearchView: View {
                 // `createCustomDrinkRow`'s doc comment.
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     sheetNote(trimmedQuery.isEmpty ? filterEmptyDrinkNote : emptyDrinksNote)
-                    // Patch 206 (F189): the create row shows in
-                    // EVERY empty state — typed no-match and the
-                    // Custom/Favorites filtered empties are no
-                    // longer dead ends.
-                    createCustomDrinkRow(centered: true)
+                    // Patch 206.4 (user verdict, Dec 13, 2026):
+                    // the create row shows only after a search —
+                    // typed no-match here, bottom of typed
+                    // results below. Patch 206 (F189) also put
+                    // it in every empty state and atop the idle
+                    // list; both are removed, restoring the
+                    // pre-206 gate.
+                    if !trimmedQuery.isEmpty {
+                        createCustomDrinkRow(centered: true)
+                    }
                 }
             } else if trimmedQuery.isEmpty {
                 LazyVStack(spacing: PlatonLayout.gapRow) {
-                    // Patch 206 (F189): create is reachable from
-                    // the idle picker, as its first row — no
-                    // typed search needed to discover it.
-                    createCustomDrinkRow(centered: true)
                     ForEach(drinks) { row in
                         drinkRow(row)
                     }
