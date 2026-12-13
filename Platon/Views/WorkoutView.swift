@@ -380,10 +380,17 @@ struct WorkoutView: View {
                     .buttonStyle(.plain)
                 }
                 .padding(PlatonLayout.margin)
-                // Patch 206 (F170): the tab root ends at the
-                // page margin, like the other tabs (the resume
-                // bar's safe-area inset still clears it).
-                .padding(.bottom, PlatonLayout.margin)
+                // Patch 209 (user video, Dec 13, 2026): the
+                // Workout root keeps the full bottom clearance.
+                // Patch 206 (F170) cut it to the page margin on
+                // the theory that the tab bar's safe-area inset
+                // already reserves its height — on this tab it
+                // does not reach the scroll content, so the
+                // Exercise Library card could never scroll
+                // clear of the floating tab bar. Restored to
+                // the pre-206 value; the other tab roots keep
+                // the margin (their content fits / clears).
+                .padding(.bottom, PlatonLayout.bottomClearance)
             }
             .background(PlatonField())
             // No toolbar menu: the overflow menu lives in the
