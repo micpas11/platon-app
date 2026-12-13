@@ -1875,10 +1875,12 @@ private struct SearchResultRow: View {
             // below, never nested in it.
             ZStack {
                 // Patch 206 (F221/F237): large tile geometry
-                // (46 / radiusS / 21pt glyph) and the CardRow
-                // star geometry (20pt glyph, surface3 off,
-                // accent on, 36×44 hit frame) — the 24pt badge
-                // circle and its micro-shadow are gone.
+                // (46 / radiusS / 21pt glyph). The star badge
+                // below keeps its pre-206 form (Patch 206.6):
+                // Patch 206 also stripped the badge circle and
+                // centred a 20pt naked star on the tile corner,
+                // which overflowed the row and clipped against
+                // the row above (user screenshot, Dec 13, 2026).
                 RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
                     .fill(PlatonColor.bg)
                     .frame(width: PlatonLayout.tileLarge, height: PlatonLayout.tileLarge)
@@ -1889,15 +1891,18 @@ private struct SearchResultRow: View {
             .overlay(alignment: .topLeading) {
                 Button(action: onToggleFavorite) {
                     Image(systemName: "star.fill")
-                        .font(.system(size: PlatonType.title2))
-                        .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.surface3)
-                        .frame(width: PlatonLayout.iconButtonSize, height: 44)
+                        .font(.system(size: 13))
+                        .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.muted)
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(PlatonColor.surface))
+                        .shadow(color: Color.black.opacity(0.18), radius: 4, x: 0, y: 1)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isFavorite ? "Unstar \(item.name)" : "Star \(item.name)")
-                // Patch 206 (F221): the star's hit frame is
-                // centred on the tile's top-leading corner.
-                .offset(x: -PlatonLayout.iconButtonSize / 2, y: -22)
+                // Patch 100 (M24): the badge sits inside the
+                // tile bounds (offset 0, 0), so the whole
+                // circle renders without clipping.
+                .offset(x: 0, y: 0)
             }
             Button(action: onTap) {
                 // `.foodmain`: text-to-meta gap 10 (source
