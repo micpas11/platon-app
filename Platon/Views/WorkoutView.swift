@@ -4268,9 +4268,10 @@ struct LiveWorkoutView: View {
     @State private var collapsedExerciseIDs: Set<UUID> = []
     @State private var collapsedGroupIDs: Set<UUID> = []
     /// Rest-banner visibility, separate from the done-bar state
-    /// (W-38): the banner shows when a rest finishes and stays
-    /// until its X is tapped; the done bar stays visible
-    /// independently until Skip / a new rest. The exercise that
+    /// (W-38): the banner shows when a rest finishes and
+    /// auto-hides after 8s (its X hides it early). Patch 200:
+    /// the done bar dismisses at 0:00 instead of staying
+    /// visible until Skip / a new rest. The exercise that
     /// started the rest names the banner subline.
     @State private var restBannerVisible = false
     @State private var restExerciseName: String?
@@ -5421,7 +5422,9 @@ struct LiveWorkoutView: View {
             if restGeneration == generation {
                 restRemaining = nil
                 restDeadline = nil
-                restDone = true
+                // Patch 200: no persistent done state — the bar
+                // dismisses at 0:00; the banner + haptic below
+                // are the completion signal.
                 restBannerVisible = true
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 // Patch 195: natural completion ends the rest
@@ -5445,7 +5448,9 @@ struct LiveWorkoutView: View {
             restGeneration += 1
             restRemaining = nil
             restDeadline = nil
-            restDone = true
+            // Patch 200: no persistent done state (see the
+            // natural-completion branch above) — the bar
+            // dismisses and only the banner shows.
             restBannerVisible = true
             // Patch 195: the deadline passed while away, so the
             // rest already finished — end the Live Activity
@@ -5466,7 +5471,8 @@ struct LiveWorkoutView: View {
         // Patch 195: stopping ends the rest Live Activity.
         // This one call covers SKIP, the rest-wheel "Stop
         // timer", and the adjust-to-zero path (which calls
-        // this function before setting its done state).
+        // this function, then shows the done banner —
+        // Patch 200: no persistent done state is set).
         RestLiveActivity.end()
     }
 
@@ -5512,11 +5518,13 @@ struct LiveWorkoutView: View {
 
     /// Adjusts the running countdown by ±15s (the `.restbar`
     /// `−15`/`+15` controls). Adjusting past zero finishes
-    /// the rest: the bar stays visible in its done state and
+    /// the rest: Patch 200 — the bar dismisses at 0:00 and
     /// the done banner shows, with the same haptic as a
-    /// natural finish. `+15` on a finished rest starts a
-    /// fresh 15-second rest; `−15` on a finished rest is a
-    /// no-op (there is no running timer to shorten).
+    /// natural finish. `+15` on a finished rest (branch
+    /// retained defensively; unreachable now the bar
+    /// dismisses at 0:00) starts a fresh 15-second rest;
+    /// `−15` on a finished rest is a no-op (there is no
+    /// running timer to shorten).
     private func adjustRest(by seconds: Int) {
         if restDone, restRemaining == nil, seconds > 0 {
             restDeadline = Date().addingTimeInterval(15)
@@ -5537,7 +5545,9 @@ struct LiveWorkoutView: View {
         let newDeadline = deadline.addingTimeInterval(Double(seconds))
         if Int(ceil(newDeadline.timeIntervalSinceNow)) <= 0 {
             stopRestCountdown()
-            restDone = true
+            // Patch 200: no persistent done state — the bar
+            // dismisses at 0:00; the banner + haptic below
+            // are the completion signal.
             restBannerVisible = true
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         } else {
@@ -5624,10 +5634,12 @@ struct LiveWorkoutView: View {
     /// 24pt top corners, padding 8/20/(8 + safe area), no
     /// grab handle (Patch 198), label 20/600, time 30/700
     /// tabular min-width 126, `−15`/`+15` adjust + SKIP in
-    /// link 18/16. Shown while a countdown is running AND after it finishes (the
-    /// reference `finishRestBar`: the bar stays visible in
-    /// its volt done state — label "Rest done", time "00:00"
-    /// — until Skip dismisses it or a new rest starts).
+    /// link 18/16. Shown ONLY while a countdown is running
+    /// (Patch 200: the reference `finishRestBar` done state
+    /// — label "Rest done", time "00:00", lingering until
+    /// Skip or a new rest — is deliberately not kept; the
+    /// bar dismisses at 0:00 and the done banner + haptic
+    /// are the completion signal).
     @ViewBuilder
     private var restBarOverlay: some View {
         if existingSession == nil, restRemaining != nil || restDone {
@@ -5711,8 +5723,8 @@ struct LiveWorkoutView: View {
     /// {exercise} set"), 32px dismiss circle, and the
     /// reference shadow. The banner AUTO-HIDES 8s after it
     /// appears (`setTimeout(hideRestBanner, 8000)` in the
-    /// reference); the X hides it early. The done bar stays
-    /// until Skip or a new rest.
+    /// reference); the X hides it early. Patch 200: the done
+    /// bar dismisses at 0:00 instead of staying.
     @ViewBuilder
     private var restBannerOverlay: some View {
         if existingSession == nil, restBannerVisible {
@@ -5755,7 +5767,8 @@ struct LiveWorkoutView: View {
             .task(id: restBannerVisible) {
                 // Reference auto-hide: the done banner hides
                 // 8s after it appears; the X hides it early
-                // (cancelling this task). The done bar stays.
+                // (cancelling this task). Patch 200: the done
+                // bar dismisses at 0:00 instead of staying.
                 guard restBannerVisible else { return }
                 do {
                     try await Task.sleep(nanoseconds: 8_000_000_000)
