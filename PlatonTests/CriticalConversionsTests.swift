@@ -424,11 +424,13 @@ final class FoodItemOptionalMacrosTests: XCTestCase {
 
     // The picker offers exactly the convertible units: the
     // serving unit first, mass units (weights known), then the
-    // volume units (the serving is itself a volume).
+    // volume units (the serving is itself a volume). Patch 197:
+    // the "serving" unit joins whenever the serving weight is
+    // known, between the mass and volume families.
     func testPortionUnitOptionsWeightedTablespoonFood() {
         XCTAssertEqual(
             portionUnitOptions(servingUnit: "tbsp", servingWeightGrams: 36, unitWeightsGrams: ["tbsp": 18.0]),
-            ["tbsp", "g", "oz", "lb", "kg", "ml", "fl oz", "cup", "tsp"])
+            ["tbsp", "g", "oz", "lb", "kg", "serving", "ml", "fl oz", "cup", "tsp"])
     }
 
     func testPortionUnitOptionsMassServingWithoutWeight() {
@@ -441,6 +443,116 @@ final class FoodItemOptionalMacrosTests: XCTestCase {
         XCTAssertEqual(
             portionUnitOptions(servingUnit: "slice", servingWeightGrams: nil),
             ["slice"])
+    }
+
+    // MARK: - Patch 197: "serving" unit, custom units, suggestions
+
+    func testServingUnitOfferedForBread() {
+        // The worked example: 28 g serving, no unit map — the
+        // menu gains exactly "serving" after the mass units.
+        XCTAssertEqual(
+            portionUnitOptions(servingUnit: "g", servingWeightGrams: 28, unitWeightsGrams: nil),
+            ["g", "oz", "lb", "kg", "serving"])
+    }
+
+    func testServingScaleThreeServings() {
+        let scale = scaleForAmount(
+            amount: 3, selectedUnit: "serving",
+            serving: 28, servingUnit: "g", servingWeightGrams: 28,
+            gramsPerUnit: gramsPerMassUnit("serving"), unitWeightsGrams: nil)
+        XCTAssertEqual(scale, 3)
+    }
+
+    func testServingScaleDerivesFromMassServing() {
+        // No explicit serving weight, but the listed serving IS
+        // 28 g: grams-per-listed-serving derives exactly, so the
+        // engine converts. (The menu offer stays gated on the
+        // explicit weight; the engine never guesses either way.)
+        let scale = scaleForAmount(
+            amount: 3, selectedUnit: "serving",
+            serving: 28, servingUnit: "g", servingWeightGrams: nil,
+            gramsPerUnit: nil, unitWeightsGrams: nil)
+        XCTAssertEqual(scale, 3)
+    }
+
+    func testServingScaleNilWithoutAnyBridge() {
+        XCTAssertNil(scaleForAmount(
+            amount: 3, selectedUnit: "serving",
+            serving: 1, servingUnit: "slice", servingWeightGrams: nil,
+            gramsPerUnit: nil, unitWeightsGrams: nil))
+    }
+
+    func testServingDoesNotShadowMapServingWeight() {
+        // A verified map "serving" weight keeps its own pivot:
+        // 2 servings x 30 g / 28 g per listed serving.
+        let scale = scaleForAmount(
+            amount: 2, selectedUnit: "serving",
+            serving: 28, servingUnit: "g", servingWeightGrams: 28,
+            gramsPerUnit: nil, unitWeightsGrams: ["serving": 30])
+        XCTAssertEqual(scale ?? 0, 60.0 / 28.0, accuracy: 0.0001)
+    }
+
+    func testReconvertedGramsToServings() {
+        // 84 g of the 28 g-serving bread reconverts to 3 servings.
+        let converted = reconvertedAmount(
+            amount: 84, fromUnit: "g", toUnit: "serving",
+            serving: 28, servingUnit: "g", servingWeightGrams: 28,
+            unitWeightsGrams: nil)
+        XCTAssertEqual(converted, 3)
+    }
+
+    func testSuggestedHouseholdUnit() {
+        XCTAssertEqual(suggestedHouseholdUnit(foodName: "Healthy Life Hawaiian Keto Bread"), "slice")
+        XCTAssertEqual(suggestedHouseholdUnit(foodName: "Flour Tortillas"), "tortilla")
+        XCTAssertEqual(suggestedHouseholdUnit(foodName: "Egg"), "egg")
+        XCTAssertNil(suggestedHouseholdUnit(foodName: "Crackers"))
+        XCTAssertNil(suggestedHouseholdUnit(foodName: "Bread Pudding"))
+        XCTAssertNil(suggestedHouseholdUnit(foodName: "Eggplant Parmesan"))
+        XCTAssertNil(suggestedHouseholdUnit(foodName: "Egg Roll"))
+        XCTAssertNil(suggestedHouseholdUnit(foodName: "Peanut Butter"))
+        XCTAssertNil(suggestedHouseholdUnit(foodName: ""))
+    }
+
+    func testHasNamedHouseholdUnit() {
+        XCTAssertFalse(hasNamedHouseholdUnit(nil))
+        XCTAssertFalse(hasNamedHouseholdUnit([:]))
+        XCTAssertFalse(hasNamedHouseholdUnit(["serving": 55]))
+        XCTAssertTrue(hasNamedHouseholdUnit(["tortilla": 62]))
+        XCTAssertTrue(hasNamedHouseholdUnit(["slice": 28]))
+    }
+
+    func testCustomUnitsDecodeDropsInvalid() {
+        let json = """
+        {"0024126018312": {"slice": 28, "g": 5, "": 10, "bad": -3}}
+        """.data(using: .utf8)
+        XCTAssertEqual(decodeCustomFoodUnits(json), ["0024126018312": ["slice": 28]])
+    }
+
+    func testMergeUnitWeightsStoredWinsCaseInsensitively() {
+        XCTAssertEqual(
+            mergeUnitWeights(base: ["tbsp": 18, "slice": 25], overlay: ["Slice": 28]),
+            ["tbsp": 18, "Slice": 28])
+        XCTAssertNil(mergeUnitWeights(base: nil, overlay: [:]))
+    }
+
+    func testCustomUnitsStoreLoadRoundTrip() {
+        let suite = "test.patch197.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        storeCustomUnit(foodKey: "0024126018312", unitName: "slice", grams: 28, in: defaults)
+        XCTAssertEqual(loadCustomUnits(foodKey: "0024126018312", from: defaults), ["slice": 28])
+        // Reserved names and bad weights never write.
+        storeCustomUnit(foodKey: "0024126018312", unitName: "g", grams: 1, in: defaults)
+        storeCustomUnit(foodKey: "0024126018312", unitName: "serving", grams: 1, in: defaults)
+        storeCustomUnit(foodKey: "0024126018312", unitName: "chunk", grams: 0, in: defaults)
+        XCTAssertEqual(loadCustomUnits(foodKey: "0024126018312", from: defaults), ["slice": 28])
+        // Redefining the same name (any case) replaces it.
+        storeCustomUnit(foodKey: "0024126018312", unitName: "SLICE", grams: 30, in: defaults)
+        XCTAssertEqual(loadCustomUnits(foodKey: "0024126018312", from: defaults), ["SLICE": 30])
+        XCTAssertEqual(
+            effectiveUnitWeights(base: ["tbsp": 18], foodKey: "0024126018312", from: defaults),
+            ["tbsp": 18, "SLICE": 30])
+        XCTAssertEqual(effectiveUnitWeights(base: ["tbsp": 18], foodKey: nil, from: defaults), ["tbsp": 18])
     }
 
     // `unitWeightsGrams` decodes when present and stays nil

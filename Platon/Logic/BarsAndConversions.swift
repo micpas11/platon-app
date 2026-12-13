@@ -284,6 +284,9 @@ public func gramsInOneUnit(
 ///   convert only to the listed serving unit itself.
 /// - The volume branch divides by `serving` because `mlPerVolumeUnit`
 ///   gives millilitres per ONE unit, not per listed serving.
+/// - The "serving" unit (Patch 197): one serving is one listed
+///   serving by definition, so its scale is the amount itself,
+///   gated on a verified grams-per-listed-serving existing.
 /// Returns nil for any non-positive or non-finite amount, serving,
 /// divisor, or result, so no infinite scale can ever be produced.
 public func scaleForAmount(
@@ -317,6 +320,19 @@ public func scaleForAmount(
         // This is the branch that lets peanut butter log as both
         // grams and tablespoons with identical macros.
         result = servings
+    } else if selectedUnit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "serving",
+              let perListed = perListedServing, perListed > 0, perListed.isFinite {
+        // "Serving" unit (Patch 197): one serving IS one listed
+        // serving by definition, so the scale is the amount
+        // itself — 3 servings of a 28 g-serving food is 3
+        // listed servings. This branch runs only when the
+        // household branch above did not: a `unitWeightsGrams`
+        // "serving" entry (verified per-unit data) keeps its
+        // own pivot. The `perListed` gate is the honesty
+        // check: with no verified grams-per-listed-serving
+        // from any datum, the amount cannot convert and falls
+        // through to nil below.
+        result = amount
     } else if let selectedMl = mlPerVolumeUnit(selectedUnit),
               selectedMl > 0, selectedMl.isFinite,
               let servingMl = mlPerVolumeUnit(servingUnit),

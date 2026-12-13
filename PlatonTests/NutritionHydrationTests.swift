@@ -832,10 +832,11 @@ final class NutritionHydrationTests: XCTestCase {
             portionUnitOptions(servingUnit: "cup", servingWeightGrams: nil),
             ["cup", "ml", "fl oz", "tbsp", "tsp"]
         )
-        // Volume serving with weight: both families join.
+        // Volume serving with weight: both families join, plus
+        // the "serving" unit (Patch 197).
         XCTAssertEqual(
             portionUnitOptions(servingUnit: "cup", servingWeightGrams: 240),
-            ["cup", "g", "oz", "lb", "kg", "ml", "fl oz", "tbsp", "tsp"]
+            ["cup", "g", "oz", "lb", "kg", "serving", "ml", "fl oz", "tbsp", "tsp"]
         )
     }
 

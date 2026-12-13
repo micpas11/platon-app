@@ -52,6 +52,15 @@ struct AddFoodView: View {
     @State private var isFavorite: Bool = false
     @FocusState private var amountFocused: Bool
 
+    /// Patch 197: the stored custom units for this food, loaded on
+    /// appear and updated by the suggestion/custom-unit saves, so
+    /// the menu, scale, and reconversion all read one merged map.
+    @State private var storedCustomUnits: [String: Double] = [:]
+    @State private var showingCustomUnitEditor: Bool = false
+    @State private var customUnitName: String = ""
+    @State private var customUnitGramsText: String = ""
+    @FocusState private var customUnitFieldFocused: Bool
+
     // Patch 104.1: keyboard tracking for the floating Add/Save
     // button + Done pill (regen: the pill rides beside the
     // button). The MainTabView subtree strips the keyboard from
@@ -92,17 +101,30 @@ struct AddFoodView: View {
         keyboardOverlapHeight > 0.5 ? keyboardOverlapHeight : 0
     }
 
+    /// The effective per-unit map for this sheet (Patch 197): the
+    /// food's database map merged with the user's stored custom
+    /// units for this foodKey. Stored units win on a name
+    /// collision. Every menu, scale, and reconversion in this
+    /// sheet reads this map, never the raw database map.
+    private var effectiveUnitWeights: [String: Double]? {
+        mergeUnitWeights(base: effectiveFood.unitWeightsGrams, overlay: storedCustomUnits)
+    }
+
     /// The units the picker may offer (Patch 93.1, G1): the
     /// same convertible-only rule the editors use, resolved
     /// against `effectiveFood` so edits (whose serving unit is
     /// the logged unit) offer exactly the units the edit can
     /// convert. The old all-nine-units list is gone: it offered
     /// units the scale could not honour, which zeroed entries.
+    /// Patch 197: the map is the effective map, so stored custom
+    /// units ("slice") appear alongside database units, and the
+    /// "serving" unit appears whenever the serving weight is
+    /// known (see `portionUnitOptions`).
     private var units: [String] {
         portionUnitOptions(
             servingUnit: effectiveFood.servingUnit,
             servingWeightGrams: effectiveFood.servingWeightGrams,
-            unitWeightsGrams: effectiveFood.unitWeightsGrams
+            unitWeightsGrams: effectiveUnitWeights
         )
     }
 
@@ -187,7 +209,7 @@ struct AddFoodView: View {
             servingUnit: effectiveFood.servingUnit,
             servingWeightGrams: effectiveFood.servingWeightGrams,
             gramsPerUnit: gramsPerMassUnit(selectedUnit),
-            unitWeightsGrams: effectiveFood.unitWeightsGrams
+            unitWeightsGrams: effectiveUnitWeights
         )
     }
 
@@ -327,26 +349,7 @@ struct AddFoodView: View {
                         Menu {
                             ForEach(units, id: \.self) { unit in
                                 Button(unit) {
-                                    // Patch 120 (Q4): Hydration-style
-                                    // reconversion — switching to a unit
-                                    // that converts reconverts the amount
-                                    // through the scale engine; an
-                                    // unparseable amount or a unit with
-                                    // no scale keeps the text and
-                                    // switches the unit only.
-                                    if let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)),
-                                       let converted = reconvertedAmount(
-                                           amount: amount,
-                                           fromUnit: selectedUnit,
-                                           toUnit: unit,
-                                           serving: effectiveFood.serving,
-                                           servingUnit: effectiveFood.servingUnit,
-                                           servingWeightGrams: effectiveFood.servingWeightGrams,
-                                           unitWeightsGrams: effectiveFood.unitWeightsGrams
-                                       ) {
-                                        amountText = trim2String(converted)
-                                    }
-                                    selectedUnit = unit
+                                    selectUnit(unit, unitWeightsGrams: effectiveUnitWeights)
                                 }
                             }
                         } label: {
@@ -358,6 +361,82 @@ struct AddFoodView: View {
                 .padding(.vertical, 14)
                 .background(PlatonColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 18))
+
+                // Patch 197: the one-tap household suggestion and
+                // the custom-unit affordance. The suggestion only
+                // becomes data when tapped; the "Custom unit"
+                // button is always present so any food can gain a
+                // named unit. No keyboard toolbar is added (Patch
+                // 91.7): the fields dismiss by scroll-drag, by
+                // tapping another control, or by the Done pill.
+                if showingCustomUnitEditor {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 12) {
+                            Text("Custom unit")
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
+                            Spacer()
+                            Button("Cancel") {
+                                showingCustomUnitEditor = false
+                                customUnitFieldFocused = false
+                            }
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.muted)
+                            .buttonStyle(.plain)
+                        }
+                        PlatonTextInput(placeholder: "Unit name, e.g. slice", text: $customUnitName)
+                            .focused($customUnitFieldFocused)
+                        HStack(spacing: 7) {
+                            PlatonPInput(text: $customUnitGramsText)
+                                .focused($customUnitFieldFocused)
+                            Text("g")
+                                .font(.system(size: PlatonType.body, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                            Spacer()
+                            Button("Save unit") { saveCustomUnitFromEditor() }
+                                .font(.system(size: PlatonType.body, weight: .bold))
+                                .foregroundStyle(customUnitFormValid ? PlatonColor.accent : PlatonColor.muted)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 10)
+                                .background(PlatonColor.surfaceSecondary)
+                                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+                                .buttonStyle(.plain)
+                                .disabled(!customUnitFormValid)
+                        }
+                        if customUnitNameIsReserved {
+                            Text("That name is already a unit — pick another.")
+                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .background(PlatonColor.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                } else {
+                    HStack(spacing: 8) {
+                        if let suggestion = householdSuggestion {
+                            Button {
+                                applyCustomUnit(name: suggestion.unit, grams: suggestion.grams)
+                            } label: {
+                                (Text("Use ")
+                                    + Text(suggestion.unit)
+                                        .font(.system(size: PlatonType.sub, weight: .bold))
+                                        .foregroundStyle(PlatonColor.accent)
+                                    + Text("? 1 \(suggestion.unit) = \(suggestion.grams.cleanNumber) g"))
+                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .foregroundStyle(PlatonColor.muted)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Spacer()
+                        Button("Custom unit") { openCustomUnitEditor() }
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.accent)
+                            .buttonStyle(.plain)
+                    }
+                    .padding(.top, 2)
+                }
 
                 if let unavailableText = conversionUnavailableText {
                     // `.formnote` (direct CSS read — the task's
@@ -522,6 +601,12 @@ struct AddFoodView: View {
         // the keyboard, so the pills glide rather than jump.
         .animation(.easeOut(duration: 0.25), value: keyboardLift)
         .onAppear {
+            // Patch 197: load this food's stored custom units
+            // FIRST (local let: state reads in this same block
+            // would see the pre-load value), so the prefill's
+            // allowed units already include them.
+            let loadedCustomUnits = loadCustomUnits(foodKey: effectiveFoodKey, from: .standard)
+            storedCustomUnits = loadedCustomUnits
             selectedUnit = food.servingUnit
             // Prefill at full precision: the amount is
             // parsed back, so rounding it to 1 decimal
@@ -539,7 +624,11 @@ struct AddFoodView: View {
                 existingAmount: existingEntry?.servingAmount,
                 existingUnit: existingEntry?.servingUnit,
                 lastUsed: existingEntry == nil ? loadLastUsedServing(foodKey: effectiveFoodKey, from: .standard) : nil,
-                allowedUnits: units
+                allowedUnits: portionUnitOptions(
+                    servingUnit: effectiveFood.servingUnit,
+                    servingWeightGrams: effectiveFood.servingWeightGrams,
+                    unitWeightsGrams: mergeUnitWeights(base: effectiveFood.unitWeightsGrams, overlay: loadedCustomUnits)
+                )
             )
             amountText = prefilled.amountText
             selectedUnit = prefilled.unit
@@ -573,6 +662,7 @@ struct AddFoodView: View {
     private var donePill: some View {
         Button("Done") {
             amountFocused = false
+            customUnitFieldFocused = false
         }
         .font(.system(size: PlatonType.body, weight: .semibold))
         .foregroundStyle(.primary)
@@ -723,6 +813,123 @@ struct AddFoodView: View {
         return text
     }
 
+    /// Switches the portion unit, reconverting the amount through
+    /// the scale engine when the switch converts (Patch 120, Q4).
+    /// Shared by the unit Menu, the Patch 197 suggestion tap, and
+    /// the custom-unit save, so all three switch identically. The
+    /// map is a parameter (not the computed property) because a
+    /// just-saved custom unit must reconvert against the map
+    /// including itself before the next render.
+    private func selectUnit(_ unit: String, unitWeightsGrams: [String: Double]?) {
+        // Patch 120 (Q4): Hydration-style reconversion — switching
+        // to a unit that converts reconverts the amount through
+        // the scale engine; an unparseable amount or a unit with
+        // no scale keeps the text and switches the unit only.
+        if let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)),
+           let converted = reconvertedAmount(
+               amount: amount,
+               fromUnit: selectedUnit,
+               toUnit: unit,
+               serving: effectiveFood.serving,
+               servingUnit: effectiveFood.servingUnit,
+               servingWeightGrams: effectiveFood.servingWeightGrams,
+               unitWeightsGrams: unitWeightsGrams
+           ) {
+            amountText = trim2String(converted)
+        }
+        selectedUnit = unit
+    }
+
+    /// The Patch 197 one-tap suggestion, or nil. All gates must
+    /// hold: a known listed serving weight, no named household
+    /// unit already (database or stored), a serving unit that
+    /// does not already name the piece, and a name match with no
+    /// exclusion. The weight is always the ORIGINAL listed
+    /// serving weight (`food`), never the edit re-expression's
+    /// per-logged-unit weight.
+    private var householdSuggestion: (unit: String, grams: Double)? {
+        // Re-edits never suggest: the reconstructed `food`
+        // carries the ENTRY's stored portion weight (e.g. 84 g
+        // for 3 slices), not the label's per-serving weight, so
+        // a suggestion here would name the wrong grams. The
+        // manual custom-unit editor stays available on edits.
+        guard existingEntry == nil else { return nil }
+        guard let weight = food.servingWeightGrams, weight > 0, weight.isFinite else { return nil }
+        guard !hasNamedHouseholdUnit(effectiveUnitWeights) else { return nil }
+        let servingUnit = food.servingUnit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !servingUnit.isEmpty, servingUnit != "serving",
+           gramsPerMassUnit(servingUnit) == nil, mlPerVolumeUnit(servingUnit) == nil {
+            return nil
+        }
+        guard let unit = suggestedHouseholdUnit(foodName: food.name) else { return nil }
+        return (unit, weight)
+    }
+
+    /// Saves a custom unit (suggested or typed) and switches to
+    /// it, reconverting the amount. Persistence is skipped when
+    /// the sheet has no genuine food key (Quick Log edits): the
+    /// unit still applies for this session via state, but
+    /// nothing is written under an invented key (Patch 93.4).
+    /// The selected unit is lowercased, matching how household
+    /// names display in the menu.
+    private func applyCustomUnit(name: String, grams: Double) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isValidCustomUnitName(trimmed), grams > 0, grams.isFinite else { return }
+        var updated = storedCustomUnits
+        updated = updated.filter {
+            $0.key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != trimmed.lowercased()
+        }
+        updated[trimmed] = grams
+        storedCustomUnits = updated
+        if genuineFavoriteKey {
+            storeCustomUnit(foodKey: effectiveFoodKey, unitName: trimmed, grams: grams, in: .standard)
+        }
+        let freshMap = mergeUnitWeights(base: effectiveFood.unitWeightsGrams, overlay: updated)
+        selectUnit(trimmed.lowercased(), unitWeightsGrams: freshMap)
+        showingCustomUnitEditor = false
+        customUnitFieldFocused = false
+    }
+
+    /// Whether the custom-unit form can save: a valid name and a
+    /// positive finite grams weight.
+    private var customUnitFormValid: Bool {
+        guard isValidCustomUnitName(customUnitName) else { return false }
+        guard let grams = Double(customUnitGramsText.trimmingCharacters(in: .whitespacesAndNewlines)),
+              grams > 0, grams.isFinite else { return false }
+        return true
+    }
+
+    /// Whether the typed name is non-empty but reserved (a mass,
+    /// volume, or "serving" name): the form shows the hint.
+    private var customUnitNameIsReserved: Bool {
+        let trimmed = customUnitName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && isReservedUnitName(trimmed)
+    }
+
+    /// Opens the custom-unit editor, prefilling the grams field
+    /// with the label's serving weight when known — never an
+    /// invented number; blank when the food lists no weight, and
+    /// blank on re-edits, where `food` carries the entry's
+    /// stored portion weight rather than the label weight.
+    private func openCustomUnitEditor() {
+        customUnitName = ""
+        if existingEntry == nil,
+           let weight = food.servingWeightGrams, weight > 0, weight.isFinite {
+            customUnitGramsText = exactNumberText(weight)
+        } else {
+            customUnitGramsText = ""
+        }
+        showingCustomUnitEditor = true
+    }
+
+    private func saveCustomUnitFromEditor() {
+        guard customUnitFormValid,
+              let grams = Double(customUnitGramsText.trimmingCharacters(in: .whitespacesAndNewlines)) else { return }
+        applyCustomUnit(name: customUnitName, grams: grams)
+        customUnitName = ""
+        customUnitGramsText = ""
+    }
+
     private func save() {
         // Calories/protein are required: FoodItem always carries
         // them. Carbs/fat may be unlisted: FoodEntry's schema stores
@@ -744,7 +951,12 @@ struct AddFoodView: View {
         // or last-used writes, just the callback + dismiss,
         // mirroring the queue summary's onPick path.
         if let onPick {
-            onPick(QueuedFood(item: effectiveFood, amountText: amountText, unit: selectedUnit))
+            // Patch 197: the queued item carries the effective map,
+            // so the queue summary prices custom units with the
+            // same weights this sheet used.
+            var picked = effectiveFood
+            picked.unitWeightsGrams = effectiveUnitWeights
+            onPick(QueuedFood(item: picked, amountText: amountText, unit: selectedUnit))
             dismiss()
             return
         }
@@ -1069,6 +1281,176 @@ func storeLastUsedServing(foodKey: String, serving: LastUsedServing, in defaults
     if let data = try? JSONEncoder().encode(stored) {
         defaults.set(data, forKey: lastUsedAmountsDefaultsKey)
     }
+}
+
+// MARK: - Patch 197: per-food custom units ("slice" and friends)
+
+/// On-device custom household units, keyed by foodKey (the same
+/// key favorites use: barcode else "source:name"), each mapping a
+/// unit name to the grams in ONE unit. Never written to the
+/// bundled database; never a migration. Every number is either
+/// the label's serving weight (a suggested unit, confirmed by
+/// the user with one tap) or a number the user typed.
+private let customFoodUnitsDefaultsKey = "platon.customFoodUnits.v1"
+
+/// Unit names that may never be defined as custom units: the
+/// mass units, the volume units, and "serving" itself, whose
+/// meanings the scale engine already owns. Defining one would
+/// shadow a conversion branch.
+func isReservedUnitName(_ name: String) -> Bool {
+    ["g", "oz", "lb", "kg", "ml", "l", "fl oz", "cup", "cups", "tbsp", "tsp", "serving"]
+        .contains(name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+}
+
+/// Whether a name may be saved as a custom unit: non-empty after
+/// trimming, and not reserved.
+func isValidCustomUnitName(_ name: String) -> Bool {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    return !trimmed.isEmpty && !isReservedUnitName(trimmed)
+}
+
+/// Decodes the stored custom-units map, dropping invalid records
+/// (blank food keys, blank/reserved names, non-positive or
+/// non-finite grams) instead of offering them.
+func decodeCustomFoodUnits(_ data: Data?) -> [String: [String: Double]] {
+    guard let data,
+          let decoded = try? JSONDecoder().decode([String: [String: Double]].self, from: data)
+    else { return [:] }
+    var cleaned: [String: [String: Double]] = [:]
+    for (foodKey, units) in decoded where !foodKey.isEmpty {
+        let valid = units.filter { pair in
+            isValidCustomUnitName(pair.key) && pair.value > 0 && pair.value.isFinite
+        }
+        if !valid.isEmpty { cleaned[foodKey] = valid }
+    }
+    return cleaned
+}
+
+func loadCustomFoodUnits(from defaults: UserDefaults) -> [String: [String: Double]] {
+    decodeCustomFoodUnits(defaults.data(forKey: customFoodUnitsDefaultsKey))
+}
+
+/// The stored custom units for one foodKey, keyed by unit name as
+/// the user typed it (matching is case-insensitive everywhere the
+/// map is consumed, and menus display household names lowercased,
+/// like every other household unit).
+func loadCustomUnits(foodKey: String, from defaults: UserDefaults) -> [String: Double] {
+    loadCustomFoodUnits(from: defaults)[foodKey] ?? [:]
+}
+
+/// Merges stored custom units over a food's database map. Stored
+/// units win on a case-insensitive name collision: the user
+/// explicitly confirmed or typed that weight for that food.
+/// Returns nil when the merged map is empty, preserving the "no
+/// map" meaning callers rely on.
+func mergeUnitWeights(base: [String: Double]?, overlay: [String: Double]) -> [String: Double]? {
+    var merged = base ?? [:]
+    for (name, grams) in overlay {
+        let wanted = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        merged = merged.filter {
+            $0.key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != wanted
+        }
+        merged[name] = grams
+    }
+    return merged.isEmpty ? nil : merged
+}
+
+/// The effective per-unit map for one food: its database map
+/// merged with the user's stored custom units for its foodKey.
+/// The single merge point for menus, scaling, reconversion, and
+/// history re-weighing. A nil/blank foodKey returns the base map
+/// unchanged (nothing stored can key to it).
+func effectiveUnitWeights(base: [String: Double]?, foodKey: String?, from defaults: UserDefaults = .standard) -> [String: Double]? {
+    guard let foodKey, !foodKey.isEmpty else { return base }
+    return mergeUnitWeights(base: base, overlay: loadCustomUnits(foodKey: foodKey, from: defaults))
+}
+
+/// Stores one custom unit for a food, leaving the rest of the map
+/// untouched. Invalid records are never written.
+func storeCustomUnit(foodKey: String, unitName: String, grams: Double, in defaults: UserDefaults) {
+    let name = unitName.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !foodKey.isEmpty, isValidCustomUnitName(name), grams > 0, grams.isFinite else { return }
+    var stored = loadCustomFoodUnits(from: defaults)
+    var units = stored[foodKey] ?? [:]
+    units = units.filter {
+        $0.key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != name.lowercased()
+    }
+    units[name] = grams
+    stored[foodKey] = units
+    if let data = try? JSONEncoder().encode(stored) {
+        defaults.set(data, forKey: customFoodUnitsDefaultsKey)
+    }
+}
+
+// MARK: - Patch 197: suggest-and-confirm household names
+
+/// Whole-word allowlist: words in a food's name suggesting the
+/// food IS one countable piece per serving, and the unit name to
+/// suggest. Whole-word matching only ("eggplant" never matches
+/// "egg"; "breaded" never matches "bread"). Short on purpose:
+/// when in doubt, no suggestion — the "serving" unit covers it.
+private let suggestedHouseholdUnitWords: [(words: Set<String>, unit: String)] = [
+    (["bread", "breads"], "slice"),
+    (["tortilla", "tortillas"], "tortilla"),
+    (["bagel", "bagels"], "bagel"),
+    (["cookie", "cookies"], "cookie"),
+    (["muffin", "muffins"], "muffin"),
+    (["egg", "eggs"], "egg"),
+    (["pita", "pitas"], "pita"),
+]
+
+/// Whole words that veto a suggestion outright, because the food
+/// is many pieces per serving (the cracker trap: 1 serving of
+/// crackers is ~15 crackers, so "1 cracker = 30 g" would mis-log
+/// 15x) or the piece count per serving is unknowable (rolls,
+/// sliced/piled pieces, liquid egg whites, substitutes).
+private let householdSuggestionExclusions: Set<String> = [
+    "cracker", "crackers", "chip", "chips", "crisps",
+    "cereal", "granola", "popcorn",
+    "crumb", "crumbs", "breadcrumb", "breadcrumbs",
+    "crouton", "croutons", "stuffing", "pudding",
+    "slice", "slices", "sliced",
+    "pretzel", "pretzels",
+    "nugget", "nuggets", "tender", "tenders",
+    "wing", "wings", "strip", "strips",
+    "roll", "rolls", "bun", "buns", "bar", "bars",
+    "cake", "cakes",
+    "white", "whites", "yolk", "yolks",
+    "substitute", "substitutes",
+]
+
+/// The household unit name to suggest for a food name, or nil.
+/// Exclusions win over the allowlist ("bread pudding" never
+/// suggests "slice"; "egg roll" never suggests "egg"). Nothing
+/// here records anything: the suggestion becomes data only when
+/// the user taps it.
+func suggestedHouseholdUnit(foodName: String) -> String? {
+    let words = foodName
+        .lowercased()
+        .components(separatedBy: CharacterSet.alphanumerics.inverted)
+        .filter { !$0.isEmpty }
+    guard !words.isEmpty else { return nil }
+    let wordSet = Set(words)
+    guard wordSet.isDisjoint(with: householdSuggestionExclusions) else { return nil }
+    for entry in suggestedHouseholdUnitWords where !wordSet.isDisjoint(with: entry.words) {
+        return entry.unit
+    }
+    return nil
+}
+
+/// Whether a per-unit map already names a household unit (any key
+/// that is not a mass unit, not a volume unit, and not
+/// "serving"). A food that already carries one never gets a
+/// suggestion: the menu already offers the piece.
+func hasNamedHouseholdUnit(_ unitWeightsGrams: [String: Double]?) -> Bool {
+    guard let unitWeightsGrams else { return false }
+    for key in unitWeightsGrams.keys {
+        let unit = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !unit.isEmpty, gramsPerMassUnit(unit) == nil, mlPerVolumeUnit(unit) == nil, unit != "serving" {
+            return true
+        }
+    }
+    return false
 }
 
 /// Amount/unit prefill for Add Food, in priority order: the entry

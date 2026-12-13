@@ -2147,14 +2147,16 @@ private struct ItemLogSummaryView: View {
             PortionEditorRow(
                 amountText: queued.amountText,
                 unit: queued.unit,
-                units: portionUnitOptions(servingUnit: item.servingUnit, servingWeightGrams: item.servingWeightGrams, unitWeightsGrams: item.unitWeightsGrams),
+                units: portionUnitOptions(servingUnit: item.servingUnit, servingWeightGrams: item.servingWeightGrams, unitWeightsGrams: effectiveUnitWeights(base: item.unitWeightsGrams, foodKey: item.foodKey)),
                 // Patch 120 (Q4): the food's listed serving is the
                 // scale context — the same context the queued
-                // item's own scale uses.
+                // item's own scale uses. Patch 197: the map is
+                // the effective map, so custom units reconvert
+                // here exactly as in Add Food.
                 scaleServing: item.serving,
                 scaleServingUnit: item.servingUnit,
                 scaleServingWeightGrams: item.servingWeightGrams,
-                scaleUnitWeightsGrams: item.unitWeightsGrams
+                scaleUnitWeightsGrams: effectiveUnitWeights(base: item.unitWeightsGrams, foodKey: item.foodKey)
             )
         }
     }
@@ -3559,6 +3561,10 @@ struct QueuedFood: Identifiable, Equatable {
     /// Scale from the edited portion to one listed serving, via
     /// the same exact conversion Add Food uses (never guessed).
     /// Nil when the portion cannot convert for this food.
+    /// Patch 197: the map is the effective map (database map
+    /// merged with the user's stored custom units for this
+    /// food), so a custom unit prices exactly as it does in
+    /// Add Food.
     var scale: Double? {
         guard let amount = parsedAmount else { return nil }
         return scaleForAmount(
@@ -3568,7 +3574,7 @@ struct QueuedFood: Identifiable, Equatable {
             servingUnit: item.servingUnit,
             servingWeightGrams: item.servingWeightGrams,
             gramsPerUnit: gramsPerMassUnit(unit),
-            unitWeightsGrams: item.unitWeightsGrams
+            unitWeightsGrams: effectiveUnitWeights(base: item.unitWeightsGrams, foodKey: item.foodKey)
         )
     }
 

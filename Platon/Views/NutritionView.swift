@@ -1137,18 +1137,22 @@ struct NutritionView: View {
     /// available.
     private func portionWeightGrams(for entry: FoodEntry, catalog: FoodItem?, matched: SavedMealItem?) -> Double? {
         if let catalog,
+           // Patch 197: the effective map, so an entry logged in
+           // a custom unit ("slice") re-weighs exactly instead
+           // of falling back to the stored portion weight.
+           let effectiveWeights = effectiveUnitWeights(base: catalog.unitWeightsGrams, foodKey: catalog.foodKey),
            let scale = scaleForAmount(
                amount: entry.servingAmount,
                selectedUnit: entry.servingUnit,
                serving: catalog.serving, servingUnit: catalog.servingUnit,
                servingWeightGrams: catalog.servingWeightGrams,
                gramsPerUnit: gramsPerMassUnit(entry.servingUnit),
-               unitWeightsGrams: catalog.unitWeightsGrams
+               unitWeightsGrams: effectiveWeights
            ),
            let listedGrams = gramsPerListedServing(
                serving: catalog.serving, servingUnit: catalog.servingUnit,
                servingWeightGrams: catalog.servingWeightGrams,
-               unitWeightsGrams: catalog.unitWeightsGrams
+               unitWeightsGrams: effectiveWeights
            ) {
             let grams = scale * listedGrams
             if grams > 0, grams.isFinite { return grams }
@@ -1956,8 +1960,10 @@ struct MealItemTile: View {
 /// only when the serving pairs with a verified gram weight
 /// (the density bridge), plus weighted household units only
 /// when both their own weight and grams-per-serving are
-/// known. Cross-family conversion without a verified weight
-/// is never offered and never guessed.
+/// known. The "serving" unit joins whenever the serving
+/// weight is known (Patch 197): one serving is one listed
+/// serving, the label's own fact. Cross-family conversion
+/// without a verified weight is never offered and never guessed.
 func portionUnitOptions(
     servingUnit: String,
     servingWeightGrams: Double?,
@@ -1971,6 +1977,20 @@ func portionUnitOptions(
         for unit in ["g", "oz", "lb", "kg"] where !list.contains(unit) {
             list.append(unit)
         }
+    }
+    // "Serving" unit (Patch 197): offered whenever the serving
+    // weight is known, because one serving IS the listed
+    // serving — the label's own fact, never a guess. It sits
+    // after the mass units and before the household units, and
+    // never duplicates a serving unit that already is
+    // "serving". Conversion runs through the scale engine's
+    // "serving" branch, gated on a verified
+    // grams-per-listed-serving. Not offered when the serving
+    // weight is unknown (the banana class): the scale then
+    // cannot pivot servings to grams.
+    if let servingWeightGrams, servingWeightGrams > 0, servingWeightGrams.isFinite,
+       !list.contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "serving" }) {
+        list.append("serving")
     }
     // Weighted household units in canonical order, then any
     // remaining weighted keys sorted. Gated on
@@ -2106,6 +2126,10 @@ struct PortionEditorRow: View {
 /// return nil while same-family rescaling still works.
 func scaledSavedMealItem(_ item: SavedMealItem, amount: Double, unit: String) -> SavedMealItem? {
     guard amount > 0, amount.isFinite, item.servingAmount > 0, item.servingAmount.isFinite else { return nil }
+    // Patch 197: the effective map (snapshot map merged with the
+    // user's stored custom units for the item's food), so a
+    // custom unit rescaled here prices exactly as in Add Food.
+    let mergedWeights = effectiveUnitWeights(base: item.unitWeightsGrams, foodKey: item.foodKey)
     guard let scale = scaleForAmount(
         amount: amount,
         selectedUnit: unit,
@@ -2113,7 +2137,7 @@ func scaledSavedMealItem(_ item: SavedMealItem, amount: Double, unit: String) ->
         servingUnit: item.servingUnit,
         servingWeightGrams: item.weightPerServingUnit,
         gramsPerUnit: gramsPerMassUnit(unit),
-        unitWeightsGrams: item.unitWeightsGrams
+        unitWeightsGrams: mergedWeights
     ) else { return nil }
     let divide = item.servingAmount
     var scaled = item
@@ -2140,7 +2164,12 @@ func scaledSavedMealItem(_ item: SavedMealItem, amount: Double, unit: String) ->
     // over the new amount. Falls back to direct mass/household
     // weights when no per-unit weight is known.
     let directWeight = gramsPerMassUnit(unit)
-        ?? gramsPerHouseholdUnit(unit, unitWeightsGrams: item.unitWeightsGrams)
+        ?? gramsPerHouseholdUnit(unit, unitWeightsGrams: mergedWeights)
+    // Patch 197: the rescaled snapshot keeps the SOURCE map
+    // (like every other snapshot path): editors merge stored
+    // custom units at read time via the item's foodKey, so the
+    // unit stays convertible without baking user units into
+    // saved meals.
     if let perUnitWeight = item.weightPerServingUnit, perUnitWeight > 0, perUnitWeight.isFinite {
         let perNewUnit = (scale * perUnitWeight) / amount
         scaled.weightPerServingUnit = (perNewUnit > 0 && perNewUnit.isFinite) ? perNewUnit : directWeight
@@ -2311,7 +2340,7 @@ struct SavedMealEditorView: View {
                 unit: queued.unit,
                 serving: item.serving, servingUnit: item.servingUnit,
                 servingWeightGrams: item.servingWeightGrams,
-                unitWeightsGrams: item.unitWeightsGrams
+                unitWeightsGrams: effectiveUnitWeights(base: item.unitWeightsGrams, foodKey: item.foodKey)
             ) ?? gramsPerMassUnit(queued.unit)
             // Grams in the picked portion itself: never
             // guessed — nil when no per-unit weight is known.
@@ -2642,14 +2671,17 @@ struct SavedMealEditorView: View {
                         get: { units[item.id] ?? item.servingUnit },
                         set: { units[item.id] = $0 }
                     ),
-                    units: portionUnitOptions(servingUnit: item.servingUnit, servingWeightGrams: item.servingWeightGrams, unitWeightsGrams: item.unitWeightsGrams),
+                    units: portionUnitOptions(servingUnit: item.servingUnit, servingWeightGrams: item.servingWeightGrams, unitWeightsGrams: effectiveUnitWeights(base: item.unitWeightsGrams, foodKey: item.foodKey)),
                     // Patch 120 (Q4): the same scale context
                     // `scaledSavedMealItem` prices with — serving
                     // 1, the snapshot's per-unit weight bridge.
+                    // Patch 197: the map is the effective map, so
+                    // custom units reconvert here exactly as in
+                    // Add Food.
                     scaleServing: 1,
                     scaleServingUnit: item.servingUnit,
                     scaleServingWeightGrams: item.weightPerServingUnit,
-                    scaleUnitWeightsGrams: item.unitWeightsGrams
+                    scaleUnitWeightsGrams: effectiveUnitWeights(base: item.unitWeightsGrams, foodKey: item.foodKey)
                 )
             }
         }
