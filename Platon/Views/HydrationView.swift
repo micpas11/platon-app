@@ -1643,14 +1643,15 @@ private struct BeverageDetailPage: View {
         // still appears while typing, for one consistent rule.
         .overlay(alignment: .bottom) {
             if isBeverageKeyboardUp {
-                HStack(alignment: .bottom, spacing: 10) {
-                    beverageSaveButton
-                        .disabled(!isAmountValid)
-                    beverageDonePill
-                }
-                .padding(.horizontal, PlatonLayout.margin)
-                .offset(y: -(beverageKeyboardLift + 12))
-                .transition(.opacity)
+                // Patch 212 (user, Dec 13, 2026): no Done pill
+                // beside Log Beverage — "logging the drinks is
+                // the done button". The floating copy is the
+                // Log/Save button alone, full width.
+                beverageSaveButton
+                    .disabled(!isAmountValid)
+                    .padding(.horizontal, PlatonLayout.margin)
+                    .offset(y: -(beverageKeyboardLift + 12))
+                    .transition(.opacity)
             }
         }
         // Patch 105: the lift animates with a fixed 0.25s
@@ -1668,16 +1669,6 @@ private struct BeverageDetailPage: View {
             saveOrLog()
         }
         .platonPrimary()
-    }
-
-    /// The floating Done pill (Patch 105; Patch 206 F169:
-    /// the shared `PlatonDonePill`). The amount field is a
-    /// `PlatonPInput` with no focus binding exposed, so the
-    /// pill uses the global resign action; it never saves.
-    private var beverageDonePill: some View {
-        PlatonDonePill {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        }
     }
 
     private func toggleStar() {
@@ -1876,11 +1867,90 @@ private struct BeverageSearchView: View {
             let folded = foldedDrinkName(drink.name)
             return PickerDrink(id: "custom-\(ObjectIdentifier(drink))", name: drink.name, defaultOz: drink.defaultAmountOz, kind: customDrinkKind(drink), isCustom: true, drink: drink, category: nil, brand: nil, isStarred: isFavorite(folded: folded), foldedName: folded)
         }
+        // Patch 219 (user, Dec 13, 2026: "something we added
+        // must have broken it — it wasn't like that before"):
+        // the idle picker materialized ALL ~120,207 catalogue
+        // rows as PickerDrink structs (string-interpolated ids
+        // included) on EVERY evaluation, handed all of them to
+        // a ForEach for SwiftUI to diff, and `drinkResultsList`
+        // re-folded every name again. That was survivable at
+        // the old ~7,500-drink catalogue; Patch 133's widening
+        // to 120k made opening Add Beverage and every
+        // interaction in it visibly lag. Patch 206.5 removed
+        // the per-row folding here but left the 120k struct
+        // build + diff. The idle list now mirrors food browse:
+        // starred and previously-logged drinks lead (the same
+        // partition order as before), then catalogue rows up
+        // to a 100-row cap — typing searches the full
+        // catalogue through the engine, exactly as before.
+        // Only materialized rows are built; the scan reads the
+        // precomputed folded names and builds nothing for the
+        // ~120k rows past the cap.
+        if trimmedQuery.isEmpty {
+            let foldedBoost = Dictionary(drinkBoostCounts.map { (foldedDrinkName($0.key), $0.value) }, uniquingKeysWith: +)
+            var starred: [(offset: Int, row: PickerDrink, boost: Int)] = []
+            var boosted: [(offset: Int, row: PickerDrink, boost: Int)] = []
+            var rest: [PickerDrink] = []
+            // Customs merge into the head groups by star/boost
+            // like bundled rows (Patch 206 F154); their offsets
+            // continue after the catalogue, as before.
+            func place(_ row: PickerDrink, offset: Int, alwaysKeep: Bool = false) {
+                let boost = foldedBoost[row.foldedName] ?? 0
+                if row.isStarred {
+                    starred.append((offset: offset, row: row, boost: boost))
+                } else if boost > 0 {
+                    boosted.append((offset: offset, row: row, boost: boost))
+                } else if alwaysKeep || rest.count < 100 {
+                    rest.append(row)
+                }
+            }
+            for (offset, pair) in zip(bundledDrinks, bundledDrinkFoldedNames).enumerated() {
+                let folded = pair.1
+                let boost = foldedBoost[folded] ?? 0
+                // Build the row only if it can appear: starred,
+                // boosted, or inside the rest cap. The scan
+                // itself is set lookups over precomputed folds.
+                guard isFavorite(folded: folded) || boost > 0 || rest.count < 100 else { continue }
+                place(bundledPickerRow(pair.0, foldedName: folded), offset: offset)
+            }
+            for (index, row) in customRows.enumerated() {
+                // Customs always materialize: the Custom browse
+                // filter must find them even when the catalogue
+                // rest cap filled first.
+                place(row, offset: bundledDrinks.count + index, alwaysKeep: true)
+            }
+            func headOrder(_ lhs: (offset: Int, row: PickerDrink, boost: Int), _ rhs: (offset: Int, row: PickerDrink, boost: Int)) -> Bool {
+                if lhs.boost != rhs.boost { return lhs.boost > rhs.boost }
+                return lhs.offset < rhs.offset
+            }
+            var idle = starred.sorted(by: headOrder).map(\.row)
+                + boosted.sorted(by: headOrder).map(\.row)
+                + rest
+            // Browse filter (Patch 121) + custom-hides-bundled
+            // dedupe (Patch 91.1), same semantics as the full
+            // list: every row that could pass the filter or be
+            // hidden by a custom is materialized above (starred
+            // and customs always are), so filtering the capped
+            // list matches filtering the catalogue.
+            idle = idle.filter { drinkFilter.passesDrink(name: $0.name, isCustom: $0.isCustom, favorites: favoriteSet) }
+            let customNames = Set(idle.filter(\.isCustom).map { $0.name.lowercased() })
+            if !customNames.isEmpty {
+                var seenCustomNames: Set<String> = []
+                idle = idle.filter { row in
+                    let key = row.name.lowercased()
+                    if row.isCustom {
+                        guard !seenCustomNames.contains(key) else { return false }
+                        seenCustomNames.insert(key)
+                        return true
+                    }
+                    return !customNames.contains(key)
+                }
+            }
+            return Array(idle.prefix(100))
+        }
         let rows: [PickerDrink]
         if trimmedQuery.isEmpty {
-            // Patch 206.5: index-aligned precomputed folds —
-            // no per-redraw folding of the full catalogue.
-            rows = zip(bundledDrinks, bundledDrinkFoldedNames).map { bundledPickerRow($0, foldedName: $1) } + customRows
+            rows = []
         } else {
             // Patch 115: bundled rows come from the tiered FTS5
             // drink search (same folded/tiered ranking as the
@@ -2203,7 +2273,10 @@ private struct BeverageSearchView: View {
         var rest: [PickerDrink] = []
         var seenLoggedNames: Set<String> = []
         for row in drinks {
-            let folded = foldedDrinkName(row.name)
+            // Patch 219: the row already carries its folded
+            // name (Patch 206.5 stamp) — folding again here
+            // re-folded every idle catalogue name per redraw.
+            let folded = row.foldedName
             if !trimmedQuery.isEmpty, !folded.isEmpty, logged.contains(folded), seenLoggedNames.insert(folded).inserted {
                 prev.append(row)
             } else {
