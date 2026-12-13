@@ -1739,13 +1739,20 @@ struct WorkoutView: View {
         }
         // Patch 99.11: an empty session — a finished record
         // with nothing in it — is not a completed workout.
-        // Patch 100: ANY `ActivityLog` date counts toward
-        // COMPLETE (not only `.fullWorkout`): a bike-only
-        // day counts, per the Dec 6 rule change. The
-        // Dashboard row follows the same rule (DashboardView,
-        // other agent).
+        // Patch 205 (Dec 13, 2026 correction): only a finished
+        // session holding exercises OR a full workout logged
+        // as an outside activity (`outsideFullActivity`,
+        // kind == .fullWorkout, the W-06 reference rule) marks
+        // the CARD Complete. The Dec 6 any-activity rule ("ANY
+        // Workout-tab activity counts") governs the STREAK and
+        // the Dashboard checklist via `taskCompletedDayStarts`
+        // in Streaks.swift — it never applied to this card, and
+        // the Patch 100 extension of it here was wrong: a
+        // Soccer-only day showed COMPLETE + Review with no
+        // session. Any other activity still lists under the
+        // expanded card; it just does not complete the card.
         let dayActivities = activities.filter { $0.date.isSameDay(as: plan.date) }
-        let isCompleted = (session.map { !$0.exercises.isEmpty } ?? false) || !dayActivities.isEmpty
+        let isCompleted = (session.map { !$0.exercises.isEmpty } ?? false) || outsideFullActivity != nil
         let exerciseCount = session?.exercises.count ?? 0
         let isToday = Calendar.current.isDateInToday(plan.date)
         // Expanded-day name (`.wk-today-name`): the scheduled
