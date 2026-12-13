@@ -1,13 +1,18 @@
 import Foundation
 
-/// Live barcode lookup against Open Food Facts. Barcode-only
-/// (Patch 115): live TEXT search was removed — the bundled
-/// SQLite database is the only text-search path, and this
-/// service is reachable only from the barcode flow.
+/// Live Open Food Facts lookup: barcode (Patch 115) and, since
+/// Patch 208, typed food TEXT search. The bundled SQLite
+/// database stays the primary text-search path — local results
+/// render first and untouched, and live results append below
+/// them in the same list (user correction, Dec 13, 2026: no
+/// section header, no visual separation). Only the query text
+/// (or barcode) leaves the device; no account, no API key, no
+/// user data is sent.
 /// Never fabricates results: on any failure (network, non-2xx
-/// HTTP status, unparseable response) callers fall back to the
-/// bundled `FoodDatabase` and show the honest message "Live lookup
-/// unavailable — showing the built-in database only".
+/// HTTP status, unparseable response) barcode callers fall back
+/// to the bundled `FoodDatabase` and show the honest message
+/// "Live lookup unavailable — showing the built-in database
+/// only", and text search silently stays local-only.
 ///
 /// Two failure kinds are kept distinct: `.unavailable` (the
 /// lookup could not run) vs `.notFound` (the lookup ran and the
@@ -371,5 +376,490 @@ enum OpenFoodFactsService {
             potassium: scaled(number("potassium_100g").map { $0 * 1000 }),
             zinc: scaled(number("zinc_100g").map { $0 * 1000 })
         )
+    }
+}
+
+// MARK: - Patch 208: live text search
+
+extension OpenFoodFactsService {
+
+    /// One guarded live-search candidate: the built item plus
+    /// the raw per-100 g macros the guards and the same-name
+    /// collapse read (the item's own values are scaled to its
+    /// listed serving, so they cannot serve either check).
+    struct LiveCandidate {
+        var item: FoodItem
+        var kcalPer100g: Double
+        var proteinPer100g: Double
+        var carbsPer100g: Double
+        var fatPer100g: Double
+    }
+
+    /// The newer OFF search endpoint. The old cgi search API
+    /// answered 503 under load in the Dec 13, 2026 feasibility
+    /// test; this one answered every probe query.
+    private static let searchBase = "https://search.openfoodfacts.org/search"
+
+    /// Live text search (Patch 208, user-approved Dec 13, 2026
+    /// after the feasibility test in
+    /// files/live-search-test-2026-12-13.txt). Fetches up to
+    /// 100 hits and returns the ones passing every guard,
+    /// ranked by the local logic (see `rankLiveCandidates`).
+    /// Only the query text is sent. Any failure — network,
+    /// non-2xx, unparseable body, cancellation — returns an
+    /// empty list: the caller stays local-only and no error
+    /// ever blocks the list.
+    static func searchLiveFoods(query: String) async -> [LiveCandidate] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 2 else { return [] }
+        var components = URLComponents(string: searchBase)
+        components?.queryItems = [
+            URLQueryItem(name: "q", value: trimmed),
+            URLQueryItem(name: "page_size", value: "100"),
+            URLQueryItem(name: "fields", value: "code,product_name,brands,nutriments,serving_size,lang"),
+        ]
+        guard let url = components?.url else { return [] }
+        do {
+            let (data, response) = try await session.data(for: request(for: url))
+            guard isSuccessResponse(response) else { return [] }
+            return liveCandidates(fromSearchData: data)
+        } catch {
+            return []
+        }
+    }
+
+    /// Parses a search response body into guarded candidates.
+    /// Pure and synchronous so the guard rules are unit-tested
+    /// against fixtures shaped like the test data. A hit is
+    /// dropped when any guard fails:
+    /// - no usable barcode code (the foodKey must be stable;
+    ///   OFF hits carry a code by construction),
+    /// - name missing/blank after entity decoding, or absurdly
+    ///   long (over 200 characters — a label dump, not a name),
+    /// - completeness: kcal + protein + carbs + fat per 100 g
+    ///   must ALL be listed (the test cut banana 100 -> 45),
+    /// - plausibility: macro energy 4P+4C+9F must agree with
+    ///   kcal within max(30 kcal, 35% of kcal). The test's
+    ///   banana #1 (67 kcal, 33.3P/66.7C/0F = 400 macro-kcal)
+    ///   fails; every legit row in the test passes.
+    /// Serving text is kept only when it proves a sane gram
+    /// weight (1...2000 g); otherwise the item stays on the
+    /// per-100 g basis and logs by grams — a serving weight is
+    /// never invented.
+    static func liveCandidates(fromSearchData data: Data) -> [LiveCandidate] {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let hits = json["hits"] as? [[String: Any]] else {
+            return []
+        }
+        var candidates: [LiveCandidate] = []
+        var seenCodes = Set<String>()
+        for hit in hits {
+            guard let code = codeString(hit["code"]),
+                  seenCodes.insert(canonicalFoodKey(code)).inserted else {
+                continue
+            }
+            guard let rawName = nonEmptyString(hit["product_name"])
+                ?? nonEmptyString(hit["product_name_en"]) else {
+                continue
+            }
+            let decodedName = decodeHTMLEntities(rawName)
+                .split(whereSeparator: { $0.isWhitespace })
+                .joined(separator: " ")
+            guard !decodedName.isEmpty, decodedName.count <= 200 else { continue }
+            let nutriments = hit["nutriments"] as? [String: Any] ?? [:]
+            func number(_ key: String) -> Double? {
+                let value: Double?
+                if let double = nutriments[key] as? Double {
+                    value = double
+                } else if let nsNumber = nutriments[key] as? NSNumber {
+                    value = nsNumber.doubleValue
+                } else if let string = nutriments[key] as? String {
+                    value = parseAmount(string.trimmingCharacters(in: .whitespacesAndNewlines))
+                } else {
+                    value = nil
+                }
+                guard let value, value.isFinite, value >= 0, value <= 100_000 else { return nil }
+                return value
+            }
+            let kcal = number("energy-kcal_100g")
+                ?? number("energy_100g").map { $0 / 4.184 }
+                ?? number("energy-kj_100g").map { $0 / 4.184 }
+            guard let kcal,
+                  let protein = number("proteins_100g"),
+                  let carbs = number("carbohydrates_100g"),
+                  let fat = number("fat_100g") else {
+                continue
+            }
+            guard macrosArePlausible(kcal: kcal, protein: protein, carbs: carbs, fat: fat) else {
+                continue
+            }
+            // Rebuild the product dictionary in the shape the
+            // barcode parser reads: cleaned name/brand, and a
+            // serving only when its gram weight is sane. Item
+            // construction (serving scaling, micros, sodium
+            // units, ASCII name normalization like the bundled
+            // rows) is then exactly the barcode flow's — one
+            // construction path, no drift.
+            var product = hit
+            product["product_name"] = String(decodedName.prefix(120))
+            if let brand = cleanedLiveBrand(hit["brands"]) {
+                product["brands"] = brand
+            } else {
+                product.removeValue(forKey: "brands")
+            }
+            let servingText = nonEmptyString(hit["serving_size"])
+                .map { decodeHTMLEntities($0) }
+            if let servingText,
+               let serving = parseServingSize(servingText),
+               (1...2000).contains(serving.weightGrams) {
+                product["serving_size"] = servingText
+            } else {
+                product.removeValue(forKey: "serving_size")
+            }
+            guard let item = parseProductDictionary(product, barcode: code) else {
+                continue
+            }
+            candidates.append(LiveCandidate(
+                item: item,
+                kcalPer100g: kcal,
+                proteinPer100g: protein,
+                carbsPer100g: carbs,
+                fatPer100g: fat
+            ))
+        }
+        return candidates
+    }
+
+    /// The plausibility gate (Patch 208): macro energy must
+    /// agree with the listed kcal within max(30, 35%). Fiber
+    /// and sugar alcohols make exact agreement impossible on
+    /// legit rows; the test's garbage row disagreed by 333
+    /// kcal, far outside either bound.
+    static func macrosArePlausible(kcal: Double, protein: Double, carbs: Double, fat: Double) -> Bool {
+        let macroKcal = 4 * protein + 4 * carbs + 9 * fat
+        return abs(macroKcal - kcal) <= max(30, 0.35 * kcal)
+    }
+
+    /// The search API's brand list ("xx:lotus", slugs with
+    /// hyphens) as one display brand, or nil. First brand
+    /// only, language prefix stripped, hyphens spaced, length
+    /// capped; an all-lowercase slug is title-cased, a brand
+    /// that already carries case ("LOTUS BAKERIES BELGIE NV",
+    /// "Idilia Foods") is left verbatim.
+    static func cleanedLiveBrand(_ raw: Any?) -> String? {
+        let first: String?
+        if let list = raw as? [String] {
+            first = list.first
+        } else if let string = raw as? String {
+            first = string.split(separator: ",").first.map(String.init)
+        } else {
+            first = nil
+        }
+        guard var brand = first else { return nil }
+        brand = decodeHTMLEntities(brand)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if brand.count > 3,
+           brand.prefix(2).allSatisfy({ $0.isLetter }),
+           brand.dropFirst(2).first == ":" {
+            brand = String(brand.dropFirst(3))
+        }
+        brand = brand
+            .replacingOccurrences(of: "-", with: " ")
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+        guard !brand.isEmpty else { return nil }
+        if brand == brand.lowercased() {
+            brand = brand.split(separator: " ")
+                .map { $0.prefix(1).uppercased() + $0.dropFirst() }
+                .joined(separator: " ")
+        }
+        return String(brand.prefix(60))
+    }
+
+    /// Decodes the HTML entities OFF text actually carries
+    /// (&quot; in serving text was in the test data) plus
+    /// numeric character references. Unknown entities pass
+    /// through verbatim — decoding never invents text.
+    static func decodeHTMLEntities(_ text: String) -> String {
+        guard text.contains("&") else { return text }
+        var result = text
+        let named: [(String, String)] = [
+            ("&quot;", "\""), ("&#34;", "\""), ("&apos;", "'"),
+            ("&#39;", "'"), ("&lt;", "<"), ("&gt;", ">"),
+            ("&nbsp;", " "), ("&amp;", "&"),
+        ]
+        for (entity, replacement) in named {
+            result = result.replacingOccurrences(of: entity, with: replacement)
+        }
+        // Numeric references (&#233; / &#xE9;) beyond the named
+        // few above.
+        while let start = result.range(of: "&#"),
+              let end = result.range(of: ";", range: start.upperBound..<result.endIndex) {
+            let body = String(result[start.upperBound..<end.lowerBound])
+            let scalarValue: UInt32?
+            if body.hasPrefix("x") || body.hasPrefix("X") {
+                scalarValue = UInt32(body.dropFirst(), radix: 16)
+            } else {
+                scalarValue = UInt32(body)
+            }
+            guard let scalarValue, let scalar = Unicode.Scalar(scalarValue) else { break }
+            result.replaceSubrange(start.lowerBound..<end.upperBound, with: String(scalar))
+        }
+        return result
+    }
+
+    /// Ranks guarded candidates by the local logic and applies
+    /// the merge guards (Patch 208):
+    /// - tier: exact folded name, then name prefix, then every
+    ///   query token a whole name word, then every token a
+    ///   substring, then the rest;
+    /// - within a tier, generic (no-brand) first, then shorter
+    ///   folded name, then original fetch order (stable);
+    /// - dedupe against the local results by canonical
+    ///   barcode and by folded name+brand, so nothing shows
+    ///   twice in the continuous list;
+    /// - same-name collapse: equal folded name with
+    ///   near-identical macros keeps one row, preferring
+    ///   branded with a sane serving (the test's Biscoff
+    ///   cookie trio collapses to the Lotus row);
+    /// - at most 3 rows per folded name (Jamón serrano filled
+    ///   all 15 test slots), at most 15 live rows total.
+    /// Pure: the view re-runs the dedupe half at render time
+    /// via `dedupeLiveItems` so a late local landing can never
+    /// duplicate a live row already on screen.
+    static func rankLiveCandidates(
+        _ candidates: [LiveCandidate],
+        query: String,
+        excludingLocal localItems: [FoodItem]
+    ) -> [FoodItem] {
+        let foldedQuery = foldedSearchText(query)
+        let queryTokens = foldedQuery.split(separator: " ").map(String.init)
+        func tier(of candidate: LiveCandidate) -> Int {
+            let foldedName = foldedSearchText(candidate.item.name)
+            if foldedName == foldedQuery { return 0 }
+            if foldedName.hasPrefix(foldedQuery) { return 1 }
+            let nameWords = Set(foldedName.split(separator: " ").map(String.init))
+            if queryTokens.allSatisfy({ nameWords.contains($0) }) { return 2 }
+            if queryTokens.allSatisfy({ foldedName.contains($0) }) { return 3 }
+            return 4
+        }
+        let ranked = candidates.enumerated().sorted { lhs, rhs in
+            let lTier = tier(of: lhs.element)
+            let rTier = tier(of: rhs.element)
+            if lTier != rTier { return lTier < rTier }
+            let lGeneric = (lhs.element.item.brand ?? "").isEmpty
+            let rGeneric = (rhs.element.item.brand ?? "").isEmpty
+            if lGeneric != rGeneric { return lGeneric }
+            let lLength = foldedSearchText(lhs.element.item.name).count
+            let rLength = foldedSearchText(rhs.element.item.name).count
+            if lLength != rLength { return lLength < rLength }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+
+        let deduped = dedupeLiveCandidates(ranked, excludingLocal: localItems)
+        let collapsed = collapseSameNameCandidates(deduped)
+        var perNameCount: [String: Int] = [:]
+        var capped: [FoodItem] = []
+        for candidate in collapsed {
+            let foldedName = foldedSearchText(candidate.item.name)
+            let count = perNameCount[foldedName, default: 0]
+            guard count < 3 else { continue }
+            perNameCount[foldedName] = count + 1
+            capped.append(candidate.item)
+            if capped.count == 15 { break }
+        }
+        return capped
+    }
+
+    /// Live candidates minus anything already in the local
+    /// results: same canonical barcode, or same folded
+    /// name+brand. Order preserved.
+    static func dedupeLiveCandidates(
+        _ candidates: [LiveCandidate],
+        excludingLocal localItems: [FoodItem]
+    ) -> [LiveCandidate] {
+        let localBarcodes = Set(localItems.compactMap { item -> String? in
+            guard let barcode = item.barcode, !barcode.isEmpty else { return nil }
+            return canonicalFoodKey(barcode)
+        })
+        let localNameBrands = Set(localItems.map {
+            foldedSearchText($0.name) + "|" + foldedSearchText($0.brand ?? "")
+        })
+        return candidates.filter { candidate in
+            if let barcode = candidate.item.barcode, !barcode.isEmpty,
+               localBarcodes.contains(canonicalFoodKey(barcode)) {
+                return false
+            }
+            let nameBrand = foldedSearchText(candidate.item.name)
+                + "|" + foldedSearchText(candidate.item.brand ?? "")
+            return !localNameBrands.contains(nameBrand)
+        }
+    }
+
+    /// Render-time dedupe for already-ranked live items (the
+    /// view applies this against the CURRENT local results on
+    /// every render, closing the race where live lands before
+    /// local). Same two keys as `dedupeLiveCandidates`.
+    static func dedupeLiveItems(
+        _ liveItems: [FoodItem],
+        excludingLocal localItems: [FoodItem]
+    ) -> [FoodItem] {
+        let localBarcodes = Set(localItems.compactMap { item -> String? in
+            guard let barcode = item.barcode, !barcode.isEmpty else { return nil }
+            return canonicalFoodKey(barcode)
+        })
+        let localNameBrands = Set(localItems.map {
+            foldedSearchText($0.name) + "|" + foldedSearchText($0.brand ?? "")
+        })
+        return liveItems.filter { item in
+            if let barcode = item.barcode, !barcode.isEmpty,
+               localBarcodes.contains(canonicalFoodKey(barcode)) {
+                return false
+            }
+            let nameBrand = foldedSearchText(item.name)
+                + "|" + foldedSearchText(item.brand ?? "")
+            return !localNameBrands.contains(nameBrand)
+        }
+    }
+
+    /// Same-name collapse: within one folded name, a row whose
+    /// macros are near-identical to a kept row is dropped.
+    /// Which row survives prefers branded, then a sane listed
+    /// serving, then ranked order — so the Biscoff trio keeps
+    /// the Lotus row with its 15.5 g serving, not the no-brand
+    /// row the generic boost ranked first. Survivors keep
+    /// their ranked positions relative to other names.
+    static func collapseSameNameCandidates(
+        _ candidates: [LiveCandidate]
+    ) -> [LiveCandidate] {
+        func preference(_ candidate: LiveCandidate) -> (Int, Int) {
+            let branded = (candidate.item.brand ?? "").isEmpty ? 1 : 0
+            let served = candidate.item.servingWeightGrams == nil ? 1 : 0
+            return (branded, served)
+        }
+        var survivors: [(offset: Int, candidate: LiveCandidate)] = []
+        // Decide survival per name group in preference order,
+        // then restore ranked order for the survivors.
+        var groups: [String: [(offset: Int, candidate: LiveCandidate)]] = [:]
+        for (offset, candidate) in candidates.enumerated() {
+            groups[foldedSearchText(candidate.item.name), default: []]
+                .append((offset: offset, candidate: candidate))
+        }
+        for (_, group) in groups {
+            let byPreference = group.sorted { lhs, rhs in
+                let l = preference(lhs.candidate)
+                let r = preference(rhs.candidate)
+                if l.0 != r.0 { return l.0 < r.0 }
+                if l.1 != r.1 { return l.1 < r.1 }
+                return lhs.offset < rhs.offset
+            }
+            var kept: [LiveCandidate] = []
+            for entry in byPreference {
+                if kept.contains(where: { macrosNearIdentical($0, entry.candidate) }) {
+                    continue
+                }
+                kept.append(entry.candidate)
+                survivors.append(entry)
+            }
+        }
+        return survivors.sorted { $0.offset < $1.offset }.map(\.candidate)
+    }
+
+    /// Near-identical per-100 g macros for the collapse:
+    /// kcal within max(15, 10%), protein/carbs/fat each within
+    /// max(3 g, 25%). The Biscoff trio (452–484 kcal, protein
+    /// 4.0–6.5) collapses; Jamón serrano variants spanning
+    /// 210–290 kcal mostly do not, and the per-name cap
+    /// bounds them instead.
+    static func macrosNearIdentical(_ lhs: LiveCandidate, _ rhs: LiveCandidate) -> Bool {
+        func close(_ a: Double, _ b: Double, floor: Double, fraction: Double) -> Bool {
+            abs(a - b) <= max(floor, fraction * max(a, b))
+        }
+        return close(lhs.kcalPer100g, rhs.kcalPer100g, floor: 15, fraction: 0.10)
+            && close(lhs.proteinPer100g, rhs.proteinPer100g, floor: 3, fraction: 0.25)
+            && close(lhs.carbsPer100g, rhs.carbsPer100g, floor: 3, fraction: 0.25)
+            && close(lhs.fatPer100g, rhs.fatPer100g, floor: 3, fraction: 0.25)
+    }
+}
+
+// MARK: - Patch 208: on-device cache for live foods
+
+/// Foods the user actually used from live lookup (logged,
+/// favorited, queued, or opened), kept on-device so they
+/// still render in Recents/Favorites offline afterward —
+/// Recents resolves by name against the bundled catalogue and
+/// custom foods only, so an uncached live food silently
+/// vanished there (the pre-208 barcode-flow gap, now closed
+/// for both live paths). A capped UserDefaults JSON store
+/// keyed by canonical foodKey, like the custom-units store
+/// (`platon.customFoodUnits.v1`); no SwiftData model, no
+/// migration. Only Open Food Facts items with a barcode are
+/// stored — the key must be stable, and bundled/custom foods
+/// already have their own records. Export/import carries the
+/// store as `live_food` rows in user-defaults.csv (Patch 208,
+/// F183 contract extended, never reshaped).
+enum LiveFoodCache {
+    static let defaultsKey = "platon.liveFoodCache.v1"
+    /// Assistant-chosen cap (flagged): 200 interacted-with
+    /// live foods, oldest evicted first. Any later interaction
+    /// re-stores (and re-dates) the food, so a favorite in
+    /// regular use never ages out.
+    static let cap = 200
+
+    struct Entry: Codable {
+        var item: FoodItem
+        var storedAt: Double
+    }
+
+    /// The whole store, keyed by canonical foodKey. Invalid
+    /// records (blank key, non-OFF source, missing barcode)
+    /// are dropped on decode, never offered.
+    static func decode(_ data: Data?) -> [String: Entry] {
+        guard let data,
+              let decoded = try? JSONDecoder().decode([String: Entry].self, from: data)
+        else { return [:] }
+        return decoded.filter { key, entry in
+            !key.isEmpty
+                && entry.item.source == "Open Food Facts"
+                && !(entry.item.barcode ?? "").isEmpty
+        }
+    }
+
+    static func load(from defaults: UserDefaults = .standard) -> [String: Entry] {
+        decode(defaults.data(forKey: defaultsKey))
+    }
+
+    /// Every cached item by canonical foodKey (Recents/paired
+    /// resolution reads this once per browse computation).
+    static func itemsByFoodKey(from defaults: UserDefaults = .standard) -> [String: FoodItem] {
+        load(from: defaults).mapValues(\.item)
+    }
+
+    /// Stores one live food the user interacted with. A no-op
+    /// for bundled/custom items and barcode-less items.
+    /// Re-storing refreshes the eviction date.
+    static func store(_ item: FoodItem, in defaults: UserDefaults = .standard) {
+        guard item.source == "Open Food Facts",
+              let barcode = item.barcode, !barcode.isEmpty else { return }
+        var entries = load(from: defaults)
+        entries[canonicalFoodKey(barcode)] = Entry(
+            item: item, storedAt: Date().timeIntervalSince1970)
+        entries = capped(entries)
+        if let data = try? JSONEncoder().encode(entries) {
+            defaults.set(data, forKey: defaultsKey)
+        }
+    }
+
+    /// The store trimmed to the cap, newest kept. Ties break
+    /// by key so the result is deterministic.
+    static func capped(_ entries: [String: Entry]) -> [String: Entry] {
+        guard entries.count > cap else { return entries }
+        let kept = entries.sorted { lhs, rhs in
+            if lhs.value.storedAt != rhs.value.storedAt {
+                return lhs.value.storedAt > rhs.value.storedAt
+            }
+            return lhs.key < rhs.key
+        }.prefix(cap)
+        return Dictionary(uniqueKeysWithValues: kept.map { ($0.key, $0.value) })
     }
 }

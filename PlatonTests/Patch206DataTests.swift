@@ -340,4 +340,255 @@ final class Patch206DataTests: XCTestCase {
         prepared.apply()
         XCTAssertEqual(CSVExportService.userDefaultsCSV(restored), csv)
     }
+    // MARK: Patch 208 live text search guards
+
+    private func liveCandidate(
+        name: String, brand: String?, barcode: String,
+        kcal: Double, protein: Double, carbs: Double, fat: Double,
+        servingWeightGrams: Double? = nil
+    ) -> OpenFoodFactsService.LiveCandidate {
+        let item = FoodItem(
+            name: name, brand: brand,
+            serving: servingWeightGrams ?? 100,
+            servingUnit: servingWeightGrams == nil ? "g" : "serving",
+            calories: kcal, protein: protein, carbs: carbs, fat: fat,
+            fiber: nil, sugar: nil, sodium: nil,
+            barcode: barcode, source: "Open Food Facts",
+            servingWeightGrams: servingWeightGrams)
+        return OpenFoodFactsService.LiveCandidate(
+            item: item, kcalPer100g: kcal, proteinPer100g: protein,
+            carbsPer100g: carbs, fatPer100g: fat)
+    }
+
+    func testLivePlausibilityGateDropsBananaGarbage() {
+        // The Dec 13 test's banana #1: 67 kcal claiming
+        // 33.3P/66.7C/0F (400 macro-kcal) must fail; the real
+        // Chiquita row and a fiber-heavy legit row pass.
+        XCTAssertFalse(OpenFoodFactsService.macrosArePlausible(
+            kcal: 67, protein: 33.3, carbs: 66.7, fat: 0))
+        XCTAssertTrue(OpenFoodFactsService.macrosArePlausible(
+            kcal: 89, protein: 1.1, carbs: 22.8, fat: 0.3))
+        XCTAssertTrue(OpenFoodFactsService.macrosArePlausible(
+            kcal: 480, protein: 4, carbs: 72, fat: 20))
+        // Boundary: exactly max(30, 35%) of disagreement passes
+        // (35 kcal at 100 kcal), one step beyond fails.
+        XCTAssertTrue(OpenFoodFactsService.macrosArePlausible(
+            kcal: 100, protein: 0, carbs: 33.75, fat: 0))
+        XCTAssertFalse(OpenFoodFactsService.macrosArePlausible(
+            kcal: 100, protein: 0, carbs: 34, fat: 0))
+    }
+
+    func testLiveCandidatesApplyEveryGuard() throws {
+        let json = """
+        {"count": 6, "hits": [
+          {"code": "111", "product_name": "Banana", "brands": [],
+           "nutriments": {"energy-kcal_100g": 67, "proteins_100g": 33.3,
+                          "carbohydrates_100g": 66.7, "fat_100g": 0}},
+          {"code": "222", "product_name": "Banana", "brands": ["xx:chiquita"],
+           "serving_size": "126 gram",
+           "nutriments": {"energy-kcal_100g": 89, "proteins_100g": 1.1,
+                          "carbohydrates_100g": 22.8, "fat_100g": 0.3}},
+          {"code": "333", "product_name": "Banana Chips", "brands": ["xx:acme"],
+           "nutriments": {"energy-kcal_100g": 519, "proteins_100g": 2.3,
+                          "carbohydrates_100g": 58}},
+          {"product_name": "Banana Bread", "brands": ["xx:acme"],
+           "nutriments": {"energy-kcal_100g": 326, "proteins_100g": 8.3,
+                          "carbohydrates_100g": 51, "fat_100g": 10.5}},
+          {"code": "555", "product_name": "Jam\\u00f3n &quot;Serrano&quot;",
+           "brands": ["xx:dulano"], "serving_size": "5000 g",
+           "nutriments": {"energy-kcal_100g": 235, "proteins_100g": 29.5,
+                          "carbohydrates_100g": 0.3, "fat_100g": 12.9}},
+          {"code": "666", "product_name": "Yogur griego", "brands": [],
+           "serving_size": "Yogur griego natural (190 g)",
+           "nutriments": {"energy-kcal_100g": 154, "proteins_100g": 12,
+                          "carbohydrates_100g": 13, "fat_100g": 6}}
+        ]}
+        """
+        let candidates = OpenFoodFactsService.liveCandidates(
+            fromSearchData: Data(json.utf8))
+        // Garbage banana (plausibility), missing-fat chips
+        // (completeness), and code-less bread all drop.
+        XCTAssertEqual(candidates.map(\.item.barcode), ["222", "555", "666"])
+        let chiquita = try XCTUnwrap(candidates.first)
+        XCTAssertEqual(chiquita.item.brand, "Chiquita")
+        XCTAssertEqual(chiquita.item.servingWeightGrams, 126)
+        // Entity decoded, then ASCII-normalized like bundled
+        // rows; the absurd 5000 g serving is ignored and the
+        // item stays on the per-100 g basis.
+        let jamon = candidates[1]
+        XCTAssertEqual(jamon.item.name, "Jamon \"Serrano\"")
+        XCTAssertNil(jamon.item.servingWeightGrams)
+        XCTAssertEqual(jamon.item.serving, 100)
+        XCTAssertEqual(jamon.item.servingUnit, "g")
+        // Free-text serving with a proven parenthetical weight
+        // keeps that weight.
+        XCTAssertEqual(candidates[2].item.servingWeightGrams, 190)
+    }
+
+    func testLiveRankingTiersAndGenericBoost() {
+        let candidates = [
+            liveCandidate(name: "Banana Bread Mix", brand: "Acme", barcode: "1",
+                          kcal: 380, protein: 6, carbs: 70, fat: 8),
+            liveCandidate(name: "Banana", brand: "Chiquita", barcode: "2",
+                          kcal: 89, protein: 1.1, carbs: 22.8, fat: 0.3),
+            liveCandidate(name: "Dried Banana", brand: nil, barcode: "3",
+                          kcal: 346, protein: 3.9, carbs: 88, fat: 1.8),
+            liveCandidate(name: "Banana", brand: nil, barcode: "4",
+                          kcal: 89, protein: 1.1, carbs: 23, fat: 0.3),
+        ]
+        let ranked = OpenFoodFactsService.rankLiveCandidates(
+            candidates, query: "banana", excludingLocal: [])
+        // Exact tier first (generic before branded), then
+        // prefix, then token match. The two exact bananas are
+        // near-identical, so the collapse keeps the branded
+        // one — ranking alone would have put generic first.
+        XCTAssertEqual(ranked.map(\.barcode), ["2", "1", "3"])
+    }
+
+    func testLiveCollapseBiscoffTrioAndPerNameCap() {
+        var candidates = [
+            liveCandidate(name: "Biscoff", brand: nil, barcode: "10",
+                          kcal: 480, protein: 4, carbs: 72, fat: 20,
+                          servingWeightGrams: 25),
+            liveCandidate(name: "Biscoff", brand: "Lotus", barcode: "11",
+                          kcal: 452, protein: 6.5, carbs: 71, fat: 19.4,
+                          servingWeightGrams: 15.5),
+            liveCandidate(name: "Biscoff", brand: "LOTUS BAKERIES BELGIE NV",
+                          barcode: "12",
+                          kcal: 484, protein: 6.5, carbs: 74.2, fat: 19.4,
+                          servingWeightGrams: 31),
+            liveCandidate(name: "Biscoff Spread", brand: "Lotus", barcode: "13",
+                          kcal: 580, protein: 2.9, carbs: 57, fat: 38.1,
+                          servingWeightGrams: 15),
+        ]
+        // Five distinct-macro Jamon variants: collapse keeps
+        // them, the per-name cap cuts to 3.
+        for index in 0..<5 {
+            candidates.append(liveCandidate(
+                name: "Jamon Serrano", brand: "Brand \(index)",
+                barcode: "2\(index)",
+                kcal: 210 + Double(index) * 20,
+                protein: 27 + Double(index) * 3,
+                carbs: 0.5, fat: 10 + Double(index) * 2))
+        }
+        let ranked = OpenFoodFactsService.rankLiveCandidates(
+            candidates, query: "biscoff", excludingLocal: [])
+        let biscoffCookies = ranked.filter { $0.name == "Biscoff" }
+        XCTAssertEqual(biscoffCookies.count, 1)
+        XCTAssertEqual(biscoffCookies.first?.brand, "Lotus")
+        XCTAssertTrue(ranked.contains { $0.name == "Biscoff Spread" })
+        let jamonRanked = OpenFoodFactsService.rankLiveCandidates(
+            candidates, query: "jamon serrano", excludingLocal: [])
+        XCTAssertEqual(jamonRanked.filter { $0.name == "Jamon Serrano" }.count, 3)
+    }
+
+    func testLiveDedupeAgainstLocalResults() {
+        let local = [
+            FoodItem(name: "Biscoff", brand: "Lotus", serving: 31,
+                     servingUnit: "g", calories: 484, protein: 4.9,
+                     carbs: 72.6, fat: 19, fiber: nil, sugar: nil,
+                     sodium: nil, barcode: "0030162005722",
+                     source: "Open Food Facts", servingWeightGrams: 31),
+            FoodItem(name: "Yogurt", brand: "Chobani", serving: 170,
+                     servingUnit: "g", calories: 100, protein: 17,
+                     carbs: 6, fat: 0, fiber: nil, sugar: nil,
+                     sodium: nil, barcode: nil,
+                     source: "Open Food Facts", servingWeightGrams: 170),
+        ]
+        let candidates = [
+            // Same product, other GTIN padding: deduped.
+            liveCandidate(name: "Biscoff", brand: "Lotus", barcode: "30162005722",
+                          kcal: 484, protein: 4.9, carbs: 72.6, fat: 19),
+            // Same folded name+brand as a local row: deduped.
+            liveCandidate(name: "Yogurt", brand: "Chobani", barcode: "999",
+                          kcal: 100, protein: 17, carbs: 6, fat: 0),
+            // Same name, different brand: kept.
+            liveCandidate(name: "Yogurt", brand: "Fage", barcode: "888",
+                          kcal: 97, protein: 9, carbs: 3.6, fat: 5),
+        ]
+        let ranked = OpenFoodFactsService.rankLiveCandidates(
+            candidates, query: "yogurt", excludingLocal: local)
+        XCTAssertEqual(ranked.map(\.barcode), ["888"])
+        // Render-time dedupe applies the same two keys.
+        let rendered = OpenFoodFactsService.dedupeLiveItems(
+            candidates.map(\.item), excludingLocal: local)
+        XCTAssertEqual(rendered.map(\.barcode), ["888"])
+    }
+
+    func testLiveSectionCapIsFifteen() {
+        let candidates = (0..<30).map { index in
+            liveCandidate(name: "Snack Bar \(index)", brand: "Acme",
+                          barcode: "7\(index)",
+                          kcal: 400 + Double(index), protein: 10,
+                          carbs: 50, fat: 15)
+        }
+        let ranked = OpenFoodFactsService.rankLiveCandidates(
+            candidates, query: "snack bar", excludingLocal: [])
+        XCTAssertEqual(ranked.count, 15)
+    }
+
+    func testLiveFoodCacheStoreLoadAndCap() throws {
+        let suiteName = "Patch208Tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let live = liveCandidate(
+            name: "Cola Cao", brand: "Idilia Foods", barcode: "8410011",
+            kcal: 377, protein: 6.6, carbs: 78, fat: 2.5,
+            servingWeightGrams: 18).item
+        LiveFoodCache.store(live, in: defaults)
+        XCTAssertEqual(
+            LiveFoodCache.itemsByFoodKey(from: defaults)["8410011"]?.name,
+            "Cola Cao")
+
+        // Bundled/custom items are never cached.
+        var bundled = live
+        bundled.source = "USDA"
+        bundled.barcode = "12345"
+        LiveFoodCache.store(bundled, in: defaults)
+        XCTAssertNil(LiveFoodCache.itemsByFoodKey(from: defaults)["12345"])
+
+        // Cap: oldest evicted first, deterministically.
+        var entries: [String: LiveFoodCache.Entry] = [:]
+        for index in 0..<(LiveFoodCache.cap + 5) {
+            entries["\(index)"] = LiveFoodCache.Entry(
+                item: live, storedAt: Double(index))
+        }
+        let capped = LiveFoodCache.capped(entries)
+        XCTAssertEqual(capped.count, LiveFoodCache.cap)
+        XCTAssertNil(capped["0"])
+        XCTAssertNotNil(capped["\(LiveFoodCache.cap + 4)"])
+    }
+
+    func testLiveFoodCacheExportImportRoundTrip() throws {
+        let suiteName = "Patch208Export-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let live = liveCandidate(
+            name: "Galletas Maria", brand: "Mercadona", barcode: "8480001",
+            kcal: 431, protein: 6.4, carbs: 78, fat: 9.7).item
+        LiveFoodCache.store(live, in: defaults)
+
+        let csv = CSVExportService.userDefaultsCSV(defaults)
+        let rows = try CSVImportService.parseRows(csv)
+        XCTAssertEqual(rows.filter { $0["kind"] == "live_food" }.count, 1)
+
+        let restoreName = "Patch208Restore-\(UUID().uuidString)"
+        let restored = try XCTUnwrap(UserDefaults(suiteName: restoreName))
+        defer { restored.removePersistentDomain(forName: restoreName) }
+        let prepared = CSVImportService.prepareUserDefaultsImport(
+            rows, defaults: restored)
+        XCTAssertEqual(prepared.counts.inserted, 1)
+        XCTAssertNil(restored.data(
+            forKey: CSVExportService.liveFoodCacheDefaultsKey))
+        prepared.apply()
+        XCTAssertEqual(
+            LiveFoodCache.itemsByFoodKey(from: restored)["8480001"]?.name,
+            "Galletas Maria")
+        // Re-import is an exact duplicate: skipped.
+        let again = CSVImportService.prepareUserDefaultsImport(
+            rows, defaults: restored)
+        XCTAssertEqual(again.counts.skipped, 1)
+    }
+
 }

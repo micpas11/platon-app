@@ -5,10 +5,12 @@
 ## Overview
 
 Platón is designed so your data stays on your device, with two
-optional exceptions described below: Peloton sign-in and sync,
-and Open Food Facts food lookup. Both are opt-in, and both are
-off until you choose to use them. Everything else stays on
-your device, and the app has no account of its own.
+exceptions described below: Peloton sign-in and sync, and
+Open Food Facts food lookup. Peloton is opt-in and off until
+you turn it on. Open Food Facts lookup runs when you search
+for a food or scan a barcode, as described below. Everything
+else stays on your device, and the app has no account of its
+own.
 
 ## Data stored on your device
 
@@ -35,14 +37,19 @@ already imported stay on the device. Turning Peloton off in
 Settings keeps your sign-in and imported workouts, but stops
 sign-in and sync until you turn it back on.
 
-## Open Food Facts lookup (optional)
+## Open Food Facts lookup
 
-When you scan a barcode in the app, the barcode you entered is
-sent to Open Food Facts (world.openfoodfacts.org) so it can return
-matching product information. No account is needed for this
-lookup, and the app sends nothing else about you with the
-request. Product information is only stored on your device if
-you log the food. If the lookup is unavailable, the app falls
+When you search for a food in the app, the search text you
+typed is sent to Open Food Facts (search.openfoodfacts.org)
+so it can return matching product information; when you scan
+a barcode, the barcode is sent the same way
+(world.openfoodfacts.org). Your built-in database results
+always show first, and live results are added below them. No
+account is needed for this lookup, and the app sends nothing
+else about you with the request — only the search text or
+barcode. Product information for foods you log, favorite, or
+open is stored on your device so those foods still show when
+you are offline. If the lookup is unavailable, the app falls
 back to its built-in food database, which is stored on the
 device.
 
@@ -71,8 +78,9 @@ leaves your device.
 We do not share or sell your data, because we do not receive it,
 except as described above: Peloton receives the sign-in details
 and workout requests you choose to send when you use Peloton
-sync, and Open Food Facts receives the barcodes you choose to
-look up. There are no other third-party recipients.
+sync, and Open Food Facts receives the food search text and
+barcodes you look up. There are no other third-party
+recipients.
 
 ## Data export and deletion
 

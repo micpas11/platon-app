@@ -203,6 +203,20 @@ struct FoodSearchView: View {
     /// stale and must not publish, even if its query string happens
     /// to match the current query again.
     @State private var searchGeneration = 0
+    /// Patch 208: live Open Food Facts results for the current
+    /// query, ranked and guarded by `OpenFoodFactsService`,
+    /// appended directly below the local ranked list in one
+    /// continuous list — no header, no visual separation (user
+    /// correction, Dec 13, 2026). Local results render first
+    /// and untouched; his favorited/most-logged/custom foods
+    /// outrank everything live. Empty until the fetch lands,
+    /// and empty on any network/API failure (silently
+    /// local-only). `liveQuery` is the query these rows belong
+    /// to, so a stale landing can never show under a newer
+    /// query even before the generation guard runs.
+    @State private var liveResults: [FoodItem] = []
+    @State private var liveQuery = ""
+    @State private var liveSearchTask: Task<Void, Never>?
     /// Push destinations inside this flow's single NavigationStack
     /// (PATCH24-MENU): one sheet per flow, detail pages push, never
     /// a second sheet. Empty means the search page itself is showing.
@@ -288,6 +302,19 @@ struct FoodSearchView: View {
     /// and never searches.
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Patch 208: the live rows that may render right now —
+    /// only for the current query, deduped against the CURRENT
+    /// local results at render time. The landing-time dedupe
+    /// in `rankLiveCandidates` runs against the local list as
+    /// it stood when the fetch returned; re-checking here
+    /// closes the race where live lands first and the local
+    /// list then publishes a twin underneath it.
+    private var visibleLiveResults: [FoodItem] {
+        guard !liveResults.isEmpty,
+              liveQuery == trimmedQuery, !trimmedQuery.isEmpty else { return [] }
+        return OpenFoodFactsService.dedupeLiveItems(liveResults, excludingLocal: results)
     }
 
     private var favoriteKeys: [String] {
@@ -494,8 +521,12 @@ struct FoodSearchView: View {
     }
 
     /// Empty-state message for a non-empty query with no results.
-    /// Bundled-only (Patch 115): there is no live lookup to wait
-    /// for or fail, so the message never hedges.
+    /// Patch 208: shown only when BOTH the local list and the
+    /// live results are empty; while a live fetch is still in
+    /// flight the empty state may show briefly, then the live
+    /// rows replace it when they land. Offline or on API
+    /// failure the live list stays empty and this state is
+    /// exactly the pre-208 one.
     /// Patch 121 (F58): filter-unaware — typed results are
     /// never filtered now, so an empty typed list always means
     /// the food is not in the database, never that the active
@@ -509,7 +540,9 @@ struct FoodSearchView: View {
     /// plan): shown under "No Results" for every empty query,
     /// under any filter. It points at the Barcode tile above
     /// for barcode lookup and at the create-custom button
-    /// below — never at a text web search, which stays severed.
+    /// below. Patch 208: live text search already ran by the
+    /// time this shows (or failed silently offline), so the
+    /// guidance never promises another lookup.
     private var searchEmptyGuidance: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Check the spelling, or try fewer words.")
@@ -558,8 +591,12 @@ struct FoodSearchView: View {
     /// labelled section of its own, never mixed into the
     /// favorites -> generics -> rest ranking tiers. Name-only
     /// matching can surface the wrong same-name variant (see
-    /// N20); foods logged from live lookup that match no bundled
-    /// or custom record do not appear here.
+    /// N20). Patch 208: a logged live food resolves FIRST from
+    /// the on-device live cache by its stored foodKey, so it
+    /// renders as itself offline instead of vanishing (the
+    /// pre-208 gap) or resolving to a same-name bundled
+    /// variant. With an empty cache this is exactly the old
+    /// name resolution.
     private var recentItems: [FoodItem] {
         // Patch 206 (F185): memoized per browse signature.
         let signature = browseSignature
@@ -578,14 +615,30 @@ struct FoodSearchView: View {
         // full-catalogue scan. First-per-name in bundle order, as
         // the old `first(where:)` scan was.
         let bundled = FoodDatabase.lookupItemsByNames(oftenLoggedNames)
+        // Patch 208: live-cache resolution by the entry's own
+        // foodKey, loaded once for the whole computation.
+        let liveCache = LiveFoodCache.itemsByFoodKey()
         var seen = Set<String>()
+        var seenNames = Set<String>()
         var items: [FoodItem] = []
-        for name in oftenLoggedNames {
-            if let item = bundled[name], seen.insert(item.id).inserted {
+        for entry in recentEntries {
+            // The same 20 distinct names `oftenLoggedNames`
+            // caps at, in the same recency order — carrying
+            // each name's most recent entry so its foodKey can
+            // resolve a cached live food exactly.
+            guard seenNames.insert(entry.foodName).inserted else { continue }
+            if seenNames.count > 20 { break }
+            if let key = entry.foodKey, !key.isEmpty,
+               let cached = liveCache[canonicalFoodKey(key)],
+               seen.insert(cached.id).inserted {
+                items.append(cached)
+                continue
+            }
+            if let item = bundled[entry.foodName], seen.insert(item.id).inserted {
                 items.append(item)
                 continue
             }
-            if let custom = customFoods.first(where: { $0.name == name }) {
+            if let custom = customFoods.first(where: { $0.name == entry.foodName }) {
                 let item = customFoodItem(custom)
                 if seen.insert(item.id).inserted { items.append(item) }
             }
@@ -641,6 +694,10 @@ struct FoodSearchView: View {
         if let index = queuedItems.firstIndex(where: { $0.item.id == item.id }) {
             queuedItems.remove(at: index)
         } else {
+            // Patch 208: queueing a live food caches it
+            // on-device (it is about to be logged), so it
+            // renders in Recents offline afterward.
+            LiveFoodCache.store(item)
             let amount = item.serving.isFinite && item.serving > 0 ? exactNumberText(item.serving) : ""
             queuedItems.append(QueuedFood(item: item, amountText: amount, unit: item.servingUnit))
         }
@@ -675,12 +732,18 @@ struct FoodSearchView: View {
         // only, so resolving every distinct history key (plus
         // the queued keys) covers every resolution it performs.
         let historyKeys = Set(recentEntries.map { $0.foodKey ?? "Logged food:\($0.foodName)" })
+        // Patch 208: cached live foods join the resolution set
+        // (by foodKey, like Recents), so a live food logged
+        // together with a queued food can be suggested offline.
+        var bundled = FoodDatabase.lookupItemsByKeys(Array(historyKeys.union(queuedItems.map(\.item.foodKey))))
+        let bundledIDs = Set(bundled.map(\.id))
+        bundled += LiveFoodCache.itemsByFoodKey().values.filter { !bundledIDs.contains($0.id) }
         return pairedFoodItems(
             queuedKeys: Set(queuedItems.map(\.item.foodKey)),
             queuedNames: Set(queuedItems.map(\.item.name)),
             history: recentEntries,
             meal: meal,
-            bundled: FoodDatabase.lookupItemsByKeys(Array(historyKeys.union(queuedItems.map(\.item.foodKey)))),
+            bundled: bundled,
             customs: customFoods.map { customFoodItem($0) }
         )
     }
@@ -993,7 +1056,7 @@ struct FoodSearchView: View {
                             } else {
                                 recentsList
                             }
-                        } else if results.isEmpty {
+                        } else if results.isEmpty && visibleLiveResults.isEmpty {
                             // Patch 117: the Search Results header
                             // stays above the empty state.
                             // Patch 121 (F58): the header carries
@@ -1470,6 +1533,11 @@ struct FoodSearchView: View {
         let equivalents = favorites.filter { foodKeysAreEquivalent($0.foodKey, item.foodKey) }
         if equivalents.isEmpty {
             modelContext.insert(FavoriteFood(foodKey: canonicalFoodKey(item.foodKey)))
+            // Patch 208: a favorited live food is cached
+            // on-device so it still renders offline (Recents /
+            // Favorites filter) after the network is gone.
+            // No-op for bundled/custom items.
+            LiveFoodCache.store(item)
         } else {
             for record in equivalents { modelContext.delete(record) }
         }
@@ -1612,6 +1680,19 @@ struct FoodSearchView: View {
                 ForEach(results, id: \.id) { item in
                     foodRow(item)
                 }
+                // Patch 208: live Open Food Facts rows append
+                // directly below the local list in the same
+                // continuous list — no header, no visual
+                // separation (user correction, Dec 13, 2026).
+                // They fill in after the local results render;
+                // dedupe against local happens in
+                // `visibleLiveResults`. When local is empty
+                // this section IS the list, and the
+                // create-custom row still renders at the
+                // bottom, below.
+                ForEach(visibleLiveResults, id: \.id) { item in
+                    foodRow(item)
+                }
                 // Patch 120.1: the "Create custom food" row
                 // (Patch 120, N-17) takes the bottom-of-list
                 // slot, replacing the Patch 99 compact button
@@ -1707,6 +1788,11 @@ struct FoodSearchView: View {
     /// up behind typing.
     private func scheduleSearch() {
         searchTask?.cancel()
+        // Patch 208: a new keystroke also cancels the in-flight
+        // live fetch; its landing guard would discard it anyway,
+        // but the request itself should not run to completion
+        // for a query the user has already typed past.
+        liveSearchTask?.cancel()
         searchTask = Task {
             try? await Task.sleep(nanoseconds: 300_000_000)
             guard !Task.isCancelled else { return }
@@ -1716,8 +1802,11 @@ struct FoodSearchView: View {
 
     /// Runs the search for the current query. SPEED-FIRST: the
     /// bundled search runs off the main thread and the results
-    /// publish the moment it returns. Bundled-only (Patch 115):
-    /// no live text lookup runs or merges.
+    /// publish the moment it returns. Patch 208: the live Open
+    /// Food Facts fetch starts alongside it (same debounce,
+    /// same generation guard) and its guarded rows append
+    /// below the local list when they land; failure is silent
+    /// and local-only.
     private func runSearch() {
         let searched = trimmedQuery
         searchGeneration += 1
@@ -1726,6 +1815,10 @@ struct FoodSearchView: View {
             // An empty query shows recents/hint text, never the
             // results list: no search.
             results = []
+            // Patch 208: live rows clear with the query too.
+            liveSearchTask?.cancel()
+            liveResults = []
+            liveQuery = ""
             return
         }
         // Patch 120.2 (F56): do NOT clear the previous query's
@@ -1756,6 +1849,26 @@ struct FoodSearchView: View {
         // snapshot them on the main thread (small N) so the detached
         // search below never touches @Query state.
         let customsSnapshot = customFoods.map { customFoodItem($0) }
+        // Patch 208: live text search, alongside the bundled
+        // search and under the same generation guard. Typed
+        // food search only — drinks, Describe, and barcode are
+        // untouched. Only the query text leaves the device.
+        // The landing dedupes against the local list as it
+        // stands then, and `visibleLiveResults` re-dedupes at
+        // render time, so no ordering of the two landings can
+        // show a food twice. Cancellation (new keystroke,
+        // cleared query) and every failure land as an empty
+        // list: silently local-only, never an error.
+        liveSearchTask?.cancel()
+        liveSearchTask = Task {
+            let candidates = await OpenFoodFactsService.searchLiveFoods(query: searched)
+            guard !Task.isCancelled,
+                  generation == searchGeneration,
+                  searched == trimmedQuery else { return }
+            liveResults = OpenFoodFactsService.rankLiveCandidates(
+                candidates, query: searched, excludingLocal: results)
+            liveQuery = searched
+        }
         // The bundled search (SQLite tiers + sort) runs detached, off
         // the main thread: typing must never wait on filtering.
         // The `await` suspends without blocking; publishing back

@@ -624,6 +624,12 @@ struct AddFoodView: View {
         // the keyboard, so the pills glide rather than jump.
         .animation(PlatonMotion.keyboard, value: keyboardLift)
         .onAppear {
+            // Patch 208: opening a live (Open Food Facts) food
+            // caches it on-device, so logging or favoriting it
+            // from here still renders in Recents/Favorites
+            // offline afterward. No-op for bundled/custom
+            // items, which have their own records.
+            LiveFoodCache.store(food)
             // Patch 197: load this food's stored custom units
             // FIRST (local let: state reads in this same block
             // would see the pre-load value), so the prefill's

@@ -684,17 +684,19 @@ enum CSVExportService {
     /// Patch 206 report: that view is another worker's file).
     static let userDefaultsFilename = "user-defaults.csv"
 
-    // The three defaults keys are owned by other files and
+    // The defaults keys are owned by other files and
     // duplicated here as literals (the owning declarations are
     // private): `platon.customFoodUnits.v1` and
     // `platon.lastUsedAmounts.v1` in AddFoodView.swift,
     // `platonFavoriteDrinkNames` in HydrationView.swift /
-    // FoodDatabase.swift. If a key ever changes there, it must
-    // change here in the same patch or backups silently lose
-    // that data again.
+    // FoodDatabase.swift, `platon.liveFoodCache.v1` in
+    // OpenFoodFactsService.swift (Patch 208). If a key ever
+    // changes there, it must change here in the same patch or
+    // backups silently lose that data again.
     static let customFoodUnitsDefaultsKey = "platon.customFoodUnits.v1"
     static let lastUsedAmountsDefaultsKey = "platon.lastUsedAmounts.v1"
     static let favoriteDrinkNamesDefaultsKey = "platonFavoriteDrinkNames"
+    static let liveFoodCacheDefaultsKey = "platon.liveFoodCache.v1"
 
     /// One row per stored record: `kind,key,unit,value`.
     /// - `custom_food_unit`: key = foodKey, unit = unit name,
@@ -702,6 +704,10 @@ enum CSVExportService {
     /// - `last_used_serving`: key = foodKey, unit = serving
     ///   unit, value = amount last logged.
     /// - `favorite_drink`: key = drink name, unit/value empty.
+    /// - `live_food` (Patch 208): key = canonical foodKey,
+    ///   unit empty, value = the cached entry as JSON
+    ///   (`LiveFoodCache.Entry`), so a restored backup still
+    ///   renders logged/favorited live foods offline.
     /// Invalid stored records (non-positive/non-finite numbers,
     /// blank keys/units) are not exported — the same validity
     /// rule the owning readers apply, so a backup never carries
@@ -741,6 +747,17 @@ enum CSVExportService {
                 rows.append(["favorite_drink", name, "", ""]
                     .map(escape).joined(separator: ","))
             }
+        }
+        // Patch 208: cached live foods, one JSON entry per
+        // row. The owning reader's validity rule applies
+        // (OFF source + barcode), via `LiveFoodCache.decode`.
+        let liveCache = LiveFoodCache.decode(defaults.data(forKey: liveFoodCacheDefaultsKey))
+        for foodKey in liveCache.keys.sorted() {
+            guard let entry = liveCache[foodKey],
+                  let data = try? JSONEncoder().encode(entry),
+                  let json = String(data: data, encoding: .utf8) else { continue }
+            rows.append(["live_food", foodKey, "", json]
+                .map(escape).joined(separator: ","))
         }
         return rows.joined(separator: "\n")
     }
@@ -3323,7 +3340,7 @@ enum CSVImportService {
     /// succeeds — a failed import save then leaves defaults
     /// untouched too, keeping "Nothing was saved" true for
     /// this section as well (F215 shape). `apply` writes the
-    /// three keys in the exact stored shapes the owning code
+    /// four keys in the exact stored shapes the owning code
     /// reads (see `CSVExportService.userDefaultsCSV`).
     struct UserDefaultsImport {
         var counts = ImportCounts()
@@ -3350,7 +3367,9 @@ enum CSVImportService {
     /// custom units merge per foodKey+unit (imported wins on a
     /// case-insensitive unit match, other stored units kept),
     /// last-used servings overwrite per foodKey, favorite
-    /// drink names union in stored-then-imported order.
+    /// drink names union in stored-then-imported order, cached
+    /// live foods merge per foodKey (imported wins, cap
+    /// re-applied newest-first; Patch 208).
     /// Nothing is ever deleted: a section absent from an old
     /// export simply never reaches this function, and rows
     /// missing from a newer export do not clear stored data.
@@ -3380,6 +3399,10 @@ enum CSVImportService {
            let decoded = try? JSONDecoder().decode([String].self, from: data) {
             favoriteDrinks = decoded.filter { !$0.isEmpty }
         }
+        // Patch 208: the current live-food cache, decoded with
+        // the owning reader's validity rule.
+        var liveCache = LiveFoodCache.decode(
+            defaults.data(forKey: CSVExportService.liveFoodCacheDefaultsKey))
 
         for row in rows {
             let kind = rawText(row, "kind")
@@ -3438,6 +3461,32 @@ enum CSVImportService {
                     favoriteDrinks.append(key)
                     counts.inserted += 1
                 }
+            case "live_food":
+                // Patch 208: value is the cached entry as JSON.
+                // The row key must be the entry item's canonical
+                // foodKey, and the item must pass the owning
+                // reader's validity rule (OFF source + barcode)
+                // — anything else is skipped, never stored.
+                guard !key.isEmpty,
+                      let json = row["value"],
+                      let data = json.data(using: .utf8),
+                      let entry = try? JSONDecoder().decode(LiveFoodCache.Entry.self, from: data),
+                      entry.item.source == "Open Food Facts",
+                      let barcode = entry.item.barcode, !barcode.isEmpty,
+                      canonicalFoodKey(barcode) == key else {
+                    counts.skipped += 1
+                    continue
+                }
+                if let existing = liveCache[key] {
+                    if existing.item == entry.item {
+                        counts.skipped += 1
+                        continue
+                    }
+                    counts.updated += 1
+                } else {
+                    counts.inserted += 1
+                }
+                liveCache[key] = entry
             default:
                 counts.skipped += 1
             }
@@ -3446,6 +3495,7 @@ enum CSVImportService {
         let mergedCustomUnits = customUnits
         let mergedLastUsed = lastUsed
         let mergedFavoriteDrinks = favoriteDrinks
+        let mergedLiveCache = LiveFoodCache.capped(liveCache)
         return UserDefaultsImport(counts: counts) {
             if let data = try? JSONEncoder().encode(mergedCustomUnits) {
                 defaults.set(data, forKey: CSVExportService.customFoodUnitsDefaultsKey)
@@ -3456,6 +3506,9 @@ enum CSVImportService {
             if let data = try? JSONEncoder().encode(mergedFavoriteDrinks),
                let text = String(data: data, encoding: .utf8) {
                 defaults.set(text, forKey: CSVExportService.favoriteDrinkNamesDefaultsKey)
+            }
+            if let data = try? JSONEncoder().encode(mergedLiveCache) {
+                defaults.set(data, forKey: CSVExportService.liveFoodCacheDefaultsKey)
             }
         }
     }
