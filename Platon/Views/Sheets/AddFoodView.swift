@@ -1273,6 +1273,47 @@ final class KeyboardOverlapView: UIView {
             measureView.leadingAnchor.constraint(equalTo: leadingAnchor),
             measureView.trailingAnchor.constraint(equalTo: trailingAnchor),
         ])
+        // Patch 218 (user screenshot, Dec 13, 2026): the Done
+        // pill stuck visible with the keyboard down, tapping
+        // it doing nothing — the F8 stuck gate. The guide
+        // only reports from `layoutSubviews`, and when the
+        // keyboard dismisses while this view is covered or
+        // out of the window, no layout pass fires on return,
+        // so `isKeyboardUp` stays true forever. The hide
+        // notification is the reliable reset: it fires
+        // regardless of this view's place in the hierarchy.
+        // (Patch 104 dropped notifications for FRAME
+        // measurement, which computed zero on-device; this
+        // uses the hide event only as a gate reset, no frame
+        // math.) Re-reporting on window attach covers the
+        // covered-page return path the same way.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(keyboardWillHide),
+            name: UIResponder.keyboardWillHideNotification,
+            object: nil
+        )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func keyboardWillHide() {
+        guard lastReportedHeight != 0 || lastReportedKeyboardUp else { return }
+        lastReportedHeight = 0
+        lastReportedKeyboardUp = false
+        onKeyboardChange?(0, false)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else { return }
+        // Force a fresh report on (re)attach: the dedupe
+        // guards would otherwise swallow the correction if
+        // the state changed while detached.
+        lastReportedHeight = -1
+        setNeedsLayout()
     }
 
     @available(*, unavailable)
