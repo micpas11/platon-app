@@ -7234,10 +7234,12 @@ struct LiveWorkoutView: View {
         // other 20+ dialogs are unchanged.
         return PlatonPopDialog(title: "Rate Effort Level", subtitle: "Required to complete the set", onClose: { closeLiveOverlays() }, titleSize: 22, plainCloseButton: true, cardMaxWidth: 358, subtitleSize: 15) {
                 VStack(spacing: 0) {
-                    // Patch 203: row gaps 15 → 10pt and
-                    // top padding 26 → 16pt (whole-dialog
-                    // compaction, user-directed Dec 13, 2026).
-                    VStack(spacing: 10) {
+                    // Patch 203.1: row gaps 10 → 8pt and
+                    // top padding 16 → 12pt (rows/circles
+                    // halved from Patch 203, user-directed
+                    // Dec 13, 2026; title/subtitle/footnote
+                    // unchanged).
+                    VStack(spacing: 8) {
                         ForEach([Effort.easy, Effort.ideal, Effort.max], id: \.self) { effort in
                             EffOptRow(effort: effort, isSelected: set.isComplete && set.effort == effort) {
                                 applyEffort(effort, exerciseIndex: exerciseIndex, setIndex: setIndex)
@@ -7245,7 +7247,7 @@ struct LiveWorkoutView: View {
                             }
                         }
                     }
-                    .padding(.top, 16)
+                    .padding(.top, 12)
                     if set.isComplete {
                         Button("Mark set not done") {
                             applyEffort(nil, exerciseIndex: exerciseIndex, setIndex: setIndex)
@@ -11459,29 +11461,31 @@ private struct EffOptRow: View {
     private var tint: Color { effortColor(effort) }
 
     var body: some View {
-        // Patch 203: compacted whole-dialog sizes (user-directed
-        // Dec 13, 2026): 36pt circle frame / 28pt fill, 17pt label,
-        // 15pt desc, 8pt vertical padding, 56pt min height.
+        // Patch 203.1: rows/circles halved from Patch 203
+        // (user-directed Dec 13, 2026): 18pt circle frame /
+        // 14pt fill, 15pt label, 13pt desc, 6pt vertical
+        // padding, 48pt min height — the floor legible text
+        // allows (a literal 28pt row cannot hold two lines).
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 ZStack {
-                    Circle().stroke(tint.opacity(0.5), lineWidth: 2)
-                    Circle().fill(tint).frame(width: 28, height: 28)
+                    Circle().stroke(tint.opacity(0.5), lineWidth: 1)
+                    Circle().fill(tint).frame(width: 14, height: 14)
                 }
-                .frame(width: 36, height: 36)
-                VStack(alignment: .leading, spacing: 2) {
+                .frame(width: 18, height: 18)
+                VStack(alignment: .leading, spacing: 1) {
                     Text(menuLabel)
-                        .font(.system(size: 17, weight: .heavy))
+                        .font(.system(size: 15, weight: .heavy))
                         .tracking(0.64)
                     Text(desc)
-                        .font(.system(size: 15))
+                        .font(.system(size: 13))
                         .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer()
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, 6)
             .padding(.horizontal, 15)
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .background(tint.opacity(fillOpacity))
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS).stroke(tint.opacity(borderOpacity), lineWidth: 1.5))
