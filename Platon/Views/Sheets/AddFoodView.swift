@@ -578,9 +578,9 @@ struct AddFoodView: View {
         // No keyboard Done toolbar (Patch 91.7, user-directed):
         // the amount field uses the decimal pad, which has no
         // return key, so the keyboard dismisses by scroll-drag,
-        // tapping another control, the back circle, the
-        // Add/Save button, or the floating Done pill (Patch 104
-        // regen).
+        // tapping another control, the back circle, or the
+        // Add/Save button (Patch 213 removed the floating Done
+        // pill — logging is the done button).
         // Patch 104.3: the keyboard's overlap with this page
         // and whether the keyboard is up at all, reported by
         // `KeyboardOverlapReader` (below) from UIKit's keyboard
@@ -596,26 +596,25 @@ struct AddFoodView: View {
         // animates with a fixed ease-out (see the animation
         // modifier after the overlay below); the bridge carries
         // no duration or curve info.
-        // Patch 104.3: the floating copy of the Add/Save button
-        // plus the Done pill, offset to sit directly above the
-        // keyboard — the reported overlap plus a 12pt gap,
-        // matching the reference's floating pills — with the
-        // page margin on the sides. The Done pill sits beside
-        // the button (10pt gap, separate tap target) and only
-        // resigns the amount field; it never saves. Both exist
-        // only while the keyboard is up; with the keyboard down
-        // the in-flow button is the only one.
+        // Patch 104.3: the floating copy of the Add/Save button,
+        // offset to sit directly above the keyboard — the
+        // reported overlap plus a 12pt gap, matching the
+        // reference's floating pills — with the page margin on
+        // the sides. It exists only while the keyboard is up;
+        // with the keyboard down the in-flow button is the only
+        // one. Patch 213 (user, Dec 13, 2026): no Done pill
+        // beside it — logging the food is the done button,
+        // same call as Add Beverage (Patch 212). The keyboard
+        // dismisses by scroll-drag, tapping another control,
+        // the back circle, or the Add/Save button itself.
         // `.offset` (not padding) carries the lift, so only the
-        // buttons' own rects are tappable.
+        // button's own rect is tappable.
         .overlay(alignment: .bottom) {
             if isKeyboardUp {
-                HStack(alignment: .bottom, spacing: 10) {
-                    saveButton
-                    donePill
-                }
-                .padding(.horizontal, PlatonLayout.margin)
-                .offset(y: -(keyboardLift + 12))
-                .transition(.opacity)
+                saveButton
+                    .padding(.horizontal, PlatonLayout.margin)
+                    .offset(y: -(keyboardLift + 12))
+                    .transition(.opacity)
             }
         }
         // Patch 104.3: the lift animates with a fixed 0.25s
@@ -682,20 +681,6 @@ struct AddFoodView: View {
         }
         .platonPrimary()
         .disabled(scale == nil)
-    }
-
-    /// The floating Done pill (Patch 104 regen, user-confirmed
-    /// Dec 6: the search screen gets only the Done button, every
-    /// other keyboard surface gets pill + Done): the shared
-    /// `PlatonDonePill` (Patch 206, F169) beside the floating
-    /// Add/Save button, resigning the fields via the view's
-    /// existing @FocusState — no toolbar, no save. Keyboard
-    /// gate logic untouched.
-    private var donePill: some View {
-        PlatonDonePill {
-            amountFocused = false
-            customUnitFieldFocused = false
-        }
     }
 
     /// One `.dstat`: value (18/700 tabular, nutrient colour)
