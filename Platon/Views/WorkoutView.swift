@@ -201,6 +201,33 @@ struct WorkoutView: View {
         }
     }
 
+    /// Patch 201: the workout-preview destination binding, hoisted out
+    /// of the `.navigationDestination` call so the Release compiler
+    /// type-checks it once, with an explicit `Binding<Bool>` type,
+    /// instead of solving the inline `Binding(get:set:)` jointly with
+    /// the destination's large body (CI: "unable to type-check this
+    /// expression in reasonable time"). Behavior-identical: dismissing
+    /// the preview clears `previewDate`.
+    private var previewDestinationBinding: Binding<Bool> {
+        Binding(
+            get: { previewDate != nil },
+            set: { isPresented in if !isPresented { previewDate = nil } }
+        )
+    }
+
+    /// Patch 201 (preemptive — same inference shape as the preview
+    /// binding, not flagged by the compiler yet): the Review-cover
+    /// destination binding, hoisted for the same reason.
+    /// Behavior-identical: dismissing the Review cover clears the
+    /// review session, the expanded day, the preview date, and the
+    /// resume snapshot, and ends the rest Live Activity.
+    private var reviewDestinationBinding: Binding<Bool> {
+        Binding(
+            get: { liveSessionToReview != nil },
+            set: { isPresented in if !isPresented { liveSessionToReview = nil; expandedDay = nil; previewDate = nil; liveResumeSnapshot = nil; RestLiveActivity.end() } }
+        )
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -527,10 +554,7 @@ struct WorkoutView: View {
             // the Review cover ends the rest Live Activity too
             // (the second dismiss choke point, mirroring the
             // fresh cover's `onChange` handler).
-            .fullScreenCover(isPresented: Binding(
-                get: { liveSessionToReview != nil },
-                set: { if !$0 { liveSessionToReview = nil; expandedDay = nil; previewDate = nil; liveResumeSnapshot = nil; RestLiveActivity.end() } }
-            )) {
+            .fullScreenCover(isPresented: reviewDestinationBinding) {
                 if let session = liveSessionToReview {
                     LiveWorkoutView(workoutName: session.workoutName, date: session.date, existingSession: session, profile: profile, templateExercises: liveWorkoutTemplate, resumeSnapshot: liveResumeSnapshot)
                 }
@@ -609,10 +633,7 @@ struct WorkoutView: View {
             // the day editor refresh the preview (no stale
             // snapshots); the session is re-derived from the
             // live `@Query` the same way.
-            .navigationDestination(isPresented: Binding(
-                get: { previewDate != nil },
-                set: { if !$0 { previewDate = nil } }
-            )) {
+            .navigationDestination(isPresented: previewDestinationBinding) {
                 if let date = previewDate,
                    let plan = weekPlans.first(where: { $0.date.isSameDay(as: date) }) {
                     WorkoutPreviewView(
