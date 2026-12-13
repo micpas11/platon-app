@@ -927,7 +927,7 @@ final class MicroTargetsTests: XCTestCase {
         let teen = microTargets(sex: .male, ageYears: 16, calorieCenter: nil)
         XCTAssertNil(value(teen, for: .vitaminD))
         XCTAssertNil(value(teen, for: .calcium))
-        XCTAssertEqual(value(teen, for: .vitaminC), 90)
+        XCTAssertNil(value(teen, for: .vitaminC)) // Patch 206 (W2-13): no adult targets under 19
     }
 
     func testMicroDaySumsNilNeverZero() {

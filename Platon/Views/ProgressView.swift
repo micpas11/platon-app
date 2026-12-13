@@ -52,6 +52,10 @@ struct ProgressView: View {
     @State private var workoutsExpanded = false
     @State private var recoveryExpanded = false
     @State private var path: [ProgressPage] = []
+    /// Patch 206 (W4-27): marks a pushed page so root `onAppear`
+    /// can tell a pop (keep section state) from a tab return
+    /// (collapse + reset chart state).
+    @State private var returningFromPush = false
     /// The check-in record being edited via its history-row
     /// pencil (Patch 93.4), if any. Nil for a fresh check-in
     /// from the due/missed cards. The pencil must pass the
@@ -160,10 +164,25 @@ struct ProgressView: View {
         )
     }
 
+    /// Patch 206 (F157): the weight-unit preference, honoured on
+    /// every Progress weight surface (hero, pill, pace, check-in
+    /// evidence). Stored values stay lbs; display converts.
+    private var isMetricWeight: Bool { profile?.unitsWeight == .kilograms }
+    private var weightUnit: String { isMetricWeight ? "kg" : "lb" }
+    private func displayWeight(_ lbs: Double) -> Double {
+        isMetricWeight ? lbsToKg(lbs) : lbs
+    }
+
+    /// Patch 206 (F156/W4-22): all-time average per LOGGED day —
+    /// future-dated entries excluded, and a day whose entries
+    /// total 0 cal is not a logged day (the streak rule).
     private var averageCalories: Double? {
-        let days = Set(foodEntries.map(\.date.dayStart))
-        guard !days.isEmpty else { return nil }
-        return foodEntries.reduce(0) { $0 + $1.calories } / Double(days.count)
+        let past = foodEntries.filter { $0.date.dayStart <= Date().dayStart }
+        var totalsByDay: [Date: Double] = [:]
+        for entry in past { totalsByDay[entry.date.dayStart, default: 0] += entry.calories }
+        let loggedDays = totalsByDay.values.filter { $0 > 0 }.count
+        guard loggedDays > 0 else { return nil }
+        return past.reduce(0) { $0 + $1.calories } / Double(loggedDays)
     }
 
     // MARK: Summary-card display values (Patch 41, layout only)
@@ -196,13 +215,13 @@ struct ProgressView: View {
     /// rolling-median value are pre-existing and untouched
     /// by the V-57 header fix; see report.)
     private var weightSummaryValue: String {
-        rollingMedian.map { $0.cleanNumber } ?? "—"
+        rollingMedian.map { displayWeight($0).cleanNumber } ?? "—"
     }
 
     /// The hero unit, nil when there is no trend value so the
     /// empty state still reads bare "—" with no dangling unit.
     private var weightSummaryUnit: String? {
-        rollingMedian == nil ? nil : "lb"
+        rollingMedian == nil ? nil : weightUnit
     }
 
     private var weightSummarySubline: String {
@@ -216,7 +235,7 @@ struct ProgressView: View {
     /// Weekly Trend mini-card on the Weight destination page
     /// shares this computation (`fourteenDayWeightDelta`).
     private var weightChangePillText: String {
-        signedWeightText(fourteenDayWeightDelta(weighIns: weighIns))
+        signedWeightText(fourteenDayWeightDelta(weighIns: weighIns), isMetric: isMetricWeight)
     }
 
     /// Number-only big values: the unit renders as
@@ -229,7 +248,13 @@ struct ProgressView: View {
     /// and is private there, so the summary card needs its own
     /// copy: same computation, ProgressView's own query.
     private var microLoggedDaysCount: Int {
-        Set(foodEntries.map(\.date.dayStart)).count
+        // Patch 206 (F156/W4-22): past days with food totalling
+        // > 0 cal, matching `averageCalories`' denominator.
+        var totalsByDay: [Date: Double] = [:]
+        for entry in foodEntries where entry.date.dayStart <= Date().dayStart {
+            totalsByDay[entry.date.dayStart, default: 0] += entry.calories
+        }
+        return totalsByDay.values.filter { $0 > 0 }.count
     }
 
     private var nutritionSummaryValue: String {
@@ -245,11 +270,14 @@ struct ProgressView: View {
     }
 
     private var workoutsSummaryValue: String {
-        "\(sessions.count)"
+        // Patch 206 (F192): finished sessions only — the collapsed
+        // card previously counted empty sessions the expanded
+        // card excluded, so the two numbers disagreed.
+        "\(finishedSessions.count)"
     }
 
     private var workoutsSummaryUnit: String {
-        sessions.count == 1 ? "session" : "sessions"
+        finishedSessions.count == 1 ? "session" : "sessions"
     }
 
     private var workoutsPillText: String {
@@ -313,7 +341,7 @@ struct ProgressView: View {
     /// detect a gap week instead of comparing non-adjacent weeks
     /// as if they were consecutive. Oldest week first, only weeks
     /// with weigh-ins, change nil for the earliest week.
-    private var datedWeeklyMedians: [(weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)] {
+    private var datedWeeklyMedians: [WeeklyMedian] {
         guard let profile else { return [] }
         return Platon.datedWeeklyMedians(
             weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
@@ -371,9 +399,7 @@ struct ProgressView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 Text("CURRENT GOAL")
-                                    .font(.system(size: PlatonType.footnote, weight: .bold))
-                                    .tracking(0.72)
-                                    .foregroundStyle(PlatonColor.accent)
+                                    .platonEyebrow()
                                 Spacer()
                                 Button {
                                     path.append(.goal)
@@ -397,16 +423,16 @@ struct ProgressView: View {
                             if let profile {
                                 Text(profile.goal.label)
                                     .font(.system(size: PlatonType.title, weight: .bold))
-                                    .tracking(-0.57)
+                                    .tracking(PlatonType.trackingPageTitle)
                                     .lineSpacing(26 * 0.12)
                                 if profile.goal != .maintain {
                                     // Patch 100: tabular numbers (beauty item 8).
-                                    Text("\(profile.paceLbsPerWeek.cleanNumber) lb per week")
+                                    Text("\(displayWeight(profile.paceLbsPerWeek).cleanNumber) \(weightUnit) per week")
                                         .font(.system(size: PlatonType.body, weight: .medium))
                                         .monospacedDigit()
                                         .lineSpacing(16 * 0.35)
                                 }
-                                HStack(spacing: 12) {
+                                HStack(spacing: PlatonLayout.gap) {
                                     HStack(spacing: 6) {
                                         Image(systemName: "calendar")
                                             .font(.system(size: PlatonType.sub))
@@ -470,8 +496,8 @@ struct ProgressView: View {
                         systemImage: "fork.knife",
                         value: nutritionSummaryValue,
                         unit: nutritionSummaryUnit,
-                        subline: "With food logged",
-                        sideSubline: "Daily average",
+                        subline: "With food logged · all time",
+                        sideSubline: "Daily avg · all time",
                         pillText: nutritionPillText,
                         pillSystemImage: nil,
                         isExpanded: $nutritionExpanded
@@ -495,9 +521,7 @@ struct ProgressView: View {
                     // Bonus Tracking: eyebrow header (reference),
                     // then the Steps row and the Progress Photos row.
                     Text("BONUS TRACKING")
-                        .font(.system(size: PlatonType.footnote, weight: .bold))
-                        .tracking(0.72)
-                        .foregroundStyle(PlatonColor.muted)
+                        .platonEyebrow()
                     VStack(spacing: PlatonLayout.gap) {
                         stepsRow
                         // Patch 102 (reference Bonus Tracking row):
@@ -512,19 +536,19 @@ struct ProgressView: View {
                             // read as a different color. Content verbatim;
                             // PlatonCard pads 14/16 itself.
                             PlatonCard {
-                                HStack(spacing: 12) {
+                                HStack(spacing: PlatonLayout.gap) {
                                     ZStack {
-                                        RoundedRectangle(cornerRadius: 12)
+                                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                                             .fill(PlatonColor.linkSoft)
-                                            .frame(width: 40, height: 40)
+                                            .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
                                             .overlay(
-                                                RoundedRectangle(cornerRadius: 12)
+                                                RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                                                     .stroke(PlatonColor.glassLine, lineWidth: 1)
                                             )
                                         Image(systemName: "camera")
                                             // Patch 112 (F50): 25pt tile glyph,
                                             // matching the summary-card tiles.
-                                            .font(.system(size: 25))
+                                            .font(.system(size: PlatonLayout.tileStandardGlyph))
                                             .foregroundStyle(PlatonColor.accent)
                                     }
                                     VStack(alignment: .leading, spacing: 1) {
@@ -540,7 +564,7 @@ struct ProgressView: View {
                                         // Patch 112.1 (F50): faint
                                         // 17pt/medium, matching the
                                         // summary-card chevrons.
-                                        .font(.system(size: 17, weight: .medium))
+                                        .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
                                         .foregroundStyle(PlatonColor.faint)
                                 }
                             }
@@ -560,7 +584,7 @@ struct ProgressView: View {
                     // newest first.
                     PlatonSectionHeader(title: "Check-ins")
                     if checkIns.isEmpty {
-                        ProgressEmptyText(message: "No check-ins yet.", variant: .hist)
+                        PlatonEmptyState(message: "No check-ins yet.", compact: true, showsIcon: false)
                     } else {
                         VStack(spacing: 14) {
                             ForEach(checkIns) { record in
@@ -596,7 +620,16 @@ struct ProgressView: View {
                                                 .font(.system(size: PlatonType.sub, weight: .medium))
                                                 .foregroundStyle(PlatonColor.muted)
                                             if let change = record.appliedCalorieChange {
-                                                Text("Suggested calorie change: \(change > 0 ? "+" : "")\(change) cal · not applied automatically")
+                                                // Patch 206 (F193): an accepted
+                                                // recommendation (marked in the
+                                                // stored verdict by the flow) reads
+                                                // as applied; a typed suggestion
+                                                // from the edit page reads as not
+                                                // applied. The old copy claimed
+                                                // the opposite for accepted ones.
+                                                Text(record.verdict.contains("Accepted — target updated")
+                                                    ? "Calorie change applied: \(change > 0 ? "+" : "")\(change) cal"
+                                                    : "Suggested calorie change: \(change > 0 ? "+" : "")\(change) cal · not applied automatically")
                                                     .font(.system(size: PlatonType.sub, weight: .medium))
                                                     .foregroundStyle(PlatonColor.muted)
                                             }
@@ -607,23 +640,31 @@ struct ProgressView: View {
                     }
                 }
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.bottomClearance)
+                // Patch 206 (F170): root bottom padding is the
+                // margin; the tab bar inset already clears it.
+                .padding(.bottom, PlatonLayout.margin)
             }
             .background(PlatonField())
             .overlay {
                 tileInfoDialogs
             }
             .onAppear {
-                // Collapsed-by-default on return (P-05): the
-                // collapsible sections start collapsed whenever the
-                // tab is opened, and re-collapse when returning to it.
-                // Assistant-chosen scope, flagged: onAppear also
-                // fires when returning from a pushed page inside
-                // this tab, so a section collapses then too.
-                weightExpanded = false
-                nutritionExpanded = false
-                workoutsExpanded = false
-                recoveryExpanded = false
+                // Collapsed-by-default on TAB return (P-05 +
+                // Patch 206 W4-27): popping back from a pushed
+                // analysis page keeps the expanded section and
+                // chart state; only a tab return collapses and
+                // resets the chart range/metric/week offset.
+                if returningFromPush, path.isEmpty {
+                    returningFromPush = false
+                } else if path.isEmpty {
+                    weightExpanded = false
+                    nutritionExpanded = false
+                    workoutsExpanded = false
+                    recoveryExpanded = false
+                    weightRange = "14d"
+                    macroChartMetric = .calories
+                    macroWeekOffset = 0
+                }
             }
             .navigationDestination(for: ProgressPage.self) { page in
                 switch page {
@@ -686,7 +727,10 @@ struct ProgressView: View {
             // MainTabView. Also onAppear, so returning to this
             // tab with a pushed page (or at root) reports the
             // current depth, not a stale one.
-            .onChange(of: path) { _, _ in tabBarHidden.wrappedValue = !path.isEmpty }
+            .onChange(of: path) { _, newPath in
+                if !newPath.isEmpty { returningFromPush = true }
+                tabBarHidden.wrappedValue = !path.isEmpty
+            }
             .onAppear { tabBarHidden.wrappedValue = !path.isEmpty }
         }
     }
@@ -712,7 +756,6 @@ struct ProgressView: View {
         sideSubline: String,
         pillText: String,
         pillSystemImage: String?,
-        pillKind: ProgressPillKind = .plain,
         isExpanded: Binding<Bool>,
         @ViewBuilder content: () -> Content
     ) -> some View {
@@ -721,30 +764,28 @@ struct ProgressView: View {
                 Button {
                     isExpanded.wrappedValue.toggle()
                 } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: PlatonLayout.gapRow) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 12)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                                 .fill(PlatonColor.linkSoft)
-                                .frame(width: 40, height: 40)
+                                .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
+                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                                         .stroke(PlatonColor.glassLine, lineWidth: 1)
                                 )
                             // `.pg-ic` glyphs are 25×25 SVGs
                             // (stroke 1.8/1.9 — no SF Symbol
                             // equivalent; size only).
                             Image(systemName: systemImage)
-                                .font(.system(size: 25))
+                                .font(.system(size: PlatonLayout.tileStandardGlyph))
                                 .foregroundStyle(PlatonColor.accent)
                         }
                         VStack(alignment: .leading, spacing: 1) {
                             Text(eyebrow)
-                                .font(.system(size: PlatonType.footnote, weight: .bold))
-                                .tracking(0.72)
-                                .foregroundStyle(PlatonColor.muted)
+                                .platonEyebrow()
                             (Text(value)
                                 .font(.system(size: PlatonType.title2, weight: .bold))
-                                .tracking(-0.4)
+                                .tracking(PlatonType.trackingValue)
                                 + (unit.map {
                                     Text(" \($0)")
                                         .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -760,10 +801,10 @@ struct ProgressView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         VStack(alignment: .trailing, spacing: 4) {
-                            ProgressPill(
+                            PlatonChip(
                                 text: pillText,
                                 systemImage: pillSystemImage,
-                                kind: pillKind
+                                kind: .plain
                             )
                             Text(sideSubline)
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
@@ -772,16 +813,18 @@ struct ProgressView: View {
                                 .multilineTextAlignment(.trailing)
                         }
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 17, weight: .medium))
+                            .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
                             .foregroundStyle(PlatonColor.faint)
                             .rotationEffect(.degrees(isExpanded.wrappedValue ? 180 : 0))
-                            .animation(.easeOut(duration: 0.25), value: isExpanded.wrappedValue)
+                            .animation(PlatonMotion.spring, value: isExpanded.wrappedValue)
                     }
                 }
                 .buttonStyle(.plain)
+                // Patch 206 (W4-25): expansion state announced.
+                .accessibilityValue(isExpanded.wrappedValue ? "Expanded" : "Collapsed")
                 if isExpanded.wrappedValue {
                     content()
-                        .padding(.top, 16)
+                        .padding(.top, PlatonLayout.cardPadH)
                 }
             }
         }
@@ -857,7 +900,9 @@ struct ProgressView: View {
     /// destination page count finished sessions only; the
     /// collapsed summary value above still uses all sessions.
     private var finishedSessions: [WorkoutSession] {
-        sessions.filter { !$0.exercises.isEmpty }
+        // Patch 206 (F156): future-dated sessions are not finished
+        // workouts yet, wherever this list feeds.
+        sessions.filter { !$0.exercises.isEmpty && $0.date.dayStart <= Date().dayStart }
     }
 
     /// F38: the expanded Workouts card is the consistency header
@@ -871,10 +916,10 @@ struct ProgressView: View {
     private var workoutsSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             if finishedSessions.isEmpty {
-                ProgressEmptyText(message: "No finished workouts yet.", variant: .hist)
+                PlatonEmptyState(message: "No finished workouts yet.", compact: true, showsIcon: false)
             } else {
-                let consistency = analysisConsistency(sessions: sessions, weekStart: profile?.weekStart ?? .monday)
-                HStack(spacing: 8) {
+                let consistency = analysisConsistency(sessions: finishedSessions, weekStart: profile?.weekStart ?? .monday)
+                HStack(spacing: PlatonLayout.gapRow) {
                     VStack(alignment: .leading, spacing: 1) {
                         (Text("\(consistency.percent)%")
                             .font(.system(size: PlatonType.body, weight: .bold))
@@ -885,7 +930,7 @@ struct ProgressView: View {
                             .foregroundStyle(PlatonColor.muted)
                     }
                     Spacer()
-                    ProgressPill(text: "\(consistency.sessionsThisWeek)", systemImage: "trophy.fill", kind: .gold)
+                    PlatonChip(text: "\(consistency.sessionsThisWeek)", color: PlatonColor.amber, systemImage: "trophy.fill")
                 }
                 .padding(.top, 12)
                 HStack(spacing: PlatonLayout.gap) {
@@ -903,7 +948,7 @@ struct ProgressView: View {
                     )
                     AnalysisStatTile(
                         title: "Monthly Vol.",
-                        valueText: "\(analysisMonthlyCountingSets(sessions: sessions))",
+                        valueText: "\(analysisMonthlyCountingSets(sessions: finishedSessions))",
                         subline: "sets this month",
                         deltaText: nil
                     )
@@ -911,12 +956,12 @@ struct ProgressView: View {
                 .padding(.top, 12)
                 Text("Recent PRs")
                     .font(.system(size: PlatonType.body, weight: .bold))
-                    .tracking(-0.24)
-                    .padding(.top, 20)
+                    .tracking(PlatonType.trackingSection)
+                    .padding(.top, PlatonLayout.margin)
                     .padding(.bottom, 10)
-                let records = analysisPersonalRecords(sessions: sessions)
+                let records = analysisPersonalRecords(sessions: finishedSessions)
                 if records.isEmpty {
-                    ProgressEmptyText(message: "No personal records yet.", variant: .slot)
+                    PlatonEmptyState(message: "No personal records yet.", compact: true, showsIcon: false)
                 } else {
                     ForEach(records) { record in
                         AnalysisPRRow(record: record)
@@ -938,22 +983,47 @@ struct ProgressView: View {
     /// the max-estimated-1RM counting set, as before — the
     /// reference picks the heaviest set, a computation
     /// difference outside the V-63 rendering fix.
+    /// Patch 206 (W4-26): memo box — the PR scan over every set
+    /// ran on every render for the pill count. Signature-keyed
+    /// like Dashboard's task-days memo; veto-flagged there.
+    private final class PRMemo {
+        var signature = ""
+        var records: [(name: String, estimate: Double, date: Date, weight: Double, reps: Int)] = []
+    }
+    @State private var prMemo = PRMemo()
+
     private var personalRecords: [(name: String, estimate: Double, date: Date, weight: Double, reps: Int)] {
+        let signature = "\(sessions.count)|\(sessions.reduce(0) { $0 + $1.exercises.reduce(0) { $0 + $1.sets.count } })|\(sessions.first?.date.timeIntervalSince1970 ?? 0)"
+        if prMemo.signature == signature { return prMemo.records }
+        let records = computePersonalRecords
+        prMemo.signature = signature
+        prMemo.records = records
+        return records
+    }
+
+    private var computePersonalRecords: [(name: String, estimate: Double, date: Date, weight: Double, reps: Int)] {
         // Keyed by exerciseId (sessions carry it): same-named
         // exercises from different library entries no longer merge
         // into one record. The displayed name is the name on the
         // entry that set the best, and the date is the session date
         // that set it (sets carry no date of their own).
         var best: [String: (name: String, estimate: Double, date: Date, weight: Double, reps: Int)] = [:]
-        for session in sessions {
+        // Patch 206 (F156/F199): future sessions never set records;
+        // the display name is the NEWEST spelling (sessions arrive
+        // newest-first, so the first name seen per exercise wins).
+        var newestName: [String: String] = [:]
+        for session in sessions where session.date.dayStart <= Date().dayStart {
             for exercise in session.exercises {
+                if newestName[exercise.exerciseId] == nil {
+                    newestName[exercise.exerciseId] = exercise.exerciseName
+                }
                 for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
                     // PRs count completed working + drop sets only: warmup and
                     // light-deload sets never set records, and neither do
                     // unticked sets (H-9: unticked sets count for nothing).
                     let estimate = estimated1RM(weight: set.weight, reps: set.reps)
                     if estimate > (best[exercise.exerciseId]?.estimate ?? 0) {
-                        best[exercise.exerciseId] = (name: exercise.exerciseName, estimate: estimate, date: session.date, weight: set.weight, reps: set.reps)
+                        best[exercise.exerciseId] = (name: newestName[exercise.exerciseId] ?? exercise.exerciseName, estimate: estimate, date: session.date, weight: set.weight, reps: set.reps)
                     }
                 }
             }
@@ -969,9 +1039,11 @@ struct ProgressView: View {
         // never invented numbers. The row stays tappable with
         // no entry: the detail page is where a day is logged.
         let goal = profile?.dailyStepGoal ?? 9000
-        let countText = stepEntries.first { $0.date.isSameDay(as: Date()) }.map { groupedInteger(Double($0.steps)) } ?? "—"
-        let percentText = stepEntries.first { $0.date.isSameDay(as: Date()) }.map { "\(Int((Double($0.steps) / Double(max(goal, 1)) * 100).rounded()))%" } ?? "—%"
-        let todaySteps = stepEntries.first { $0.date.isSameDay(as: Date()) }?.steps ?? 0
+        // Patch 206 (W4-23): duplicate same-day rows summed.
+        let todayEntries = stepEntries.filter { $0.date.isSameDay(as: Date()) }
+        let todaySteps = todayEntries.reduce(0) { $0 + $1.steps }
+        let countText = todayEntries.isEmpty ? "—" : groupedInteger(Double(todaySteps))
+        let percentText = todayEntries.isEmpty ? "—%" : "\(Int((Double(todaySteps) / Double(max(goal, 1)) * 100).rounded()))%"
         return Button {
             path.append(.stepGoal)
         } label: {
@@ -981,19 +1053,19 @@ struct ProgressView: View {
             // itself, so no double padding.
             PlatonCard {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 12) {
+                    HStack(spacing: PlatonLayout.gap) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 12)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                                 .fill(PlatonColor.linkSoft)
-                                .frame(width: 40, height: 40)
+                                .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
+                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                                         .stroke(PlatonColor.glassLine, lineWidth: 1)
                                 )
                             Image(systemName: "figure.walk")
                                 // Patch 112 (F50): 25pt tile glyph,
                                 // matching the summary-card tiles.
-                                .font(.system(size: 25))
+                                .font(.system(size: PlatonLayout.tileStandardGlyph))
                                 .foregroundStyle(PlatonColor.accent)
                         }
                         (Text(countText)
@@ -1010,7 +1082,7 @@ struct ProgressView: View {
                         Image(systemName: "chevron.right")
                             // Patch 112.1 (F50): faint 17pt/medium,
                             // matching the summary-card chevrons.
-                            .font(.system(size: 17, weight: .medium))
+                            .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
                             .foregroundStyle(PlatonColor.faint)
                     }
                     PlatonBar(value: Double(todaySteps), topOfRange: Double(goal), fillColor: PlatonColor.accent, height: 6)
@@ -1040,24 +1112,22 @@ struct ProgressView: View {
                 Button {
                     recoveryExpanded.toggle()
                 } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: PlatonLayout.gapRow) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 12)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                                 .fill(PlatonColor.linkSoft)
-                                .frame(width: 40, height: 40)
+                                .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
+                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                                         .stroke(PlatonColor.glassLine, lineWidth: 1)
                                 )
                             Image(systemName: "heart.fill")
-                                .font(.system(size: 25))
+                                .font(.system(size: PlatonLayout.tileStandardGlyph))
                                 .foregroundStyle(PlatonColor.accent)
                         }
                         VStack(alignment: .leading, spacing: 1) {
                             Text("RECOVERY")
-                                .font(.system(size: PlatonType.footnote, weight: .bold))
-                                .tracking(0.72)
-                                .foregroundStyle(PlatonColor.muted)
+                                .platonEyebrow()
                             Text("From Apple Health, when connected")
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
                                 .lineSpacing(12 * 0.3)
@@ -1067,14 +1137,15 @@ struct ProgressView: View {
                         Image(systemName: recoveryExpanded ? "chevron.up" : "chevron.down")
                             // Patch 112 (F50): 17pt/medium, matching
                             // the summary-card chevrons.
-                            .font(.system(size: 17, weight: .medium))
+                            .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
                             .foregroundStyle(PlatonColor.faint)
                     }
                 }
                 .buttonStyle(.plain)
                 .contentShape(Rectangle())
+                .accessibilityValue(recoveryExpanded ? "Expanded" : "Collapsed")
                 if recoveryExpanded {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: PlatonLayout.gap), count: 2), spacing: PlatonLayout.gap) {
                         recoveryTile(title: "Sleep", value: "—")
                         recoveryTile(title: "Resting HR", value: "—")
                         recoveryTile(title: "HRV", value: "—")
@@ -1089,9 +1160,9 @@ struct ProgressView: View {
                     // this section renders only when Health sync is on.
                     HStack(spacing: 15) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 13)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                                 .fill(PlatonColor.surfaceSecondary)
-                                .frame(width: 46, height: 46)
+                                .frame(width: PlatonLayout.tileLarge, height: PlatonLayout.tileLarge)
                             Image(systemName: "heart.fill")
                                 .font(.system(size: PlatonType.title2))
                                 .foregroundStyle(PlatonColor.danger)
@@ -1124,7 +1195,7 @@ struct ProgressView: View {
     /// values matched the analysis-sheet `.pg-mtile`, not
     /// the main-tab tile.
     private func recoveryTile(title: String, value: String) -> some View {
-        ProgressFlatTile(fill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
+        PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(title)
                     .font(.system(size: PlatonType.footnote, weight: .semibold))
@@ -1144,6 +1215,9 @@ struct ProgressView: View {
 
     private func tile(title: String, value: String, subline: String?, action: @escaping () -> Void) -> some View {
         Button(action: action) {
+            // Patch 206 (F165): the shared flat card, not a
+            // hand-rolled fill/clip pair.
+            PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     Text(title)
@@ -1157,7 +1231,7 @@ struct ProgressView: View {
                 }
                 Text(value)
                     .font(.system(size: PlatonType.title2, weight: .bold))
-                    .tracking(-0.3)
+                    .tracking(PlatonType.trackingValue)
                     .lineSpacing(20 * 0.1)
                     .monospacedDigit()
                     .padding(.top, 5)
@@ -1170,12 +1244,9 @@ struct ProgressView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 14)
-            .padding(.horizontal, 16)
-            .background(PlatonColor.surfaceSecondary)
-            .clipShape(RoundedRectangle(cornerRadius: 18))
+            }
         }
-        .buttonStyle(ProgressFlatTileButtonStyle())
+        .buttonStyle(FlatTilePressedButtonStyle())
     }
 
     /// Tile info dialogs (D16): the shared centered `.pop`
@@ -1266,181 +1337,19 @@ struct ProgressView: View {
     }
 }
 
-/// Progress-local flat surface tile (Patch 59, D31): a flat
-/// fill, radius 18, padding 14/16 (or the caller's variant) —
-/// NO border, NO shadow, NO blur. This is deliberately NOT
-/// `PlatonCard` and must not be replaced by it: the reference
-/// counterparts (`.pg-conf-card`, `.pg-tile`, `.pg-entry`,
-/// `.pg-create`, `.pg-chart`, `.pg-goalrow`) are flat surface
-/// fills. Internal (not private) so the same tab's other pushed
-/// pages can use the same tile; it is NOT a shared Design.swift
-/// component.
-struct ProgressFlatTile<Content: View>: View {
-    var fill: Color
-    var verticalPadding: CGFloat = 14
-    var horizontalPadding: CGFloat = 16
-    let content: Content
-
-    init(fill: Color, verticalPadding: CGFloat = 14, horizontalPadding: CGFloat = 16, @ViewBuilder content: () -> Content) {
-        self.fill = fill
-        self.verticalPadding = verticalPadding
-        self.horizontalPadding = horizontalPadding
-        self.content = content()
-    }
-
-    var body: some View {
-        content
-            .padding(.vertical, verticalPadding)
-            .padding(.horizontal, horizontalPadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(fill)
-            .clipShape(RoundedRectangle(cornerRadius: 18))
-    }
-}
-
-enum ProgressPillKind {
-    case plain
-    case delta
-    /// `.pg-pill.gold` (L2067): amber 15% background, amber
-    /// text — the Workouts pill.
-    case gold
-    /// Danger pill (Patch 119, P1): danger 15% background,
-    /// danger text — the check-in flow's LOW / OFF PACE pills.
-    case danger
-}
-
-/// `.pg-pill` / `.pg-delta` / `.pg-pill.gold` (D7): 11pt/700,
-/// tabular, padding 4/9, radius 99. Plain = surface-2 fill +
-/// text color; delta = volt 15% fill + volt text; gold =
-/// amber 15% fill + amber text.
-struct ProgressPill: View {
-    var text: String
-    var systemImage: String?
-    var kind: ProgressPillKind = .plain
-
-    var body: some View {
-        HStack(spacing: 6) {
-            if let systemImage {
-                Image(systemName: systemImage)
-            }
-            Text(text)
-        }
-        .lineLimit(1)
-        .font(.system(size: PlatonType.caption, weight: .bold))
-        .monospacedDigit()
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4)
-        .background(
-            kind == .delta ? PlatonColor.volt.opacity(0.15)
-            : kind == .gold ? PlatonColor.amber.opacity(0.15)
-            : kind == .danger ? PlatonColor.danger.opacity(0.15)
-            : PlatonColor.surfaceSecondary
-        )
-        .foregroundStyle(
-            kind == .delta ? PlatonColor.volt
-            : kind == .gold ? PlatonColor.amber
-            : kind == .danger ? PlatonColor.danger
-            : PlatonColor.text
-        )
-        .clipShape(Capsule())
-    }
-}
-
-enum ProgressEmptyVariant {
-    /// `.hist-empty`: faint 16/500, line-height 1.55, padding 30/12/10.
-    case hist
-    /// `.pg-wc-empty`: muted 14/500, line-height 1.5, padding 14/0.
-    case slot
-    /// `.pg-micro-empty`: muted 14/500, line-height 1.5, padding 10/0/4.
-    case micro
-}
-
-/// Progress-local text-only empty states (D26): no icon. The
-/// shared `PlatonEmptyState` (icon + 14pt + 20pt padding) is
-/// deliberately not used here.
-struct ProgressEmptyText: View {
-    var message: String
-    var variant: ProgressEmptyVariant = .hist
-
-    var body: some View {
-        Text(message)
-            .font(.system(size: variant == .hist ? PlatonType.body : PlatonType.sub, weight: .medium))
-            .lineSpacing(variant == .hist ? 16 * 0.55 : 14 * 0.5)
-            .foregroundStyle(variant == .hist ? PlatonColor.muted : PlatonColor.muted)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, variant == .hist ? 12 : 0)
-            .padding(.top, variant == .hist ? 30 : variant == .micro ? 10 : 14)
-            .padding(.bottom, variant == .hist ? 10 : variant == .micro ? 4 : 0)
-    }
-}
-
-/// Pressed state for flat tiles (`.pg-tile-btn` active =
-/// surface-3): a translucent surface-3 wash over the tile while
-/// pressed. Approximation — the tile's own surface-2 fill is
-/// inside the label, so the wash reads as the active state
-/// without restacking the label.
-struct ProgressFlatTileButtonStyle: ButtonStyle {
+/// Pressed state for flat tiles: a translucent surface-3 wash
+/// over the tile while pressed. (Patch 206: the Progress-local
+/// flat tile / pill / empty-text / pill-group clones that used
+/// to live here are deleted — `PlatonCard(density: .flat)`,
+/// `PlatonChip`, `PlatonEmptyState`, and `PlatonSegmentControl`
+/// in Design.swift are the one implementation each.)
+struct FlatTilePressedButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .overlay(
-                RoundedRectangle(cornerRadius: 18)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
                     .fill(configuration.isPressed ? PlatonColor.surface3 : .clear)
             )
-    }
-}
-
-/// Local pill group for the `.pg-range` / `.pg-mtabs` /
-/// `.pg-metric` geometries (D10/D17/D21): surface-2 capsule,
-/// 4pt padding, 2pt gap; buttons 14/600, 8pt vertical padding,
-/// active link-soft-2 + link-light, inactive muted. The shared
-/// `PlatonSegmentControl` is the `.seg` geometry (36pt,
-/// 7/16 padding) and does NOT match these values, so it is not
-/// used here. Labels are the caller's (reference labels for
-/// these groups are not quoted).
-struct ProgressPillGroup<Value: Hashable>: View {
-    let options: [Value]
-    @Binding var selection: Value
-    let title: (Value) -> String
-    var horizontalPadding: CGFloat
-    var minHeight: CGFloat
-
-    init(options: [Value], selection: Binding<Value>, title: @escaping (Value) -> String, horizontalPadding: CGFloat, minHeight: CGFloat) {
-        self.options = options
-        self._selection = selection
-        self.title = title
-        self.horizontalPadding = horizontalPadding
-        self.minHeight = minHeight
-    }
-
-    init(options: [String], selection: Binding<String>, horizontalPadding: CGFloat, minHeight: CGFloat) where Value == String {
-        self.options = options
-        self._selection = selection
-        self.title = { $0 }
-        self.horizontalPadding = horizontalPadding
-        self.minHeight = minHeight
-    }
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(options, id: \.self) { option in
-                let isActive = selection == option
-                Button { selection = option } label: {
-                    Text(title(option))
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, horizontalPadding)
-                        .frame(maxWidth: .infinity, minHeight: minHeight)
-                        .background(isActive ? PlatonColor.linkSoft2 : .clear)
-                        .foregroundStyle(isActive ? PlatonColor.linkLight : PlatonColor.muted)
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(4)
-        .background(PlatonColor.surfaceSecondary)
-        .clipShape(Capsule())
     }
 }
 
@@ -1588,8 +1497,25 @@ private struct GoalPickerPage: View {
         }
     }
 
+    /// Patch 206 (F157): pace is typed/shown in the profile's
+    /// weight unit; storage stays lbs/week. Cap is 2.0 lb/week.
+    private var isMetricWeight: Bool { profile.unitsWeight == .kilograms }
+    private var paceUnit: String { isMetricWeight ? "kg" : "lb" }
+    private func displayPace(_ lbsPerWeek: Double) -> Double {
+        isMetricWeight ? lbsToKg(lbsPerWeek) : lbsPerWeek
+    }
     private var paceValue: Double? { Double(pace) }
-    private var paceOverCap: Bool { (paceValue ?? 0) > 2.0 }
+    private var paceLbsValue: Double? {
+        paceValue.map { isMetricWeight ? kgToLbs($0) : $0 }
+    }
+    private var paceOverCap: Bool { (paceLbsValue ?? 0) > 2.0 }
+    private var paceTooSmall: Bool {
+        guard let paceLbsValue else { return false }
+        return paceLbsValue > 0 && paceLbsValue < 0.1
+    }
+    private var paceInvalid: Bool {
+        goal != .maintain && ((paceLbsValue ?? 0) <= 0 || paceOverCap || paceTooSmall)
+    }
 
     var body: some View {
         // Pushed-page chrome: shared `platonPushedPage()` (UH-1/UM-31)
@@ -1597,7 +1523,7 @@ private struct GoalPickerPage: View {
         // No Cancel toolbar item (UM-22): pushed page, the chrome
         // bar's back circle is the exit; Save below is the
         // draft-commit action and stays.
-            VStack(spacing: 8) {
+            VStack(spacing: PlatonLayout.gapRow) {
                     ForEach([Goal.loseFat, Goal.maintain, Goal.leanBulk], id: \.self) { option in
                         PlatonOptionRow(
                             label: option.label,
@@ -1621,30 +1547,37 @@ private struct GoalPickerPage: View {
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.muted)
                                 .padding(.bottom, 8)
-                            VStack(spacing: 8) {
+                            VStack(spacing: PlatonLayout.gapRow) {
                                 ForEach(presetPaces, id: \.self) { preset in
                                     PlatonOptionRow(
-                                        label: "\(preset.cleanNumber) lb/week",
-                                        isSelected: paceValue == preset,
-                                        action: { pace = String(preset) },
+                                        label: "\(displayPace(preset).cleanNumber) \(paceUnit)/week",
+                                        isSelected: paceLbsValue == preset,
+                                        action: { pace = String(displayPace(preset)) },
                                         selectedFill: PlatonColor.linkSoft2,
                                         selectedBorderColor: PlatonColor.accent,
                                         checkmarkColor: PlatonColor.voltInk
                                     )
                                 }
                             }
-                            HStack(spacing: 12) {
+                            HStack(spacing: PlatonLayout.gap) {
                                 Text("Custom pace")
                                     .font(.system(size: PlatonType.body, weight: .semibold))
                                 Spacer()
                                 PlatonPInput(placeholder: "0.5", text: $pace, width: 84)
-                                PlatonUnitPill(text: "lb/wk")
+                                PlatonUnitPill(text: "\(paceUnit)/wk")
                             }
                             .padding(.top, 12)
                         }
                         .padding(.top, 18)
                         if paceOverCap {
-                            Text("Pace is capped at 2.0 lb per week.")
+                            // Patch 206 (W4-24): over-cap pace is
+                            // REJECTED (Save disables), never
+                            // silently clamped to 2.0 on save.
+                            Text("Pace can't be over \(displayPace(2.0).cleanNumber) \(paceUnit) per week — lower it to save.")
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.danger)
+                        } else if paceTooSmall {
+                            Text("Pace needs to be at least \(displayPace(0.1).cleanNumber) \(paceUnit) per week.")
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.danger)
                         }
@@ -1657,7 +1590,7 @@ private struct GoalPickerPage: View {
                         // so the content size never jumps; the
                         // floating copy above the keyboard is the
                         // live one.
-                        .disabled((goal != .maintain && (paceValue ?? 0) <= 0) || isGoalKeyboardUp)
+                        .disabled(paceInvalid || isGoalKeyboardUp)
                         .opacity(isGoalKeyboardUp ? 0 : 1)
                         .accessibilityHidden(isGoalKeyboardUp)
                 }
@@ -1687,7 +1620,7 @@ private struct GoalPickerPage: View {
                 if isGoalKeyboardUp {
                     HStack(alignment: .bottom, spacing: 10) {
                         goalSaveButton
-                            .disabled(goal != .maintain && (paceValue ?? 0) <= 0)
+                            .disabled(paceInvalid)
                         goalDonePill
                     }
                     .padding(.horizontal, PlatonLayout.margin)
@@ -1697,12 +1630,12 @@ private struct GoalPickerPage: View {
             }
             // Patch 105: the lift animates with a fixed 0.25s
             // ease-out, matching Patch 104.3.
-            .animation(.easeOut(duration: 0.25), value: goalKeyboardLift)
+            .animation(PlatonMotion.keyboard, value: goalKeyboardLift)
             .onAppear {
                     goal = profile.goal
                     // A stored pace of 0 means Maintain cleared it:
                     // start blank instead of resurrecting it.
-                    pace = profile.paceLbsPerWeek == 0 ? "" : String(profile.paceLbsPerWeek)
+                    pace = profile.paceLbsPerWeek == 0 ? "" : String(displayPace(profile.paceLbsPerWeek))
                 }
     }
 
@@ -1718,8 +1651,8 @@ private struct GoalPickerPage: View {
                 // Maintain leaves no stale pace to
                 // resurrect when switching back.
                 profile.paceLbsPerWeek = 0
-            } else if let paceValue, paceValue > 0 {
-                profile.paceLbsPerWeek = min(paceValue, 2.0)
+            } else if let paceLbsValue, paceLbsValue > 0, !paceOverCap, !paceTooSmall {
+                profile.paceLbsPerWeek = paceLbsValue
             }
             try? modelContext.save()
             dismiss()
@@ -1732,17 +1665,10 @@ private struct GoalPickerPage: View {
     /// `PlatonPInput` with no focus binding exposed, so the
     /// pill uses the global resign action; it never saves.
     private var goalDonePill: some View {
-        Button("Done") {
+        // Patch 206 (F169): the shared Done pill.
+        PlatonDonePill {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
-        .font(.system(size: PlatonType.body, weight: .semibold))
-        .foregroundStyle(.primary)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
-        .background(PlatonColor.surfaceSolid)
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
-        .buttonStyle(.plain)
     }
 }
 
@@ -1791,7 +1717,12 @@ private struct StepGoalDetailView: View {
 
     /// Logged steps for a day, if any.
     private func steps(for day: Date) -> Int? {
-        stepEntries.first { $0.date.isSameDay(as: day) }?.steps
+        // Patch 206 (W4-23): duplicate same-day entries (import)
+        // are summed, not shadowed — the first match used to hide
+        // every later row from display and editing alike.
+        let matches = stepEntries.filter { $0.date.isSameDay(as: day) }
+        guard !matches.isEmpty else { return nil }
+        return matches.reduce(0) { $0 + $1.steps }
     }
 
     private var selectedSteps: Int? { steps(for: selectedDay) }
@@ -1883,7 +1814,11 @@ private struct StepGoalDetailView: View {
         }
         .platonPushedPage()
         .sheet(isPresented: $showCountSheet) {
-            StepCountEditSheet(day: selectedDay, existing: stepEntries.first { $0.date.isSameDay(as: selectedDay) })
+            StepCountEditSheet(
+                day: selectedDay,
+                existing: stepEntries.first { $0.date.isSameDay(as: selectedDay) },
+                duplicates: stepEntries.filter { $0.date.isSameDay(as: selectedDay) }
+            )
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
         }
@@ -1908,9 +1843,7 @@ private struct StepGoalDetailView: View {
             .accessibilityLabel("Previous day")
             Spacer()
             Text(dayLabel)
-                .font(.system(size: PlatonType.footnote, weight: .semibold))
-                .tracking(0.72)
-                .foregroundStyle(PlatonColor.muted)
+                .platonEyebrow()
             Spacer()
             Button { dayOffset += 1 } label: {
                 Image(systemName: "chevron.right")
@@ -1921,7 +1854,7 @@ private struct StepGoalDetailView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Next day")
             .disabled(dayOffset >= 0)
-            .opacity(dayOffset >= 0 ? 0.35 : 1)
+            .opacity(dayOffset >= 0 ? PlatonOpacity.disabled : 1)
         }
     }
 
@@ -1930,7 +1863,7 @@ private struct StepGoalDetailView: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(selectedSteps.map { grouped($0) } ?? "—")
                     .font(.system(size: PlatonType.hero, weight: .bold))
-                    .tracking(-0.68)
+                    .tracking(PlatonType.trackingHero)
                     .monospacedDigit()
                 Text("steps")
                     .font(.system(size: PlatonType.body, weight: .semibold))
@@ -1957,8 +1890,8 @@ private struct StepGoalDetailView: View {
     }
 
     private var goalCard: some View {
-        ProgressFlatTile(fill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
-            HStack(spacing: 12) {
+        PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
+            HStack(spacing: PlatonLayout.gap) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Daily Goal")
                         .font(.system(size: PlatonType.body, weight: .bold))
@@ -1985,11 +1918,9 @@ private struct StepGoalDetailView: View {
     }
 
     private var trendSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             Text("STEP TREND")
-                .font(.system(size: PlatonType.footnote, weight: .bold))
-                .tracking(0.72)
-                .foregroundStyle(PlatonColor.muted)
+                .platonEyebrow()
             Text("Last 14 Days")
                 .font(.system(size: PlatonType.title3, weight: .semibold))
             if trendHasEntries {
@@ -2029,13 +1960,16 @@ private struct StepGoalDetailView: View {
     private var statCards: some View {
         HStack(spacing: PlatonLayout.gap) {
             statTile(
-                label: "Average",
+                // Patch 206 (W4-23): the average is per logged day,
+                // and goal days are judged at TODAY's goal — both
+                // now say so instead of implying otherwise.
+                label: "Average (per logged day)",
                 value: average(over: trendDays).map { grouped(Int($0.rounded())) } ?? "—",
                 unit: "steps",
                 delta: averageDelta
             )
             statTile(
-                label: "Goal Achieved",
+                label: "Goal Achieved (at today's goal)",
                 value: "\(goalDays(over: trendDays))",
                 unit: goalDays(over: trendDays) == 1 ? "day" : "days",
                 delta: goalDelta
@@ -2044,7 +1978,7 @@ private struct StepGoalDetailView: View {
     }
 
     private func statTile(label: String, value: String, unit: String, delta: (down: Bool, magnitude: Int)?) -> some View {
-        ProgressFlatTile(fill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
+        PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(label)
                     .font(.system(size: PlatonType.sub, weight: .medium))
@@ -2078,28 +2012,34 @@ private struct StepGoalDetailView: View {
     /// the note on OFF). The row's label is the Toggle's
     /// label, as in Settings; the status note below follows
     /// the returned status verbatim. No footnote when OFF.
-    private func syncSection(profile: Profile) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Toggle(isOn: Binding(
-                get: { profile.healthSyncEnabled },
-                set: {
-                    profile.healthSyncEnabled = $0
-                    try? modelContext.save()
-                    if $0 {
-                        Task {
-                            healthStatus = await HealthKitService().requestAuthorization()
-                            showHealthNote = true
-                        }
-                    } else {
-                        showHealthNote = false
+    /// Patch 206 (F147): typed binding property, not an inline
+    /// `Binding(get:set:)` at the call site.
+    private func healthSyncBinding(profile: Profile) -> Binding<Bool> {
+        Binding(
+            get: { profile.healthSyncEnabled },
+            set: {
+                profile.healthSyncEnabled = $0
+                try? modelContext.save()
+                if $0 {
+                    Task {
+                        healthStatus = await HealthKitService().requestAuthorization()
+                        showHealthNote = true
                     }
+                } else {
+                    showHealthNote = false
                 }
-            )) {
+            }
+        )
+    }
+
+    private func syncSection(profile: Profile) -> some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+            Toggle(isOn: healthSyncBinding(profile: profile)) {
                 HStack(spacing: 15) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 13)
+                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                             .fill(PlatonColor.surfaceSecondary)
-                            .frame(width: 46, height: 46)
+                            .frame(width: PlatonLayout.tileLarge, height: PlatonLayout.tileLarge)
                         Image(systemName: "heart.fill")
                             .font(.system(size: PlatonType.title2))
                             .foregroundStyle(PlatonColor.danger)
@@ -2146,6 +2086,8 @@ private struct StepTrendDay: Identifiable {
 private struct StepCountEditSheet: View {
     let day: Date
     var existing: StepEntry?
+    /// Other same-day rows (import duplicates), folded in on save.
+    var duplicates: [StepEntry] = []
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -2162,20 +2104,24 @@ private struct StepCountEditSheet: View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             Text("Steps for \(day.formatted(.dateTime.month(.abbreviated).day().year()))")
                 .font(.system(size: PlatonType.title3, weight: .semibold))
-            TextField("Steps", text: $text)
-                .keyboardType(.numberPad)
+            PlatonTextInput(placeholder: "Steps", text: $text, keyboardType: .numberPad)
                 .focused($fieldFocused)
-                .font(.system(size: PlatonType.body, weight: .semibold))
-                .monospacedDigit()
-                .padding(12)
-                .background(PlatonColor.surfaceSecondary)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
             Button("Save") {
                 guard let parsedValue else { return }
                 if let existing {
                     existing.steps = parsedValue
                 } else {
                     modelContext.insert(StepEntry(date: day, steps: parsedValue))
+                }
+                // Patch 206 (W4-23): saving the day's total folds
+                // duplicate same-day rows into the kept row, so
+                // the summed display and the stored rows agree.
+                // (User-initiated save only; nothing is merged
+                // silently on read.)
+                if let existing {
+                    for duplicate in duplicates where duplicate !== existing {
+                        modelContext.delete(duplicate)
+                    }
                 }
                 try? modelContext.save()
                 dismiss()
@@ -2197,7 +2143,9 @@ private struct StepCountEditSheet: View {
         }
         .padding(PlatonLayout.margin)
         .onAppear {
-            text = existing.map { "\($0.steps)" } ?? ""
+            text = duplicates.isEmpty
+                ? (existing.map { "\($0.steps)" } ?? "")
+                : "\(duplicates.reduce(0) { $0 + $1.steps })"
             fieldFocused = true
         }
     }
@@ -2226,14 +2174,8 @@ private struct StepGoalEditSheet: View {
             Text("Applies to today and going forward")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
-            TextField("Steps per day", text: $text)
-                .keyboardType(.numberPad)
+            PlatonTextInput(placeholder: "Steps per day", text: $text, keyboardType: .numberPad)
                 .focused($fieldFocused)
-                .font(.system(size: PlatonType.body, weight: .semibold))
-                .monospacedDigit()
-                .padding(12)
-                .background(PlatonColor.surfaceSecondary)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
             Button("Save") {
                 guard let parsedValue else { return }
                 profile.dailyStepGoal = parsedValue
@@ -2264,6 +2206,31 @@ private struct MicroSettingsPage: View {
 
     private let allMicros = ["Fiber", "Sodium", "Sugar", "Calcium", "Iron", "Potassium", "Vitamin C", "Vitamin D"]
 
+    /// Patch 206 (F147): typed binding factory, not an inline
+    /// `Binding(get:set:)` at the call site.
+    private func microBinding(_ micro: String) -> Binding<Bool> {
+        Binding(
+            get: { selected.contains(micro) },
+            set: { isOn in
+                if isOn {
+                    if selected.contains(micro) {
+                        capMessageShown = false
+                    } else if selected.count < 4 {
+                        selected.insert(micro)
+                        capMessageShown = false
+                    } else {
+                        // A 5th toggle-on is refused with
+                        // feedback, never silently ignored.
+                        capMessageShown = true
+                    }
+                } else {
+                    selected.remove(micro)
+                    capMessageShown = false
+                }
+            }
+        )
+    }
+
     var body: some View {
         // Pushed-page chrome: shared `platonPushedPage()` (UH-1/UM-31)
         // (ScrollView + margin + 96pt clearance over the glass field).
@@ -2281,29 +2248,9 @@ private struct MicroSettingsPage: View {
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(PlatonColor.muted)
                     ForEach(allMicros, id: \.self) { micro in
-                        Toggle(micro, isOn: Binding(
-                            get: { selected.contains(micro) },
-                            set: { isOn in
-                                if isOn {
-                                    if selected.contains(micro) {
-                                        capMessageShown = false
-                                    } else if selected.count < 4 {
-                                        selected.insert(micro)
-                                        capMessageShown = false
-                                    } else {
-                                        // A 5th toggle-on is refused
-                                        // with feedback, never
-                                        // silently ignored.
-                                        capMessageShown = true
-                                    }
-                                } else {
-                                    selected.remove(micro)
-                                    capMessageShown = false
-                                }
-                            }
-                        ))
+                        Toggle(micro, isOn: microBinding(micro))
                         .font(.system(size: PlatonType.body, weight: .semibold))
-                        .platonPgSwitch()
+                        .platonMesoSwitch()
                     }
                 }
             .platonPushedPage()
@@ -2312,7 +2259,7 @@ private struct MicroSettingsPage: View {
 
 private struct CheckInPage: View {
     var profile: Profile?
-    var datedWeeklyMedians: [(weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)]
+    var datedWeeklyMedians: [WeeklyMedian]
     var weighInDates: [Date] = []
     /// Estimated TDEE from the Progress tab (Patch 59, D28):
     /// nil when the profile is incomplete — the total block is
@@ -2340,22 +2287,44 @@ private struct CheckInPage: View {
     /// save path; the verdict is advisory only).
     @State private var suggestedChangeText = ""
 
-    /// True when the two most recent weighed weeks are not
-    /// consecutive: a week with no weigh-ins sits between them, so
-    /// their difference is not a one-week rate and no verdict is
-    /// computed from it.
-    private var hasGapWeek: Bool {
-        guard datedWeeklyMedians.count >= 2 else { return false }
-        let last = datedWeeklyMedians[datedWeeklyMedians.count - 1]
-        let prior = datedWeeklyMedians[datedWeeklyMedians.count - 2]
-        return !areAdjacentWeeks(prior.weekStart, last.weekStart)
+    /// Patch 206 (F155): the ONE shared guard evaluation
+    /// (`evaluateCheckIn` in CheckIn.swift) — this page and the
+    /// flow previously duplicated guards, neither checked the
+    /// prior week's completeness, and both treated a partial
+    /// current week's median difference as a 7-day rate.
+    private var evaluation: CheckInEvaluation {
+        let weeks = datedWeeklyMedians.map {
+            CheckInWeek(weekStart: $0.weekStart, medianLbs: $0.medianLbs, loggedDays: $0.loggedDays, centreDate: $0.centreDate)
+        }
+        let currentWeekStart = profile.map {
+            Calendar.current.startOfWeek(for: Date(), weekStart: $0.weekStart)
+        } ?? Date().dayStart
+        return evaluateCheckIn(weeks: weeks, currentWeekStart: currentWeekStart, targetRateLbsPerWeek: targetRate)
     }
 
-    private var latestWeek: (weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)? {
+    private var hasGapWeek: Bool { evaluation.block == .gapWeek }
+    private var isStale: Bool { evaluation.block == .stale }
+    private var isPartial: Bool {
+        if case .latestPartial = evaluation.block { return true }
+        if case .priorPartial = evaluation.block { return true }
+        return false
+    }
+    private var partialDays: Int {
+        switch evaluation.block {
+        case .latestPartial(let days), .priorPartial(let days): return days
+        default: return 0
+        }
+    }
+    private var partialIsPriorWeek: Bool {
+        if case .priorPartial = evaluation.block { return true }
+        return false
+    }
+
+    private var latestWeek: WeeklyMedian? {
         datedWeeklyMedians.last
     }
 
-    private var priorWeek: (weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)? {
+    private var priorWeek: WeeklyMedian? {
         guard datedWeeklyMedians.count >= 2 else { return nil }
         return datedWeeklyMedians[datedWeeklyMedians.count - 2]
     }
@@ -2369,41 +2338,24 @@ private struct CheckInPage: View {
         }
     }
 
-    /// Recency + completeness guard (assistant-chosen thresholds,
-    /// flagged): no verdict when the most recent weighed week is
-    /// stale — older than last week — or when it holds fewer than
-    /// 3 days with weigh-ins. A verdict from ancient weeks, or
-    /// from a 1-day partial week against a full prior week, would
-    /// steer the calorie decision on evidence the user cannot see.
-    private var isStale: Bool {
-        guard let profile, let latest = latestWeek else { return false }
-        let currentWeekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
-        guard let priorWeekStart = Calendar.current.date(byAdding: .day, value: -7, to: currentWeekStart) else { return false }
-        return latest.weekStart.dayStart < priorWeekStart.dayStart
+    /// Patch 206 (F157): evidence in the profile's weight unit.
+    private var isMetricWeight: Bool { profile?.unitsWeight == .kilograms }
+    private var weightUnit: String { isMetricWeight ? "kg" : "lb" }
+    private func displayWeight(_ lbs: Double) -> Double {
+        isMetricWeight ? lbsToKg(lbs) : lbs
     }
-
-    private var latestWeekLoggedDays: Int {
-        guard let latest = latestWeek else { return 0 }
-        let calendar = Calendar.current
-        guard let weekEnd = calendar.date(byAdding: .day, value: 7, to: latest.weekStart.dayStart) else { return 0 }
-        return Set(weighInDates.filter { $0 >= latest.weekStart.dayStart && $0 < weekEnd }.map(\.dayStart)).count
-    }
-
-    private var isPartial: Bool {
-        datedWeeklyMedians.count >= 2 && !isStale && latestWeekLoggedDays < 3
-    }
-
-    private var isStaleOrPartial: Bool { isStale || isPartial }
 
     /// The evidence behind the verdict, shown so the user can audit
     /// it: both compared week ranges with their medians, the
-    /// computed weekly rate, and the target rate.
+    /// centre-scaled weekly rate, and the target rate.
     private var evidenceText: String? {
         guard let last = latestWeek, let prior = priorWeek, let target = targetRate else { return nil }
-        let rate = last.medianLbs - prior.medianLbs
+        let rate = evaluation.ratePerWeek ?? (last.medianLbs - prior.medianLbs)
         let priorDate = prior.weekStart.formatted(date: .abbreviated, time: .omitted)
         let lastDate = last.weekStart.formatted(date: .abbreviated, time: .omitted)
-        return "Compared: week of \(priorDate) (trend \(prior.medianLbs.cleanNumber) lb) → week of \(lastDate) (trend \(last.medianLbs.cleanNumber) lb). Rate \(rate >= 0 ? "+" : "")\(rate.cleanNumber) lb/week; target \(target >= 0 ? "+" : "")\(target.cleanNumber) lb/week."
+        let displayRate = displayWeight(rate)
+        let displayTarget = displayWeight(target)
+        return "Compared: week of \(priorDate) (trend \(displayWeight(prior.medianLbs).cleanNumber) \(weightUnit)) → week of \(lastDate) (trend \(displayWeight(last.medianLbs).cleanNumber) \(weightUnit)). Rate \(displayRate >= 0 ? "+" : "")\(displayRate.cleanNumber) \(weightUnit)/week; target \(displayTarget >= 0 ? "+" : "")\(displayTarget.cleanNumber) \(weightUnit)/week."
     }
 
     /// The typed suggestion is valid when blank (deliberately no
@@ -2440,18 +2392,7 @@ private struct CheckInPage: View {
         }
     }
 
-    private var verdict: CheckInVerdict {
-        // Patch 108: the `let profile` binding was unused (the
-        // verdict needs only the medians and targetRate).
-        guard !hasGapWeek, !isStaleOrPartial, datedWeeklyMedians.count >= 2, let target = targetRate else { return .notEnoughData }
-        let last = datedWeeklyMedians[datedWeeklyMedians.count - 1]
-        let prior = datedWeeklyMedians[datedWeeklyMedians.count - 2]
-        return checkInVerdict(
-            lastWeekMedian: last.medianLbs,
-            priorWeekMedian: prior.medianLbs,
-            targetRateLbsPerWeek: target
-        )
-    }
+    private var verdict: CheckInVerdict { evaluation.verdict }
 
     private var verdictText: String? {
         switch verdict {
@@ -2494,7 +2435,7 @@ private struct CheckInPage: View {
                     } else if editingRecord == nil, isPartial {
                         Text("Not enough weigh-ins in the most recent week for a verdict.")
                             .font(.system(size: PlatonType.title3, weight: .semibold))
-                        Text("Only \(latestWeekLoggedDays) day\(latestWeekLoggedDays == 1 ? "" : "s") with weigh-ins in the most recent week. Log weigh-ins on at least 3 days that week, then check in again.")
+                        Text("Only \(partialDays) day\(partialDays == 1 ? "" : "s") with weigh-ins in the \(partialIsPriorWeek ? "previous" : "most recent") week. Log weigh-ins on at least 3 days that week, then check in again.")
                             .font(.system(size: PlatonType.body))
                     } else if let displayVerdict = displayVerdictText {
                         // Recommendation card (D28, `.wkc-rec`):
@@ -2506,12 +2447,10 @@ private struct CheckInPage: View {
                         // the reference quotes `.rk` geometry only.
                         VStack(alignment: .leading, spacing: 0) {
                             Text("RECOMMENDATION")
-                                .font(.system(size: PlatonType.caption, weight: .black))
-                                .tracking(0.66)
-                                .foregroundStyle(PlatonColor.accent)
+                                .platonEyebrow()
                             Text(displayVerdict)
                                 .font(.system(size: PlatonType.value, weight: .bold))
-                                .tracking(-0.44)
+                                .tracking(PlatonType.trackingValue)
                                 .lineSpacing(22 * 0.2)
                                 .padding(.top, 4)
                             if editingRecord == nil, let evidenceText {
@@ -2522,13 +2461,13 @@ private struct CheckInPage: View {
                                     .padding(.top, 8)
                             }
                         }
-                        .padding(.vertical, 14)
-                        .padding(.horizontal, 16)
+                        .padding(.vertical, PlatonLayout.cardPadV)
+                        .padding(.horizontal, PlatonLayout.cardPadH)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(PlatonColor.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 18)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
                                 .stroke(PlatonColor.glassLine, lineWidth: 1)
                         )
                         .padding(.top, 18)
@@ -2539,10 +2478,11 @@ private struct CheckInPage: View {
                         if editingRecord == nil {
                             VStack(spacing: 0) {
                                 if let prior = priorWeek, let last = latestWeek, let target = targetRate {
-                                    wkcRow(label: "Previous week", value: "\(prior.medianLbs.cleanNumber) lb", isFirst: true)
-                                    wkcRow(label: "Latest week", value: "\(last.medianLbs.cleanNumber) lb")
-                                    wkcRow(label: "Rate", value: "\(last.medianLbs - prior.medianLbs >= 0 ? "+" : "")\((last.medianLbs - prior.medianLbs).cleanNumber) lb/week")
-                                    wkcRow(label: "Target rate", value: "\(target >= 0 ? "+" : "")\(target.cleanNumber) lb/week")
+                                    wkcRow(label: "Previous week", value: "\(displayWeight(prior.medianLbs).cleanNumber) \(weightUnit)", isFirst: true)
+                                    wkcRow(label: "Latest week", value: "\(displayWeight(last.medianLbs).cleanNumber) \(weightUnit)")
+                                    let rate = displayWeight(evaluation.ratePerWeek ?? (last.medianLbs - prior.medianLbs))
+                                    wkcRow(label: "Rate", value: "\(rate >= 0 ? "+" : "")\(rate.cleanNumber) \(weightUnit)/week")
+                                    wkcRow(label: "Target rate", value: "\(displayWeight(target) >= 0 ? "+" : "")\(displayWeight(target).cleanNumber) \(weightUnit)/week")
                                 }
                             }
                             .padding(.top, 18)
@@ -2555,7 +2495,7 @@ private struct CheckInPage: View {
                                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                                     Text("\(estimatedTDEE.macroWholeNumber)")
                                         .font(.system(size: PlatonType.hero, weight: .bold))
-                                        .tracking(-0.68)
+                                        .tracking(PlatonType.trackingHero)
                                         .monospacedDigit()
                                         // Patch 100 Delta 3 (beauty
                                         // #2): glides on the shared
@@ -2572,7 +2512,7 @@ private struct CheckInPage: View {
                             .padding(.top, 12)
                         }
                         // Confidence note (D28, `.wkc-conf`).
-                        Text("Rates within ±0.2 lb/week of your target count as on track. Advisory only — nothing changes automatically.")
+                        Text("Rates within ±\(displayWeight(0.2).cleanNumber) \(weightUnit)/week of your target count as on track. Advisory only — nothing changes automatically.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .lineSpacing(14 * 0.5)
                             .foregroundStyle(PlatonColor.muted)
@@ -2773,24 +2713,24 @@ private struct ProgressEntriesListView: View {
                         .foregroundStyle(PlatonColor.linkLight)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .padding(.horizontal, 16)
+                .padding(.vertical, PlatonLayout.cardPadV)
+                .padding(.horizontal, PlatonLayout.cardPadH)
                 .frame(minHeight: 56)
                 .background(PlatonColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 18)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
                         .stroke(PlatonColor.glassLine, lineWidth: 1)
                 )
             }
             .buttonStyle(.plain)
 
             if photoSets.isEmpty {
-                ProgressEmptyText(message: "No progress entries yet.", variant: .hist)
+                PlatonEmptyState(message: "No progress entries yet.", compact: true, showsIcon: false)
                     .padding(.top, 8)
             } else {
                 ForEach(photoSets) { set in
-                    ProgressFlatTile(fill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
+                    PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 10) {
                                 Text("\(set.date.formatted(date: .abbreviated, time: .omitted)) Progress Entry")
@@ -2807,7 +2747,7 @@ private struct ProgressEntriesListView: View {
                                 .accessibilityLabel("Edit progress entry")
                             }
                             if !set.photoFilenames.isEmpty {
-                                HStack(spacing: 8) {
+                                HStack(spacing: PlatonLayout.gapRow) {
                                     ForEach(set.photoFilenames, id: \.self) { filename in
                                         ProgressEntryPhotoView(filename: filename)
                                             .frame(maxWidth: .infinity)
@@ -2874,7 +2814,7 @@ private struct ProgressEntryPhotoView: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 9)
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
                 .fill(PlatonColor.surfaceSecondary)
             if let image {
                 Image(uiImage: image)
@@ -2885,13 +2825,13 @@ private struct ProgressEntryPhotoView: View {
                     Image(systemName: "camera")
                     Text("Photo")
                         .font(.system(size: PlatonType.caption, weight: .semibold))
-                        .tracking(0.33)
+                        .tracking(PlatonType.trackingCaption)
                 }
                 .foregroundStyle(PlatonColor.muted)
             }
         }
         .aspectRatio(3 / 3.3, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 9))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
         .onAppear { image = ProgressPhotoStore.loadImage(filename: filename) }
     }
 }
@@ -2925,6 +2865,18 @@ private struct ProgressEntryFormView: View {
     private let originalFilenames: [String]
     @State private var method: BodyFatMethod
     @State private var sliderPercent: Double
+    /// Patch 206 (F158): the slider only counts as a user-entered
+    /// estimate once touched (or when editing an entry that
+    /// already stored one). Before that there is NO percent —
+    /// the old form silently stored the 25% default.
+    @State private var sliderTouched: Bool
+    /// Photos past the 3 slots (import): preserved untouched on
+    /// edit (Patch 206, F146) instead of deleted by the kept-diff.
+    private let extraFilenames: [String]
+    /// Height text as prefilled, so the profile-height prefill
+    /// alone never counts as entry content (F158).
+    private let initialHeightText: String
+    @State private var saveError: String?
     @State private var waistText: String
     @State private var neckText: String
     @State private var heightText: String
@@ -2960,6 +2912,7 @@ private struct ProgressEntryFormView: View {
         self.editingSet = editingSet
         let names = editingSet?.photoFilenames ?? []
         self.originalFilenames = names
+        self.extraFilenames = Array(names.dropFirst(3))
         _entryDate = State(initialValue: editingSet?.date ?? Date())
         _slotFilenames = State(initialValue: (0..<3).map { names.indices.contains($0) ? names[$0] : nil })
         _slotImages = State(initialValue: (0..<3).map { idx in
@@ -2968,10 +2921,19 @@ private struct ProgressEntryFormView: View {
         _slotNewData = State(initialValue: [nil, nil, nil])
         let isFemale = profile?.sex == .female
         _method = State(initialValue: {
-            if let set = editingSet { return set.bodyFatPct != nil ? .visual : .measurements }
+            // Patch 206 (F158): an entry with tape measurements
+            // reopens in Measurements mode — previously any stored
+            // percent reopened Visual, so editing waist/neck saved
+            // the old slider value and ignored the new estimate.
+            if let set = editingSet {
+                let hasTape = set.tapeMeasurements.contains { ["Waist", "Neck", "Hip"].contains($0.site) }
+                if hasTape { return .measurements }
+                return set.bodyFatPct != nil ? .visual : .measurements
+            }
             return isFemale ? .measurements : .visual
         }())
-        _sliderPercent = State(initialValue: editingSet?.bodyFatPct ?? 25)
+        _sliderPercent = State(initialValue: editingSet?.bodyFatPct ?? 20)
+        _sliderTouched = State(initialValue: editingSet?.bodyFatPct != nil)
         // Patch 124: field texts are DISPLAY units — the
         // profile's length preference. Stored tape values stay
         // inches, so an inches value converts to centimetres
@@ -2997,6 +2959,7 @@ private struct ProgressEntryFormView: View {
             return ""
         }())
         _hipText = State(initialValue: tapeNumber("Hip"))
+        self.initialHeightText = _heightText.wrappedValue
     }
 
     private var isFemale: Bool { profile?.sex == .female }
@@ -3029,16 +2992,24 @@ private struct ProgressEntryFormView: View {
     /// Visual mode, the Navy estimate in Measurements mode, nil
     /// when Measurements has no valid estimate.
     private var savedBodyFatPct: Double? {
-        method == .visual ? sliderPercent : navyEstimate
+        // Patch 206 (F158): untouched slider stores nothing.
+        method == .visual ? (sliderTouched ? sliderPercent : nil) : navyEstimate
     }
 
     /// A save needs something real: a photo or a measurement —
     /// the same rule the old tape form enforced.
     private var canSave: Bool {
-        let hasPhoto = slotImages.contains { $0 != nil }
-        let texts = [waistText, neckText, heightText, hipText]
-        let hasText = texts.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        return hasPhoto || hasText
+        // Patch 206 (F158): save needs user-entered content — a
+        // photo, a touched slider, a valid Navy estimate, or a
+        // typed measurement. The profile-height PREFILL does not
+        // count, so the form is no longer saveable on open.
+        let hasPhoto = slotImages.contains { $0 != nil } || slotFilenames.contains { $0 != nil }
+        let typedTexts = [waistText, neckText, hipText]
+        let hasTyped = typedTexts.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let heightEdited = heightText != initialHeightText
+            && !heightText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasEstimate = (method == .visual && sliderTouched) || navyEstimate != nil
+        return hasPhoto || hasTyped || heightEdited || hasEstimate
     }
 
     var body: some View {
@@ -3055,7 +3026,12 @@ private struct ProgressEntryFormView: View {
                 DatePicker("", selection: $entryDate, in: ...Date(), displayedComponents: .date)
                     .labelsHidden()
             }
-            HStack(spacing: 8) {
+            if !extraFilenames.isEmpty {
+                Text("This entry has \(extraFilenames.count) more photo\(extraFilenames.count == 1 ? "" : "s") beyond the 3 slots — \(extraFilenames.count == 1 ? "it is" : "they are") kept as-is when you save.")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+            HStack(spacing: PlatonLayout.gapRow) {
                 photoSlotTile(index: 0, label: "Front")
                 photoSlotTile(index: 1, label: "Side")
                 photoSlotTile(index: 2, label: "Back")
@@ -3066,11 +3042,12 @@ private struct ProgressEntryFormView: View {
             Text("Adjust the slider to match your body with the comparison images")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
-            Picker("Body fat method", selection: $method) {
-                Text("Visual").tag(BodyFatMethod.visual)
-                Text("Measurements").tag(BodyFatMethod.measurements)
-            }
-            .pickerStyle(.segmented)
+            // Patch 206 (F168): the shared segment control, not
+            // the system segmented picker.
+            PlatonSegmentControl(
+                options: [BodyFatMethod.visual, BodyFatMethod.measurements],
+                selection: $method
+            ) { $0 == .visual ? "Visual" : "Measurements" }
             if isFemale {
                 Text("Comparison images show a male physique — a women's set is coming.")
                     .font(.system(size: PlatonType.footnote, weight: .medium))
@@ -3136,7 +3113,7 @@ private struct ProgressEntryFormView: View {
         }
         // Patch 105: the lift animates with a fixed 0.25s
         // ease-out, matching Patch 104.3.
-        .animation(.easeOut(duration: 0.25), value: progressFormKeyboardLift)
+        .animation(PlatonMotion.keyboard, value: progressFormKeyboardLift)
         .photosPicker(isPresented: $showPicker, selection: $pickerItem, matching: .images, photoLibrary: .shared())
         // Patch 124: the slot's source choice — camera (when the
         // device has one) or the photo library. The dialog only
@@ -3175,7 +3152,19 @@ private struct ProgressEntryFormView: View {
             }
         }
         .overlay {
-            if showDeleteConfirm {
+            if let saveError {
+                PlatonPopDialog(title: "Couldn't save", onClose: { self.saveError = nil }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(saveError)
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, PlatonLayout.gapRow)
+                        Button("OK") { self.saveError = nil }
+                            .platonPopStart()
+                            .padding(.top, PlatonLayout.cardPadV)
+                    }
+                }
+            } else if showDeleteConfirm {
                 PlatonPopDialog(title: "Delete this entry?", onClose: { showDeleteConfirm = false }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("The saved photos and measurements will be removed.")
@@ -3193,7 +3182,7 @@ private struct ProgressEntryFormView: View {
                             .foregroundStyle(PlatonColor.text)
                             .padding(11)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 14)
                     }
                 }
@@ -3216,45 +3205,47 @@ private struct ProgressEntryFormView: View {
     /// expose no focus binding, so the pill uses the global
     /// resign action; it never saves.
     private var progressFormDonePill: some View {
-        Button("Done") {
+        // Patch 206 (F169): the shared Done pill.
+        PlatonDonePill {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
-        .font(.system(size: PlatonType.body, weight: .semibold))
-        .foregroundStyle(.primary)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
-        .background(PlatonColor.surfaceSolid)
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
-        .buttonStyle(.plain)
     }
 
     /// Visual estimator: the nearest comparison image, the big
     /// percent, and the 5–40% slider. The stored percent is the
     /// slider value; the image is the nearest stop.
     private var visualSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             ZStack {
-                RoundedRectangle(cornerRadius: 20)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
                     .fill(PlatonColor.surfaceSecondary)
-                if let uiImage = UIImage(named: bodyFatComparisonAssetName(for: sliderPercent)) {
+                if sliderTouched, let uiImage = UIImage(named: bodyFatComparisonAssetName(for: sliderPercent)) {
                     Image(uiImage: uiImage)
                         .resizable()
                         .scaledToFit()
                 } else {
-                    Text("Comparison image missing")
+                    Text(sliderTouched ? "Comparison image missing" : "Comparison images appear once you move the slider")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }
             }
             .frame(maxWidth: .infinity)
             .frame(maxHeight: 420)
-            .clipShape(RoundedRectangle(cornerRadius: 20))
-            Text("\(Int(sliderPercent))%")
-                .font(.system(size: PlatonType.hero, weight: .bold))
-                .foregroundStyle(PlatonColor.accent)
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            if sliderTouched {
+                Text("\(Int(sliderPercent))%")
+                    .font(.system(size: PlatonType.hero, weight: .bold))
+                    .foregroundStyle(PlatonColor.accent)
+            } else {
+                // Patch 206 (F158): unset until the user moves it.
+                Text("Move the slider to set your estimate")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+            }
             Slider(value: $sliderPercent, in: 5...40, step: 1)
                 .tint(PlatonColor.accent)
+                .onChange(of: sliderPercent) { _, _ in sliderTouched = true }
+                .accessibilityLabel("Body fat estimate percent")
         }
     }
 
@@ -3264,7 +3255,7 @@ private struct ProgressEntryFormView: View {
     /// with the live Navy estimate below — or the honest prompt
     /// when the inputs cannot produce one.
     private var measurementsSection: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: PlatonLayout.gap) {
             measurementField(label: "Waist", text: $waistText)
             measurementField(label: "Neck", text: $neckText)
             measurementField(label: "Height", text: $heightText)
@@ -3286,7 +3277,7 @@ private struct ProgressEntryFormView: View {
     }
 
     private func measurementField(label: String, text: Binding<String>) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: PlatonLayout.gap) {
             Text(label)
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .frame(width: 64, alignment: .leading)
@@ -3308,7 +3299,7 @@ private struct ProgressEntryFormView: View {
                 showPhotoSourceDialog = true
             } label: {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 12)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                         .fill(PlatonColor.surfaceSecondary)
                     if let image = slotImages[index] {
                         Image(uiImage: image)
@@ -3331,7 +3322,7 @@ private struct ProgressEntryFormView: View {
                     }
                 }
                 .aspectRatio(3 / 3.1, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
             }
             .buttonStyle(.plain)
             if slotImages[index] != nil {
@@ -3356,21 +3347,29 @@ private struct ProgressEntryFormView: View {
     }
 
     private func save() {
+        // Patch 206 (F146, P0): write replacement photos FIRST.
+        // Any failed write aborts the save with an error, removes
+        // the new files just written, and keeps every original —
+        // previously a failed write silently saved without the
+        // new photo and deleted the old one.
         var filenames: [String] = []
+        var newlyWritten: [String] = []
         for index in 0..<3 {
             if let data = slotNewData[index] {
                 let jpeg = (UIImage(data: data)?.jpegData(compressionQuality: 0.85)) ?? data
-                if let name = ProgressPhotoStore.saveJPEG(jpeg) {
-                    filenames.append(name)
+                guard let name = ProgressPhotoStore.saveJPEG(jpeg) else {
+                    for written in newlyWritten { ProgressPhotoStore.delete(filename: written) }
+                    saveError = "A photo couldn't be saved to this device, so nothing was changed. Free up some space and try again."
+                    return
                 }
+                newlyWritten.append(name)
+                filenames.append(name)
             } else if let existing = slotFilenames[index] {
                 filenames.append(existing)
             }
         }
-        let kept = Set(filenames)
-        for old in originalFilenames where !kept.contains(old) {
-            ProgressPhotoStore.delete(filename: old)
-        }
+        // Photos past the 3 slots are preserved as-is (F146).
+        filenames.append(contentsOf: extraFilenames)
         // Managed sites are rewritten from the fields; every
         // other stored site (legacy tape entries) is kept.
         var tapes = editingSet?.tapeMeasurements ?? []
@@ -3388,8 +3387,6 @@ private struct ProgressEntryFormView: View {
                 tapes.append(TapeMeasurement(site: site, first: value, second: value, unit: "in"))
             }
         }
-        // Patch 102.1 (reissue): notes removed entirely — no
-        // note is stored on entries.
         if let set = editingSet {
             set.date = entryDate.dayStart
             set.photoFilenames = filenames
@@ -3404,19 +3401,45 @@ private struct ProgressEntryFormView: View {
             )
             modelContext.insert(set)
         }
-        try? modelContext.save()
+        do {
+            try modelContext.save()
+        } catch {
+            // Record didn't save: roll back, remove new files,
+            // keep originals exactly as they were.
+            modelContext.rollback()
+            for written in newlyWritten { ProgressPhotoStore.delete(filename: written) }
+            saveError = "This entry couldn't be saved, so nothing was changed. Try again."
+            return
+        }
+        // Only after the record saved: delete originals the user
+        // removed/replaced (never the preserved extras).
+        let kept = Set(filenames)
+        for old in originalFilenames where !kept.contains(old) {
+            ProgressPhotoStore.delete(filename: old)
+        }
         dismiss()
     }
 
     private func deleteEntry() {
         guard let set = editingSet else { return }
-        for filename in set.photoFilenames {
+        // Patch 206 (F146): files go only after the record delete
+        // SAVES — a failed save must not leave a record pointing
+        // at deleted photos.
+        let filenames = set.photoFilenames
+        modelContext.delete(set)
+        do {
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            saveError = "This entry couldn't be deleted, so nothing was changed. Try again."
+            return
+        }
+        for filename in filenames {
             ProgressPhotoStore.delete(filename: filename)
         }
-        modelContext.delete(set)
-        try? modelContext.save()
         dismiss()
     }
+
 }
 
 /// Patch 124: the camera source for the Progress entry photo

@@ -136,10 +136,8 @@ struct QuickOptimizationsView: View {
                     // tracking, uppercase; inline margin-top 18
                     // in `openQO` (L38090).
                     Text("Based on your last 4 workouts")
-                        .font(.system(size: PlatonType.footnote, weight: .bold))
-                        .tracking(0.72)
+                        .platonEyebrow()
                         .textCase(.uppercase)
-                        .foregroundStyle(PlatonColor.muted)
                         .padding(.top, 18)
                     // `.dname` (L900–901): 20/700, −0.02em,
                     // line-height 1.2; inline margin-top 8 in
@@ -158,7 +156,7 @@ struct QuickOptimizationsView: View {
                     if rows.isEmpty && buildingCount == 0 {
                         Text("Everything is progressing — nothing changes")
                             .font(.system(size: PlatonType.title2, weight: .bold))
-                            .tracking(-0.4)
+                            .tracking(PlatonType.trackingValue)
                             .padding(.top, 8)
                         // `.set-note` (L1082): faint 14/500,
                         // line-height 1.45. Verbatim from
@@ -170,7 +168,7 @@ struct QuickOptimizationsView: View {
                     } else if rows.isEmpty {
                         Text("Still building data")
                             .font(.system(size: PlatonType.title2, weight: .bold))
-                            .tracking(-0.4)
+                            .tracking(PlatonType.trackingValue)
                             .padding(.top, 8)
                         Text("Your plan stays exactly as it is for now.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
@@ -181,7 +179,7 @@ struct QuickOptimizationsView: View {
                             .foregroundStyle(PlatonColor.accent)
                             + Text(" could use a little attention"))
                             .font(.system(size: PlatonType.title2, weight: .bold))
-                            .tracking(-0.4)
+                            .tracking(PlatonType.trackingValue)
                             .padding(.top, 8)
                         Text("A few small tweaks should get them moving again. Review each one — nothing changes unless you confirm it.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
@@ -192,7 +190,7 @@ struct QuickOptimizationsView: View {
                         // `.qo-row` margin-top 12 (L2867),
                         // collapsing with the set-note's 14pt
                         // bottom margin to 14.
-                        VStack(spacing: 12) {
+                        VStack(spacing: PlatonLayout.gap) {
                             ForEach(rows) { row in
                                 // `.qo-row` (W-51, VERIFIED — do
                                 // not restyle): surface/line r18,
@@ -204,6 +202,8 @@ struct QuickOptimizationsView: View {
                                 VStack(alignment: .leading, spacing: 0) {
                                     Text(row.exerciseName)
                                         .font(.system(size: PlatonType.body, weight: .bold))
+                                        .tracking(PlatonType.trackingRow)
+                                        .foregroundStyle(PlatonColor.text)
                                     if let best = bestLine(for: row) {
                                         Text(best)
                                             .font(.system(size: PlatonType.sub, weight: .medium))
@@ -223,7 +223,7 @@ struct QuickOptimizationsView: View {
                                         // border; Keep = surface-2
                                         // + line border). After a
                                         // decision the buttons stay,
-                                        // DISABLED at opacity 0.55
+                                        // DISABLED at PlatonOpacity.disabled (Patch 206)
                                         // (`.qo-btns button:disabled`,
                                         // L2875), with one of two
                                         // distinct notes below.
@@ -269,7 +269,7 @@ struct QuickOptimizationsView: View {
                                         // renders decided too, not just one
                                         // decided in this visit (local state).
                                         .disabled(isRowDecided(row))
-                                        .opacity(isRowDecided(row) ? 0.55 : 1)
+                                        .opacity(isRowDecided(row) ? PlatonOpacity.disabled : 1)
                                         .padding(.top, 12)
                                     }
                                     if let outcome = rowOutcome(row) {
@@ -289,12 +289,12 @@ struct QuickOptimizationsView: View {
                                             .padding(.top, 12)
                                     }
                                 }
-                                .padding(.vertical, 14)
-                                .padding(.horizontal, 16)
+                                .padding(.vertical, PlatonLayout.cardPadV)
+                                .padding(.horizontal, PlatonLayout.cardPadH)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(PlatonColor.surface)
-                                .clipShape(RoundedRectangle(cornerRadius: 18))
-                                .overlay(RoundedRectangle(cornerRadius: 18).stroke(PlatonColor.line, lineWidth: 1))
+                                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS).stroke(PlatonColor.line, lineWidth: 1))
                             }
                         }
                         .padding(.top, 14)
@@ -311,7 +311,7 @@ struct QuickOptimizationsView: View {
                     }
                 }
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.bottomClearance)
+                .padding(.bottom, PlatonLayout.margin)
             }
             if let onStartWorkout {
                 // Sticky `.logwrap` footer (L939) + `.logbtn`

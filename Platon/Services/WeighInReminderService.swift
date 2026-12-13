@@ -75,6 +75,10 @@ enum WeighInReminderService {
     /// previous pending/delivered request with the same identifier
     /// is removed first, so rescheduling never duplicates.
     static func scheduleDailyReminder(minutes: Int) async -> Bool {
+        // Patch 206 (W5-19): minutes is a time of day; anything
+        // outside 0...1439 is corrupt stored state, never a
+        // schedule (hour 25 would silently never fire).
+        guard (0...1439).contains(minutes) else { return false }
         let content = UNMutableNotificationContent()
         content.title = notificationTitle
         content.body = notificationBody
@@ -89,8 +93,11 @@ enum WeighInReminderService {
             trigger: trigger
         )
         let center = UNUserNotificationCenter.current()
+        // Patch 206 (W5-19): replace only the PENDING request.
+        // A delivered reminder stays in Notification Centre
+        // until the user dismisses it or explicitly cancels —
+        // rescheduling/reasserting must not erase it.
         center.removePendingNotificationRequests(withIdentifiers: [requestIdentifier])
-        center.removeDeliveredNotifications(withIdentifiers: [requestIdentifier])
         do {
             try await center.add(request)
             return true
@@ -159,7 +166,12 @@ enum WeighInReminderService {
         switch await currentStatus() {
         // Patch 100 (M38): `.ephemeral` is granted — see `sync`.
         case .authorized, .provisional, .ephemeral:
-            _ = await scheduleDailyReminder(minutes: minutes)
+            // Patch 206 (W5-19): a failed reassert flips the
+            // stored toggle off instead of silently claiming a
+            // reminder exists that was never scheduled.
+            if await scheduleDailyReminder(minutes: minutes) == false {
+                defaults.set(false, forKey: enabledKey)
+            }
         case .denied:
             defaults.set(false, forKey: enabledKey)
             cancelReminder()

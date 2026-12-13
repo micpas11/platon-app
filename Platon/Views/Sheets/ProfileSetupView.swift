@@ -142,6 +142,12 @@ struct ProfileSetupView: View {
     @State private var customEditedAfterSeed = false
     /// Patch 31 (UM-18/UH-5): step-3 discard guard state.
     @State private var showStepThreeDiscardAlert = false
+    /// Patch 206 (W5-21d): confirming "Use recommended" when
+    /// stored customs would be cleared.
+    @State private var showUseRecommendedConfirm = false
+    /// Patch 206 (W5-21b): custom pace as typed, in display
+    /// units; `paceText` stays lb/week internally.
+    @State private var customPaceText: String = ""
 
     /// Patch 105: keyboard lift state, mirroring Patch 104.3's
     /// `AddFoodView` wiring — the shared
@@ -208,6 +214,38 @@ struct ProfileSetupView: View {
         step == 1 ? (isFirstRun ? "Set up your profile" : "Your profile") : step == 2 ? "Your goal" : "Your macros"
     }
 
+    /// Patch 206 (F239): chrome back — step 3 discard guard,
+    /// steps 2–3 step back, edit step 1 dismisses. First-run
+    /// step 1 never shows the control.
+    private func setupBackTapped() {
+        if step == 3, stepThreeHasUnsavedChanges {
+            showStepThreeDiscardAlert = true
+        } else if step > 1 {
+            step -= 1
+        } else if !isFirstRun {
+            dismiss()
+        }
+    }
+
+    /// Patch 206 (F202) VETO-FLAG: edit-mode step 1/2 fields
+    /// auto-save as made (standing auto-save rule), so Back /
+    /// Cancel no longer silently discards them. First-run
+    /// drafts still save only at finishTargets (gate
+    /// untouched); macro targets still confirm on step 3.
+    /// Only valid fields write (saveProfileFields guards).
+    private func autoSaveProfileEdits() {
+        guard !isFirstRun, didLoadFromProfile else { return }
+        saveProfileFields()
+        try? modelContext.save()
+    }
+
+    private var storedHasCustoms: Bool {
+        profile.customCalorieCenter != nil
+            && profile.customProteinTop != nil
+            && profile.customCarbsTop != nil
+            && profile.customFatTop != nil
+    }
+
     private var setupContent: some View {
         // ScrollView (not a plain VStack): when the keyboard
         // opens, the form scrolls instead of sliding up under the
@@ -226,7 +264,7 @@ struct ProfileSetupView: View {
             // Bottom clearance for the floating tab bar when pushed
             // (the tab bar overlays pushed pages too); harmless
             // extra scroll room in sheet mode.
-            .padding(.bottom, PlatonLayout.bottomClearance)
+            .padding(.bottom, PlatonLayout.margin)
         }
         // Patch 59 (F-08): sheet mode renders the opaque
         // sheet background (the sheet's `sheetBg`), NOT the
@@ -253,43 +291,17 @@ struct ProfileSetupView: View {
         // the field/sheet background; both span the ScrollView.
         .background(KeyboardOverlapReader(overlap: $setupKeyboardHeight, isKeyboardUp: $isSetupKeyboardUp))
         .scrollDismissesKeyboard(.interactively)
-        .platonPageTitle(stepTitle)
-        .navigationBarBackButtonHidden(isPushed && step > 1)
-        .toolbar {
-            // Back chevron on steps 2–3 (the web back arrow);
-            // Cancel only on step 1 in edit mode, sheet
-            // presentation. First run has no leading dismiss
-            // control at any step.
-            if step > 1 {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button {
-                        // Patch 31 (UM-18/UH-5): leaving step 3
-                        // with unsaved drafts asks first. Steps
-                        // 1–2 save nothing until finishTargets(),
-                        // so Back there discards nothing written.
-                        if step == 3, stepThreeHasUnsavedChanges {
-                            showStepThreeDiscardAlert = true
-                        } else {
-                            step -= 1
-                        }
-                    } label: {
-                        HStack(spacing: 2) {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: PlatonType.title3, weight: .semibold))
-                            Text("Back")
-                        }
-                    }
-                }
-            } else if !isFirstRun && !isPushed {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
-            // No keyboard Done toolbar (Patch 91.7,
-            // user-directed): the keyboard dismisses by
-            // scroll-drag, tapping another field, Back/Cancel,
-            // or the step buttons.
-        }
+        // Patch 206 (F239) VETO-FLAG chrome only: shared sheet
+        // top chrome (back circle + title) replaces the system
+        // toolbar. First-run step 1 keeps the bare page title —
+        // no back/dismiss affordance is introduced there, and
+        // the setup gate/flow logic is untouched.
+        .setupChrome(
+            title: stepTitle,
+            showsBack: !(isFirstRun && step == 1),
+            paintsField: isPushed,
+            onBack: setupBackTapped
+        )
         // Patch 105: the floating copy of the current step's
         // primary action plus the Done pill, offset to sit
         // directly above the keyboard — the reported overlap
@@ -316,7 +328,17 @@ struct ProfileSetupView: View {
         }
         // Patch 105: the lift animates with a fixed 0.25s
         // ease-out, matching Patch 104.3.
-        .animation(.easeOut(duration: 0.25), value: setupKeyboardLift)
+        .animation(PlatonMotion.keyboard, value: setupKeyboardLift)
+        // Patch 206 (F202): edit-mode auto-save.
+        .onChange(of: firstName) { _, _ in autoSaveProfileEdits() }
+        .onChange(of: sex) { _, _ in autoSaveProfileEdits() }
+        .onChange(of: ageText) { _, _ in autoSaveProfileEdits() }
+        .onChange(of: feetText) { _, _ in autoSaveProfileEdits() }
+        .onChange(of: inchesText) { _, _ in autoSaveProfileEdits() }
+        .onChange(of: heightCmText) { _, _ in autoSaveProfileEdits() }
+        .onChange(of: goal) { _, _ in autoSaveProfileEdits() }
+        .onChange(of: paceText) { _, _ in autoSaveProfileEdits() }
+        .onChange(of: activityLevel) { _, _ in autoSaveProfileEdits() }
         // Patch 126 (P10): the step-3 discard confirm is a
         // custom centered dialog above the floating pills, not
         // a system alert.
@@ -324,7 +346,9 @@ struct ProfileSetupView: View {
             if showStepThreeDiscardAlert {
                 PlatonPopDialog(title: "Discard macro changes?", onClose: { showStepThreeDiscardAlert = false }) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("Your profile and macro edits have not been saved yet. Going back discards the step 3 choice; your step 1 and 2 entries stay in the form.")
+                        Text(isFirstRun
+                            ? "Your profile and macro edits have not been saved yet. Going back discards the step 3 choice; your step 1 and 2 entries stay in the form."
+                            : "Your macro choice has not been saved yet. Going back discards the step 3 choice; your profile entries are already saved.")
                             .font(.system(size: PlatonType.body))
                             .lineSpacing(16 * 0.55)
                             .padding(.top, 8)
@@ -339,7 +363,38 @@ struct ProfileSetupView: View {
                             .foregroundStyle(PlatonColor.text)
                             .padding(11)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                            .padding(.top, 14)
+                    }
+                }
+            }
+        }
+        .overlay { useRecommendedConfirmOverlay }
+    }
+
+    /// Patch 206 (W5-21d) dialog, rendered by setupContent's
+    /// second overlay below.
+    private var useRecommendedConfirmOverlay: some View {
+        Group {
+            if showUseRecommendedConfirm {
+                PlatonPopDialog(title: "Use the recommendation instead?", onClose: { showUseRecommendedConfirm = false }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Your hand-set macro targets will be cleared and the recommendation used instead.")
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("Use recommended") {
+                            showUseRecommendedConfirm = false
+                            finishTargets()
+                        }
+                        .platonPopStart()
+                        .padding(.top, 14)
+                        Button("Keep my targets") { showUseRecommendedConfirm = false }
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .padding(11)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 14)
                     }
                 }
@@ -382,7 +437,13 @@ struct ProfileSetupView: View {
                 .platonPrimary()
             } else {
                 Button("Use recommended") {
-                    finishTargets()
+                    // Patch 206 (W5-21d): clearing stored
+                    // customs asks first.
+                    if !isFirstRun, storedHasCustoms {
+                        showUseRecommendedConfirm = true
+                    } else {
+                        finishTargets()
+                    }
                 }
                 .platonPrimary()
             }
@@ -394,18 +455,12 @@ struct ProfileSetupView: View {
     /// focus binding, so the pill uses the global resign
     /// action; it never saves or advances the step.
     private var setupDonePill: some View {
-        Button("Done") {
+        // Patch 206 (F169): the shared Done pill.
+        PlatonDonePill {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
-        .font(.system(size: PlatonType.body, weight: .semibold))
-        .foregroundStyle(.primary)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
-        .background(PlatonColor.surfaceSolid)
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
-        .buttonStyle(.plain)
     }
+
 
     /// Patch 106 (F20): converts the entered height drafts when
     /// the step-1 length unit changes, so a typed number is never
@@ -468,7 +523,7 @@ struct ProfileSetupView: View {
                     Text("These decide how you enter the measurements below.")
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(PlatonColor.muted)
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                         Text("Weight")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
@@ -483,7 +538,7 @@ struct ProfileSetupView: View {
                             }
                         )
                     }
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                         Text("Length & measurements")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
@@ -498,7 +553,7 @@ struct ProfileSetupView: View {
                             }
                         )
                     }
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                         Text("Distance")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
@@ -511,7 +566,7 @@ struct ProfileSetupView: View {
                             }
                         )
                     }
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                         Text("Week starts on")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
@@ -546,16 +601,10 @@ struct ProfileSetupView: View {
                         // hard-codes centred text and 10/4
                         // padding, so the wide field is rendered
                         // locally here with the wide values.
-                        TextField("", text: $firstName)
-                            .font(.system(size: PlatonType.body, weight: .bold))
-                            .foregroundStyle(PlatonColor.accent)
-                            .multilineTextAlignment(.leading)
-                            .keyboardType(.default)
-                            .padding(.vertical, 10)
-                            .padding(.horizontal, 12)
-                            .frame(width: 130)
-                            .background(PlatonColor.surfaceSecondary)
-                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+                        // Patch 206 (F227): names take the shared
+                        // text input, not a local copy.
+                        PlatonTextInput(placeholder: "", text: $firstName)
+                            .frame(width: 170)
                     }
 
                     Divider()
@@ -576,75 +625,19 @@ struct ProfileSetupView: View {
                     Text("Sex")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
-                    HStack(spacing: 8) {
-                        ForEach([Sex.female, Sex.male], id: \.self) { option in
-                            ZStack(alignment: .topTrailing) {
-                                Button(option == .female ? "Female" : "Male") {
-                                    sex = option
-                                    showSexRequired = false
-                                }
-                                .buttonStyle(.plain)
-                                .font(.system(size: PlatonType.body, weight: .bold))
-                                .foregroundStyle(sex == option ? PlatonColor.buttonInk : PlatonColor.muted)
-                                .lineLimit(1)
-                                .padding(.vertical, 14)
-                                .padding(.horizontal, 12)
-                                .frame(maxWidth: .infinity, minHeight: 52)
-                                .background(
-                                    Group {
-                                        if sex == option {
-                                            PlatonGradient.primaryButton
-                                        } else {
-                                            PlatonColor.surface
-                                        }
-                                    }
-                                )
-                                .clipShape(RoundedRectangle(cornerRadius: 16))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 16)
-                                        .stroke(sex == option ? .clear : PlatonColor.line, lineWidth: 1)
-                                )
-                                .shadow(
-                                    color: sex == option
-                                        ? Color(red: 31 / 255, green: 78 / 255, blue: 140 / 255, opacity: 0.25)
-                                        : .clear,
-                                    radius: 16, x: 0, y: 6
-                                )
-                                // `.pf-check`: 18×18 volt circle at
-                                // top 6 / right 8 of the selected
-                                // button, volt-ink check, 11×11
-                                // stroke 2.4 (L5947, Patch 73,
-                                // SH-06).
-                                if sex == option {
-                                    ZStack {
-                                        Circle()
-                                            .fill(PlatonColor.volt)
-                                            .frame(width: 18, height: 18)
-                                        Image(systemName: "checkmark")
-                                            .font(.system(size: 11, weight: .bold))
-                                            .foregroundStyle(PlatonColor.voltInk)
-                                    }
-                                    .padding(.top, 6)
-                                    .padding(.trailing, 8)
-                                    .allowsHitTesting(false)
-                                }
-                            }
-                        }
-                    }
-                    // `.pf-sel-line` (V-80): muted 14/600,
-                    // margin-top 8, wording `Selected: <b>…</b>`.
-                    // Shown only once a sex is selected.
-                    if let selectedSex = sex {
-                        // The selected word is the bold
-                        // text-colored segment; the "Selected: "
-                        // lead stays muted.
-                        (Text("Selected: ")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                            .foregroundStyle(PlatonColor.muted)
-                        + Text(selectedSex == .female ? "Female" : "Male")
-                            .font(.system(size: PlatonType.sub, weight: .bold))
-                            .foregroundStyle(PlatonColor.text))
-                        .padding(.top, 8)
+                    // Patch 206 (F239): shared option rows
+                    // (stacked; check shows the selection).
+                    VStack(spacing: PlatonLayout.gapRow) {
+                        PlatonOptionRow(
+                            label: "Female",
+                            isSelected: sex == .female,
+                            action: { sex = .female; showSexRequired = false }
+                        )
+                        PlatonOptionRow(
+                            label: "Male",
+                            isSelected: sex == .male,
+                            action: { sex = .male; showSexRequired = false }
+                        )
                     }
                     if showSexRequired {
                         Text("Sex is required for the calculations.")
@@ -843,10 +836,43 @@ struct ProfileSetupView: View {
         return "\(option.label) — \(option.desc)"
     }
 
+    /// Patch 206 (W5-21b): display-unit pace text.
+    private func paceDisplay(_ lbsPerWeek: Double) -> String {
+        let value = profile.unitsWeight == .kilograms ? lbsToKg(lbsPerWeek) : lbsPerWeek
+        let unit = profile.unitsWeight == .kilograms ? "kg" : "lb"
+        return "\(value.cleanNumber) \(unit)"
+    }
+
+    private func syncCustomPaceText() {
+        guard let pace = Double(paceText), pace > 0 else {
+            customPaceText = ""
+            return
+        }
+        let display = profile.unitsWeight == .kilograms ? lbsToKg(pace) : pace
+        customPaceText = display.cleanNumber
+    }
+
+    /// Patch 206 (F147/W5-21b): hoisted typed pace binding.
+    private var customPaceBinding: Binding<String> {
+        Binding(
+            get: { customPaceText },
+            set: { newValue in
+                customPaceText = newValue
+                let trimmed = newValue.trimmingCharacters(in: .whitespaces)
+                if trimmed.isEmpty {
+                    paceText = ""
+                } else if let value = Double(trimmed), value > 0 {
+                    let lbs = profile.unitsWeight == .kilograms ? kgToLbs(value) : value
+                    paceText = String(lbs)
+                }
+            }
+        )
+    }
+
     private var stepTwo: some View {
         Group {
             PlatonCard {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     Text("Goal")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                     ForEach([Goal.loseFat, Goal.maintain, Goal.leanBulk], id: \.self) { option in
@@ -868,8 +894,22 @@ struct ProfileSetupView: View {
                                     // stored 0 sentinel never resurrects
                                     // as "0.0" when switching back.
                                     paceText = ""
+                                    customPaceText = ""
                                     paceError = nil
                                     paceClampMessage = nil
+                                } else {
+                                    // Patch 206 (W5-21c) VETO-FLAG:
+                                    // a pace above the new goal's
+                                    // fastest preset clamps to it,
+                                    // announced — 1.5 lb/week loss
+                                    // pace no longer rides into a
+                                    // lean bulk.
+                                    let maxPreset = option == .loseFat ? 1.5 : 0.75
+                                    if let pace = Double(paceText), pace > maxPreset {
+                                        paceText = String(maxPreset)
+                                        syncCustomPaceText()
+                                        paceClampMessage = "Pace limited to \(paceDisplay(maxPreset)) per week for this goal."
+                                    }
                                 }
                             }
                         )
@@ -883,8 +923,8 @@ struct ProfileSetupView: View {
             }
             if goal != .maintain {
                 PlatonCard {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Pace (lb per week)")
+                    VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+                        Text(profile.unitsWeight == .kilograms ? "Pace (kg per week)" : "Pace (lb per week)")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                         // Patch 67 (F-07): pace presets are
                         // `.pg-goal-opt` rows, not side-by-side
@@ -900,6 +940,7 @@ struct ProfileSetupView: View {
                                 isSelected: Double(paceText) == preset,
                                 action: {
                                     paceText = String(preset)
+                                    syncCustomPaceText()
                                 }
                             )
                         }
@@ -907,9 +948,12 @@ struct ProfileSetupView: View {
                             Text("Custom pace")
                                 .font(.system(size: PlatonType.body))
                             Spacer()
-                            // Patch 59 (F-03): `.pinput`, 84pt.
-                            PlatonPInput(placeholder: "0.5", text: $paceText)
+                            // Patch 206 (W5-21b): typed in the
+                            // display unit; paceText stays lb.
+                            PlatonPInput(placeholder: "0.5", text: customPaceBinding)
+                            PlatonUnitPill(text: profile.unitsWeight == .kilograms ? "kg" : "lb")
                         }
+                        .onAppear { syncCustomPaceText() }
                         if let paceError {
                             Text(paceError)
                                 .font(.system(size: PlatonType.sub))
@@ -924,7 +968,7 @@ struct ProfileSetupView: View {
                 }
             }
             PlatonCard {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     Text("Activity level")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                     Text("How active you are outside of workouts. This sets your calorie burn estimate.")
@@ -1140,15 +1184,26 @@ struct ProfileSetupView: View {
                         customLockedMacroRow(label: "Fat", text: customFatText, unit: "g")
                     }
                 }
-                .onAppear { useCustomMacros = true }
+                .onAppear {
+                    useCustomMacros = true
+                    seedStoredCustomFields()
+                }
                 stepPrimaryButton
                     .disabled(stepPrimaryDisabled || isSetupKeyboardUp)
                     .opacity(isSetupKeyboardUp ? 0 : 1)
                     .accessibilityHidden(isSetupKeyboardUp)
-                // No skip/dismiss here in either mode: validation
-                // blocks reaching this step incomplete, and the
-                // toolbar chevron (or Cancel on step 1 in edit mode)
-                // is the way out.
+                // Patch 206 (F159): edit mode can save the
+                // profile alone — no calorie override is
+                // invented when there is no recommendation.
+                // First run keeps no-skip (gate untouched).
+                if !isFirstRun {
+                    Button("Save profile only") {
+                        saveProfileFields()
+                        try? modelContext.save()
+                        dismiss()
+                    }
+                    .platonSecondary()
+                }
             }
         }
     }
@@ -1167,20 +1222,32 @@ struct ProfileSetupView: View {
     /// Patch 106 (F18/F12): only Calories is editable — the
     /// macro rows are locked displays recomputed from the goal
     /// split, so there are no per-macro hand-edit flags.
+    /// Patch 206 (F147): hoisted typed calorie binding.
+    private func customCalorieBinding(_ text: Binding<String>) -> Binding<String> {
+        Binding(
+            get: { text.wrappedValue },
+            set: { newValue in
+                guard newValue != text.wrappedValue else { return }
+                customEditedAfterSeed = true
+                text.wrappedValue = newValue
+                applySplitComputedMacros()
+            }
+        )
+    }
+
     private func customMacroRow(label: String, text: Binding<String>, unit: String) -> some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
         PlatonLabeledRow(label: label) {
             HStack(spacing: 7) {
-                PlatonPInput(text: Binding(
-                    get: { text.wrappedValue },
-                    set: { newValue in
-                        guard newValue != text.wrappedValue else { return }
-                        customEditedAfterSeed = true
-                        text.wrappedValue = newValue
-                        applySplitComputedMacros()
-                    }
-                ))
+                PlatonPInput(text: customCalorieBinding(text))
                 PlatonUnitPill(text: unit)
             }
+        }
+        if customCaloriesOutOfRange {
+            Text("Enter calories between 800 and 8,000.")
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.danger)
+        }
         }
     }
 
@@ -1213,11 +1280,19 @@ struct ProfileSetupView: View {
     private var customMacrosValid: Bool {
         // Patch 31 (UN-3h): finite check, mirroring `parsed()` in
         // SettingsView — "inf" must not count as a valid macro.
-        [customCaloriesText, customProteinText, customCarbsText, customFatText]
+        // Patch 206 (F210): calories also within 800–8,000.
+        guard let calories = Double(customCaloriesText),
+              calories.isFinite, (800...8000).contains(calories) else { return false }
+        return [customProteinText, customCarbsText, customFatText]
             .allSatisfy { text in
                 guard let value = Double(text) else { return false }
                 return value.isFinite && value > 0
             }
+    }
+
+    private var customCaloriesOutOfRange: Bool {
+        guard let value = Double(customCaloriesText), value.isFinite, value > 0 else { return false }
+        return !(800...8000).contains(value)
     }
 
     /// Fingerprint of the current draft inputs (Patch 31, SM-2):
@@ -1403,7 +1478,8 @@ struct ProfileSetupView: View {
     /// The recommendation engine is not involved.
     private var splitComputedMacros: (protein: Int, carbs: Int, fat: Int)? {
         let trimmed = customCaloriesText.trimmingCharacters(in: .whitespaces)
-        guard let calories = Double(trimmed), calories.isFinite, calories > 0 else { return nil }
+        guard let calories = Double(trimmed), calories.isFinite,
+              (800...8000).contains(calories) else { return nil }
         return GoalMacroSplit.split(for: goal).macros(calories: cappedInt(calories))
     }
 
@@ -1453,6 +1529,25 @@ struct ProfileSetupView: View {
         }
     }
 
+    /// Patch 206 (F159): prefill stored customs in the
+    /// no-recommendation manual path, so editing shows what
+    /// is saved instead of blank fields. Hand edits win.
+    private func seedStoredCustomFields() {
+        guard !isFirstRun, !customEditedAfterSeed else { return }
+        if let custom = profile.customCalorieCenter,
+           let protein = profile.customProteinTop,
+           let carbs = profile.customCarbsTop,
+           let fat = profile.customFatTop {
+            customCaloriesText = custom.cleanNumber
+            customProteinText = protein.cleanNumber
+            customCarbsText = carbs.cleanNumber
+            customFatText = fat.cleanNumber
+        } else if let custom = profile.customCalorieCenter {
+            customCaloriesText = custom.cleanNumber
+            applySplitComputedMacros()
+        }
+    }
+
     /// Records a confirmed first-run setup for the program wizard.
     /// Edit-mode calls are no-ops: the flag is neither set nor
     /// cleared by editing (the wizard owns consuming/clearing it).
@@ -1474,6 +1569,9 @@ struct ProfileSetupView: View {
     /// Nothing is written when advancing between steps, so
     /// Cancel/back before this point discards everything.
     private func finishTargets() {
+        // Patch 206 (F159/F210): an invalid custom entry never
+        // falls through to clearing stored customs.
+        if useCustomMacros, !customMacrosValid { return }
         saveProfileFields()
         if useCustomMacros,
            let calories = Double(customCaloriesText), calories.isFinite,
@@ -1617,6 +1715,10 @@ struct ProfileSetupView: View {
         guard feet >= 0, inches >= 0 else {
             return "Height cannot be negative."
         }
+        // Patch 206 (W5-21a): 5 ft 14 in is not a height.
+        guard inches < 12 else {
+            return "Inches must be under 12 — add the extra foot instead."
+        }
         guard (24...96).contains(feet * 12 + inches) else {
             return "Enter a height between 24 and 96 inches."
         }
@@ -1658,11 +1760,13 @@ struct ProfileSetupView: View {
         }
         let trimmed = paceText.trimmingCharacters(in: .whitespaces)
         guard let pace = Double(trimmed), pace > 0 else {
-            paceError = "Enter a pace greater than 0 lb per week."
+            paceError = "Enter a pace greater than 0 \(profile.unitsWeight == .kilograms ? "kg" : "lb") per week."
             return false
         }
         if pace > 2.0 {
-            paceClampMessage = "A pace over 2.0 lb per week was limited to 2.0."
+            paceClampMessage = "A pace over \(paceDisplay(2.0)) per week was limited to \(paceDisplay(2.0))."
+            paceText = "2.0"
+            syncCustomPaceText()
         } else {
             paceClampMessage = nil
         }
@@ -1700,7 +1804,7 @@ struct ProfileSetupView: View {
                 let feet = Double(feetTrimmed) ?? 0
                 let inches = Double(inchesTrimmed) ?? 0
                 let total = feet * 12 + inches
-                if feet >= 0, inches >= 0, (24...96).contains(total) {
+                if feet >= 0, inches >= 0, inches < 12, (24...96).contains(total) {
                     profile.heightInches = total
                 }
             }
@@ -1736,6 +1840,27 @@ struct ProfileSetupView: View {
         }
         // No save here (UH-5): finishTargets() saves once, after
         // the step-3 macro choice is applied.
+    }
+}
+
+/// Patch 206 (F239): conditional setup chrome — shared
+/// sheet-top chrome with back, or the bare page title when
+/// no back affordance may show (first-run step 1).
+private extension View {
+    @ViewBuilder
+    func setupChrome(
+        title: String,
+        showsBack: Bool,
+        paintsField: Bool,
+        onBack: @escaping () -> Void
+    ) -> some View {
+        if showsBack {
+            platonSheetTopChrome(title: title, onBack: onBack, paintsField: paintsField) {
+                EmptyView()
+            }
+        } else {
+            platonPageTitle(title)
+        }
     }
 }
 
@@ -1832,7 +1957,7 @@ enum SetupRecommendation {
             guard !feetTrimmed.isEmpty || !inchesTrimmed.isEmpty,
                   let feet = Double(feetTrimmed.isEmpty ? "0" : feetTrimmed),
                   let inches = Double(inchesTrimmed.isEmpty ? "0" : inchesTrimmed),
-                  feet >= 0, inches >= 0 else { return nil }
+                  feet >= 0, inches >= 0, inches < 12 else { return nil }
             let total = feet * 12 + inches
             guard (24...96).contains(total) else { return nil }
             heightInches = total

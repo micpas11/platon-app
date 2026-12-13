@@ -18,7 +18,7 @@ struct MainTabView: View {
         // Patch 49: the TabView carries CONTENT only. The system
         // tab bar is hidden and the custom floating tab bar
         // below owns the reference look (white active pill,
-        // outline icons, faint inactive items). The stock iOS 26
+        // outline icons, muted inactive items). The stock iOS 26
         // tab bar filled the glyphs black and owned the pill, so
         // no appearance-proxy attempt could guarantee the
         // reference crop; the screenshot walk now switches tabs
@@ -45,6 +45,12 @@ struct MainTabView: View {
                 .tag(4)
         }
         .tint(PlatonColor.volt)
+        // Patch 206 (F164): the ONE global text ink — every
+        // Text without an explicit color renders in the navy
+        // `text` token instead of system black/white, so tabs
+        // cannot mix two inks inside one card. Explicit
+        // muted/faint/accent inks still win locally.
+        .foregroundStyle(PlatonColor.text)
         // Patch 52: the system tab bar rendered as an empty ghost
         // capsule under the custom bar despite `.toolbar(.hidden,
         // for: .tabBar)` alone, so it is hidden through every
@@ -119,19 +125,27 @@ struct MainTabView: View {
 }
 
 /// Custom floating tab bar matching the reference `.tabbar`
-/// CSS (L510–533, Patch 73, SH-01): width
-/// `min(398px, 100% − 32px)`, bottom 12pt + safe area, radius
-/// 28, padding 6, translucent `--tabbar-bg` fill over a backdrop
-/// blur, 1px glass-line border, shadow `inset 0 1px 0 white
-/// 0.18, 0 16px 40px black 0.5`. Buttons are 46pt with 10/600
-/// labels and 20×20 stroked outline glyphs (stroke 1.9) — the
+/// CSS (L510–533, Patch 73, SH-01), tokenized Patch 206
+/// (W7-31): width `min(398px, 100% − 40px)` (container
+/// padding `margin`, so the bar edge aligns with the card
+/// edge), bottom `gap` + safe area, `radiusL`, padding 6,
+/// translucent `--tabbar-bg` fill over a backdrop blur, 1px
+/// glass-line border, shadow `inset 0 1px 0 white 0.18,
+/// 0 16px 40px black 0.5` (the bar's own documented recipe —
+/// chrome, not card/menu/pop). Buttons are 46pt with
+/// caption/semibold labels (`trackingCaption`) and 20×20
+/// stroked outline glyphs (stroke 1.9; the 20pt box is the
+/// reference glyph box, deliberately not `glyphIconButton`)
+/// — the
 /// grid and dumbbell use the reference's own SVG path data; the
 /// fork-and-knife (user-preferred, Patch 56), line chart
 /// (Patch 56), and droplet + inner highlight (Patch 56) keep
 /// their established shapes at the reference size and stroke.
-/// Inactive items use `--faint`; the active pill keeps its
-/// sampled fill. Tapping a button only sets the selection — no
-/// other behaviour.
+/// Inactive items use `muted` (Patch 206: comment corrected
+/// to match the code); the active pill is a Capsule keeping
+/// its sampled fill. Selection animates on
+/// `PlatonMotion.spring`. Tapping a button only sets the
+/// selection — no other behaviour.
 private struct PlatonFloatingTabBar: View {
     @Binding var selection: Int
     @Environment(\.colorScheme) private var colorScheme
@@ -174,27 +188,31 @@ private struct PlatonFloatingTabBar: View {
         // tint sits directly behind the content with the
         // material behind it, so the field blurs through the
         // 0.55 tint as in the reference.
-        .background(PlatonColor.tabbarBg, in: RoundedRectangle(cornerRadius: 28))
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28))
+        .background(PlatonColor.tabbarBg, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusL))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusL))
         .overlay(
-            RoundedRectangle(cornerRadius: 28)
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusL)
                 .stroke(PlatonFloatingTabBarStyle.borderColor(isDark: isDark), lineWidth: 1)
         )
         .shadow(color: PlatonFloatingTabBarStyle.shadowColor(isDark: isDark), radius: 40, x: 0, y: 16)
         // The `.tabbar` inset highlight, as on `PlatonCard`: a
-        // 1pt top-edge line in white 0.18, inset by the 28pt
-        // corner radius so it spans the straight top edge.
+        // 1pt top-edge line in white 0.18, inset by the
+        // `radiusL` corner radius so it spans the straight top
+        // edge.
         .overlay(alignment: .top) {
             RoundedRectangle(cornerRadius: 1)
                 .fill(Color.white.opacity(0.18))
                 .frame(height: 1)
-                .padding(.horizontal, 28)
+                .padding(.horizontal, PlatonLayout.radiusL)
         }
         .frame(maxWidth: 398)
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 12)
-        .animation(.easeInOut(duration: 0.2), value: selection)
+        // Patch 206 (W7-31): `margin` container padding so the
+        // bar edge aligns with the card edge (was 16, sitting
+        // 4pt outside it); selection rides the shared spring.
+        .padding(.horizontal, PlatonLayout.margin)
+        .padding(.bottom, PlatonLayout.gap)
+        .animation(PlatonMotion.spring, value: selection)
     }
 
     private func tabButton(_ item: TabItem, isDark: Bool) -> some View {
@@ -208,13 +226,17 @@ private struct PlatonFloatingTabBar: View {
             VStack(spacing: 2) {
                 tabIcon(item.icon, color: color)
                 Text(item.label)
-                    .font(.system(size: PlatonType.micro, weight: .semibold))
-                    .tracking(0.1)
+                    // Patch 206 (W7-31): caption (11) with
+                    // `trackingCaption` — was micro (10), the
+                    // smallest text in the app, below the chip
+                    // size.
+                    .font(.system(size: PlatonType.caption, weight: .semibold))
+                    .tracking(PlatonType.trackingCaption)
                     .lineLimit(1)
                     // Large-text safety net only: at the default
-                    // size the 10pt label already fits, so
-                    // shrinking must never be the default-size
-                    // fit mechanism.
+                    // size the label already fits, so shrinking
+                    // must never be the default-size fit
+                    // mechanism.
                     .minimumScaleFactor(0.8)
             }
             .foregroundStyle(color)
@@ -222,14 +244,19 @@ private struct PlatonFloatingTabBar: View {
             .padding(.top, 5)
             .padding(.horizontal, 2)
             .padding(.bottom, 4)
+            // Patch 206 (F219): the active pill is pill-shaped,
+            // so it is a Capsule — the old radius-20 literal
+            // had no token and squared the pill's ends.
             .background(
                 isSelected ? PlatonFloatingTabBarStyle.activePillColor(isDark: isDark) : .clear,
-                in: RoundedRectangle(cornerRadius: 20)
+                in: Capsule()
             )
-            .contentShape(RoundedRectangle(cornerRadius: 20))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(item.label)
+        // Patch 206 (W4-25): announce the selected tab.
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     @ViewBuilder

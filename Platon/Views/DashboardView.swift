@@ -5,7 +5,6 @@ import UIKit
 
 struct DashboardView: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.colorScheme) private var colorScheme
     @Query private var profiles: [Profile]
     @Query(sort: \WeighIn.date, order: .reverse) private var weighIns: [WeighIn]
     @Query(sort: \FoodEntry.date, order: .reverse) private var foodEntries: [FoodEntry]
@@ -38,6 +37,10 @@ struct DashboardView: View {
     }
 
     @State private var dashboardPath: [DashboardPage] = []
+    /// Patch 206 (W4-27): true while a pushed page is/was open,
+    /// so the root `onAppear` can tell a pop (keep the viewed
+    /// day) from a tab return (reset to today).
+    @State private var returningFromPush = false
 
     /// Reports pushed-ness to MainTabView (Patch 93.3): the
     /// floating tab bar hides on any pushed page. Defaults to
@@ -192,6 +195,15 @@ struct DashboardView: View {
         return (isDone, isRest, isMissed, whatLabel)
     }
 
+    private func dayAccessibilityLabel(day: Date, state: (isDone: Bool, isRest: Bool, isMissed: Bool, whatLabel: String)) -> String {
+        var parts = [day.formatted(.dateTime.weekday(.wide).month(.wide).day())]
+        if day.isSameDay(as: Date()) { parts.append("today") }
+        if state.isDone { parts.append("task completed") }
+        else if state.isMissed { parts.append("missed") }
+        if day.isSameDay(as: selectedDay) { parts.append("selected") }
+        return parts.joined(separator: ", ")
+    }
+
     private var greeting: String {
         // Reads greetingTick (bumped every 60s + on foreground)
         // so the greeting flips across noon/evening with the app
@@ -229,8 +241,31 @@ struct DashboardView: View {
     /// NutritionView `selectedDate` goes stale), fixed outside
     /// this file. Synced activities count only as Workout-tab
     /// ActivityLog rows (chosen scope, flagged).
+    /// Patch 206 (W4-26): memo box for `taskCompletedDays` —
+    /// the whole-history set was rebuilt ~9× per body pass (7 day
+    /// circles + streak + row subline, every 60s greeting tick).
+    /// Keyed by a signature of the inputs' counts/sums/latest
+    /// dates; any log/edit changes the signature. VETO-FLAGGED:
+    /// a same-count, same-sum edit swapping dates could in
+    /// theory serve a stale set until the next input change.
+    private final class TaskDaysMemo {
+        var signature = ""
+        var days: Set<Date> = []
+    }
+    @State private var taskDaysMemo = TaskDaysMemo()
+
     private var taskCompletedDays: Set<Date> {
-        taskCompletedDayStarts(
+        let signature = [
+            "\(weighIns.count)", "\(weighIns.first?.date.timeIntervalSince1970 ?? 0)",
+            "\(sessions.count)", "\(sessions.reduce(0) { $0 + $1.exercises.count })",
+            "\(activities.count)", "\(foodEntries.count)",
+            "\(foodEntries.reduce(0) { $0 + $1.calories })",
+            "\(foodEntries.first?.date.timeIntervalSince1970 ?? 0)",
+        ].joined(separator: "|")
+        if taskDaysMemo.signature == signature {
+            return taskDaysMemo.days
+        }
+        let days = taskCompletedDayStarts(
             weighInDates: weighIns.map(\.date),
             // Patch 99.11: only sessions with recorded
             // exercises count — an empty session is not a
@@ -245,6 +280,9 @@ struct DashboardView: View {
             // report if the declaration order differs.
             activityDates: activities.map(\.date)
         )
+        taskDaysMemo.signature = signature
+        taskDaysMemo.days = days
+        return days
     }
 
     /// Streak day rule (Patch 79, D-02 — user decision Dec 1,
@@ -577,7 +615,7 @@ struct DashboardView: View {
                 VStack(alignment: .leading, spacing: 7) {
                     ZStack {
                         Circle()
-                            .fill(PlatonColor.volt.opacity(0.15))
+                            .fill(PlatonColor.voltSoft)
                             .frame(width: 28, height: 28)
                         Image(systemName: "calendar")
                             .font(.system(size: 20))
@@ -587,7 +625,7 @@ struct DashboardView: View {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Text("\(abs(days))")
                                 .font(.system(size: PlatonType.title3, weight: .bold))
-                                .tracking(-0.36)
+                                .tracking(PlatonType.trackingCardTitle)
                                 .monospacedDigit()
                             Text(days == -1 ? "day ago" : "days ago")
                                 .font(.system(size: PlatonType.caption, weight: .semibold))
@@ -628,7 +666,7 @@ struct DashboardView: View {
                 VStack(alignment: .leading, spacing: 7) {
                     ZStack {
                         Circle()
-                            .fill(PlatonColor.volt.opacity(0.15))
+                            .fill(PlatonColor.voltSoft)
                             .frame(width: 28, height: 28)
                         Image(systemName: "calendar")
                             .font(.system(size: 20))
@@ -638,7 +676,7 @@ struct DashboardView: View {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Text(days == 0 ? "Today" : "\(days)")
                                 .font(.system(size: PlatonType.title3, weight: .bold))
-                                .tracking(-0.36)
+                                .tracking(PlatonType.trackingCardTitle)
                                 .monospacedDigit()
                             if days != 0 {
                                 Text(days == 1 ? "day" : "days")
@@ -661,17 +699,6 @@ struct DashboardView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(days == 0 ? "DEXA is today — open Settings" : "\(days) days to next Dexa, \(date.formatted(date: .abbreviated, time: .omitted)) — open Settings")
-    }
-
-    /// Gear-button shadow (Patch 59, D03): the `PlatonCard`
-    /// shadow values — radius 34 / y 14, per-theme color.
-    /// Duplicated from `PlatonCard` (private there) because
-    /// the gear button is not a card; the values are the
-    /// v.126 `--card-shadow` values, not new literals.
-    private var gearShadowColor: Color {
-        colorScheme == .dark
-            ? Color.black.opacity(0.35)
-            : Color(red: 0.122, green: 0.306, blue: 0.549).opacity(0.13)
     }
 
     // Patch 31 (SH-4): body sections extracted into @ViewBuilder
@@ -721,7 +748,7 @@ struct DashboardView: View {
                         Circle()
                             .stroke(PlatonColor.glassLine, lineWidth: 1)
                     }
-                    .shadow(color: gearShadowColor, radius: 34, x: 0, y: 14)
+                    .platonShadow(.card)
                 }
                 .accessibilityLabel("Ask the philosopher")
                 .frame(minWidth: 44, minHeight: 44)
@@ -743,7 +770,7 @@ struct DashboardView: View {
                             Circle()
                                 .stroke(PlatonColor.glassLine, lineWidth: 1)
                         }
-                        .shadow(color: gearShadowColor, radius: 34, x: 0, y: 14)
+                        .platonShadow(.card)
                 }
                 .accessibilityLabel("Settings")
                 .frame(minWidth: 44, minHeight: 44)
@@ -767,7 +794,7 @@ struct DashboardView: View {
         // HStack holds no EmptyView (and no extra spacing)
         // when DEXA is off; the tile's internal gate remains
         // authoritative for what renders.
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: PlatonLayout.gap) {
             PlatonCard {
                 // Reference `.stat` (v.126 L412-431): 28pt
                 // icon circle (amber 16% bg, 20×20 two-path
@@ -782,7 +809,7 @@ struct DashboardView: View {
                 VStack(alignment: .leading, spacing: 7) {
                     ZStack {
                         Circle()
-                            .fill(PlatonColor.amber.opacity(0.16))
+                            .fill(PlatonColor.amberSoft)
                             .frame(width: 28, height: 28)
                         ZStack {
                             ReferenceFlameOuterShape()
@@ -795,7 +822,7 @@ struct DashboardView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(streak)")
                             .font(.system(size: PlatonType.title3, weight: .bold))
-                            .tracking(-0.36)
+                            .tracking(PlatonType.trackingCardTitle)
                             .monospacedDigit()
                         VStack(alignment: .leading, spacing: 0) {
                             Text("Day streak")
@@ -828,7 +855,11 @@ struct DashboardView: View {
         // is on. The pill gates itself internally —
         // CyclePhasePill renders only for Female + tracking
         // enabled + discreet off + a logged start.
-        if let profile, let cycleState, !cycleState.periodStarts.isEmpty {
+        // Patch 206 (F196): gate HERE, not only inside the pill —
+        // discreet mode / tracking off / non-female must leave no
+        // invisible NavigationLink (tap target + stack gap) behind.
+        if let profile, let cycleState, !cycleState.periodStarts.isEmpty,
+           profile.sex == .female, profile.cycleTrackingEnabled, !profile.cycleDiscreetMode {
             NavigationLink(value: DashboardPage.cycle) {
                 CyclePhasePill(profile: profile, cycleState: cycleState)
             }
@@ -856,25 +887,31 @@ struct DashboardView: View {
                     // Patch 158 (W4-10): 44pt hit targets — the
                     // chevron glyphs are unchanged; only the
                     // tappable frame grows (was 32pt).
-                    HStack(spacing: 8) {
+                    HStack(spacing: PlatonLayout.gapRow) {
                         Button { stepWeek(by: -1) } label: {
                             Image(systemName: "chevron.left")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                                 .foregroundStyle(PlatonColor.accent)
-                                .frame(minWidth: 44, minHeight: 44)
+                                // Patch 206 (F233): height capped so
+                                // the header row is not inflated by
+                                // the 44pt hit frame; width keeps 44.
+                                .frame(minWidth: 44, minHeight: 36)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Previous week")
                         Text(weekRangeLabel)
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                         Button { stepWeek(by: 1) } label: {
                             Image(systemName: "chevron.right")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                                 .foregroundStyle(weekOffset == 0 ? PlatonColor.muted : PlatonColor.accent)
-                                .frame(minWidth: 44, minHeight: 44)
+                                .frame(minWidth: 44, minHeight: 36)
                         }
                         .buttonStyle(.plain)
                         .disabled(weekOffset == 0)
+                        .opacity(weekOffset == 0 ? PlatonOpacity.disabled : 1)
+                        .accessibilityLabel("Next week")
                     }
                 }
                 HStack(spacing: 4) {
@@ -890,6 +927,11 @@ struct DashboardView: View {
                             whatLabel: state.whatLabel
                         )
                         .onTapGesture { selectedDay = day }
+                        // Patch 206 (W4-25): day circles announce
+                        // date + state + selection to VoiceOver.
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(dayAccessibilityLabel(day: day, state: state))
+                        .accessibilityAddTraits(day.isSameDay(as: selectedDay) ? [.isButton, .isSelected] : [.isButton])
                     }
                 }
             }
@@ -920,7 +962,7 @@ struct DashboardView: View {
                 // (reference `renderDashDay` L6426–6428). Hidden
                 // when viewing today.
                 if !selectedDay.isSameDay(as: Date()) {
-                    HStack(spacing: 12) {
+                    HStack(spacing: PlatonLayout.gap) {
                         Text("Showing \(selectedDay.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
@@ -929,9 +971,9 @@ struct DashboardView: View {
                     }
                     .padding(.vertical, 9)
                     .padding(.horizontal, 12)
-                    .background(PlatonColor.linkSoft, in: RoundedRectangle(cornerRadius: 12))
+                    .background(PlatonColor.linkSoft, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12)
+                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                             .stroke(PlatonColor.line, lineWidth: 1)
                     )
                     .padding(.bottom, 14)
@@ -1082,11 +1124,16 @@ struct DashboardView: View {
                 weekOffset = 0
             }
             .onAppear {
-                // UM-1: reset the week-view selection to today on
-                // every return to the Dashboard tab, so a stale
-                // selected day never survives a tab switch.
-                selectedDay = Date()
-                weekOffset = 0
+                // UM-1 + Patch 206 (W4-27): reset the week-view
+                // selection to today on TAB return only. Popping
+                // back from Settings/DEXA/cycle keeps the viewed
+                // day — `returningFromPush` marks that path.
+                if returningFromPush, dashboardPath.isEmpty {
+                    returningFromPush = false
+                } else if dashboardPath.isEmpty {
+                    selectedDay = Date()
+                    weekOffset = 0
+                }
                 greetingTick = Date()
                 // First run with no profile data: offer setup once.
                 // Patch 44: temporarily disabled (see
@@ -1112,7 +1159,11 @@ struct DashboardView: View {
                 ScrollView {
                     dashboardContent
                         .padding(PlatonLayout.margin)
-                        .padding(.bottom, PlatonLayout.bottomClearance)
+                        // Patch 206 (F170): root bottom padding is
+                        // the margin — the tab bar's own inset
+                        // already clears it; stacking the 96pt
+                        // clearance under every tab forced scroll.
+                        .padding(.bottom, PlatonLayout.margin)
                 }
                 .background(PlatonField())
                 // Tab-root toolbar (UM-5): no opaque toolbar
@@ -1138,7 +1189,8 @@ struct DashboardView: View {
             // the transition's update completes, so the bar
             // still hides while a page is pushed and returns at
             // the root — one frame later at most, invisible.
-            .onChange(of: dashboardPath) { _, _ in
+            .onChange(of: dashboardPath) { _, newPath in
+                if !newPath.isEmpty { returningFromPush = true }
                 DispatchQueue.main.async { tabBarHidden.wrappedValue = !dashboardPath.isEmpty }
             }
             .onAppear {
@@ -1340,8 +1392,18 @@ private struct DailyWeighInSheet: View {
     /// "Last:" line and the cycle phase.
     private var isFutureDay: Bool { day.dayStart > Date().dayStart }
 
+    /// Patch 206 (F195): non-empty typed text the parser rejects
+    /// (comma decimal, double dots) is an ERROR state — Save
+    /// disables and the sheet says so. It must never silently
+    /// save the prefilled previous value for that day.
+    private var typedWeightInvalid: Bool {
+        guard isEditingWeight else { return false }
+        let trimmed = typedWeightText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && pendingWeightLbs == nil
+    }
+
     private var canSave: Bool {
-        guard !isFutureDay else { return false }
+        guard !isFutureDay, !typedWeightInvalid else { return false }
         // Patch 104.2: while editing, the pending typed value
         // decides when it parses; otherwise the committed
         // value stands — exactly the commit rule, so Save
@@ -1477,14 +1539,25 @@ private struct DailyWeighInSheet: View {
     /// lower end is clamped at 0 as a display guard, matching
     /// `stepWeight`. Idempotent: a second call after the
     /// edit ends is a no-op.
-    private func commitTypedWeight() {
-        guard isEditingWeight else { return }
+    /// Returns false when the typed text is unparseable
+    /// (Patch 206, F195): editing stays open with the error
+    /// shown, and callers (steppers, Save) must not proceed on
+    /// the previous value. Empty text still restores the
+    /// previous value, as before.
+    @discardableResult
+    private func commitTypedWeight() -> Bool {
+        guard isEditingWeight else { return true }
         let trimmed = typedWeightText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let value = Double(trimmed), value.isFinite {
-            weight = Self.roundToTenth(max(0, value))
+        if trimmed.isEmpty {
+            isEditingWeight = false
+            weightFieldFocused = false
+            return true
         }
+        guard let value = Double(trimmed), value.isFinite else { return false }
+        weight = Self.roundToTenth(max(0, value))
         isEditingWeight = false
         weightFieldFocused = false
+        return true
     }
 
     private func stepWeight(by delta: Double) {
@@ -1494,7 +1567,7 @@ private struct DailyWeighInSheet: View {
         // stays disabled until the value reaches the valid
         // range. Lower end clamped at 0 as a display guard,
         // not a value choice.
-        commitTypedWeight()
+        guard commitTypedWeight() else { return }
         weight = Self.roundToTenth(max(0, (weight ?? 0) + delta))
     }
 
@@ -1502,7 +1575,7 @@ private struct DailyWeighInSheet: View {
         // Patch 100 (M48): Save commits pending typed text
         // first, so a typed value saves even if the keyboard
         // is still up and focus never left the field.
-        commitTypedWeight()
+        guard commitTypedWeight() else { return }
         guard !isFutureDay, let lbs = weightLbs, (50...600).contains(lbs) else { return }
         let periodStarted = periodLoggedForDay
             || (cycleState?.periodStarts.contains { $0.isSameDay(as: day) } ?? false)
@@ -1567,6 +1640,11 @@ private struct DailyWeighInSheet: View {
                     .foregroundStyle(PlatonColor.muted)
             }
             stepperField
+            if typedWeightInvalid {
+                Text("That weight can't be read — type it like 142.5, with a dot for decimals.")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.danger)
+            }
             remindersRow
             // Patch 100 (M38): the denied note appears under
             // the reminder row when the system authorization is
@@ -1620,7 +1698,7 @@ private struct DailyWeighInSheet: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: PlatonLayout.gap) {
             Image(systemName: "scalemass")
                 .font(.system(size: 24))
                 .foregroundStyle(PlatonColor.accent)
@@ -1742,7 +1820,8 @@ private struct DailyWeighInSheet: View {
             Spacer()
             Toggle("", isOn: reminderToggleBinding)
                 .labelsHidden()
-                .tint(PlatonColor.accent)
+                // Patch 206 (F226): the one switch look.
+                .platonMesoSwitch()
                 // Patch 100 Delta 3 (beauty #9): light tap on
                 // flip. The denied-state path flips the binding
                 // from a failed sync, not from a tap — the
@@ -1780,7 +1859,7 @@ private struct DailyWeighInSheet: View {
             .foregroundStyle(PlatonColor.buttonInk)
             .clipShape(Capsule())
             .disabled(!canSave)
-            .opacity(canSave ? 1 : 0.5)
+            .opacity(canSave ? 1 : PlatonOpacity.disabled)
     }
 
     private var periodRow: some View {
@@ -1836,7 +1915,7 @@ private struct DayCircle: View {
             Text(day, format: .dateTime.weekday(.abbreviated))
                 .textCase(.uppercase)
                 .font(.system(size: PlatonType.caption, weight: .semibold))
-                .tracking(0.55)
+                .tracking(PlatonType.trackingCaption)
                 // D10/D11: selected → link; today (when not
                 // selected) → volt; otherwise faint.
                 .foregroundStyle(dowColor)
@@ -1901,7 +1980,7 @@ private struct DayCircle: View {
         // shared Delete fill and must not change). Strip-local
         // only: the Workout day cards keep their 16% fill.
         if isToday { return Color.clear }
-        if isDone { return PlatonColor.volt.opacity(0.32) }
+        if isDone { return PlatonColor.voltSoftStrong }
         if isMissed { return PlatonColor.deleteFill }
         return PlatonColor.surface2
     }
@@ -1976,8 +2055,8 @@ private struct ChecklistRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.system(size: PlatonType.body, weight: .semibold))
-                        .tracking(-0.16)
-                        .foregroundStyle(isDone ? PlatonColor.muted : Color.primary)
+                        .tracking(PlatonType.trackingRow)
+                        .foregroundStyle(isDone ? PlatonColor.muted : PlatonColor.text)
                     Text(subline)
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
@@ -1997,7 +2076,7 @@ private struct ChecklistRow: View {
                 }
                 if showsChevron {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                         .foregroundStyle(PlatonColor.accent)
                 }
                 // No chevron on other rows: the reference rows
@@ -2017,6 +2096,9 @@ private struct ChecklistRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // Patch 206 (W4-25): done state is announced, not only
+        // conveyed by the check glyph.
+        .accessibilityValue(isDone ? "Done" : "Not done")
     }
 }
 

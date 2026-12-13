@@ -44,7 +44,7 @@ private enum CheckInCardTier {
 
 struct CheckInFlowView: View {
     var profile: Profile?
-    var datedWeeklyMedians: [(weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)]
+    var datedWeeklyMedians: [WeeklyMedian]
     var weighInDates: [Date] = []
     var foodEntries: [FoodEntry] = []
     /// Estimated TDEE from the Progress tab: nil when the profile
@@ -114,21 +114,23 @@ struct CheckInFlowView: View {
         return total / Double(days.count)
     }
 
-    // MARK: - Verdict (guards copied from CheckInPage)
+    // MARK: - Verdict (shared guards, Patch 206 F155)
 
-    /// The verdict guards below are duplicated from CheckInPage,
-    /// the source of truth — a future guard change must touch
-    /// both. Duplication is deliberate: refactoring CheckInPage
-    /// would risk the recorded-check-in edit path, which this
-    /// patch leaves untouched.
-    private var hasGapWeek: Bool {
-        guard datedWeeklyMedians.count >= 2 else { return false }
-        let last = datedWeeklyMedians[datedWeeklyMedians.count - 1]
-        let prior = datedWeeklyMedians[datedWeeklyMedians.count - 2]
-        return !areAdjacentWeeks(prior.weekStart, last.weekStart)
+    /// The ONE shared guard evaluation (`evaluateCheckIn`):
+    /// adjacent weeks, latest not stale, BOTH weeks ≥3 logged
+    /// days, rate scaled by the weeks' centre separation so a
+    /// partial current week compares like-for-like.
+    private var evaluation: CheckInEvaluation {
+        let weeks = datedWeeklyMedians.map {
+            CheckInWeek(weekStart: $0.weekStart, medianLbs: $0.medianLbs, loggedDays: $0.loggedDays, centreDate: $0.centreDate)
+        }
+        let currentWeekStart = profile.map {
+            Calendar.current.startOfWeek(for: Date(), weekStart: $0.weekStart)
+        } ?? Date().dayStart
+        return evaluateCheckIn(weeks: weeks, currentWeekStart: currentWeekStart, targetRateLbsPerWeek: targetRate)
     }
 
-    private var latestWeek: (weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)? {
+    private var latestWeek: WeeklyMedian? {
         datedWeeklyMedians.last
     }
 
@@ -141,36 +143,7 @@ struct CheckInFlowView: View {
         }
     }
 
-    private var isStale: Bool {
-        guard let profile, let latest = latestWeek else { return false }
-        let currentWeekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
-        guard let priorWeekStart = Calendar.current.date(byAdding: .day, value: -7, to: currentWeekStart) else { return false }
-        return latest.weekStart.dayStart < priorWeekStart.dayStart
-    }
-
-    private var latestWeekLoggedDays: Int {
-        guard let latest = latestWeek else { return 0 }
-        let calendar = Calendar.current
-        guard let weekEnd = calendar.date(byAdding: .day, value: 7, to: latest.weekStart.dayStart) else { return 0 }
-        return Set(weighInDates.filter { $0 >= latest.weekStart.dayStart && $0 < weekEnd }.map(\.dayStart)).count
-    }
-
-    private var isPartial: Bool {
-        datedWeeklyMedians.count >= 2 && !isStale && latestWeekLoggedDays < 3
-    }
-
-    private var isStaleOrPartial: Bool { isStale || isPartial }
-
-    private var verdict: CheckInVerdict {
-        guard !hasGapWeek, !isStaleOrPartial, datedWeeklyMedians.count >= 2, let target = targetRate else { return .notEnoughData }
-        let last = datedWeeklyMedians[datedWeeklyMedians.count - 1]
-        let prior = datedWeeklyMedians[datedWeeklyMedians.count - 2]
-        return checkInVerdict(
-            lastWeekMedian: last.medianLbs,
-            priorWeekMedian: prior.medianLbs,
-            targetRateLbsPerWeek: target
-        )
-    }
+    private var verdict: CheckInVerdict { evaluation.verdict }
 
     /// The stored verdict strings, identical to CheckInPage's, so
     /// history and CSV export read the same wording from both
@@ -187,19 +160,20 @@ struct CheckInFlowView: View {
     /// The guard explanation shown when no verdict is computable
     /// (CheckInPage's guard copy, reused).
     private var guardReason: String? {
-        if hasGapWeek {
+        switch evaluation.block {
+        case .gapWeek:
             return "The two most recent weighed weeks are not next to each other, so comparing them would not be a one-week rate. Log weigh-ins for the missing week, then check in again."
-        }
-        if isStale {
+        case .stale:
             return "The most recent weighed week is older than last week. Log weigh-ins for a recent week, then check in again."
+        case .latestPartial(let days):
+            return "Only \(days) day\(days == 1 ? "" : "s") with weigh-ins in the most recent week. Log weigh-ins on at least 3 days that week, then check in again."
+        case .priorPartial(let days):
+            return "Only \(days) day\(days == 1 ? "" : "s") with weigh-ins in the previous week, so it can't be compared fairly. Log weigh-ins on at least 3 days each week, then check in again."
+        case .notEnoughWeeks, nil:
+            return datedWeeklyMedians.count < 2
+                ? "Two weeks of weigh-ins are needed for a check-in verdict."
+                : nil
         }
-        if isPartial {
-            return "Only \(latestWeekLoggedDays) day\(latestWeekLoggedDays == 1 ? "" : "s") with weigh-ins in the most recent week. Log weigh-ins on at least 3 days that week, then check in again."
-        }
-        if datedWeeklyMedians.count < 2 {
-            return "Two weeks of weigh-ins are needed for a check-in verdict."
-        }
-        return nil
     }
 
     // MARK: - Recommendation (Q1 proposal: standing ±150 step)
@@ -271,12 +245,12 @@ struct CheckInFlowView: View {
         return tdeeUsedBlend ? .great : .good
     }
 
-    private func pill(for tier: CheckInCardTier, greatText: String, goodText: String, lowText: String) -> (text: String, kind: ProgressPillKind) {
+    private func pill(for tier: CheckInCardTier, greatText: String, goodText: String, lowText: String) -> (text: String, color: Color, kind: PlatonChipKind) {
         switch tier {
-        case .great: return (greatText, .delta)
-        case .good: return (goodText, .gold)
-        case .low: return (lowText, .danger)
-        case .none: return ("NO DATA", .plain)
+        case .great: return (greatText, PlatonColor.volt, .soft)
+        case .good: return (goodText, PlatonColor.amber, .soft)
+        case .low: return (lowText, PlatonColor.danger, .soft)
+        case .none: return ("NO DATA", PlatonColor.text, .plain)
         }
     }
 
@@ -394,7 +368,7 @@ struct CheckInFlowView: View {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 Text("Your Weekly Weight & Nutrition Summary")
                     .font(.system(size: PlatonType.title, weight: .bold))
-                    .tracking(-0.57)
+                    .tracking(PlatonType.trackingPageTitle)
                     .lineSpacing(-2)
                 Text("Here's what we're using to inform your nutrition recommendation for this week.")
                     .font(.system(size: PlatonType.body, weight: .medium))
@@ -513,7 +487,7 @@ struct CheckInFlowView: View {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 Text("Recommendation for you")
                     .font(.system(size: PlatonType.title, weight: .bold))
-                    .tracking(-0.57)
+                    .tracking(PlatonType.trackingPageTitle)
                     .lineSpacing(-2)
                 Text("Based on your overall nutrition and weight data trends.")
                     .font(.system(size: PlatonType.body, weight: .medium))
@@ -553,10 +527,10 @@ struct CheckInFlowView: View {
 
     private var recommendationCard: some View {
         PlatonCard {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 switch recommendationState {
                 case .adjustment, .keep:
-                    HStack(spacing: 8) {
+                    HStack(spacing: PlatonLayout.gapRow) {
                         Image(systemName: "target")
                             .font(.system(size: 20))
                             .foregroundStyle(PlatonColor.accent)
@@ -567,16 +541,27 @@ struct CheckInFlowView: View {
                     if let low = rangeLow, let high = rangeHigh {
                         Text("\(low) - \(high)")
                             .font(.system(size: PlatonType.title, weight: .bold))
-                            .tracking(-0.57)
+                            .tracking(PlatonType.trackingPageTitle)
                             .monospacedDigit()
                     }
                     deltaLine
+                    // Patch 206 (F200): accepting also rewrites
+                    // protein/carbs/fat to the goal split — show
+                    // the resulting macros BEFORE the user
+                    // confirms, never redistribute silently.
+                    if recommendationState == .adjustment, let profile, let target = newCentre {
+                        let macros = GoalMacroSplit.split(for: profile.goal).macros(calories: target)
+                        Text("New macros: \(macros.protein)g protein · \(macros.carbs)g carbs · \(macros.fat)g fat. Accepting replaces your current macro split with these.")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .lineSpacing(14 * 0.5)
+                            .foregroundStyle(PlatonColor.text)
+                    }
                     Text(recommendationExplainer)
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .lineSpacing(14 * 0.5)
                         .foregroundStyle(PlatonColor.muted)
                     HStack(spacing: 6) {
-                        ProgressPill(text: confidencePillText, systemImage: nil, kind: confidencePillKind)
+                        PlatonChip(text: confidencePillText, color: confidencePillColor)
                         Button {
                             showConfidenceInfo = true
                         } label: {
@@ -594,8 +579,8 @@ struct CheckInFlowView: View {
                         .foregroundStyle(PlatonColor.text)
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(PlatonColor.volt.opacity(0.12))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .background(PlatonColor.voltSoft)
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
                 case .noVerdict:
                     Text("No Recommendation Yet")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -697,8 +682,8 @@ struct CheckInFlowView: View {
         tdeeUsedBlend && estimatedTDEE != nil ? "DIALED IN" : "ESTIMATE"
     }
 
-    private var confidencePillKind: ProgressPillKind {
-        tdeeUsedBlend && estimatedTDEE != nil ? .delta : .gold
+    private var confidencePillColor: Color {
+        tdeeUsedBlend && estimatedTDEE != nil ? PlatonColor.volt : PlatonColor.amber
     }
 
     // Patch 151 (F79): the non-blended branch must match the
@@ -729,16 +714,21 @@ struct CheckInFlowView: View {
         dismiss()
     }
 
-    private func recordCheckIn(appliedChange: Int?) {
+    private func recordCheckIn(appliedChange: Int?, accepted: Bool = false) {
         guard let profile else { return }
         let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
+        // Patch 206 (F193): an accepted recommendation is marked
+        // in the stored verdict so history can truthfully read
+        // "applied" instead of "not applied automatically".
+        let storedVerdict = (verdictText ?? "No verdict yet")
+            + (accepted ? " Accepted — target updated." : "")
         if let existing = storedCheckIns.first(where: { $0.weekStartDate.isSameDay(as: weekStart) }) {
-            existing.verdict = verdictText ?? "No verdict yet"
+            existing.verdict = storedVerdict
             existing.appliedCalorieChange = appliedChange
         } else {
             modelContext.insert(CheckInRecord(
                 weekStartDate: weekStart,
-                verdict: verdictText ?? "No verdict yet",
+                verdict: storedVerdict,
                 appliedCalorieChange: appliedChange
             ))
         }
@@ -758,7 +748,7 @@ struct CheckInFlowView: View {
         profile.customProteinTop = Double(macros.protein)
         profile.customCarbsTop = Double(macros.carbs)
         profile.customFatTop = Double(macros.fat)
-        recordCheckIn(appliedChange: appliedDelta)
+        recordCheckIn(appliedChange: appliedDelta, accepted: true)
         dismiss()
     }
 
@@ -786,7 +776,7 @@ private struct CheckInSummaryCard: View {
     var systemImage: String
     var label: String
     var value: String
-    var pill: (text: String, kind: ProgressPillKind)
+    var pill: (text: String, color: Color, kind: PlatonChipKind)
     var isExpanded: Bool
     var onToggle: () -> Void
     var explainerHeading: String
@@ -796,17 +786,17 @@ private struct CheckInSummaryCard: View {
         PlatonCard {
             VStack(alignment: .leading, spacing: 0) {
                 Button(action: onToggle) {
-                    HStack(spacing: 12) {
+                    HStack(spacing: PlatonLayout.gap) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 12)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                                 .fill(PlatonColor.linkSoft)
-                                .frame(width: 40, height: 40)
+                                .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
+                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                                         .stroke(PlatonColor.glassLine, lineWidth: 1)
                                 )
                             Image(systemName: systemImage)
-                                .font(.system(size: 25))
+                                .font(.system(size: PlatonLayout.tileStandardGlyph))
                                 .foregroundStyle(PlatonColor.accent)
                         }
                         VStack(alignment: .leading, spacing: 2) {
@@ -818,9 +808,9 @@ private struct CheckInSummaryCard: View {
                                 .monospacedDigit()
                         }
                         Spacer()
-                        ProgressPill(text: pill.text, systemImage: nil, kind: pill.kind)
+                        PlatonChip(text: pill.text, color: pill.color, kind: pill.kind)
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 17, weight: .medium))
+                            .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
                             .foregroundStyle(PlatonColor.faint)
                             .rotationEffect(.degrees(isExpanded ? 180 : 0))
                             .animation(PlatonMotion.spring, value: isExpanded)
@@ -828,16 +818,15 @@ private struct CheckInSummaryCard: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
                 if isExpanded {
                     Rectangle()
                         .fill(PlatonColor.line)
                         .frame(height: 1)
                         .padding(.top, 12)
                     Text(explainerHeading)
-                        .font(.system(size: PlatonType.caption, weight: .black))
-                        .tracking(0.66)
-                        .foregroundStyle(PlatonColor.accent)
-                        .padding(.top, 12)
+                        .platonEyebrow()
+                        .padding(.top, PlatonLayout.gap)
                     Text(explainerText)
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .lineSpacing(14 * 0.5)
@@ -899,12 +888,16 @@ private struct CheckInManualTargetsSheet: View {
                                 .foregroundStyle(PlatonColor.text)
                                 .padding(11)
                                 .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                                 .padding(.top, 14)
                         }
                     }
                 }
             }
+            // Patch 206 (F194): swipe-down respects the same
+            // discard guard as the back button — unsaved edits
+            // can't be discarded by a stray swipe.
+            .interactiveDismissDisabled(dirty)
             .onDisappear { dirty = false }
         }
     }

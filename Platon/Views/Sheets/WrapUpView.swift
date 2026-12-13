@@ -130,6 +130,14 @@ struct WrapUpView: View {
     /// history rows label the same stored values. Default
     /// "lbs" keeps unwired constructions reading as before.
     var weightUnit: String = "lbs"
+    /// Patch 206 (W1-17): exercises actually saved in the
+    /// finished session, supplied by the caller when known.
+    /// The hero/share count uses this over the counting-row
+    /// count, so a note-only/warmup-only finish never reads
+    /// "0 exercises". Nil (unwired caller): the count is
+    /// shown only when counting rows exist, and omitted
+    /// rather than invented when they do not.
+    var savedExerciseCount: Int? = nil
 
     /// Expanded exercise rows, by row index. Collapsed by
     /// default, matching the app's collapsed-by-default
@@ -155,7 +163,7 @@ struct WrapUpView: View {
                     .padding(.top, 18)
                 Text("Workout complete.")
                     .font(.system(size: PlatonType.title2, weight: .bold))
-                    .tracking(-0.4)
+                    .tracking(PlatonType.trackingValue)
                     .padding(.top, 12)
                 Text(workoutName)
                     .font(.system(size: PlatonType.body, weight: .semibold))
@@ -171,7 +179,7 @@ struct WrapUpView: View {
                 // the old stat tile did ("—" at zero volume).
                 Text(workingVolume > 0 ? wrapVolumeText(workingVolume) : "—")
                     .font(.system(size: PlatonType.hero, weight: .heavy))
-                    .tracking(-0.68)
+                    .tracking(PlatonType.trackingHero)
                     .monospacedDigit()
                     .padding(.top, 20)
                 Text(heroSubline)
@@ -183,18 +191,19 @@ struct WrapUpView: View {
                 // first, else the largest positive volume
                 // change. Absent when neither exists.
                 if let callout = bestMomentCallout {
-                    HStack(spacing: 8) {
+                    HStack(spacing: PlatonLayout.gapRow) {
                         Image(systemName: "trophy.fill")
+                            .font(.system(size: PlatonLayout.glyphIconButton))
                             .foregroundStyle(PlatonColor.amber)
                         Text(callout)
                             .font(.system(size: PlatonType.sub, weight: .bold))
                             .foregroundStyle(PlatonColor.text)
                     }
-                    .padding(12)
+                    .padding(PlatonLayout.gap)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(PlatonColor.amber.opacity(0.14))
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(PlatonColor.amber.opacity(0.35), lineWidth: 1))
+                    .background(PlatonColor.amberSoft)
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
+                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD).stroke(PlatonColor.amber.opacity(0.35), lineWidth: 1))
                     .padding(.top, 16)
                 }
 
@@ -210,7 +219,7 @@ struct WrapUpView: View {
                     // user's target shot ("7 Exercises").
                     Text("\(rowModels.count) Exercises")
                         .font(.system(size: PlatonType.title3, weight: .bold))
-                        .tracking(-0.27)
+                        .tracking(PlatonType.trackingCardTitle)
                         .padding(.top, 26)
                         .padding(.bottom, 14)
                     // First-completion note (L37984): ONLY
@@ -231,10 +240,15 @@ struct WrapUpView: View {
                         ForEach(rowModels.indices, id: \.self) { index in
                             let row = rowModels[index]
                             let isExpanded = expandedRows.contains(index)
+                            // Patch 206 (F165): shared flat card;
+                            // header/expanded content carries
+                            // its own padding, so the card's
+                            // is zeroed.
+                            PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: 0, horizontalPadding: 0) {
                             VStack(spacing: 0) {
                                 Button {
                                     guard !row.sets.isEmpty else { return }
-                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                    withAnimation(PlatonMotion.spring) {
                                         if isExpanded {
                                             expandedRows.remove(index)
                                         } else {
@@ -247,7 +261,7 @@ struct WrapUpView: View {
                                             if row.isNew && hasPreviousCompletion {
                                                 Text("+ ADDED")
                                                     .font(.system(size: PlatonType.caption, weight: .heavy))
-                                                    .tracking(0.33)
+                                                    .tracking(PlatonType.trackingCaption)
                                                     .foregroundStyle(PlatonColor.linkLight)
                                             }
                                             Text(row.name)
@@ -262,30 +276,29 @@ struct WrapUpView: View {
                                         }
                                         if !row.sets.isEmpty {
                                             Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                                                 .foregroundStyle(PlatonColor.muted)
                                                 .frame(minWidth: 28, minHeight: 28)
                                         }
                                     }
-                                    .padding(14)
+                                    .padding(PlatonLayout.cardPadV)
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel(row.name)
                                 if isExpanded {
                                     Rectangle().fill(PlatonColor.line).frame(height: 1)
-                                        .padding(.horizontal, 14)
-                                    VStack(spacing: 8) {
+                                        .padding(.horizontal, PlatonLayout.cardPadV)
+                                    VStack(spacing: PlatonLayout.gapRow) {
                                         ForEach(row.sets.indices, id: \.self) { setIndex in
                                             wrapUpSetCard(detail: row.sets[setIndex], number: setIndex + 1)
                                         }
                                     }
-                                    .padding(14)
+                                    .padding(PlatonLayout.cardPadV)
                                 }
                             }
-                            .background(PlatonColor.surface)
-                            .clipShape(RoundedRectangle(cornerRadius: 16))
-                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(PlatonColor.line, lineWidth: 1))
+                            }
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS).stroke(PlatonColor.line, lineWidth: 1))
                         }
                     }
                 } else {
@@ -315,7 +328,7 @@ struct WrapUpView: View {
                 presentShare()
             } label: {
                 Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
                     .foregroundStyle(PlatonColor.accent)
                     .frame(minWidth: 36, minHeight: 36)
             }
@@ -359,20 +372,38 @@ struct WrapUpView: View {
         return formatter.string(from: workoutDate)
     }
 
-    /// Duration text (L37963): "N min" when a positive duration
-    /// exists, "Under a minute" otherwise.
-    private var durationText: String {
-        if let durationMinutes, durationMinutes > 0 {
-            return "\(durationMinutes) min"
+    /// Duration text (L37963): "N min" when a positive
+    /// duration exists, "Under a minute" at zero/nil. A
+    /// stored NEGATIVE duration is omitted, not masked as
+    /// "Under a minute" (Patch 206, W1-17).
+    private var durationText: String? {
+        if let durationMinutes {
+            if durationMinutes > 0 { return "\(durationMinutes) min" }
+            if durationMinutes < 0 { return nil }
         }
         return "Under a minute"
     }
 
-    /// Hero subline (Patch 186): real duration + exercise count,
-    /// plus "all sets done" only when the caller confirmed
-    /// every set was ticked. A partial finish never claims it.
+    /// Patch 206 (W1-17): the truthful exercise count —
+    /// saved exercises when the caller supplies them, else
+    /// the counting rows; nil when neither is known to be
+    /// nonzero, so the hero omits the segment instead of
+    /// claiming "0 exercises" for a saved workout.
+    private var heroExerciseCount: Int? {
+        if let savedExerciseCount, savedExerciseCount > 0 { return savedExerciseCount }
+        return rowModels.isEmpty ? nil : rowModels.count
+    }
+
+    /// Hero subline (Patch 186): real duration + exercise
+    /// count, plus "all sets done" only when the caller
+    /// confirmed every set was ticked. A partial finish
+    /// never claims it.
     private var heroSubline: String {
-        var parts = [durationText, "\(rowModels.count) exercise\(rowModels.count == 1 ? "" : "s")"]
+        var parts: [String] = []
+        if let durationText { parts.append(durationText) }
+        if let heroExerciseCount {
+            parts.append("\(heroExerciseCount) exercise\(heroExerciseCount == 1 ? "" : "s")")
+        }
         if allSetsComplete, hasCountingExercises {
             parts.append("all sets done")
         }
@@ -423,9 +454,9 @@ struct WrapUpView: View {
                     .foregroundStyle(PlatonColor.muted)
             }
         }
-        .padding(12)
+        .padding(PlatonLayout.gap)
         .background(PlatonColor.surface2)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
     }
 
     /// This session's value for one set card: mm:ss for holds
@@ -468,7 +499,12 @@ struct WrapUpView: View {
         } else {
             lines.append(workoutName)
         }
-        lines.append("Volume lifted: \(workingVolume > 0 ? wrapVolumeText(workingVolume) : "—") · Duration: \(durationText) · \(rowModels.count) exercises")
+        // Patch 206 (W1-17): same truthful count as the
+        // hero; segments are omitted, never zero-filled.
+        var totals = ["Volume lifted: \(workingVolume > 0 ? wrapVolumeText(workingVolume) : "—")"]
+        if let durationText { totals.append("Duration: \(durationText)") }
+        if let heroExerciseCount { totals.append("\(heroExerciseCount) exercise\(heroExerciseCount == 1 ? "" : "s")") }
+        lines.append(totals.joined(separator: " · "))
         for row in rowModels {
             lines.append("\(row.name): \(shareSummary(for: row))")
         }
@@ -642,7 +678,7 @@ struct WrapUpView: View {
                         .monospacedDigit()
                         .padding(.vertical, 3)
                         .padding(.horizontal, 9)
-                        .background((pct > 0 ? PlatonColor.volt : PlatonColor.amber).opacity(0.22))
+                        .background(pct > 0 ? PlatonColor.voltSoft : PlatonColor.amberSoft)
                         .foregroundStyle(pct > 0 ? PlatonColor.volt : PlatonColor.amber)
                         .clipShape(Capsule())
                     Text("volume vs. last time")
@@ -676,10 +712,10 @@ struct WrapUpView: View {
     private var wrapPRBadge: some View {
         Text("PR")
             .font(.system(size: PlatonType.caption, weight: .heavy))
-            .tracking(0.33)
+            .tracking(PlatonType.trackingCaption)
             .foregroundStyle(PlatonColor.amber)
             .padding(.vertical, 3)
             .padding(.horizontal, 9)
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(PlatonColor.amber, lineWidth: 1.5))
+            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS).stroke(PlatonColor.amber, lineWidth: 1.5))
     }
 }

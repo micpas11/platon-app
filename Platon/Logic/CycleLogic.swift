@@ -78,21 +78,38 @@ public func phaseForCycle(
     return (phase: .luteal, cycleDay: cycleDay)
 }
 
-/// Predicted next period start: the average of the intervals between
-/// consecutive logged starts (in calendar days, rounded to the nearest
-/// whole day), added to the latest logged start. Needs at least 2
-/// starts; returns nil otherwise. Starts need not be sorted.
-public func predictedNextStart(starts: [Date]) -> Date? {
+/// Average cycle length in whole days: the mean interval between
+/// consecutive logged starts, rounded. Nil with fewer than 2
+/// starts (Patch 206, F197): a stored average must never outlive
+/// the starts it came from, so callers clear/ignore it below 2.
+public func averageCycleLengthDays(starts: [Date]) -> Int? {
     guard starts.count >= 2 else { return nil }
     let sorted = starts.map { cycleCalendar.startOfDay(for: $0) }.sorted()
     var intervals: [Int] = []
     for index in 1..<sorted.count {
         intervals.append(cycleDaysBetween(sorted[index - 1], sorted[index]))
     }
-    guard !intervals.isEmpty, let latest = sorted.last else { return nil }
+    guard !intervals.isEmpty else { return nil }
     let average = Double(intervals.reduce(0, +)) / Double(intervals.count)
     let roundedDays = Int(average.rounded())
-    return cycleCalendar.date(byAdding: .day, value: roundedDays, to: latest)
+    return roundedDays > 0 ? roundedDays : nil
+}
+
+/// Predicted next period start: the average interval added to the
+/// latest logged start, rolled forward by whole average cycles
+/// until it is today or later (Patch 206, F197) — a prediction
+/// must never sit stale in the past when a start went unlogged.
+/// Needs at least 2 starts; returns nil otherwise. Starts need
+/// not be sorted. `today` is injectable for tests.
+public func predictedNextStart(starts: [Date], today: Date = Date()) -> Date? {
+    guard let roundedDays = averageCycleLengthDays(starts: starts),
+          let latest = starts.map({ cycleCalendar.startOfDay(for: $0) }).max() else { return nil }
+    let todayStart = cycleCalendar.startOfDay(for: today)
+    var predicted = cycleCalendar.date(byAdding: .day, value: roundedDays, to: latest)
+    while let current = predicted, current < todayStart {
+        predicted = cycleCalendar.date(byAdding: .day, value: roundedDays, to: current)
+    }
+    return predicted
 }
 
 /// Whether `date` falls on a period day: within cycle days 1-5 of any

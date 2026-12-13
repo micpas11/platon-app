@@ -1,4 +1,6 @@
 import Combine
+import CoreLocation
+import os
 import SwiftUI
 import SwiftData
 import UIKit
@@ -26,6 +28,13 @@ struct PlatonApp: App {
     /// newly granted location takes effect without relaunch.
     private var solarLocation: PlatonSolarLocation? {
         guard solarLocationStored else { return nil }
+        // Patch 206 (F209): revoked location must not keep
+        // driving the System theme from stale coordinates —
+        // denied/restricted falls back to the fixed
+        // 7:00 AM / 7:00 PM window (Settings also clears the
+        // stored values when Appearance is opened).
+        let status = CLLocationManager().authorizationStatus
+        guard status != .denied, status != .restricted else { return nil }
         let location = PlatonSolarLocation(latitude: solarLatitude, longitude: solarLongitude)
         return location.isValid ? location : nil
     }
@@ -47,10 +56,36 @@ struct PlatonApp: App {
     /// re-evaluate.
     private let minuteTimer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
-    /// The store, plus whether it fell back to memory. The flag is
-    /// produced by the same construction that creates the container,
-    /// so the banner below can never disagree with the store in use.
-    private let modelStore: (container: ModelContainer, isInMemoryOnly: Bool) = {
+    /// The store, plus whether it fell back to memory and —
+    /// on fallback — the error that caused it (Patch 206,
+    /// F214: diagnostics instead of a discarded error).
+    /// `@State` so the banner's Try Again can re-attempt
+    /// opening the on-disk store without relaunching; the
+    /// flag and error are produced by the same construction
+    /// that creates the container, so the banner can never
+    /// disagree with the store in use.
+    @State private var modelStore: ModelStore = PlatonApp.makeModelStore()
+
+    struct ModelStore {
+        var container: ModelContainer
+        var isInMemoryOnly: Bool
+        /// The on-disk open failure, for the banner and the
+        /// log. Nil on a healthy open.
+        var storeError: String? = nil
+    }
+
+    private static let storeLogger = Logger(
+        subsystem: "com.platon.app", category: "ModelStore")
+
+    /// Opens the on-disk store, retrying once (a transient
+    /// failure — e.g. a locked file during an update — must
+    /// not strand the whole launch in memory), and only then
+    /// falling back to memory. The on-disk store is never
+    /// deleted, reset, or migrated destructively here: a
+    /// failed open leaves it untouched for recovery, and no
+    /// destructive option is offered in the UI. The failure
+    /// is logged with its detail and carried to the banner.
+    private static func makeModelStore() -> ModelStore {
         let schema = Schema([
             Profile.self,
             WeighIn.self,
@@ -73,29 +108,59 @@ struct PlatonApp: App {
             StepEntry.self,
         ])
         let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
-        do {
-            return (try ModelContainer(for: schema, configurations: [modelConfiguration]), false)
-        } catch {
-            // Never hard-crash on a store failure (e.g. a schema
-            // mismatch after an update): fall back to an in-memory
-            // store so the app still opens. The on-disk store is
-            // left untouched for later recovery. The fallback is
-            // kept, but it is no longer silent: `isInMemoryOnly`
-            // drives the persistent warning banner below.
-            let memoryConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        var lastError: Error?
+        for attempt in 1...2 {
             do {
-                return (try ModelContainer(for: schema, configurations: [memoryConfiguration]), true)
+                let container = try ModelContainer(for: schema, configurations: [modelConfiguration])
+                if attempt > 1 {
+                    storeLogger.notice("On-disk store opened on retry.")
+                }
+                return ModelStore(container: container, isInMemoryOnly: false)
             } catch {
-                fatalError("Could not create ModelContainer: \(error)")
+                lastError = error
+                storeLogger.error(
+                    "On-disk store open failed (attempt \(attempt)): \(String(describing: error), privacy: .public)")
             }
         }
-    }()
+        // Never hard-crash on a store failure (e.g. a schema
+        // mismatch after an update): fall back to an in-memory
+        // store so the app still opens. The on-disk store is
+        // left untouched for later recovery. The fallback is
+        // kept, but it is no longer silent: `isInMemoryOnly`
+        // drives the persistent warning banner below, which
+        // shows the error and offers Try Again.
+        let memoryConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        do {
+            return ModelStore(
+                container: try ModelContainer(for: schema, configurations: [memoryConfiguration]),
+                isInMemoryOnly: true,
+                storeError: lastError.map { String(describing: $0) })
+        } catch {
+            fatalError("Could not create ModelContainer: \(error)")
+        }
+    }
 
     var sharedModelContainer: ModelContainer { modelStore.container }
 
     /// True only when the on-disk store failed and the app is
     /// running on the in-memory fallback for this launch.
     private var isInMemoryOnly: Bool { modelStore.isInMemoryOnly }
+
+    /// Patch 206 (F214): re-attempts the on-disk open from
+    /// the banner. On success the real store replaces the
+    /// in-memory one (anything entered against the fallback
+    /// is discarded, as the banner warns) and the favorites
+    /// migration that was skipped on fallback runs. On
+    /// failure the banner stays, with the fresh error.
+    private func retryOpeningStore() {
+        let store = Self.makeModelStore()
+        modelStore = store
+        if !store.isInMemoryOnly {
+            Task { @MainActor in
+                BundledDatabaseMigration.runIfNeeded(container: store.container)
+            }
+        }
+    }
 
     /// Test-only: the `-platon-force-appearance-dark` launch argument
     /// forces dark appearance for the CI screenshot job. Inert for
@@ -127,14 +192,29 @@ struct PlatonApp: App {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .foregroundStyle(PlatonColor.amber)
-                        Text("Storage warning: Platón could not open its saved data, so anything you enter in this session is kept in memory only and will be lost when the app closes. Your previously saved data was left untouched. If you see this message, please report it.")
-                            .font(.system(size: PlatonType.sub))
-                            .multilineTextAlignment(.leading)
+                        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                            Text("Storage warning: Platón could not open its saved data, so anything you enter now is kept in memory only and will be lost when the app closes or when opening succeeds. Your previously saved data was left untouched — nothing was deleted or reset. Please do not rely on Export in this state: it would export only this empty session. If you see this message, please report it with the detail below.")
+                                .font(.system(size: PlatonType.sub))
+                                .multilineTextAlignment(.leading)
+                            if let storeError = modelStore.storeError {
+                                Text(storeError)
+                                    .font(.system(size: PlatonType.sub))
+                                    .foregroundStyle(PlatonColor.muted)
+                                    .multilineTextAlignment(.leading)
+                                    .textSelection(.enabled)
+                            }
+                            Button("Try opening saved data again") {
+                                retryOpeningStore()
+                            }
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(PlatonLayout.gap)
                     .background(PlatonColor.amber.opacity(0.18))
-                    .foregroundStyle(.primary)
+                    // Patch 206 (W7-37): token ink, not system
+                    // .primary (navy/ice, matching every card).
+                    .foregroundStyle(PlatonColor.text)
                 }
 
                 ZStack {

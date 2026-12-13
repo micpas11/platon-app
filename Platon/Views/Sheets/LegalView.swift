@@ -30,13 +30,87 @@ struct LegalView: View {
     /// after the first load is the whole refresh policy.
     @State private var didLoad = false
 
-    /// The document rendered as formatted text (Patch 31, P-40):
-    /// markdown parsed into an `AttributedString`; nil when
-    /// parsing fails, in which case the plain-text fallback below
-    /// renders the raw file verbatim instead of showing nothing.
-    private var renderedText: AttributedString? {
-        guard let text else { return nil }
-        return try? AttributedString(markdown: text)
+    /// Patch 206 (W5-16): the draft split into markdown blocks.
+    /// `AttributedString(markdown:)` parses inline markup only,
+    /// so `#`/`##` heading and `>` quote markers used to show
+    /// raw. Block markers are stripped here and each block is
+    /// styled by kind; inline markup inside a block still goes
+    /// through AttributedString. No legal wording is altered —
+    /// only the markdown syntax characters are removed.
+    private enum LegalBlock {
+        case heading(String, level: Int)
+        case quote(String)
+        case bullet(String)
+        case paragraph(String)
+    }
+
+    private var blocks: [LegalBlock] {
+        guard let text else { return [] }
+        var result: [LegalBlock] = []
+        var paragraph: [String] = []
+        func flushParagraph() {
+            guard !paragraph.isEmpty else { return }
+            result.append(.paragraph(paragraph.joined(separator: " ")))
+            paragraph = []
+        }
+        for rawLine in text.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty {
+                flushParagraph()
+            } else if line.hasPrefix("### ") {
+                flushParagraph(); result.append(.heading(String(line.dropFirst(4)), level: 3))
+            } else if line.hasPrefix("## ") {
+                flushParagraph(); result.append(.heading(String(line.dropFirst(3)), level: 2))
+            } else if line.hasPrefix("# ") {
+                flushParagraph(); result.append(.heading(String(line.dropFirst(2)), level: 1))
+            } else if line.hasPrefix("> ") {
+                flushParagraph(); result.append(.quote(String(line.dropFirst(2))))
+            } else if line == ">" {
+                flushParagraph()
+            } else if line.hasPrefix("- ") || line.hasPrefix("* ") {
+                flushParagraph(); result.append(.bullet(String(line.dropFirst(2))))
+            } else {
+                paragraph.append(line)
+            }
+        }
+        flushParagraph()
+        return result
+    }
+
+    private func inlineText(_ raw: String) -> AttributedString {
+        (try? AttributedString(markdown: raw)) ?? AttributedString(raw)
+    }
+
+    @ViewBuilder
+    private func blockView(_ block: LegalBlock) -> some View {
+        switch block {
+        case .heading(let raw, let level):
+            Text(inlineText(raw))
+                .font(.system(size: level == 1 ? PlatonType.title2 : PlatonType.title3, weight: .bold))
+                .tracking(PlatonType.trackingCardTitle)
+                .foregroundStyle(PlatonColor.text)
+                .padding(.top, level == 1 ? 4 : PlatonLayout.gap)
+                .textSelection(.enabled)
+        case .quote(let raw):
+            Text(inlineText(raw))
+                .font(.system(size: PlatonType.body, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+                .lineSpacing(5)
+                .textSelection(.enabled)
+        case .bullet(let raw):
+            HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
+                Text("•").foregroundStyle(PlatonColor.muted)
+                Text(inlineText(raw))
+                    .font(.system(size: PlatonType.body, weight: .medium))
+                    .lineSpacing(5)
+                    .textSelection(.enabled)
+            }
+        case .paragraph(let raw):
+            Text(inlineText(raw))
+                .font(.system(size: PlatonType.body, weight: .medium))
+                .lineSpacing(5)
+                .textSelection(.enabled)
+        }
     }
 
     var body: some View {
@@ -45,41 +119,15 @@ struct LegalView: View {
             // below — the VStack's 4pt spacing is the below
             // margin, and the badge's own 14pt top padding is
             // the above margin (over the 20pt page padding).
-            VStack(alignment: .leading, spacing: 4) {
-                // Patch 59 (L-01): LOCAL Draft badge — link-soft
-                // fill, link color, 700/14, padding 3/10, radius
-                // 99. `PlatonChip` is NOT reused for this badge
-                // (it has no link variant).
-                Text("Draft")
-                    .font(.system(size: PlatonType.sub, weight: .bold))
-                    .foregroundStyle(PlatonColor.accent)
-                    .padding(.vertical, 3)
-                    .padding(.horizontal, 10)
-                    .background(PlatonColor.linkSoft)
-                    .clipShape(Capsule())
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                // Patch 206 (F228/W7-35): the shared chip, not a
+                // bespoke sub-bold capsule.
+                PlatonChip(text: "Draft", color: PlatonColor.accent, background: PlatonColor.linkSoft)
                     .padding(.top, 14)
-                if let rendered = renderedText {
-                    // Patch 59 (L-03): 16/500, line-height 1.55
-                    // (the 5pt line spacing is the derived
-                    // addition over SwiftUI's default leading
-                    // for 16pt type). The 12pt paragraph spacing
-                    // cannot be set on a SwiftUI Text backed by
-                    // an AttributedString without re-parsing the
-                    // markdown — device-only to confirm.
-                    Text(rendered)
-                        .font(.system(size: PlatonType.body, weight: .medium))
-                        .lineSpacing(5)
-                        .textSelection(.enabled)
-                } else if let text {
-                    // Plain-text fallback: parsing failed, so the
-                    // raw markdown shows verbatim rather than a
-                    // blank page. The bundled drafts carry their
-                    // "> DRAFT" caveat, and no legal wording is
-                    // altered by this view.
-                    Text(text)
-                        .font(.system(size: PlatonType.body, weight: .medium))
-                        .lineSpacing(5)
-                        .textSelection(.enabled)
+                if text != nil {
+                    ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                        blockView(block)
+                    }
                 } else {
                     PlatonEmptyState(
                         icon: "philosopher",
@@ -89,10 +137,10 @@ struct LegalView: View {
                 }
             }
             .padding(PlatonLayout.margin)
-            // Bottom clearance for the floating tab bar: pushed
-            // pages sit under it too, and a long draft must be
-            // readable to its last line. Same token ExportView uses.
-            .padding(.bottom, PlatonLayout.bottomClearance)
+            // Patch 206 (F170): pushed pages hide the tab bar,
+            // so bottom padding is the page margin, not the
+            // 96pt tab clearance (which double-counted).
+            .padding(.bottom, PlatonLayout.margin)
         }
         // Patch 31 (UH-1/UH-9): the shared `.sheet-top` chrome
         // (Patch 73, SH-02) — the field background is painted by

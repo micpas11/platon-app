@@ -72,6 +72,55 @@ struct SettingsView: View {
 
     @State private var healthStatus: HealthSyncStatus = .notConnected
     @State private var showHealthNote = false
+    /// Patch 206 (W5-23): generation guard so a slow Health
+    /// status check cannot resurrect the note after toggle-off.
+    @State private var healthCheckGeneration = 0
+
+    /// Patch 206 (F147/W5-23): hoisted typed Health toggle.
+    private func healthBinding(_ profile: Profile) -> Binding<Bool> {
+        Binding(
+            get: { profile.healthSyncEnabled },
+            set: { newValue in
+                profile.healthSyncEnabled = newValue
+                try? modelContext.save()
+                healthCheckGeneration += 1
+                let generation = healthCheckGeneration
+                if newValue {
+                    Task {
+                        let status = await HealthKitService().requestAuthorization()
+                        guard generation == healthCheckGeneration,
+                              profile.healthSyncEnabled else { return }
+                        healthStatus = status
+                        showHealthNote = true
+                    }
+                } else {
+                    showHealthNote = false
+                }
+            }
+        )
+    }
+
+    /// Patch 206 (F147): hoisted typed cycle toggles/date.
+    private func cycleEnabledBinding(_ profile: Profile) -> Binding<Bool> {
+        Binding(
+            get: { profile.cycleTrackingEnabled },
+            set: { profile.cycleTrackingEnabled = $0; try? modelContext.save() }
+        )
+    }
+
+    private func cycleDiscreetBinding(_ profile: Profile) -> Binding<Bool> {
+        Binding(
+            get: { profile.cycleDiscreetMode },
+            set: { profile.cycleDiscreetMode = $0; try? modelContext.save() }
+        )
+    }
+
+    private func cycleDateBinding(latestStart: Date) -> Binding<Date> {
+        Binding(
+            get: { latestStart },
+            set: { replaceLatestCycleStart(with: $0) }
+        )
+    }
 
     private var profile: Profile? { profiles.first }
     private var appearance: PlatonAppearance { PlatonAppearance(rawValue: appearanceRaw) ?? .light }
@@ -196,11 +245,11 @@ struct SettingsView: View {
                 // in for the first `.set-row`'s 12pt top margin,
                 // static HTML L4409) + 4pt bottom padding (the
                 // `.set-sec` margin-bottom 4).
-                Text("Legal")
-                    .font(.system(size: PlatonType.body, weight: .bold))
-                    .tracking(-0.24)
-                    .padding(.top, 14)
-                    .padding(.bottom, 4)
+                // Patch 206 (F222): shared section header;
+                // negative bottom pad preserves the 16pt
+                // heading-to-row gap inside the 12pt stack.
+                PlatonSectionHeader(title: "Legal", topPadding: 14)
+                    .padding(.bottom, -PlatonLayout.gapRow)
                 // Patch 59 (S-12): three distinct glyphs — shield /
                 // document / heart. The reference Health glyph is a
                 // heart outline + "!", which the shared row's
@@ -303,51 +352,21 @@ struct SettingsView: View {
         @ViewBuilder swatch: () -> Swatch,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            HStack(spacing: PlatonLayout.gap) {
-                swatch()
-                // Patch 67 (V-86): `.tn` 700/16, −0.01em
-                // (−0.16pt); `.td` muted 14/500, margin-top 1
-                // (the VStack spacing 1).
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .font(.system(size: PlatonType.body, weight: .bold))
-                        .tracking(-0.16)
-                    Text(subtitle)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-                }
-                Spacer()
-                // `.theme-check`: 25×25, 2px surface-3 ring when
-                // unselected; volt fill/border + volt-ink check
-                // when selected. (Check glyph size is unquoted.)
-                if isSelected {
-                    ZStack {
-                        Circle()
-                            .fill(PlatonColor.volt)
-                            .frame(width: 25, height: 25)
-                            .overlay(Circle().stroke(PlatonColor.volt, lineWidth: 2))
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(PlatonColor.voltInk)
-                    }
-                } else {
-                    Circle()
-                        .stroke(PlatonColor.surface3, lineWidth: 2)
-                        .frame(width: 25, height: 25)
-                }
-            }
-            .padding(.vertical, 14)
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-            .background(isSelected ? PlatonColor.surface2 : PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
-            .overlay(
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
-                    .stroke(isSelected ? PlatonColor.glassLine : .clear, lineWidth: 1)
-            )
+        // Patch 206 (F236): shared picker option row with the
+        // swatch as its badge; selected fill is surface-2, as
+        // the theme rows rendered. Geometry is the shared
+        // row's (padding gap, radiusMD, accent check).
+        PlatonPickerOptionRow(
+            label: title,
+            description: subtitle,
+            isSelected: isSelected,
+            selectedFill: PlatonColor.surface2,
+            action: action
+        ) {
+            swatch()
         }
-        .buttonStyle(.plain)
+        .background(isSelected ? Color.clear : PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
     }
 
     /// `.theme-swatch`: 46×46, radius 14, glass-line border. The
@@ -358,7 +377,7 @@ struct SettingsView: View {
     /// equivalent" admission is withdrawn.
     private func themeSwatch(_ gradient: LinearGradient) -> some View {
         gradient
-            .frame(width: 46, height: 46)
+            .frame(width: PlatonLayout.tileLarge, height: PlatonLayout.tileLarge)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
             .overlay(
                 RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
@@ -378,6 +397,20 @@ struct SettingsView: View {
     /// fetches one fresh fix when already authorized.
     private func requestSolarLocation() {
         solarLocationProvider.requestLocationOnce()
+    }
+
+    /// Patch 206 (F209): revoked location must stop driving
+    /// the System theme. When authorization is denied or
+    /// restricted, delete the stored coordinates so PlatonApp
+    /// falls back to the true 7 AM–7 PM window the note
+    /// promises. Runs on appear, on foreground return, and
+    /// on authorization change — never prompts.
+    private func clearStoredSolarLocationIfRevoked() {
+        let status = solarLocationProvider.authorizationStatus
+        guard status == .denied || status == .restricted else { return }
+        UserDefaults.standard.removeObject(forKey: "platonSolarLatitude")
+        UserDefaults.standard.removeObject(forKey: "platonSolarLongitude")
+        UserDefaults.standard.set(false, forKey: "platonSolarLocationStored")
     }
 
     /// Patch 100 Delta 2: opens the app's page in iPhone
@@ -403,45 +436,15 @@ struct SettingsView: View {
         isSelected: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            HStack(spacing: PlatonLayout.gap) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .font(.system(size: PlatonType.body, weight: .bold))
-                        .tracking(-0.16)
-                }
-                Spacer()
-                if isSelected {
-                    ZStack {
-                        Circle()
-                            .fill(PlatonColor.volt)
-                            .frame(width: 25, height: 25)
-                            .overlay(Circle().stroke(PlatonColor.volt, lineWidth: 2))
-                        Image(systemName: "checkmark")
-                            // Patch 73 (SH-06): 12pt — the
-                            // `.theme-check` size in a theme-row
-                            // context (L4534); the old 13pt read
-                            // 1pt heavy here.
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(PlatonColor.voltInk)
-                    }
-                } else {
-                    Circle()
-                        .stroke(PlatonColor.surface3, lineWidth: 2)
-                        .frame(width: 25, height: 25)
-                }
-            }
-            .padding(.vertical, 14)
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-            .background(isSelected ? PlatonColor.surface2 : PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
-            .overlay(
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
-                    .stroke(isSelected ? PlatonColor.glassLine : .clear, lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
+        // Patch 206 (F236): shared picker option row, badge-less.
+        PlatonPickerOptionRow(
+            label: title,
+            isSelected: isSelected,
+            selectedFill: PlatonColor.surface2,
+            action: action
+        )
+        .background(isSelected ? Color.clear : PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
     }
 
     // MARK: - Detail pages (pushes, not sheets)
@@ -488,7 +491,7 @@ struct SettingsView: View {
             ScrollView {
                 PelotonDetailView(profile: profile)
                     .padding(PlatonLayout.margin)
-                    .padding(.bottom, PlatonLayout.bottomClearance)
+                    .padding(.bottom, PlatonLayout.margin)
             }
             .platonSheetTopChrome(title: detail.title)
         case .appearance, .dexa, .checkin, .preferences, .health, .cycle:
@@ -500,7 +503,7 @@ struct SettingsView: View {
             ScrollView {
                 detailContent(detail, profile: profile)
                     .padding(PlatonLayout.margin)
-                    .padding(.bottom, PlatonLayout.bottomClearance)
+                    .padding(.bottom, PlatonLayout.margin)
             }
             .platonSheetTopChrome(title: detail.title)
         }
@@ -538,7 +541,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 setSectionHeading("Appearance", isFirst: true)
                 setNoteText("Liquid Glass, in two versions. Light and Dark pin one version; System follows sunrise and sunset where you live — light by day, dark at night.")
-                VStack(spacing: 8) {
+                VStack(spacing: PlatonLayout.gapRow) {
                     themeOption(
                         title: "Light",
                         subtitle: "Liquid Glass Light — always light",
@@ -606,7 +609,11 @@ struct SettingsView: View {
                 // move); a denial is never re-prompted — the
                 // note below points to iPhone Settings instead.
                 if appearance == .system {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+                        // Patch 206 (F209): no silent no-op Update
+                        // row while location is denied.
+                        if solarLocationProvider.authorizationStatus != .denied
+                            && solarLocationProvider.authorizationStatus != .restricted {
                         prowRow {
                             Button {
                                 requestSolarLocation()
@@ -624,6 +631,7 @@ struct SettingsView: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Update location for sunrise and sunset")
+                        }
                         }
                         if solarLocationProvider.authorizationStatus == .denied
                             || solarLocationProvider.authorizationStatus == .restricted {
@@ -654,6 +662,10 @@ struct SettingsView: View {
                     UserDefaults.standard.set(true, forKey: "platonSolarLocationStored")
                 }
                 solarLocationProvider.refreshAuthorizationStatus()
+                clearStoredSolarLocationIfRevoked()
+            }
+            .onChange(of: solarLocationProvider.authorizationStatus) { _, _ in
+                clearStoredSolarLocationIfRevoked()
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
                 // Patch 100 Delta 2: refresh the authorization
@@ -661,6 +673,7 @@ struct SettingsView: View {
                 // in iPhone Settings shows without reopening
                 // this page. Read-only — never prompts.
                 solarLocationProvider.refreshAuthorizationStatus()
+                clearStoredSolarLocationIfRevoked()
             }
         case .dexa:
             DexaDetailContent(profile: profile)
@@ -680,7 +693,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 setSectionHeading("Check-in day", isFirst: true)
                 setNoteText("Once a week, a Weekly check-in task appears on the Dashboard. It compares your weight trend with your goal's pace and suggests keeping, raising, or lowering your calories. The suggestion never changes your targets on its own.")
-                VStack(spacing: 8) {
+                VStack(spacing: PlatonLayout.gapRow) {
                     ForEach(1...7, id: \.self) { weekday in
                         let name = weekdayName(weekday)
                         checkInDayRow(
@@ -715,7 +728,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 setSectionHeading("Units", isFirst: true)
                 setNoteText("Display only — your recorded numbers stay exactly as logged; only how they're shown changes, everywhere in the app.")
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     Text("Weight")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
@@ -729,7 +742,7 @@ struct SettingsView: View {
                     )
                 }
                 .padding(.top, 6)
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     Text("Length & measurements")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
@@ -743,7 +756,7 @@ struct SettingsView: View {
                     )
                 }
                 .padding(.top, 6)
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     Text("Distance")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
@@ -758,7 +771,7 @@ struct SettingsView: View {
                 }
                 .padding(.top, 6)
                 setSectionHeading("Week")
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     Text("Week starts on")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
@@ -782,26 +795,7 @@ struct SettingsView: View {
                         // page has no reference, so nothing else
                         // here is restyled (card, explainer, and
                         // status texts are unchanged).
-                        Toggle(isOn: Binding(
-                            get: { profile.healthSyncEnabled },
-                            set: {
-                                profile.healthSyncEnabled = $0
-                                try? modelContext.save()
-                                if $0 {
-                                    Task {
-                                        healthStatus = await HealthKitService().requestAuthorization()
-                                        showHealthNote = true
-                                    }
-                                } else {
-                                    // Patch 93.4: toggling off must
-                                    // clear the status note — it
-                                    // otherwise stayed visible in
-                                    // the detail page after sync
-                                    // was turned off.
-                                    showHealthNote = false
-                                }
-                            }
-                        )) {
+                        Toggle(isOn: healthBinding(profile)) {
                             HStack {
                                 Text("Health sync")
                                 Spacer()
@@ -810,7 +804,7 @@ struct SettingsView: View {
                         .platonMesoSwitch()
                         Text("Apple Health is not connected in this build. HealthKit requires a paid Developer account and an entitlement this build does not include. See HealthKitService.swift for the exact upgrade steps.")
                             .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(PlatonColor.muted)
                     }
                 }
                 if showHealthNote {
@@ -850,19 +844,16 @@ struct SettingsView: View {
             // to cycle tracking at all — removal risks
             // behavior. FLAGGED for a parent call.
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                mesoToggleRow(label: "Cycle tracking on", isOn: Binding(
-                    get: { profile.cycleTrackingEnabled },
-                    set: { profile.cycleTrackingEnabled = $0; try? modelContext.save() }
-                ))
+                mesoToggleRow(label: "Cycle tracking on", isOn: cycleEnabledBinding(profile))
                 setNoteText("Opt-in, and separate from everything else in your profile. When it's on, you can log a period start from the daily weigh-in, and your Dashboard shows your current cycle phase with guidance for that phase.")
                 if profile.cycleTrackingEnabled {
                     prowRow {
                         PlatonLabeledRow(label: "Last period started") {
                             if let latestStart = cycleStates.first?.periodStarts.max() {
-                                DatePicker("", selection: Binding(
-                                    get: { latestStart },
-                                    set: { replaceLatestCycleStart(with: $0) }
-                                ), displayedComponents: .date)
+                                // Patch 206 (W5-18): no future
+                                // dates, none before the previous
+                                // logged start.
+                                DatePicker("", selection: cycleDateBinding(latestStart: latestStart), in: cycleDateRange(latestStart: latestStart), displayedComponents: .date)
                                 .labelsHidden()
                                 .datePickerStyle(.compact)
                                 .font(.system(size: PlatonType.body, weight: .semibold))
@@ -878,10 +869,7 @@ struct SettingsView: View {
                         }
                     }
                     setNoteText("Optional — the date your most recent period began. You can change it any time, or log a new period from the daily weigh-in instead.")
-                    mesoToggleRow(label: "Discreet mode", isOn: Binding(
-                        get: { profile.cycleDiscreetMode },
-                        set: { profile.cycleDiscreetMode = $0; try? modelContext.save() }
-                    ))
+                    mesoToggleRow(label: "Discreet mode", isOn: cycleDiscreetBinding(profile))
                     setNoteText("Discreet mode hides the cycle phase from your Dashboard. Tracking and logging keep working exactly the same.")
                     if profile.cycleDiscreetMode,
                        let starts = cycleStates.first?.periodStarts, !starts.isEmpty {
@@ -1002,10 +990,19 @@ struct SettingsView: View {
         guard profile.pelotonEnabled else {
             return "Off — Peloton sync is off"
         }
-        if let email = profile.pelotonAccountEmail, !email.isEmpty {
-            return "On · \(email)"
+        // Patch 206 (W5-20d): honest connection state from the
+        // Keychain, not the stored email alone.
+        switch PelotonKeychain.tokenPresence {
+        case .present:
+            if let email = profile.pelotonAccountEmail, !email.isEmpty {
+                return "On · \(email)"
+            }
+            return "On · Connected"
+        case .absent:
+            return "On — not connected yet"
+        case .unreadable:
+            return "On — sign-in could not be read"
         }
-        return "On — not connected yet"
     }
 
     /// Cycle panel status note (JS `renderCycleSettings`,
@@ -1024,16 +1021,30 @@ struct SettingsView: View {
     /// start rather than stacking a second one beside it (JS
     /// change handler L39695–39703): the old most-recent day
     /// is removed and the picked day is logged in its place.
+    /// Patch 206 (W5-18): picker bounds for editing the
+    /// latest start — previous start (or distant past) to today.
+    private func cycleDateRange(latestStart: Date) -> ClosedRange<Date> {
+        let sorted = (cycleStates.first?.periodStarts ?? []).sorted()
+        let previous = sorted.dropLast().last?.dayStart ?? Date.distantPast
+        return previous...Date()
+    }
+
     private func replaceLatestCycleStart(with newDate: Date) {
         guard let state = cycleStates.first else { return }
         var starts = state.periodStarts
         guard let latest = starts.max() else { return }
-        starts.removeAll { $0.isSameDay(as: latest) }
         let day = newDate.dayStart
+        // Patch 206 (W5-18): reject future / pre-previous edits
+        // even if a picker bound is bypassed.
+        let previous = starts.sorted().dropLast().last?.dayStart
+        guard day <= Date().dayStart,
+              previous.map({ day >= $0 }) ?? true else { return }
+        starts.removeAll { $0.isSameDay(as: latest) }
         if !starts.contains(where: { $0.isSameDay(as: day) }) {
             starts.append(day)
         }
         state.periodStarts = starts
+        if starts.count < 2 { state.averageCycleLengthDays = nil }
         try? modelContext.save()
     }
 
@@ -1140,12 +1151,24 @@ private struct DexaDetailContent: View {
     @State private var deleteTarget: DEXAResult?
     @State private var showDeleteConfirm = false
 
+    /// Patch 206 (F147): hoisted typed bindings.
+    private var dexaEnabledBinding: Binding<Bool> {
+        Binding(
+            get: { profile.dexaEnabled },
+            set: { profile.dexaEnabled = $0; try? modelContext.save() }
+        )
+    }
+
+    private var draftDexaDateBinding: Binding<Date> {
+        Binding(
+            get: { draftDexaDate },
+            set: { draftDexaDate = $0; dexaDatePickerDidPick = true }
+        )
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            mesoToggleRow(label: "DEXA countdown on", isOn: Binding(
-                get: { profile.dexaEnabled },
-                set: { profile.dexaEnabled = $0; try? modelContext.save() }
-            ))
+            mesoToggleRow(label: "DEXA countdown on", isOn: dexaEnabledBinding)
             if profile.dexaEnabled {
                 prowRow {
                     PlatonLabeledRow(label: "Next Dexa date") {
@@ -1237,7 +1260,7 @@ private struct DexaDetailContent: View {
             if dexaResults.isEmpty {
                 PlatonEmptyState(message: "No past results logged yet.", systemImage: "calendar")
             } else {
-                VStack(spacing: 8) {
+                VStack(spacing: PlatonLayout.gapRow) {
                     ForEach(dexaResults) { result in
                         dexaResultRow(result)
                     }
@@ -1295,12 +1318,18 @@ private struct DexaDetailContent: View {
     /// than the wheel time picker's fraction(0.4) — flagged.
     private var dexaDatePickerSheet: some View {
         VStack(spacing: 16) {
-            DatePicker("", selection: Binding(
-                get: { draftDexaDate },
-                set: { draftDexaDate = $0; dexaDatePickerDidPick = true }
-            ), displayedComponents: .date)
+            DatePicker("", selection: draftDexaDateBinding, displayedComponents: .date)
             .datePickerStyle(.graphical)
             .labelsHidden()
+            // Patch 206 (W5-22): a set date can be cleared.
+            if profile.dexaDate != nil {
+                Button("Clear date") {
+                    profile.dexaDate = nil
+                    try? modelContext.save()
+                    showDexaDatePicker = false
+                }
+                .platonSecondary()
+            }
             Button("Done") { commitDexaDatePicker() }
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .frame(maxWidth: .infinity, minHeight: 52)
@@ -1315,6 +1344,9 @@ private struct DexaDetailContent: View {
         .padding(PlatonLayout.margin)
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
+        // Patch 206 (W5-22): a picked-but-uncommitted date is
+        // not silently discarded by swipe; Done/Clear commit.
+        .interactiveDismissDisabled(dexaDatePickerDidPick)
     }
 
     /// Patch 100: seed the draft from the stored date (or today
@@ -1349,7 +1381,19 @@ private struct DexaDetailContent: View {
     /// four recorded values — regional, indices, and bone
     /// values were never recorded for it and stay nil.
     private func seedDexaResultsIfNeeded() {
-        guard !dexaSeeded, dexaResults.isEmpty else { return }
+        // Patch 206 (F161) VETO-FLAG: these are Michael's own
+        // scans. Fresh installs must never seed them. The seed
+        // now runs ONLY for a store that predates this gate
+        // (profile created before Dec 13, 2026 — the personal
+        // build's existing install, whose records/flag are
+        // untouched either way). Any install created on/after
+        // the cutoff starts with an empty DEXA history and
+        // logs/imports its own scans. Nothing existing is
+        // deleted or orphaned by this gate.
+        let seedGateCutoff = Calendar(identifier: .gregorian).date(
+            from: DateComponents(year: 2026, month: 12, day: 13)) ?? Date()
+        guard !dexaSeeded, dexaResults.isEmpty,
+              profile.createdAt < seedGateCutoff else { return }
         let june = DEXAResult(date: dexaSeedDate(year: 2026, month: 6, day: 27), weightLbs: 160.5)
         june.bodyFatPct = 20.8
         june.fatMassLbs = 33.3
@@ -1519,7 +1563,7 @@ private struct DexaDetailContent: View {
     private func dexaResultRow(_ result: DEXAResult) -> some View {
         let isExpanded = expandedResultID == ObjectIdentifier(result)
         return prowRow {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                 Button {
                     withAnimation(PlatonMotion.spring) {
                         expandedResultID = isExpanded ? nil : ObjectIdentifier(result)
@@ -1533,8 +1577,8 @@ private struct DexaDetailContent: View {
                                 .monospacedDigit()
                             Spacer()
                             Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                .foregroundStyle(PlatonColor.muted)
+                                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                                .foregroundStyle(PlatonColor.faint)
                         }
                         Text(dexaScanSummary(result))
                             .font(.system(size: PlatonType.sub))
@@ -1570,7 +1614,7 @@ private struct DexaDetailContent: View {
     private func dexaResultDetail(_ result: DEXAResult) -> some View {
         let neighbors = dexaNeighbors(for: result)
         let isBaseline = neighbors.previous == nil
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             dexaDetailGroup(title: "Core") {
                 dexaDetailRow(
                     label: "Weight", value: dexaDisplayMass(result.weightLbs), decimals: 1, unit: dexaMassUnit,
@@ -1645,7 +1689,7 @@ private struct DexaDetailContent: View {
     }
 
     private func dexaDetailGroup<Content: View>(title: String, @ViewBuilder rows: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             Text(title)
                 .font(.system(size: PlatonType.sub, weight: .bold))
                 .foregroundStyle(PlatonColor.muted)
@@ -1674,7 +1718,7 @@ private struct DexaDetailContent: View {
     /// One detail row: label + value, with the delta line under
     /// the value when one applies. Values use tabular digits.
     private func dexaDetailRow(label: String, value: Double?, decimals: Int, unit: String, delta: String? = nil) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: PlatonLayout.gap) {
             Text(label)
                 .font(.system(size: PlatonType.sub))
                 .foregroundStyle(PlatonColor.text)
@@ -1707,7 +1751,7 @@ struct DexaDetailView: View {
         ScrollView {
             DexaDetailContent(profile: profile)
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.bottomClearance)
+                .padding(.bottom, PlatonLayout.margin)
         }
         .platonSheetTopChrome(title: SettingsDetail.dexa.title)
     }
@@ -1731,6 +1775,7 @@ private struct DexaResultEntryView: View {
     /// Patch 152 (F78): the unit preference, read from the same
     /// store as the detail — imperial when no profile exists.
     @Query private var entryProfiles: [Profile]
+    @Query(sort: \DEXAResult.date, order: .reverse) private var existingResults: [DEXAResult]
     private var entryIsMetric: Bool { entryProfiles.first?.unitsWeight == .kilograms }
     private var entryMassUnit: String { entryIsMetric ? "kg" : "lbs" }
 
@@ -1873,11 +1918,16 @@ private struct DexaResultEntryView: View {
                         .frame(minHeight: 44)
                 }
                 setNoteText("Date and weight are required. Leave any other field blank if it was not recorded — it will show as “not entered”.")
-                DatePicker("Scan date", selection: $entryDate, displayedComponents: .date)
+                DatePicker("Scan date", selection: $entryDate, in: ...Date(), displayedComponents: .date)
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
                     .frame(maxWidth: .infinity, minHeight: 44)
                 entryFieldRow(label: "Weight (\(entryMassUnit))", placeholder: "Required", text: $weightText)
+                if !weightText.trimmingCharacters(in: .whitespaces).isEmpty, parsedWeight == nil {
+                    Text("Enter a weight between \(entryIsMetric ? lbsToKg(50).cleanNumber : "50") and \(entryIsMetric ? lbsToKg(600).cleanNumber : "600") \(entryMassUnit).")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.danger)
+                }
                 entrySection(title: "Core", fields: coreFields)
                 entrySection(title: "Arms", fields: armsFields)
                 entrySection(title: "Trunk", fields: trunkFields)
@@ -1898,11 +1948,11 @@ private struct DexaResultEntryView: View {
                     // content size never jumps; the floating copy
                     // above the keyboard is the live one.
                     .disabled(parsedWeight == nil || isDexaKeyboardUp)
-                    .opacity(isDexaKeyboardUp ? 0 : (parsedWeight == nil ? 0.5 : 1))
+                    .opacity(isDexaKeyboardUp ? 0 : (parsedWeight == nil ? PlatonOpacity.disabled : 1))
                     .accessibilityHidden(isDexaKeyboardUp)
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
+            .padding(.bottom, PlatonLayout.margin)
         }
         // Patch 105: the keyboard's overlap with this page and
         // whether the keyboard is up at all, reported by
@@ -1935,7 +1985,11 @@ private struct DexaResultEntryView: View {
         }
         // Patch 105: the lift animates with a fixed 0.25s
         // ease-out, matching Patch 104.3.
-        .animation(.easeOut(duration: 0.25), value: dexaKeyboardLift)
+        .animation(PlatonMotion.keyboard, value: dexaKeyboardLift)
+        // Patch 206 (F203): swipe-dismiss respects the same
+        // discard guard as Cancel — a dirty form cannot be
+        // swiped away silently.
+        .interactiveDismissDisabled(dexaHasUnsavedEntry)
         // Patch 152 (W4-17): the Cancel discard guard, mirroring
         // the Nutrition targets / step-3 guards — a custom
         // centered dialog, not a system alert (Patch 126).
@@ -1958,7 +2012,7 @@ private struct DexaResultEntryView: View {
                             .foregroundStyle(PlatonColor.text)
                             .padding(11)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 14)
                     }
                 }
@@ -2013,7 +2067,7 @@ private struct DexaResultEntryView: View {
             .foregroundStyle(PlatonColor.buttonInk)
             .clipShape(Capsule())
             .disabled(parsedWeight == nil)
-            .opacity(parsedWeight == nil ? 0.5 : 1)
+            .opacity(parsedWeight == nil ? PlatonOpacity.disabled : 1)
     }
 
     /// The floating Done pill (Patch 105): capsule styling
@@ -2021,40 +2075,64 @@ private struct DexaResultEntryView: View {
     /// `PlatonTextInput`s with no focus binding exposed, so the
     /// pill uses the global resign action; it never saves.
     private var dexaDonePill: some View {
-        Button("Done") {
+        // Patch 206 (F169): the shared Done pill.
+        PlatonDonePill {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
-        .font(.system(size: PlatonType.body, weight: .semibold))
-        .foregroundStyle(.primary)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
-        .background(PlatonColor.surfaceSolid)
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
-        .buttonStyle(.plain)
     }
 
     private func entrySection(title: String, fields: [DexaEntryField]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             Text(title)
                 .font(.system(size: PlatonType.sub, weight: .bold))
                 .foregroundStyle(PlatonColor.muted)
                 .padding(.top, 8)
             ForEach(fields, id: \.key) { field in
-                entryFieldRow(label: field.label, placeholder: "Optional", text: binding(for: field.key))
+                entryFieldRow(
+                    label: field.label,
+                    placeholder: "Optional",
+                    text: binding(for: field.key),
+                    allowNegative: field.key == "tScore" || field.key == "zScore"
+                )
             }
         }
     }
 
-    private func entryFieldRow(label: String, placeholder: String, text: Binding<String>) -> some View {
-        HStack(spacing: 12) {
+    private func entryFieldRow(
+        label: String,
+        placeholder: String,
+        text: Binding<String>,
+        allowNegative: Bool = false
+    ) -> some View {
+        HStack(spacing: PlatonLayout.gap) {
+            // Patch 206 (F236): label weight matches
+            // PlatonLabeledRow (semibold).
             Text(label)
-                .font(.system(size: PlatonType.body))
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .tracking(PlatonType.trackingRow)
                 .foregroundStyle(PlatonColor.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            PlatonTextInput(placeholder: placeholder, text: text, keyboardType: .decimalPad)
-                .frame(width: 132)
-                .monospacedDigit()
+            // Patch 206 (F204): the decimal pad has no minus
+            // key, so signed scores get a ± toggle.
+            if allowNegative {
+                Button {
+                    if text.wrappedValue.hasPrefix("-") {
+                        text.wrappedValue = String(text.wrappedValue.dropFirst())
+                    } else {
+                        text.wrappedValue = "-" + text.wrappedValue
+                    }
+                } label: {
+                    Text("±")
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .frame(width: PlatonLayout.iconButtonSize, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Toggle negative sign for \(label)")
+            }
+            // Patch 206 (F227): numbers take PlatonPInput.
+            PlatonPInput(placeholder: placeholder, text: text, width: 132)
         }
         .frame(minHeight: 44)
     }
@@ -2076,10 +2154,13 @@ private struct DexaResultEntryView: View {
         return value
     }
 
-    /// Weight is required and must be positive; zero or blank
-    /// keeps Save disabled.
+    /// Patch 206 (F211): weight is required and must be a
+    /// plausible body weight — 50–600 lbs as stored (the
+    /// weigh-in range), converted from the entered unit.
     private var parsedWeight: Double? {
         guard let value = dexaParsedDouble(weightText), value > 0 else { return nil }
+        let lbs = entryIsMetric ? kgToLbs(value) : value
+        guard (50...600).contains(lbs) else { return nil }
         return value
     }
 
@@ -2195,6 +2276,16 @@ private struct DexaResultEntryView: View {
     /// unit above); nothing else is computed in-app.
     private func saveResult() {
         guard let weight = parsedWeight else { return }
+        // Patch 206 (F211): no future scan dates, no duplicate
+        // same-day scans (neighbor order would be undefined).
+        if entryDate.dayStart > Date().dayStart {
+            dexaValidationMessage = "Scan date is in the future. Pick the date the scan was taken."
+            return
+        }
+        if existingResults.contains(where: { $0.date.isSameDay(as: entryDate) }) {
+            dexaValidationMessage = "A DEXA result is already logged for this date. Delete it first if this scan replaces it."
+            return
+        }
         // Patch 191 (F135): an out-of-range optional field
         // shows the dialog and nothing is saved or changed —
         // the entered text stays so it can be fixed in place.
@@ -2267,12 +2358,13 @@ private struct DexaResultEntryView: View {
     }
 }
 
+/// Patch 206 (F222): the shared `PlatonSectionHeader`, with
+/// the Settings stack arithmetic preserved — 12pt stack gap +
+/// top padding = 26 above; header bottom gap + stack gap −
+/// 20 = 4 below, as the old `.set-sec` margins rendered.
 private func setSectionHeading(_ title: String, isFirst: Bool = false) -> some View {
-    Text(title)
-        .font(.system(size: PlatonType.body, weight: .bold))
-        .tracking(-0.24)
-        .padding(.top, isFirst ? 26 : 14)
-        .padding(.bottom, -8)
+    PlatonSectionHeader(title: title, topPadding: isFirst ? 26 : 14)
+        .padding(.bottom, -20)
 }
 
 /// `.set-note` explainer: faint 14/500, line-height 1.45
@@ -2294,11 +2386,9 @@ private func setNoteText(_ text: String) -> some View {
 /// `.prow` container: surface fill, radius 18, padding 14/16,
 /// 16/600. Callers supply the row content (label + control).
 private func prowRow<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-    content()
-        .padding(.vertical, 14)
-        .padding(.horizontal, 16)
-        .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+    // Patch 206 (F236): shared flat card geometry (surface,
+    // radiusS, cardPadV/cardPadH) instead of a local copy.
+    PlatonCard(density: .flat) { content() }
 }
 
 /// `.meso-toggle-row`: a `.prow` whose control is the shared
@@ -2349,7 +2439,7 @@ private func mesoDateField(_ text: String) -> some View {
 /// profile setup can use the same row as Settings → Preferences
 /// for its units + week-start card — one row builder, not two).
 func mesoPctRow(labels: [String], selectedIndex: Int?, onSelect: @escaping (Int) -> Void) -> some View {
-    HStack(spacing: 8) {
+    HStack(spacing: PlatonLayout.gapRow) {
         ForEach(labels.indices, id: \.self) { index in
             let isSelected = selectedIndex == index
             Button {
@@ -2363,44 +2453,18 @@ func mesoPctRow(labels: [String], selectedIndex: Int?, onSelect: @escaping (Int)
                     // (content ~20pt + 28pt padding = ~48pt, so
                     // the 52pt floor governs) — padding after the
                     // frame would render taller instead.
-                    .padding(.vertical, 14)
+                    .padding(.vertical, PlatonLayout.cardPadV)
                     .padding(.horizontal, 12)
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .background(isSelected ? PlatonColor.linkSoft2 : PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 16)
+                        RoundedRectangle(cornerRadius: PlatonLayout.radiusMD)
                             .stroke(isSelected ? PlatonColor.glassLine : PlatonColor.line, lineWidth: 1)
                     )
             }
             .buttonStyle(.plain)
         }
-    }
-}
-
-/// `.pf-skip` button style (Patch 67, V-83): the governing
-/// unified rule L2609–2615 — full width, surface background,
-/// `var(--text)` color, 700/16, min-height 52, padding 14/20,
-/// radius 99; pressed: surface-2. Local to this file because
-/// the shared secondary style renders accent text and Design
-/// is owned by another worker; geometry matches the shared
-/// button exactly, only the text color differs.
-/// Patch 114.1: `opaqueBackground` for the floating copy only —
-/// the translucent surface fill let page text behind it show
-/// through (Dec 9 screenshot); the in-flow copy keeps it.
-private struct PfSkipButtonStyle: ButtonStyle {
-    var opaqueBackground = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: PlatonType.body, weight: .bold))
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background(opaqueBackground ? PlatonColor.surfaceSolid : (configuration.isPressed ? PlatonColor.surface2 : PlatonColor.surface))
-            .foregroundStyle(PlatonColor.text)
-            .clipShape(Capsule())
-            .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
 
@@ -2451,7 +2515,7 @@ private struct NutritionDetailPage: View {
         ScrollView {
             NutritionTargetsDetailView(profile: profile, dirty: $dirty)
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.bottomClearance)
+                .padding(.bottom, PlatonLayout.margin)
         }
         // Patch 73 (SH-02): the shared `.sheet-top` chrome.
         // Patch 93.4: the back circle carries the discard guard
@@ -2488,7 +2552,7 @@ private struct NutritionDetailPage: View {
                             .foregroundStyle(PlatonColor.text)
                             .padding(11)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 14)
                     }
                 }
@@ -2589,6 +2653,22 @@ struct MesocycleDetailView: View {
         )
     }
 
+    /// Patch 206 (F147): hoisted typed deload bindings.
+    private var deloadRepsBinding: Binding<Double> {
+        Binding(get: { profile.mesocycleDeloadRepsPct },
+                set: { profile.mesocycleDeloadRepsPct = $0; try? modelContext.save() })
+    }
+
+    private var deloadSetsBinding: Binding<Double> {
+        Binding(get: { profile.mesocycleDeloadSetsPct },
+                set: { profile.mesocycleDeloadSetsPct = $0; try? modelContext.save() })
+    }
+
+    private var deloadWeightBinding: Binding<Double> {
+        Binding(get: { profile.mesocycleDeloadWeightPct },
+                set: { profile.mesocycleDeloadWeightPct = $0; try? modelContext.save() })
+    }
+
     /// Deload % groups as `.meso-pct` buttons (M-06): the
     /// file-scope `mesoPctRow` with "%" labels; selection is by
     /// value equality, so a stored % outside the option set
@@ -2613,9 +2693,12 @@ struct MesocycleDetailView: View {
         let today = Date().dayStart
         let start = (profile.mesocycleStartDate ?? Date()).dayStart
         let hardWeeks = profile.mesocycleHardWeeks
+        // Patch 206 (F205): fatigue-extension weeks count in
+        // the dots exactly as in the end-date row.
         let deloadWeeks = profile.mesocycleDeloadWeeks
+            + max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)
         if start > today { return -1 }
-        switch phase(startDate: start, today: today, hardWeeks: hardWeeks, deloadWeeks: deloadWeeks) {
+        switch phase(startDate: start, today: today, hardWeeks: hardWeeks, deloadWeeks: profile.mesocycleDeloadWeeks, extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)) {
         case .build(let week): return week - 1
         case .peak: return hardWeeks - 1
         case .deload:
@@ -2632,7 +2715,7 @@ struct MesocycleDetailView: View {
     /// already state the cycle position in text.
     private var mesoDots: some View {
         HStack(spacing: 7) {
-            ForEach(0..<(profile.mesocycleHardWeeks + profile.mesocycleDeloadWeeks), id: \.self) { index in
+            ForEach(0..<(profile.mesocycleHardWeeks + profile.mesocycleDeloadWeeks + max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)), id: \.self) { index in
                 let isDeload = index >= profile.mesocycleHardWeeks
                 let isDone = index < mesoCurrentWeekIndex
                 let isNow = index == mesoCurrentWeekIndex
@@ -2788,6 +2871,18 @@ struct MesocycleDetailView: View {
                             .font(.system(size: PlatonType.body, weight: .semibold))
                     }
                 }
+                // Patch 206 (W5-22): a set start date can be
+                // cleared (toggle-off still keeps values).
+                if profile.mesocycleStartDate != nil {
+                    Button("Clear start date") {
+                        profile.mesocycleStartDate = nil
+                        try? modelContext.save()
+                    }
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .buttonStyle(.plain)
+                }
                 // Patch 59 (M-07): the two end-date rows are KEPT
                 // — the user explicitly requested them Nov 30
                 // (Patch 48). Intentional, not a divergence.
@@ -2830,30 +2925,21 @@ struct MesocycleDetailView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Reps — % of usual")
                             .font(.system(size: PlatonType.body, weight: .semibold))
-                        deloadPctRow(options: mesocycleDeloadRepChipOptions, selection: Binding(
-                            get: { profile.mesocycleDeloadRepsPct },
-                            set: { profile.mesocycleDeloadRepsPct = $0; try? modelContext.save() }
-                        ))
+                        deloadPctRow(options: mesocycleDeloadRepChipOptions, selection: deloadRepsBinding)
                     }
                 }
                 prowRow {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Sets — % of usual")
                             .font(.system(size: PlatonType.body, weight: .semibold))
-                        deloadPctRow(options: mesocycleDeloadSetsChipOptions, selection: Binding(
-                            get: { profile.mesocycleDeloadSetsPct },
-                            set: { profile.mesocycleDeloadSetsPct = $0; try? modelContext.save() }
-                        ))
+                        deloadPctRow(options: mesocycleDeloadSetsChipOptions, selection: deloadSetsBinding)
                     }
                 }
                 prowRow {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Weight — % of usual")
                             .font(.system(size: PlatonType.body, weight: .semibold))
-                        deloadPctRow(options: mesocycleDeloadWeightChipOptions, selection: Binding(
-                            get: { profile.mesocycleDeloadWeightPct },
-                            set: { profile.mesocycleDeloadWeightPct = $0; try? modelContext.save() }
-                        ))
+                        deloadPctRow(options: mesocycleDeloadWeightChipOptions, selection: deloadWeightBinding)
                     }
                 }
             } else {
@@ -2861,7 +2947,7 @@ struct MesocycleDetailView: View {
             }
         }
         .padding(PlatonLayout.margin)
-        .padding(.bottom, PlatonLayout.bottomClearance)
+        .padding(.bottom, PlatonLayout.margin)
         }
         // Patch 31 (UM-17): the ScrollView + margin + clearance
         // live INSIDE this shared view (single owner), so the
@@ -2981,6 +3067,8 @@ struct NutritionTargetsDetailView: View {
     private enum TargetsSaveAlert {
         case confirmOverride
         case holdSaved
+        /// Patch 206 (F201): clearing the override asks first.
+        case confirmClear
     }
 
     /// Patch 118 (F52): the dialog title follows the pending popup
@@ -2989,6 +3077,7 @@ struct NutritionTargetsDetailView: View {
         switch targetsAlert {
         case .confirmOverride: return "Save this override?"
         case .holdSaved: return "Confirmed"
+        case .confirmClear: return "Use the recommendation instead?"
         case nil: return ""
         }
     }
@@ -3004,6 +3093,25 @@ struct NutritionTargetsDetailView: View {
             && profile.customProteinTop != nil
             && profile.customCarbsTop != nil
             && profile.customFatTop != nil
+    }
+
+    /// Patch 206 (W5-24): some-but-not-all custom fields set
+    /// (import/corruption) — clearable from this page too.
+    private var hasPartialOverride: Bool {
+        !hasOverride && (profile.customCalorieCenter != nil
+            || profile.customProteinTop != nil
+            || profile.customCarbsTop != nil
+            || profile.customFatTop != nil)
+    }
+
+    /// Patch 206 (F210) VETO-FLAG: sane calorie bounds.
+    /// Outside 800–8,000 cal the field is invalid and Save
+    /// stays disabled; nothing is clamped or rewritten.
+    private static let calorieRange: ClosedRange<Double> = 800...8000
+
+    private var calorieOutOfRange: Bool {
+        guard let value = parsed(calorieText) else { return false }
+        return !Self.calorieRange.contains(value)
     }
 
     private var recommendationCenter: Double? {
@@ -3027,6 +3135,7 @@ struct NutritionTargetsDetailView: View {
 
     private var hasInvalid: Bool {
         isInvalid(calorieText) || isInvalid(proteinText) || isInvalid(carbsText) || isInvalid(fatText)
+            || calorieOutOfRange
     }
 
     /// Patch 193 (F133): the clear signal is a blank CALORIE field
@@ -3065,7 +3174,7 @@ struct NutritionTargetsDetailView: View {
     /// recompute below; the split lives in `GoalMacroSplit`, the
     /// recommendation engine is not involved.
     private var splitComputedMacros: (protein: Int, carbs: Int, fat: Int)? {
-        guard let calories = parsed(calorieText) else { return nil }
+        guard let calories = parsed(calorieText), !calorieOutOfRange else { return nil }
         return GoalMacroSplit.split(for: profile.goal).macros(calories: cappedInt(calories))
     }
 
@@ -3090,7 +3199,13 @@ struct NutritionTargetsDetailView: View {
     /// assign `calorieText` directly and do not trigger a
     /// recompute.
     private var calorieFieldBinding: Binding<String> {
-        Binding(get: { calorieText }, set: { calorieText = $0; applySplitComputedMacros() })
+        Binding(get: { calorieText }, set: {
+            calorieText = $0
+            // Patch 206 (W5-17): an edit makes the Saved
+            // message stale — clear it.
+            savedMessage = nil
+            applySplitComputedMacros()
+        })
     }
 
     /// Macro ranges derived from the final calorie centre, used to
@@ -3120,7 +3235,7 @@ struct NutritionTargetsDetailView: View {
 
     private var canSave: Bool {
         if hasInvalid { return false }
-        if calorieBlank { return hasOverride }
+        if calorieBlank { return hasOverride || hasPartialOverride }
         guard parsed(calorieText) ?? recommendationCenter != nil else { return false }
         // Saving can do nothing only when macros cannot be derived:
         // with no weigh-in-derived weight and no entered calories,
@@ -3129,8 +3244,11 @@ struct NutritionTargetsDetailView: View {
     }
 
     private var saveHint: String? {
+        if calorieOutOfRange {
+            return "Enter calories between 800 and 8,000, or leave the field blank to use the recommendation."
+        }
         if hasInvalid { return "Check the values — enter numbers greater than zero, or leave a field blank. Decimals are accepted." }
-        if calorieBlank && !hasOverride {
+        if calorieBlank && !hasOverride && !hasPartialOverride {
             return "No override is set. Enter values above to set one, or complete your profile to see a recommendation."
         }
         if !calorieBlank && derivedMacros == nil && calculationWeight == nil {
@@ -3224,29 +3342,29 @@ struct NutritionTargetsDetailView: View {
             // only, never typed.
             overrideLockedField(
                 label: "Protein",
-                value: splitComputedMacros.map { "\($0.protein)" } ?? recommendationMacros.map { "\(cappedInt($0.protein))" } ?? "—",
+                value: splitComputedMacros.map { "\($0.protein)" } ?? (proteinText.isEmpty ? "—" : proteinText),
                 unit: "g"
             )
             overrideLockedField(
                 label: "Carbs",
-                value: splitComputedMacros.map { "\($0.carbs)" } ?? recommendationMacros.map { "\(cappedInt($0.carbs))" } ?? "—",
+                value: splitComputedMacros.map { "\($0.carbs)" } ?? (carbsText.isEmpty ? "—" : carbsText),
                 unit: "g"
             )
             overrideLockedField(
                 label: "Fat",
-                value: splitComputedMacros.map { "\($0.fat)" } ?? recommendationMacros.map { "\(cappedInt($0.fat))" } ?? "—",
+                value: splitComputedMacros.map { "\($0.fat)" } ?? (fatText.isEmpty ? "—" : fatText),
                 unit: "g"
             )
             // N-05/N-07 EXCLUDED (unavailable): hint-text styling
             // is left exactly as it was — do not restyle.
             Text("Only calories can be changed — protein, carbs and fat follow your goal split automatically. Leave calories blank to return to the recommendation.")
                 .font(.system(size: PlatonType.sub))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(PlatonColor.muted)
 
             if let hint = saveHint {
                 Text(hint)
                     .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(PlatonColor.muted)
             }
 
             saveChangesButton
@@ -3265,7 +3383,7 @@ struct NutritionTargetsDetailView: View {
                 .accessibilityHidden(isFloatingTargetsPillsVisible)
             Text("Press and hold to save, or tap and then confirm, so an accidental tap cannot change your targets.")
                 .font(.system(size: PlatonType.sub))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(PlatonColor.muted)
                 // Patch 114.1: hidden with the pills it sits
                 // between while the floating stack is live — the
                 // stack is bottom-aligned to this content, so it
@@ -3274,7 +3392,7 @@ struct NutritionTargetsDetailView: View {
                 .opacity(isFloatingTargetsPillsVisible ? 0 : 1)
                 .accessibilityHidden(isFloatingTargetsPillsVisible)
 
-            if hasOverride {
+            if hasOverride || hasPartialOverride {
                 // Patch 67 (V-83): `.pf-skip` (governing
                 // L2609–2615): full width, surface bg, TEXT
                 // color (not accent), 700/16, min-height 52,
@@ -3282,10 +3400,13 @@ struct NutritionTargetsDetailView: View {
                 // secondary style renders accent text, so this
                 // one button uses the local style below; its
                 // geometry is identical to the shared button.
+                // Patch 206 (F201): confirmation first — this
+                // page is exempt from auto-save precisely so one
+                // tap cannot change targets.
                 Button("Use the recommendation instead") {
-                    clearOverride()
+                    targetsAlert = .confirmClear
                 }
-                .buttonStyle(PfSkipButtonStyle())
+                .buttonStyle(PlatonButtonStyle(isPrimary: false, isGhost: true))
                 // Patch 114 (F51): hidden while the keyboard is up,
                 // mirroring the in-flow Save button above — the
                 // floating copy in the overlay below is the live
@@ -3316,6 +3437,13 @@ struct NutritionTargetsDetailView: View {
         }
         .onChange(of: isDirty) { _, newValue in
             dirty.wrappedValue = newValue
+        }
+        // Patch 206 (W5-23): a hold interrupted by navigation
+        // must not complete the save from its timer.
+        .onDisappear {
+            holdTask?.cancel()
+            holdTask = nil
+            isHolding = false
         }
         // Patch 105: the save confirmation lives here, on the
         // outer view, so it presents whether the tap came from
@@ -3390,7 +3518,7 @@ struct NutritionTargetsDetailView: View {
         }
         // Patch 105: the lift animates with a fixed 0.25s
         // ease-out, matching Patch 104.3.
-        .animation(.easeOut(duration: 0.25), value: targetsKeyboardLift)
+        .animation(PlatonMotion.keyboard, value: targetsKeyboardLift)
         // Patch 126 (P10): the save confirmation is a custom
         // centered dialog above the floating pills, not a system
         // alert. One dialog site for both save paths (see the
@@ -3423,7 +3551,25 @@ struct NutritionTargetsDetailView: View {
                                 .foregroundStyle(PlatonColor.text)
                                 .padding(11)
                                 .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                                .padding(.top, 14)
+                        case .confirmClear:
+                            Text("Your hand-set override will be cleared and the recommendation used again. Unsaved edits in the field will also be discarded.")
+                                .font(.system(size: PlatonType.body))
+                                .lineSpacing(16 * 0.55)
+                                .padding(.top, 8)
+                            Button("Use recommendation") {
+                                clearOverride()
+                                targetsAlert = nil
+                            }
+                            .platonPopStart()
+                            .padding(.top, 14)
+                            Button("Cancel") { targetsAlert = nil }
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
+                                .padding(11)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                                 .padding(.top, 14)
                         case .holdSaved:
                             Text(savedMessage ?? Self.savedMessageText)
@@ -3567,17 +3713,10 @@ struct NutritionTargetsDetailView: View {
     /// `PlatonPInput`s with no focus binding exposed, so the
     /// pill uses the global resign action; it never saves.
     private var targetsDonePill: some View {
-        Button("Done") {
+        // Patch 206 (F169): the shared Done pill.
+        PlatonDonePill {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
-        .font(.system(size: PlatonType.body, weight: .semibold))
-        .foregroundStyle(.primary)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
-        .background(PlatonColor.surfaceSolid)
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
-        .buttonStyle(.plain)
     }
 
     /// Patch 59 (N-03): one `.prow` per field — label left

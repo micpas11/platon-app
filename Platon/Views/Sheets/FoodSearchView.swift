@@ -62,7 +62,8 @@ enum FoodSearchFilter: String, CaseIterable {
         case .smart, .all:
             return true
         case .favorites:
-            return favorites.contains(item.foodKey)
+            // Patch 206 (F180): legacy/padded stored keys count.
+            return favorites.contains { foodKeysAreEquivalent($0, item.foodKey) }
         case .custom:
             return item.source == "Custom food"
         }
@@ -225,6 +226,14 @@ struct FoodSearchView: View {
     /// or by dismissing the sheet.
     @State private var queuedItems: [QueuedFood] = []
 
+    /// Patch 206 (F185): browse-list cache. `recentItems` /
+    /// `pairedItems` ran SQL lookups on EVERY body evaluation.
+    /// This reference box memoizes them against a signature of
+    /// their inputs; mutating it during body does not trigger
+    /// an update (it is not observed), and any input change
+    /// changes the signature and recomputes. Flagged approach.
+    @State private var browseCache = BrowseListCache()
+
     // Patch 104.1: keyboard tracking for the floating Done
     // pill — the search screen gets ONLY the Done button
     // (user-confirmed Dec 6: no floating action buttons here).
@@ -285,6 +294,68 @@ struct FoodSearchView: View {
         favorites.map(\.foodKey)
     }
 
+    /// Favorite keys expanded with every equivalent spelling
+    /// (Patch 206, F180/F154): canonical barcode, and both
+    /// custom forms when either is starred — so a legacy star
+    /// lifts the brand-form custom in the engine and the rows.
+    private var expandedFavoriteKeys: Set<String> {
+        var expanded = Set<String>()
+        for key in favoriteKeys {
+            expanded.insert(key)
+            expanded.insert(canonicalFoodKey(key))
+            if let legacy = legacyCustomName(of: key) { expanded.insert(legacy) }
+        }
+        for custom in customFoods {
+            let item = customFoodItem(custom)
+            let legacy = legacyCustomFoodKey(name: custom.name)
+            if expanded.contains(legacy) || expanded.contains(item.foodKey) {
+                expanded.insert(legacy)
+                expanded.insert(item.foodKey)
+            }
+        }
+        return expanded
+    }
+
+    /// Log-count boost by canonical foodKey (Patch 206,
+    /// F154/F180): whole history; entries under either barcode
+    /// padding merge, and a custom's legacy-key logs boost its
+    /// brand-form key. Quick Log entries (no key) cannot boost.
+    private var logCountBoost: [String: Int] {
+        var counts: [String: Int] = [:]
+        for entry in recentEntries {
+            guard let key = entry.foodKey, !key.isEmpty else { continue }
+            counts[canonicalFoodKey(key), default: 0] += 1
+        }
+        for custom in customFoods {
+            let item = customFoodItem(custom)
+            let legacy = legacyCustomFoodKey(name: custom.name)
+            if legacy != item.foodKey, let legacyCount = counts[legacy] {
+                counts[item.foodKey, default: 0] += legacyCount
+            }
+        }
+        return counts
+    }
+
+    /// Often-logged promotion keys (Patch 206, W2-12): the 20
+    /// most-logged foodKeys, frequency first then recency —
+    /// promotion by KEY, so a never-logged same-name variant
+    /// inherits nothing. Entries without a key (Quick Log)
+    /// promote nothing.
+    private var oftenLoggedKeys: [String] {
+        var counts: [String: Int] = [:]
+        var latest: [String: Date] = [:]
+        for entry in recentEntries {
+            guard let key = entry.foodKey, !key.isEmpty else { continue }
+            let canonical = canonicalFoodKey(key)
+            counts[canonical, default: 0] += 1
+            if latest[canonical] == nil { latest[canonical] = entry.date }
+        }
+        return counts.keys.sorted { a, b in
+            if counts[a] != counts[b] { return (counts[a] ?? 0) > (counts[b] ?? 0) }
+            return (latest[a] ?? .distantPast) > (latest[b] ?? .distantPast)
+        }.prefix(20).map { $0 }
+    }
+
     /// Patch 120 (N-18): the inline Describe bar owns the list
     /// area while expanded with non-blank text. Expanded but
     /// blank, the normal branches show.
@@ -310,86 +381,41 @@ struct FoodSearchView: View {
     // stands. Smart/All pass everything; see
     // `FoodSearchFilter.passes`.
     private var filteredPairedItems: [FoodItem] {
-        let favs = Set(favoriteKeys)
-        return pairedItems.filter { listFilter.passes($0, favorites: favs) }
+        pairedItems.filter { listFilter.passes($0, favorites: expandedFavoriteKeys) }
     }
 
     private var filteredRecentItems: [FoodItem] {
-        let favs = Set(favoriteKeys)
-        return recentItems.filter { listFilter.passes($0, favorites: favs) }
+        recentItems.filter { listFilter.passes($0, favorites: expandedFavoriteKeys) }
     }
 
-    // Patch 117 (F54): the typed-results split. A result is
-    // "previously logged" when its foodKey appears anywhere in
-    // the user's entry history, or its name was ever logged
-    // (the name fallback covers Quick Log entries, which store
-    // no foodKey, and live-lookup foods with no bundled row —
-    // the same name-matching the Recents list already uses,
-    // with the same same-name-variant caveat). Ordering inside
-    // each section is the results order, so tier order,
-    // favorites, and the Patch 117 boost are preserved.
-    // Patch 121 (F58): the split runs over the UNFILTERED
-    // `results` — the filter never touches typed results now,
-    // so the partition is history-based only, orthogonal to
-    // the browse filter.
-    private var splitResults: (previouslyLogged: [FoodItem], others: [FoodItem]) {
-        // Patch 135 (N-P3-3): history matching uses the same
-        // equivalences the lookups use. A bare-barcode key
-        // matches when its GTIN-normalised form matches
-        // (`FoodDatabase.normalizedBarcode`, the
-        // `lookupBarcode` equivalence: a live-lookup log under
-        // the 12-digit form is the same food as the bundled
-        // 13-digit row). A name matches when its folded form
-        // matches (`foldedSearchText`, the search fold: a
-        // Quick Log entry typed "banana" is the same food as
-        // the bundled "Banana"). `source:name` keys still match
-        // exactly. Empty folded names never match.
-        let keys = Set(recentEntries.compactMap(\.foodKey))
-        let normalizedBareKeys: Set<String> = Set(
-            keys.filter { !$0.contains(":") }
-                .map { FoodDatabase.normalizedBarcode($0) }
-                .filter { !$0.isEmpty }
-        )
-        let foldedNames: Set<String> = Set(
-            recentEntries.map { foldedSearchText($0.foodName) }.filter { !$0.isEmpty }
-        )
-        var prev: [FoodItem] = []
-        var rest: [FoodItem] = []
-        for item in results {
-            let itemKey = item.foodKey
-            let keyMatch: Bool
-            if itemKey.contains(":") {
-                keyMatch = keys.contains(itemKey)
-            } else {
-                let wanted = FoodDatabase.normalizedBarcode(itemKey)
-                keyMatch = keys.contains(itemKey) || (!wanted.isEmpty && normalizedBareKeys.contains(wanted))
-            }
-            let foldedName = foldedSearchText(item.name)
-            if keyMatch || (!foldedName.isEmpty && foldedNames.contains(foldedName)) {
-                prev.append(item)
-            } else {
-                rest.append(item)
-            }
-        }
-        return (prev, rest)
+    /// Signature of everything the browse lists read (Patch
+    /// 206, F185): entry count + newest entry identity/date,
+    /// queue contents, custom/favorite counts. An edit that
+    /// changes none of these cannot change the lists' rows.
+    private var browseSignature: String {
+        let newest = recentEntries.first
+        return [
+            String(recentEntries.count),
+            newest.map { "\($0.persistentModelID.hashValue)-\($0.date.timeIntervalSince1970)" } ?? "-",
+            queuedItems.map(\.item.id).joined(separator: ","),
+            String(customFoods.count),
+            String(favorites.count),
+            meal.rawValue,
+        ].joined(separator: "|")
     }
 
-    private var previouslyLoggedResults: [FoodItem] {
-        splitResults.previouslyLogged
-    }
-
-    private var otherResults: [FoodItem] {
-        splitResults.others
-    }
-
-    /// In-list section label ("Previously Logged" / "Other
-    /// Results"): the sheet's section title type, pinned to the
-    /// leading edge; the list spacing carries the gaps.
+    /// In-list section label ("Describe matches"): the shared
+    /// section header (Patch 206, F222). The typed-results
+    /// Previously Logged / Other Results split is REMOVED
+    /// (Patch 206, F154): it partitioned the engine's ranked
+    /// order by history, so a favorited-but-never-logged food
+    /// fell below every previously logged match and same-name
+    /// variants were promoted by name — both against the
+    /// Dec 11 rule that his own foods rank first, always. The
+    /// results list now renders the one ranked order flat.
     private func resultsSectionHeader(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: PlatonType.body, weight: .bold))
-            .foregroundStyle(PlatonColor.text)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        PlatonSectionHeader(title: title, topPadding: 0)
+            .padding(.bottom, -PlatonLayout.gap)
     }
 
     /// The note under a browse header when the active filter
@@ -428,7 +454,7 @@ struct FoodSearchView: View {
                 }
             }
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: PlatonLayout.gapRow) {
                 Text(listFilter.label)
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
@@ -453,10 +479,11 @@ struct FoodSearchView: View {
     /// label, so the control is reachable exactly where the
     /// filter applies.
     private var searchResultsHeader: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: PlatonLayout.gapRow) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Search Results")
                     .font(.system(size: PlatonType.body, weight: .bold))
+                    .tracking(PlatonType.trackingSection)
                     .foregroundStyle(PlatonColor.text)
                 Text("From your food database")
                     .font(.system(size: PlatonType.sub, weight: .medium))
@@ -495,7 +522,9 @@ struct FoodSearchView: View {
     }
 
     private var oftenLoggedNames: [String] {
-        // Most recent distinct food names, for ordering only.
+        // Most recent distinct food names, for the Recents list
+        // resolution only. Ranking promotion is by foodKey
+        // (`oftenLoggedKeys`, Patch 206 W2-12).
         var seen: [String] = []
         for entry in recentEntries where !seen.contains(entry.foodName) {
             seen.append(entry.foodName)
@@ -504,8 +533,9 @@ struct FoodSearchView: View {
     }
 
     /// A stored custom food as a searchable `FoodItem`, with the
-    /// same "Custom food" source the favorites key formula uses,
-    /// so a custom food's favorite key is "Custom food:<name>".
+    /// same "Custom food" source the favorites key formula uses.
+    /// Its key is the canonical barcode when it has one, else
+    /// "Custom food:<name>|<brand>" (Patch 206, F180).
     private func customFoodItem(_ custom: CustomFood) -> FoodItem {
         FoodItem(
             name: custom.name, brand: custom.brand,
@@ -531,6 +561,19 @@ struct FoodSearchView: View {
     /// N20); foods logged from live lookup that match no bundled
     /// or custom record do not appear here.
     private var recentItems: [FoodItem] {
+        // Patch 206 (F185): memoized per browse signature.
+        let signature = browseSignature
+        if browseCache.signature == signature, let cached = browseCache.recent {
+            return cached
+        }
+        let items = computeRecentItems()
+        browseCache.signature = signature
+        browseCache.recent = items
+        browseCache.paired = nil
+        return items
+    }
+
+    private func computeRecentItems() -> [FoodItem] {
         // Patch 115: targeted name lookups (one IN query), not a
         // full-catalogue scan. First-per-name in bundle order, as
         // the old `first(where:)` scan was.
@@ -614,6 +657,18 @@ struct FoodSearchView: View {
     /// (Patch 92.1, F2: no meal-frequency fallback).
     private var pairedItems: [FoodItem] {
         guard !queuedItems.isEmpty else { return [] }
+        // Patch 206 (F185): memoized per browse signature.
+        let signature = browseSignature
+        if browseCache.signature == signature, let cached = browseCache.paired {
+            return cached
+        }
+        let items = computePairedItems()
+        browseCache.signature = signature
+        browseCache.paired = items
+        return items
+    }
+
+    private func computePairedItems() -> [FoodItem] {
         // Patch 115: resolve only the keys this history can
         // name (barcode + name-part lookups, no full scan).
         // `pairedFoodItems` resolves keys from this history
@@ -675,7 +730,9 @@ struct FoodSearchView: View {
         }
         // Patch 150 (F102): a failed save keeps the queue and
         // stays on the summary — it neither clears the queue
-        // nor dismisses as if the items logged.
+        // nor dismisses as if the items logged. Patch 206
+        // (F153): the pending entries roll back, so retrying
+        // the log cannot duplicate them.
         guard modelContext.platonSave() else { return }
         for logged in loggedServings {
             storeLastUsedServing(foodKey: logged.foodKey, serving: logged.serving, in: .standard)
@@ -710,6 +767,8 @@ struct FoodSearchView: View {
         }
         // Patch 150 (F102): a failed save does not dismiss as
         // if the meal logged — the Add Meal screen stays open.
+        // Patch 206 (F153): pending entries roll back on
+        // failure, so a retry cannot duplicate the meal.
         guard modelContext.platonSave() else { return }
         dismiss()
     }
@@ -1059,7 +1118,7 @@ struct FoodSearchView: View {
                             // with the keyboard, so the pill
                             // glides rather than jumps, and
                             // nothing else on the page animates.
-                            .animation(.easeOut(duration: 0.25), value: searchKeyboardLift)
+                            .animation(PlatonMotion.keyboard, value: searchKeyboardLift)
                     }
                 }
                 .platonSheetTopChrome(title: "Add to \(meal.label)", paintsField: false)
@@ -1089,25 +1148,16 @@ struct FoodSearchView: View {
         }
     }
 
-    /// The floating Done pill (Patch 104 regen): capsule styling
-    /// matching the AddFoodView pill — dark `surfaceSolid` fill,
-    /// primary label, glass-line stroke. Tapping resigns
-    /// whichever field holds focus: the search field exposes no
-    /// focus binding (its TextField is internal to
-    /// `PlatonSearchField`), so the pill uses the global resign
-    /// action — no new focus system, no Design.swift change.
+    /// The floating Done pill: the shared `PlatonDonePill`
+    /// (Patch 206, F169). Tapping resigns whichever field
+    /// holds focus: the search field exposes no focus binding
+    /// (its TextField is internal to `PlatonSearchField`), so
+    /// the pill uses the global resign action. Keyboard gate
+    /// logic untouched.
     private var searchDonePill: some View {
-        Button("Done") {
+        PlatonDonePill {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
-        .font(.system(size: PlatonType.body, weight: .semibold))
-        .foregroundStyle(.primary)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
-        .background(PlatonColor.surfaceSolid)
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
-        .buttonStyle(.plain)
     }
 
     private var searchTiles: some View {
@@ -1121,7 +1171,7 @@ struct FoodSearchView: View {
         // carries the 2px link outline while its inline bar is
         // open. The Describe tile TOGGLES the inline bar —
         // there is no pushed Describe page anymore (N-18).
-        HStack(spacing: 9) {
+        HStack(spacing: PlatonLayout.gapRow) {
             SearchTile(title: "Barcode", systemImage: "barcode.viewfinder") { pushDestination(.barcode) }
             SearchTile(title: "AI Scan", systemImage: "camera.viewfinder") { pushDestination(.aiScan) }
             SearchTile(title: "Describe", systemImage: "text.bubble", isOn: describeExpanded) {
@@ -1199,7 +1249,7 @@ struct FoodSearchView: View {
         Button {
             pushDestination(.customFood(initialName: prefillName, openAddFoodAfterSave: true))
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: PlatonLayout.gap) {
                 // Patch 128: a leading Spacer balancing the
                 // trailing one centers the group in both
                 // instances (Patch 128.2: results-bottom too).
@@ -1217,10 +1267,10 @@ struct FoodSearchView: View {
                     .foregroundStyle(PlatonColor.accent)
                 Spacer()
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
+            .padding(.horizontal, PlatonLayout.cardPadH)
+            .padding(.vertical, PlatonLayout.cardPadV)
             .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
         }
         .buttonStyle(.plain)
         .padding(.top, 6)
@@ -1229,8 +1279,9 @@ struct FoodSearchView: View {
     /// Patch 120 (N-18): the inline Describe bar — the pushed
     /// Describe page's label + text area, living on the root
     /// page below the tiles. The label copy is the pushed
-    /// page's verbatim; the placeholder is its verbatim
-    /// example. The text area is 64pt min-height (about two
+    /// page's; Patch 206 (W2-15) rewrote the label/placeholder
+    /// so the example obeys the all-words-in-one-food rule
+    /// ("two eggs and toast" could never match one food). The text area is 64pt min-height (about two
     /// lines — assistant-chosen, the reference height is
     /// unquoted). The placeholder sits at the text's first
     /// line: 18pt horizontal (14pt padding + the text view's
@@ -1238,8 +1289,8 @@ struct FoodSearchView: View {
     /// padding + the ~8pt top text-container inset) — the
     /// exact inset is device-only to confirm.
     private var describeBar: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Describe what you ate — matches come from the food database only.")
+        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+            Text("Describe one food — every word must match it. Matches come from the food database only.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
             ZStack(alignment: .topLeading) {
@@ -1251,9 +1302,9 @@ struct FoodSearchView: View {
                     .padding(.vertical, 12)
                     .frame(minHeight: 64)
                     .background(PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
                 if describeText.isEmpty {
-                    Text("e.g. two eggs and toast")
+                    Text("e.g. grilled chicken breast")
                         .font(.system(size: PlatonType.body))
                         .foregroundStyle(PlatonColor.muted)
                         .padding(.horizontal, 18)
@@ -1327,29 +1378,51 @@ struct FoodSearchView: View {
     /// unfiltered (`mergeCustomFoods` only dedupes), so
     /// unrelated customs appeared for every description and
     /// the no-match empty state could never show while any
-    /// custom food existed. The bundled search, ranking,
-    /// favorites, and boost behavior are unchanged.
+    /// custom food existed. Patch 206 (F154/F185): history
+    /// (boost/often) now feeds Describe and the search runs
+    /// detached over capped fetches; customs merge by rank.
     private func runDescribeSearch() {
         describeDidSearch = true
-        let tokens = descriptionTokens(describeText)
+        let text = describeText
+        let tokens = descriptionTokens(text)
         guard !tokens.isEmpty else {
             describeResults = []
             return
         }
-        let favoriteSet = Set(favoriteKeys)
-        let bundled = FoodDatabase.searchByTokens(describeText, favorites: favoriteSet, oftenLogged: [])
-        let q = normalizedSearchText(describeText)
-        let customs = customFoods.map { customFoodItem($0) }
-            .filter {
-                matchesDescriptionTokens(name: $0.name, brand: $0.brand, tokens: tokens)
-                    || normalizedSearchText($0.name).contains(q)
-                    || normalizedSearchText($0.brand ?? "").contains(q)
-            }
-        describeResults = orderSearchResults(
-            bundled + mergeCustomFoods(customs, into: bundled),
-            query: describeText,
-            favoriteKeys: favoriteSet
-        )
+        // Patch 206 (F154): Describe gets the same history as
+        // typed search — expanded favorites, log-count boost,
+        // often-logged keys — where before it passed no boost
+        // and no often-logged at all. Snapshot on the main
+        // actor; Patch 206 (F185) the bundled search itself
+        // runs detached like typed search (it ran inline on
+        // the main actor over an uncapped fetch), publishing
+        // only if the text is still current.
+        let favoriteSet = expandedFavoriteKeys
+        let boost = logCountBoost
+        let often = oftenLoggedKeys
+        let customsSnapshot = customFoods.map { customFoodItem($0) }
+        Task {
+            let bundled = await Task.detached(priority: .userInitiated) {
+                FoodDatabase.searchByTokens(text, favorites: favoriteSet, oftenLogged: often, boost: boost)
+            }.value
+            guard text == describeText, describeExpanded else { return }
+            let q = foldedSearchText(text)
+            let customs = customsSnapshot
+                .filter {
+                    matchesDescriptionTokens(name: $0.name, brand: $0.brand, tokens: tokens)
+                        || foldedSearchText($0.name).contains(q)
+                        || foldedSearchText($0.brand ?? "").contains(q)
+                }
+            describeResults = orderSearchResults(
+                mergeRankedResults(
+                    bundled: bundled,
+                    customs: mergeCustomFoods(customs, into: bundled),
+                    favorites: favoriteSet, boost: boost, oftenLogged: often
+                ),
+                query: text,
+                favoriteKeys: favoriteSet
+            )
+        }
     }
 
     /// Collapses the inline Describe bar and clears its state
@@ -1369,27 +1442,18 @@ struct FoodSearchView: View {
     /// `foodKey`, so favouriting here lifts the same food in
     /// every ranked list.
     private func toggleFavorite(for item: FoodItem) {
-        let key = item.foodKey
-        if let record = favorites.first(where: { $0.foodKey == key }) {
-            modelContext.delete(record)
-            // Patch 150 (F102): a failed save must not leave the
-            // star showing the unstarred state for a record that
-            // was never actually removed — restore the record so
-            // the row keeps showing the stored state.
-            if !modelContext.platonSave() {
-                modelContext.insert(FavoriteFood(foodKey: key))
-            }
+        // Patch 206 (F180/F153): equivalent stored keys count
+        // as this food's star (un-starring removes them all);
+        // a failed save rolls the context back in `platonSave`,
+        // so no compensating insert/delete is needed — the
+        // pre-206 restore compounded pending state.
+        let equivalents = favorites.filter { foodKeysAreEquivalent($0.foodKey, item.foodKey) }
+        if equivalents.isEmpty {
+            modelContext.insert(FavoriteFood(foodKey: canonicalFoodKey(item.foodKey)))
         } else {
-            let record = FavoriteFood(foodKey: key)
-            modelContext.insert(record)
-            // Patch 150 (F102): a failed save must not leave the
-            // star showing the starred state for a record that
-            // was never actually stored — remove the unstored
-            // record so the row keeps showing the stored state.
-            if !modelContext.platonSave() {
-                modelContext.delete(record)
-            }
+            for record in equivalents { modelContext.delete(record) }
         }
+        _ = modelContext.platonSave()
     }
 
     /// One result row: tap the food to open Add Food (confirm
@@ -1402,7 +1466,7 @@ struct FoodSearchView: View {
     private func foodRow(_ item: FoodItem) -> some View {
         SearchResultRow(
             item: item,
-            isFavorite: favoriteKeys.contains(item.foodKey),
+            isFavorite: expandedFavoriteKeys.contains(item.foodKey),
             onTap: { openFoodDetail(item) },
             onToggleFavorite: { toggleFavorite(for: item) },
             isQueued: queuedItems.contains { $0.item.id == item.id },
@@ -1418,13 +1482,13 @@ struct FoodSearchView: View {
     /// queued. Judgment call, flagged: a filled-circle selected
     /// state on the row itself is one line away if wanted.
     private var selectedFoodsStrip: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: PlatonLayout.gapRow) {
             Image(systemName: "list.bullet")
-                .font(.system(size: 19, weight: .semibold))
+                .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
                 .foregroundStyle(PlatonColor.accent)
                 .accessibilityHidden(true)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: PlatonLayout.gapRow) {
                     ForEach(queuedItems) { queued in
                         HStack(spacing: 6) {
                             Text(queued.item.name)
@@ -1470,14 +1534,10 @@ struct FoodSearchView: View {
     private var pairedFoodsList: some View {
         ScrollView {
             LazyVStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    Text("Often logged together")
-                        .font(.system(size: PlatonType.body, weight: .bold))
-                        .foregroundStyle(PlatonColor.text)
-                    Spacer()
+                PlatonSectionHeader(title: "Often logged together", topPadding: PlatonLayout.gap) {
                     filterControl
                 }
-                .padding(.top, 12)
+                .padding(.bottom, -PlatonLayout.gap)
                 ForEach(filteredPairedItems, id: \.id) { item in
                     foodRow(item)
                 }
@@ -1524,26 +1584,13 @@ struct FoodSearchView: View {
     private var foodResultsList: some View {
         ScrollView {
             LazyVStack(spacing: 10) {
-                // Patch 117 (F54): previously logged matches
-                // first, under their own heading, then the rest.
-                // The "Other Results" heading shows only when the
-                // Previously Logged section is present; with no
-                // previously logged matches the list renders flat,
-                // as before. The create-custom entry stays at the
-                // bottom of the whole list, after both sections.
-                if !previouslyLoggedResults.isEmpty {
-                    resultsSectionHeader("Previously Logged")
-                    ForEach(previouslyLoggedResults, id: \.id) { item in
-                        foodRow(item)
-                    }
-                }
-                if !otherResults.isEmpty {
-                    if !previouslyLoggedResults.isEmpty {
-                        resultsSectionHeader("Other Results")
-                    }
-                    ForEach(otherResults, id: \.id) { item in
-                        foodRow(item)
-                    }
+                // Patch 206 (F154): one flat ranked list — the
+                // engine order (favorites, boost, often-logged,
+                // tier) with customs merged by rank. No history
+                // partition demotes a favorite below logged
+                // matches.
+                ForEach(results, id: \.id) { item in
+                    foodRow(item)
                 }
                 // Patch 120.1: the "Create custom food" row
                 // (Patch 120, N-17) takes the bottom-of-list
@@ -1587,12 +1634,10 @@ struct FoodSearchView: View {
                 // the populated branch already expands via its
                 // ScrollView and is untouched.
                 VStack {
-                    Text("No saved meals yet.")
-                        .font(.system(size: PlatonType.body, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                        .padding(EdgeInsets(top: 30, leading: 12, bottom: 10, trailing: 12))
+                    // Patch 206 (F223): shared empty state; the
+                    // Spacer still pins the branch to the top.
+                    PlatonEmptyState(message: "No saved meals yet.", compact: true, showsIcon: false)
+                        .padding(.top, 30)
                     Spacer()
                 }
             } else {
@@ -1623,10 +1668,10 @@ struct FoodSearchView: View {
                                     }
                                     Spacer()
                                 }
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 14)
+                                .padding(.horizontal, PlatonLayout.cardPadH)
+                                .padding(.vertical, PlatonLayout.cardPadV)
                                 .background(PlatonColor.surface)
-                                .clipShape(RoundedRectangle(cornerRadius: 18))
+                                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                             }
                             .buttonStyle(.plain)
                         }
@@ -1676,19 +1721,17 @@ struct FoodSearchView: View {
         // Accepted tradeoff: a genuinely-empty new query briefly
         // shows the previous query's results (~0.3s debounce)
         // before the empty state lands.
-        let favoriteSet = Set(favoriteKeys)
-        let often = oftenLoggedNames
+        let favoriteSet = expandedFavoriteKeys
+        let often = oftenLoggedKeys
         // Patch 117: log-count boost map for the search engine
         // (foodKey → times logged, whole history). Snapshot on
         // the main thread like `often` and the customs below:
         // the detached search never touches @Query state.
-        // Entries with no stored foodKey (Quick Log) cannot
-        // boost — their names still feed `oftenLoggedNames`.
-        var boostCounts: [String: Int] = [:]
-        for entry in recentEntries {
-            guard let key = entry.foodKey, !key.isEmpty else { continue }
-            boostCounts[key, default: 0] += 1
-        }
+        // Patch 206 (W2-12/F180): often-logged promotes by
+        // foodKey (frequency, then recency), boost keys are
+        // canonical; Quick Log entries (no key) promote
+        // nothing.
+        let boostCounts = logCountBoost
         // Custom foods live in SwiftData, not the bundled database:
         // snapshot them on the main thread (small N) so the detached
         // search below never touches @Query state.
@@ -1705,28 +1748,36 @@ struct FoodSearchView: View {
             guard generation == searchGeneration, searched == trimmedQuery else { return }
             // Merge the custom foods matching the query so foods
             // the user created are findable again instead of
-            // write-only. Their position comes from the ranking
-            // order below, not from being merged in front: custom
-            // foods must not outrank favorites. Exact-duplicate
-            // custom records merge once; distinct records sharing
-            // a name/brand are all kept (see `mergeCustomFoods`).
-            // Matching is folded like the bundled search, so
+            // write-only. Patch 206 (F154): customs merge BY
+            // RANK (favorites, boost, often-logged) interleaved
+            // with the bundled order, where before they trailed
+            // up to 100 bundled rows regardless of history.
+            // Exact-duplicate custom records merge once; distinct
+            // records sharing a name/brand are all kept (see
+            // `mergeCustomFoods`). Matching uses the bundled
+            // fold (Patch 206, W2-15: ß/ø/æ included), so
             // diacritics do not hide a custom food. Token
             // matching (Patch 93.4): every word of the query
             // must appear in the name/brand, in any order —
             // the bundled rule — so "breast grilled" finds
             // "Grilled Chicken Breast". The whole-query
             // substring match stays as a fallback.
-            let q = normalizedSearchText(searched)
+            let q = foldedSearchText(searched)
             let tokens = descriptionTokens(searched)
             let customs = customsSnapshot
                 .filter {
                     matchesDescriptionTokens(name: $0.name, brand: $0.brand, tokens: tokens)
-                        || normalizedSearchText($0.name).contains(q)
-                        || normalizedSearchText($0.brand ?? "").contains(q)
+                        || foldedSearchText($0.name).contains(q)
+                        || foldedSearchText($0.brand ?? "").contains(q)
                 }
             let newCustoms = mergeCustomFoods(customs, into: found)
-            results = orderSearchResults(found + newCustoms, query: searched, favoriteKeys: favoriteSet)
+            results = orderSearchResults(
+                mergeRankedResults(
+                    bundled: found, customs: newCustoms,
+                    favorites: favoriteSet, boost: boostCounts, oftenLogged: often
+                ),
+                query: searched, favoriteKeys: favoriteSet
+            )
         }
     }
 }
@@ -1799,7 +1850,7 @@ private struct SearchResultRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: PlatonLayout.gapRow) {
             // `.foodicon`: 44x44, radius 13, `--bg` fill, muted
             // glyph, with the `.favbtn` badge INSIDE it (V-12):
             // absolute top/left −9px, 24x24 surface circle,
@@ -1823,30 +1874,30 @@ private struct SearchResultRow: View {
             // sits in this tile, a sibling of the row-tap Button
             // below, never nested in it.
             ZStack {
-                RoundedRectangle(cornerRadius: 13)
+                // Patch 206 (F221/F237): large tile geometry
+                // (46 / radiusS / 21pt glyph) and the CardRow
+                // star geometry (20pt glyph, surface3 off,
+                // accent on, 36×44 hit frame) — the 24pt badge
+                // circle and its micro-shadow are gone.
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
                     .fill(PlatonColor.bg)
-                    .frame(width: 44, height: 44)
+                    .frame(width: PlatonLayout.tileLarge, height: PlatonLayout.tileLarge)
                 Image(systemName: "fork.knife")
-                    .font(.system(size: 22))
+                    .font(.system(size: PlatonLayout.tileLargeGlyph))
                     .foregroundStyle(PlatonColor.muted)
             }
             .overlay(alignment: .topLeading) {
                 Button(action: onToggleFavorite) {
                     Image(systemName: "star.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.muted)
-                        .frame(width: 24, height: 24)
-                        .background(Circle().fill(PlatonColor.surface))
-                        .shadow(color: Color.black.opacity(0.18), radius: 4, x: 0, y: 1)
+                        .font(.system(size: PlatonType.title2))
+                        .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.surface3)
+                        .frame(width: PlatonLayout.iconButtonSize, height: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isFavorite ? "Unstar \(item.name)" : "Star \(item.name)")
-                // Patch 100 (M24): the badge used to hang 9pt off
-                // the tile's top-left, 1pt past the row's leading
-                // edge, where ancestor clipping sliced its
-                // top-left corner. It now sits inside the tile
-                // bounds, so the whole circle renders.
-                .offset(x: 0, y: 0)
+                // Patch 206 (F221): the star's hit frame is
+                // centred on the tile's top-leading corner.
+                .offset(x: -PlatonLayout.iconButtonSize / 2, y: -22)
             }
             Button(action: onTap) {
                 // `.foodmain`: text-to-meta gap 10 (source
@@ -1920,7 +1971,7 @@ private struct SearchResultRow: View {
         // sits 1pt outside the card's left edge and under its
         // rounded corner). Content now draws unclipped, so
         // the badge circle renders whole.
-        .background(RoundedRectangle(cornerRadius: 18).fill(PlatonColor.surface))
+        .background(RoundedRectangle(cornerRadius: PlatonLayout.radiusS).fill(PlatonColor.surface))
     }
 }
 
@@ -1942,7 +1993,7 @@ private struct SearchTile: View {
         // glyphs — device-only.
         Button(action: action) {
             VStack(spacing: 7) {
-                Image(systemName: systemImage).font(.system(size: 22))
+                Image(systemName: systemImage).font(.system(size: PlatonLayout.tileLargeGlyph))
                 Text(title).font(.system(size: PlatonType.footnote, weight: .semibold))
             }
             .frame(maxWidth: .infinity)
@@ -1952,9 +2003,9 @@ private struct SearchTile: View {
             .padding(.bottom, 11)
             .frame(minHeight: 76)
             .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
             .overlay(
-                RoundedRectangle(cornerRadius: 16)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusMD)
                     .stroke(PlatonColor.accent, lineWidth: 2)
                     .opacity(isOn ? 1 : 0)
             )
@@ -2064,7 +2115,7 @@ private struct ItemLogSummaryView: View {
         }
         .platonSheetTopChrome(title: pickMode ? "Add Foods" : "Item Log", paintsField: false)
         .safeAreaInset(edge: .bottom) {
-            HStack(spacing: 12) {
+            HStack(spacing: PlatonLayout.gap) {
                 // Pick mode has no meal choice: the foods go
                 // to the meal under construction, chosen in
                 // the editor, not here.
@@ -2110,7 +2161,7 @@ private struct ItemLogSummaryView: View {
     private func summaryBlock(queued: Binding<QueuedFood>) -> some View {
         let item = queued.wrappedValue.item
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
+            HStack(spacing: PlatonLayout.gap) {
                 MealItemTile()
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.name)
@@ -2210,7 +2261,7 @@ private struct AddSavedMealView: View {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 Text(savedMeal.name)
                     .font(.system(size: PlatonType.title, weight: .bold))
-                    .tracking(-0.57)
+                    .tracking(PlatonType.trackingPageTitle)
                     .foregroundStyle(PlatonColor.text)
                 Rectangle().fill(PlatonColor.line).frame(height: 1)
                 NutritionTotalsRow(
@@ -2221,7 +2272,7 @@ private struct AddSavedMealView: View {
                 )
                 // Meal row: `.prow` + `.mealpick` menu (the
                 // Add Food edit-only Meal row construction).
-                HStack(spacing: 12) {
+                HStack(spacing: PlatonLayout.gap) {
                     Text("Meal")
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
@@ -2246,16 +2297,16 @@ private struct AddSavedMealView: View {
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
+                .padding(.horizontal, PlatonLayout.cardPadH)
+                .padding(.vertical, PlatonLayout.cardPadV)
                 .background(PlatonColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                 Rectangle().fill(PlatonColor.line).frame(height: 1)
                 Text("Meal items")
                     .font(.system(size: PlatonType.body, weight: .bold))
                     .foregroundStyle(PlatonColor.text)
                 ForEach(savedMeal.snapshotEntries) { item in
-                    HStack(spacing: 12) {
+                    HStack(spacing: PlatonLayout.gap) {
                         MealItemTile()
                         VStack(alignment: .leading, spacing: 1) {
                             Text(item.name)
@@ -2282,10 +2333,10 @@ private struct AddSavedMealView: View {
                                 .lineLimit(1)
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
+                    .padding(.horizontal, PlatonLayout.cardPadH)
+                    .padding(.vertical, PlatonLayout.cardPadV)
                     .background(PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                 }
             }
             .padding(PlatonLayout.margin)
@@ -2294,7 +2345,7 @@ private struct AddSavedMealView: View {
         .platonSheetTopChrome(title: "Add Meal", paintsField: false) {
             Button(action: onEdit) {
                 Image(systemName: "pencil")
-                    .font(.system(size: 19, weight: .semibold))
+                    .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
                     .frame(width: 36, height: 36)
             }
@@ -2407,7 +2458,7 @@ private struct BarcodePage: View {
                     .frame(maxWidth: .infinity)
                     .aspectRatio(4 / 3, contentMode: .fit)
                     .background(Color.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                     .overlay(BarcodeGuideOverlay())
                     Text("Point the camera at the barcode.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
@@ -2466,23 +2517,15 @@ private struct BarcodePage: View {
                 // PlatonPInput. Code39 barcodes carry letters,
                 // so the keyboard must accept letters, not digits
                 // only; no autocapitalisation/correction.
-                HStack(spacing: 9) {
-                    TextField("", text: $barcode, prompt: Text("Barcode digits").foregroundStyle(PlatonColor.muted))
-                        .keyboardType(.default)
+                HStack(spacing: PlatonLayout.gapRow) {
+                    // Patch 206 (F227): the shared text input
+                    // (letters allowed for Code39, no
+                    // autocapitalisation/correction; Return
+                    // looks the code up, Patch 92.1 F6).
+                    PlatonTextInput(placeholder: "Barcode digits", text: $barcode)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        // Patch 92.1 (F6): Return on the
-                        // keyboard looks the code up, exactly
-                        // like the Look up button — before,
-                        // Return did nothing at all.
                         .onSubmit { lookUp(code: barcode) }
-                        .font(.system(size: PlatonType.body, weight: .bold))
-                        .foregroundStyle(PlatonColor.accent)
-                        .padding(.vertical, 10)
-                        .padding(.horizontal, 12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(PlatonColor.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
                     Button("Look up") { lookUp(code: barcode) }
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .foregroundStyle(PlatonColor.accent)
@@ -2490,11 +2533,11 @@ private struct BarcodePage: View {
                         .padding(.vertical, 10)
                         .background(PlatonColor.surface)
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
-                        .opacity(barcode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLookingUp ? 0.45 : 1)
+                        .opacity(barcode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLookingUp ? PlatonOpacity.disabled : 1)
                         .disabled(barcode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLookingUp)
                 }
                 if isLookingUp {
-                    HStack(spacing: 8) {
+                    HStack(spacing: PlatonLayout.gapRow) {
                         ProgressView()
                         Text("Looking up…")
                             .font(.system(size: PlatonType.sub))
@@ -2678,7 +2721,7 @@ private struct BarcodeGuideOverlay: View {
                     path.addRoundedRect(in: guide, cornerSize: CGSize(width: 14, height: 14))
                 }
                 .fill(Color.black.opacity(0.30), style: FillStyle(eoFill: true))
-                RoundedRectangle(cornerRadius: 14)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusMD)
                     .stroke(Color.white.opacity(0.92), lineWidth: 2.5)
                     .frame(width: guide.width, height: guide.height)
                     .position(x: guide.midX, y: guide.midY)
@@ -2920,8 +2963,9 @@ private struct AIScanPage: View {
 // MARK: - Quick Log and Custom Food
 
 /// One reference `.prow` labelled form row (Patch 120, N-10/N-11):
-/// surface fill, radius 18, padding 14/16, 16/600 label left, a
-/// growing input right, optional unit suffix. Used by the Quick
+/// surface fill, radiusS, card padding, 16/600 label left, the
+/// shared field right (Patch 206, F227), optional unit suffix.
+/// Used by the Quick
 /// Log and Custom Food forms only — both live in this file, so
 /// the helper stays file-local. All rows on a form share one
 /// `FocusState<Bool>` binding, as the forms did with
@@ -2939,29 +2983,35 @@ private struct FoodFormProw: View {
     var focus: FocusState<Bool>.Binding
 
     var body: some View {
-        HStack(spacing: 12) {
+        // Patch 206 (F227): the field itself is the shared
+        // component — `PlatonTextInput` for text rows,
+        // `PlatonPInput` for numeric rows (the Add Food portion
+        // pairing) — inside the labelled prow card. Focus
+        // rides the component exactly as Add Food's fields do.
+        HStack(spacing: PlatonLayout.gap) {
             Text(label)
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)
-            TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(PlatonColor.muted))
-                .font(.system(size: PlatonType.body, weight: .semibold))
-                .foregroundStyle(PlatonColor.text)
-                .keyboardType(keyboardType)
-                .multilineTextAlignment(textAlignment)
-                .focused(focus)
-                .textInputAutocapitalization(disableCorrections ? .never : .sentences)
-                .autocorrectionDisabled(disableCorrections)
-                .frame(maxWidth: .infinity)
+            Spacer()
+            if keyboardType == .default {
+                PlatonTextInput(placeholder: placeholder, text: $text)
+                    .focused(focus)
+                    .textInputAutocapitalization(disableCorrections ? .never : .sentences)
+                    .autocorrectionDisabled(disableCorrections)
+            } else {
+                PlatonPInput(placeholder: placeholder, text: $text, keyboardType: keyboardType)
+                    .focused(focus)
+            }
             if let unitSuffix {
                 Text(unitSuffix)
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.horizontal, PlatonLayout.cardPadH)
+        .padding(.vertical, PlatonLayout.cardPadV)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
     }
 }
 
@@ -3126,7 +3176,7 @@ private struct QuickLogPage: View {
                     .padding(.trailing, PlatonLayout.margin)
                     .offset(y: -(quickLogKeyboardLift + 12))
                     .transition(.opacity)
-                    .animation(.easeOut(duration: 0.25), value: quickLogKeyboardLift)
+                    .animation(PlatonMotion.keyboard, value: quickLogKeyboardLift)
             }
         }
         // No keyboard Done toolbar (Patch 91.7, user-directed):
@@ -3135,22 +3185,12 @@ private struct QuickLogPage: View {
         // floating Done pill (Patch 150).
     }
 
-    /// The floating Done pill (Patch 150, F103): capsule styling
-    /// matching Patch 105's Custom Food pill. Every field shares
+    /// The floating Done pill (Patch 150, F103): the shared
+    /// `PlatonDonePill` (Patch 206, F169). Every field shares
     /// the view's existing `fieldFocused` state, so the pill
     /// resigns through it; it never saves.
     private var quickLogDonePill: some View {
-        Button("Done") {
-            fieldFocused = false
-        }
-        .font(.system(size: PlatonType.body, weight: .semibold))
-        .foregroundStyle(.primary)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
-        .background(PlatonColor.surfaceSolid)
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
-        .buttonStyle(.plain)
+        PlatonDonePill { fieldFocused = false }
     }
 }
 
@@ -3285,17 +3325,15 @@ private struct CustomFoodPage: View {
                 // Serving: one `.prow` row — the amount field
                 // plus the unit Menu (`.punit` pill label, as in
                 // Add Food), not two separate rows.
-                HStack(spacing: 12) {
+                HStack(spacing: PlatonLayout.gap) {
                     Text("Serving")
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
-                    TextField("", text: $servingAmount, prompt: Text("").foregroundStyle(PlatonColor.muted))
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                        .foregroundStyle(PlatonColor.text)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
+                    Spacer()
+                    // Patch 206 (F227): shared numeric field,
+                    // paired with the unit pill as in Add Food.
+                    PlatonPInput(text: $servingAmount)
                         .focused($fieldFocused)
-                        .frame(maxWidth: .infinity)
                     Menu {
                         ForEach(unitOptions, id: \.self) { unit in
                             Button(unit) { servingUnit = unit }
@@ -3304,10 +3342,10 @@ private struct CustomFoodPage: View {
                         PlatonUnitPill(text: servingUnit)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
+                .padding(.horizontal, PlatonLayout.cardPadH)
+                .padding(.vertical, PlatonLayout.cardPadV)
                 .background(PlatonColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                 FoodFormProw(label: "Serving weight", text: $servingWeight, placeholder: "Not listed", unitSuffix: "g", focus: $fieldFocused)
                 Text("Serving weight is never guessed. Leave it blank when it is not listed.")
                     .font(.system(size: PlatonType.sub, weight: .medium)).foregroundStyle(PlatonColor.muted)
@@ -3392,7 +3430,7 @@ private struct CustomFoodPage: View {
         }
         // Patch 105: the lift animates with a fixed 0.25s
         // ease-out, matching Patch 104.3.
-        .animation(.easeOut(duration: 0.25), value: customFoodKeyboardLift)
+        .animation(PlatonMotion.keyboard, value: customFoodKeyboardLift)
         // No Cancel item (UM-22): pushed page, the chrome bar's
         // back circle is the exit. No keyboard Done toolbar
         // (Patch 91.7, user-directed): the keyboard dismisses by
@@ -3427,22 +3465,12 @@ private struct CustomFoodPage: View {
         }
     }
 
-    /// The floating Done pill (Patch 105): capsule styling
-    /// matching Patch 104.3's pills. Every field shares the
+    /// The floating Done pill (Patch 105): the shared
+    /// `PlatonDonePill` (Patch 206, F169). Every field shares the
     /// view's existing `fieldFocused` state, so the pill
     /// resigns through it; it never saves.
     private var customFoodDonePill: some View {
-        Button("Done") {
-            fieldFocused = false
-        }
-        .font(.system(size: PlatonType.body, weight: .semibold))
-        .foregroundStyle(.primary)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
-        .background(PlatonColor.surfaceSolid)
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
-        .buttonStyle(.plain)
+        PlatonDonePill { fieldFocused = false }
     }
 
     /// Builds the custom-food record (and, when `logEntry`, the
@@ -3512,14 +3540,26 @@ private struct CustomFoodPage: View {
                 servingAmount: amount, servingUnit: trimmedUnit,
                 servingWeightGrams: weightGrams,
                 isCustom: true,
-                foodKey: "Custom food:\(trimmedName)"
+                // Patch 206 (F180): the SAME key the searchable
+                // item carries — canonical barcode when present,
+                // else the brand form — where before every
+                // custom logged under the name-only key, so
+                // boost/snapshot matching looked under a
+                // different key than the star/custom units.
+                foodKey: addFoodFavoriteKey(
+                    barcode: trimmedBarcode.isEmpty ? nil : trimmedBarcode,
+                    source: "Custom food", name: trimmedName,
+                    brand: trimmedBrand.isEmpty ? nil : trimmedBrand
+                )
             )
             modelContext.insert(entry)
         }
         // Patch 150 (F102): a failed save neither hands the
         // record to `onCreated` nor dismisses as if the food
         // was created/logged — the form stays open with its
-        // values, so it can be retried.
+        // values, so it can be retried. Patch 206 (F153): the
+        // failed save rolls back, so the retry cannot insert a
+        // duplicate custom food or entry.
         guard modelContext.platonSave() else { return }
         // H-32 mirror (Patch 91.15): from the no-result search
         // entry, a non-logging save hands the record to
@@ -3746,14 +3786,56 @@ func pairedFoodItems(
 /// order is the intended behavior, including outranking exact
 /// tier-0 rows. The signature is kept so the two call sites
 /// (typed search, Describe) and the existing tests keep
-/// compiling; the body is intentionally the identity. Custom
-/// foods merged in behind the bundled results keep their
-/// merged position (they trail the bundled list — see the
-/// Patch 137 companion veto flag). The shared
-/// `searchMatchRank` helper is untouched: exercise search
-/// still uses it.
+/// compiling; the body is intentionally the identity. Patch
+/// 206 (F154): customs no longer trail — `mergeRankedResults`
+/// interleaves them by rank BEFORE this identity, so the
+/// bundled order among bundled rows is still untouched. The
+/// shared `searchMatchRank` helper is untouched: exercise
+/// search still uses it.
 func orderSearchResults(_ items: [FoodItem], query: String, favoriteKeys: Set<String>) -> [FoodItem] {
     items
+}
+
+/// Interleaves custom foods into the bundled ranked order by
+/// the same promotion keys the engine uses (Patch 206, F154):
+/// favorites first, then log-count boost, then often-logged
+/// order; ties keep bundled rows ahead of customs and each
+/// list's own order (the bundled order among bundled rows is
+/// therefore unchanged, since the engine already sorted by
+/// these keys). Capped at 100 like the engine list: a
+/// favorited custom displaces the last bundled row, which is
+/// the Dec 11 rule working as intended.
+func mergeRankedResults(
+    bundled: [FoodItem],
+    customs: [FoodItem],
+    favorites: Set<String>,
+    boost: [String: Int],
+    oftenLogged: [String]
+) -> [FoodItem] {
+    guard !customs.isEmpty else { return bundled }
+    let oftenIndex: [String: Int] = Dictionary(
+        oftenLogged.enumerated().map { ($0.element, $0.offset) },
+        uniquingKeysWith: { first, _ in first }
+    )
+    func rank(_ item: FoodItem, origin: Int) -> (Int, Int, Int, Int) {
+        let key = item.foodKey
+        let favorite = favorites.contains { foodKeysAreEquivalent($0, key) } ? 0 : 1
+        let boostCount = boost[key] ?? boost[legacyCustomName(of: key) ?? ""] ?? 0
+        let often = oftenIndex[key] ?? Int.max
+        return (favorite, -boostCount, often, origin)
+    }
+    let tagged = bundled.enumerated().map { (item: $0.element, rank: rank($0.element, origin: $0.offset)) }
+        + customs.enumerated().map { (item: $0.element, rank: rank($0.element, origin: bundled.count + $0.offset)) }
+    return Array(tagged.sorted { $0.rank < $1.rank }.prefix(100).map(\.item))
+}
+
+/// Memo box for the browse lists (Patch 206, F185). A class in
+/// @State: writes during body evaluation do not invalidate
+/// the view, and the signature decides freshness.
+final class BrowseListCache {
+    var signature: String?
+    var recent: [FoodItem]?
+    var paired: [FoodItem]?
 }
 
 

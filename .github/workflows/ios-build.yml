@@ -26,7 +26,12 @@ jobs:
       - name: Check out
         uses: actions/checkout@v5
         with:
+          # Patch 206 (F162): foods.sqlite (212 MB) is tracked
+          # with Git LFS; without this the checkout contains a
+          # pointer text file and the app ships with silently
+          # empty food search. Matches the GitHub-side copy.
           lfs: true
+
       - name: Pin Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
@@ -59,17 +64,31 @@ jobs:
       - name: Inspect generated project resources
         # Diagnostic, keep permanently: proves whether XcodeGen wired the
         # Resources/ files into the Copy Bundle Resources phase. Run #9
-        # shipped an .app with no foods.json and no Assets.car, so this
+        # shipped an .app with no resources and no Assets.car, so this
         # must stay visible until the generated project is proven to
         # include them (the Package step below also copies them explicitly).
+        # Patch 206 (F162): foods.sqlite is grepped and hard-checked
+        # here (source copy) and again in the Package step (shipped
+        # copy) — a missing or LFS-pointer database must fail the run,
+        # never ship green with silently empty food search. foods.json /
+        # beverages.json were deleted in Patch 206 (W8-2, nothing read
+        # them), so their greps/assertions are gone with them.
         run: |
+          set -euo pipefail
           PBX=Platon.xcodeproj/project.pbxproj
-          echo "foods.json refs: $(grep -c 'foods.json' "$PBX" || true)"
+          echo "foods.sqlite refs: $(grep -c 'foods.sqlite' "$PBX" || true)"
           echo "exercises.json refs: $(grep -c 'exercises.json' "$PBX" || true)"
           echo "thumbnailMap.json refs: $(grep -c 'thumbnailMap.json' "$PBX" || true)"
           echo "Assets.xcassets refs: $(grep -c 'Assets.xcassets' "$PBX" || true)"
           echo "--- Resources build phase ---"
           grep -A 12 'isa = PBXResourcesBuildPhase' "$PBX" | head -25 || true
+          echo "--- foods.sqlite source check ---"
+          test -f Platon/Resources/foods.sqlite || { echo "ERROR: Platon/Resources/foods.sqlite missing from checkout" >&2; exit 1; }
+          DB_SIZE="$(stat -f%z Platon/Resources/foods.sqlite)"
+          echo "foods.sqlite size: $DB_SIZE bytes"
+          test "$DB_SIZE" -gt 100000000 || { echo "ERROR: foods.sqlite is $DB_SIZE bytes (<=100 MB) — likely a Git LFS pointer, not the database" >&2; exit 1; }
+          DB_HEADER="$(head -c 15 Platon/Resources/foods.sqlite)"
+          test "$DB_HEADER" = "SQLite format 3" || { echo "ERROR: foods.sqlite header is not SQLite format 3" >&2; exit 1; }
 
       - name: Build (no code signing)
         run: |
@@ -239,7 +258,7 @@ jobs:
           /usr/libexec/PlistBuddy -c "Delete :UIRequiresFullScreen" "$APP_DEST/Info.plist" || true
           /usr/libexec/PlistBuddy -c "Add :UIRequiresFullScreen bool true" "$APP_DEST/Info.plist"
           /usr/libexec/PlistBuddy -c "Delete :NSCameraUsageDescription" "$APP_DEST/Info.plist" || true
-          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string Platon uses the camera to scan food barcodes. Photos and video never leave your device." "$APP_DEST/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string Platón uses the camera to scan food barcodes and take progress photos. Photos and video never leave your device." "$APP_DEST/Info.plist"
           /usr/libexec/PlistBuddy -c "Delete :NSLocationWhenInUseUsageDescription" "$APP_DEST/Info.plist" || true
           /usr/libexec/PlistBuddy -c "Add :NSLocationWhenInUseUsageDescription string Platón uses your location only to work out sunrise and sunset for the System appearance. Your location stays on this device and is never sent anywhere." "$APP_DEST/Info.plist"
           echo "--- full built Info.plist after launch-key injection ---"
@@ -248,16 +267,36 @@ jobs:
           plutil -p "$APP_DEST/Info.plist" | grep -q 'UIRequiresFullScreen' || { echo "ERROR: UIRequiresFullScreen missing from shipped Info.plist" >&2; exit 1; }
           plutil -p "$APP_DEST/Info.plist" | grep -q 'NSCameraUsageDescription' || { echo "ERROR: NSCameraUsageDescription missing from shipped Info.plist (barcode camera would crash on request)" >&2; exit 1; }
           plutil -p "$APP_DEST/Info.plist" | grep -q 'NSLocationWhenInUseUsageDescription' || { echo "ERROR: NSLocationWhenInUseUsageDescription missing from shipped Info.plist (location prompt would crash on request)" >&2; exit 1; }
+          # Patch 206 (W6-9): the post-mutated shipped plist is
+          # also asserted for the keys this step does NOT
+          # inject — the platon:// URL scheme (static plist)
+          # and NSSupportsLiveActivities (build setting) — so
+          # Xcode dropping either fails here instead of
+          # shipping silently. Both are dormant while the Live
+          # Activity extension is parked (Patch 202); the gate
+          # is what makes re-adding it safe.
+          URL_SCHEME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:0' "$APP_DEST/Info.plist" 2>/dev/null || true)"
+          test "$URL_SCHEME" = "platon" || { echo "ERROR: platon:// URL scheme missing from shipped Info.plist (got '$URL_SCHEME')" >&2; exit 1; }
+          LIVE_ACTIVITIES="$(/usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$APP_DEST/Info.plist" 2>/dev/null || true)"
+          test "$LIVE_ACTIVITIES" = "true" || { echo "ERROR: NSSupportsLiveActivities missing/false in shipped Info.plist (got '$LIVE_ACTIVITIES')" >&2; exit 1; }
           # Explicit resource copy: run #9's .app shipped with NO bundle
-          # resources (no foods.json, no exercises.json, no thumbnails, no
-          # Assets.car) even though project.yml lists them under
-          # `resources:`. Copy them explicitly so an IPA can never ship
-          # resourceless again; if Xcode already copied them this is a
-          # harmless overwrite. Layout matches the Bundle.main lookups:
-          # JSONs at the bundle root, Legal/ and Thumbnails/ folders.
+          # resources (no exercises.json, no thumbnails, no Assets.car)
+          # even though project.yml lists them under `resources:`. Copy
+          # them explicitly so an IPA can never ship resourceless again;
+          # if Xcode already copied them this is a harmless overwrite.
+          # Layout matches the Bundle.main lookups: JSONs and
+          # foods.sqlite at the bundle root, Legal/ and Thumbnails/
+          # folders. Patch 206 (F162): foods.sqlite joins the backup —
+          # it was the one critical resource the backup omitted.
+          # Patch 206 (W6-9): folder copies use `src/.` into a
+          # pre-created destination; plain `cp -R src dest` copies INTO
+          # an existing dest folder, nesting Thumbnails/Thumbnails
+          # (68 MB duplicate) whenever Xcode had already copied them.
           cp Platon/Resources/*.json "$APP_DEST/"
-          cp -R Platon/Resources/Legal "$APP_DEST/Legal"
-          cp -R Platon/Resources/Thumbnails "$APP_DEST/Thumbnails"
+          cp Platon/Resources/foods.sqlite "$APP_DEST/foods.sqlite"
+          mkdir -p "$APP_DEST/Legal" "$APP_DEST/Thumbnails"
+          cp -R Platon/Resources/Legal/. "$APP_DEST/Legal/"
+          cp -R Platon/Resources/Thumbnails/. "$APP_DEST/Thumbnails/"
           # Best-effort asset catalog compile (app icon + accent color).
           # Never fatal: if Xcode already built Assets.car this overwrites
           # it with an identical one. actool REFUSES to compile app icons
@@ -279,9 +318,22 @@ jobs:
           fi
           echo "--- app contents after resource copy ---"
           ls "$APP_DEST"
-          test -f "$APP_DEST/foods.json" || { echo "ERROR: foods.json missing from .app" >&2; exit 1; }
           test -f "$APP_DEST/exercises.json" || { echo "ERROR: exercises.json missing from .app" >&2; exit 1; }
+          test -f "$APP_DEST/thumbnailMap.json" || { echo "ERROR: thumbnailMap.json missing from .app" >&2; exit 1; }
           test -f "$APP_DEST/Assets.car" || { echo "ERROR: Assets.car missing from .app" >&2; exit 1; }
+          # Patch 206 (F162): hard gate on the shipped database —
+          # present, >100 MB, and really SQLite. An LFS pointer or a
+          # dropped resource fails the run here; it must never ship
+          # as a green IPA with empty food search.
+          test -f "$APP_DEST/foods.sqlite" || { echo "ERROR: foods.sqlite missing from .app" >&2; exit 1; }
+          APP_DB_SIZE="$(stat -f%z "$APP_DEST/foods.sqlite")"
+          echo "shipped foods.sqlite size: $APP_DB_SIZE bytes"
+          test "$APP_DB_SIZE" -gt 100000000 || { echo "ERROR: shipped foods.sqlite is $APP_DB_SIZE bytes (<=100 MB) — likely a Git LFS pointer" >&2; exit 1; }
+          APP_DB_HEADER="$(head -c 15 "$APP_DEST/foods.sqlite")"
+          test "$APP_DB_HEADER" = "SQLite format 3" || { echo "ERROR: shipped foods.sqlite header is not SQLite format 3" >&2; exit 1; }
+          # Patch 206 (W6-9): no nested folder duplicates.
+          test ! -e "$APP_DEST/Thumbnails/Thumbnails" || { echo "ERROR: Thumbnails/Thumbnails nesting in .app (68 MB duplicate)" >&2; exit 1; }
+          test ! -e "$APP_DEST/Legal/Legal" || { echo "ERROR: Legal/Legal nesting in .app" >&2; exit 1; }
           ditto -c -k --sequesterRsrc --keepParent Payload platon-app-unsigned.ipa
           ls -la platon-app-unsigned.ipa
 

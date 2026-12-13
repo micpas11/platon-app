@@ -56,6 +56,12 @@ struct AddFoodView: View {
     /// appear and updated by the suggestion/custom-unit saves, so
     /// the menu, scale, and reconversion all read one merged map.
     @State private var storedCustomUnits: [String: Double] = [:]
+    /// Patch 206 (F181): units defined in THIS sheet session,
+    /// not yet persisted. They price the portion immediately
+    /// (via `storedCustomUnits`) but reach UserDefaults only
+    /// when the user saves/logs/picks — backing out, or a
+    /// failed save, leaves no permanent unit behind.
+    @State private var pendingCustomUnits: [String: Double] = [:]
     @State private var showingCustomUnitEditor: Bool = false
     @State private var customUnitName: String = ""
     @State private var customUnitGramsText: String = ""
@@ -121,10 +127,16 @@ struct AddFoodView: View {
     /// "serving" unit appears whenever the serving weight is
     /// known (see `portionUnitOptions`).
     private var units: [String] {
+        // Patch 206 (F179): "serving" is offered only on a fresh
+        // add, where it means one LISTED serving. On an edit the
+        // scale context is per one logged unit, so a "serving"
+        // row would silently mean 1 g/oz/slice of the entry —
+        // the unit is not offered there at all.
         portionUnitOptions(
             servingUnit: effectiveFood.servingUnit,
             servingWeightGrams: effectiveFood.servingWeightGrams,
-            unitWeightsGrams: effectiveUnitWeights
+            unitWeightsGrams: effectiveUnitWeights,
+            includeServingUnit: existingEntry == nil
         )
     }
 
@@ -269,11 +281,11 @@ struct AddFoodView: View {
             // use, so the star goes beside the name instead of
             // inventing chrome (flagged).
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: PlatonLayout.gap) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(food.name)
                             .font(.system(size: PlatonType.title2, weight: .bold))
-                            .tracking(-0.4)
+                            .tracking(PlatonType.trackingValue)
                             .foregroundStyle(PlatonColor.text)
                         if let brand = food.brand {
                             Text(brand)
@@ -297,7 +309,7 @@ struct AddFoodView: View {
                     if genuineFavoriteKey {
                         Button { isFavorite.toggle() } label: {
                             Image(systemName: "star.fill")
-                                .font(.system(size: 21))
+                                .font(.system(size: PlatonLayout.tileLargeGlyph))
                                 .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.muted)
                                 .frame(width: 36, height: 36)
                                 .background(Circle().fill(PlatonColor.surfaceSecondary))
@@ -313,7 +325,7 @@ struct AddFoodView: View {
                 // foods carry the serving in the facts below.
                 if food.source == "Custom food" {
                     Text(listedServingText)
-                        .font(.system(size: PlatonType.sub)).foregroundStyle(.secondary)
+                        .font(.system(size: PlatonType.sub)).foregroundStyle(PlatonColor.muted)
                 }
 
                 // 4-stat grid: 4 columns, gap 8, centred, margin
@@ -324,7 +336,7 @@ struct AddFoodView: View {
                 // is 16pt "g" for protein/carbs/fat, calories
                 // bare. Unlisted carbs/fat read "not listed"
                 // (12/600, -0.01em).
-                HStack(spacing: 8) {
+                HStack(spacing: PlatonLayout.gapRow) {
                     statColumn(label: "Calories", value: scaledCalories, listed: true, color: PlatonColor.accent, unitSmall: false)
                     statColumn(label: "Protein", value: scaledProtein, listed: true, color: PlatonColor.protein, unitSmall: true)
                     statColumn(label: "Carbs", value: scaledCarbs, listed: effectiveFood.carbs != nil, color: PlatonColor.carbs, unitSmall: true)
@@ -338,7 +350,7 @@ struct AddFoodView: View {
                 // link amount field (PlatonPInput) + unit pill.
                 // The unit picker is a Menu styled as a `.punit`
                 // pill (PlatonUnitPill is a label, not a picker).
-                HStack(spacing: 12) {
+                HStack(spacing: PlatonLayout.gap) {
                     Text("Portion")
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
@@ -357,10 +369,10 @@ struct AddFoodView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
+                .padding(.horizontal, PlatonLayout.cardPadH)
+                .padding(.vertical, PlatonLayout.cardPadV)
                 .background(PlatonColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
 
                 // Patch 197: the one-tap household suggestion and
                 // the custom-unit affordance. The suggestion only
@@ -371,7 +383,7 @@ struct AddFoodView: View {
                 // tapping another control, or by the Done pill.
                 if showingCustomUnitEditor {
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 12) {
+                        HStack(spacing: PlatonLayout.gap) {
                             Text("Custom unit")
                                 .font(.system(size: PlatonType.body, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
@@ -407,14 +419,25 @@ struct AddFoodView: View {
                             Text("That name is already a unit — pick another.")
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
+                        } else if customUnitNameIsServingUnit {
+                            Text("That name is this food's serving unit — pick another.")
+                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                        } else {
+                            // Patch 206 (F152): grams start blank;
+                            // the weight comes from the user, never
+                            // from the listed serving.
+                            Text("Enter the grams in one unit — from the label or a scale.")
+                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
+                    .padding(.horizontal, PlatonLayout.cardPadH)
+                    .padding(.vertical, PlatonLayout.cardPadV)
                     .background(PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                 } else {
-                    HStack(spacing: 8) {
+                    HStack(spacing: PlatonLayout.gapRow) {
                         if let suggestion = householdSuggestion {
                             Button {
                                 applyCustomUnit(name: suggestion.unit, grams: suggestion.grams)
@@ -459,7 +482,7 @@ struct AddFoodView: View {
                 // gap, rendered with the SF chevron —
                 // device-only). Tapping opens the meal choice as
                 // a menu; no new meal-picker page is invented.
-                HStack(spacing: 12) {
+                HStack(spacing: PlatonLayout.gap) {
                         Text("Meal")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
@@ -484,10 +507,10 @@ struct AddFoodView: View {
                             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
+                    .padding(.horizontal, PlatonLayout.cardPadH)
+                    .padding(.vertical, PlatonLayout.cardPadV)
                     .background(PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
 
                 // Facts: heading margin 24/0/2 (12pt stack gap +
                 // 12pt top / 2pt bottom padding); rows flex
@@ -599,7 +622,7 @@ struct AddFoodView: View {
         // ease-out — the bridge reports the guide's height but
         // no duration or curve, and the guide itself moves with
         // the keyboard, so the pills glide rather than jump.
-        .animation(.easeOut(duration: 0.25), value: keyboardLift)
+        .animation(PlatonMotion.keyboard, value: keyboardLift)
         .onAppear {
             // Patch 197: load this food's stored custom units
             // FIRST (local let: state reads in this same block
@@ -627,12 +650,15 @@ struct AddFoodView: View {
                 allowedUnits: portionUnitOptions(
                     servingUnit: effectiveFood.servingUnit,
                     servingWeightGrams: effectiveFood.servingWeightGrams,
-                    unitWeightsGrams: mergeUnitWeights(base: effectiveFood.unitWeightsGrams, overlay: loadedCustomUnits)
+                    unitWeightsGrams: mergeUnitWeights(base: effectiveFood.unitWeightsGrams, overlay: loadedCustomUnits),
+                    includeServingUnit: existingEntry == nil
                 )
             )
             amountText = prefilled.amountText
             selectedUnit = prefilled.unit
-            isFavorite = favorites.contains { $0.foodKey == effectiveFoodKey }
+            // Patch 206 (F180): a favorite stored under a
+            // legacy/padded key still stars this food.
+            isFavorite = favorites.contains { foodKeysAreEquivalent($0.foodKey, effectiveFoodKey) }
         }
     }
 
@@ -654,24 +680,16 @@ struct AddFoodView: View {
 
     /// The floating Done pill (Patch 104 regen, user-confirmed
     /// Dec 6: the search screen gets only the Done button, every
-    /// other keyboard surface gets pill + Done). A dark capsule
-    /// beside the floating Add/Save button that only resigns the
-    /// amount field via the view's existing @FocusState — no
-    /// toolbar, no save, no new focus system. Same capsule
-    /// styling as the search screen's Done pill.
+    /// other keyboard surface gets pill + Done): the shared
+    /// `PlatonDonePill` (Patch 206, F169) beside the floating
+    /// Add/Save button, resigning the fields via the view's
+    /// existing @FocusState — no toolbar, no save. Keyboard
+    /// gate logic untouched.
     private var donePill: some View {
-        Button("Done") {
+        PlatonDonePill {
             amountFocused = false
             customUnitFieldFocused = false
         }
-        .font(.system(size: PlatonType.body, weight: .semibold))
-        .foregroundStyle(.primary)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
-        .background(PlatonColor.surfaceSolid)
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
-        .buttonStyle(.plain)
     }
 
     /// One `.dstat`: value (18/700 tabular, nutrient colour)
@@ -683,7 +701,7 @@ struct AddFoodView: View {
             if !listed {
                 Text("not listed")
                     .font(.system(size: PlatonType.footnote, weight: .semibold))
-                    .tracking(-0.12)
+                    .tracking(PlatonType.trackingRow)
                     .foregroundStyle(PlatonColor.muted)
             } else if let value {
                 (Text("\(cappedInt(value))")
@@ -770,7 +788,7 @@ struct AddFoodView: View {
     }
 
     private var foodKey: String {
-        addFoodFavoriteKey(barcode: food.barcode, source: food.source, name: food.name)
+        addFoodFavoriteKey(barcode: food.barcode, source: food.source, name: food.name, brand: food.brand)
     }
 
     /// The favorites key for this sheet: the stored key when editing
@@ -840,13 +858,23 @@ struct AddFoodView: View {
         selectedUnit = unit
     }
 
-    /// The Patch 197 one-tap suggestion, or nil. All gates must
-    /// hold: a known listed serving weight, no named household
-    /// unit already (database or stored), a serving unit that
-    /// does not already name the piece, and a name match with no
-    /// exclusion. The weight is always the ORIGINAL listed
-    /// serving weight (`food`), never the edit re-expression's
-    /// per-logged-unit weight.
+    /// The Patch 197 one-tap suggestion, or nil. Patch 206
+    /// (F152): the suggestion fires ONLY when the record itself
+    /// proves one piece per serving — the listed serving is
+    /// exactly 1 of the suggested piece unit (or its plural)
+    /// with a known weight. The pre-206 gate assigned the whole
+    /// listed serving's grams to one piece whenever the name
+    /// matched, including mass/volume servings ("1 cookie =
+    /// 360 g", "1 egg = 266 g" for an egg sandwich): the app
+    /// inventing a per-piece weight, which the standing rule
+    /// forbids even with a confirming tap. A serving of
+    /// "1 serving"/"100 g"/"2 serving" proves nothing about
+    /// piece count, so those foods get the manual editor with
+    /// BLANK grams instead (the user types the piece weight
+    /// from the label or a scale). In practice the proven case
+    /// already offers the piece in the unit menu, so the
+    /// one-tap row now rarely appears — that is the honest
+    /// outcome, flagged for the user's veto.
     private var householdSuggestion: (unit: String, grams: Double)? {
         // Re-edits never suggest: the reconstructed `food`
         // carries the ENTRY's stored portion weight (e.g. 84 g
@@ -856,44 +884,80 @@ struct AddFoodView: View {
         guard existingEntry == nil else { return nil }
         guard let weight = food.servingWeightGrams, weight > 0, weight.isFinite else { return nil }
         guard !hasNamedHouseholdUnit(effectiveUnitWeights) else { return nil }
-        let servingUnit = food.servingUnit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if !servingUnit.isEmpty, servingUnit != "serving",
-           gramsPerMassUnit(servingUnit) == nil, mlPerVolumeUnit(servingUnit) == nil {
-            return nil
-        }
+        guard food.serving == 1 else { return nil }
         guard let unit = suggestedHouseholdUnit(foodName: food.name) else { return nil }
+        let servingUnit = food.servingUnit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard servingUnit == unit || servingUnit == unit + "s" else { return nil }
         return (unit, weight)
     }
 
-    /// Saves a custom unit (suggested or typed) and switches to
-    /// it, reconverting the amount. Persistence is skipped when
-    /// the sheet has no genuine food key (Quick Log edits): the
-    /// unit still applies for this session via state, but
-    /// nothing is written under an invented key (Patch 93.4).
-    /// The selected unit is lowercased, matching how household
-    /// names display in the menu.
+    /// Applies a custom unit (suggested or typed) for this
+    /// sheet session and switches to it, reconverting the
+    /// amount. Patch 206 (F181): persistence is DEFERRED to
+    /// the save/log/pick decision (`persistPendingCustomUnits`
+    /// in `save()`) — defining a unit and backing out, or a
+    /// failed save, stores nothing. A name equal to the food's
+    /// own serving unit is rejected (the scale's first branch
+    /// would ignore the weight silently); the editor shows the
+    /// reason. Redefining the currently selected unit
+    /// reconverts the amount so the priced portion does not
+    /// jump under the new weight.
     private func applyCustomUnit(name: String, grams: Double) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard isValidCustomUnitName(trimmed), grams > 0, grams.isFinite else { return }
+        guard trimmed.lowercased() != effectiveFood.servingUnit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else { return }
+        let oldMap = effectiveUnitWeights
         var updated = storedCustomUnits
         updated = updated.filter {
             $0.key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != trimmed.lowercased()
         }
         updated[trimmed] = grams
         storedCustomUnits = updated
-        if genuineFavoriteKey {
-            storeCustomUnit(foodKey: effectiveFoodKey, unitName: trimmed, grams: grams, in: .standard)
+        var pending = pendingCustomUnits.filter {
+            $0.key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != trimmed.lowercased()
         }
+        pending[trimmed] = grams
+        pendingCustomUnits = pending
         let freshMap = mergeUnitWeights(base: effectiveFood.unitWeightsGrams, overlay: updated)
-        selectUnit(trimmed.lowercased(), unitWeightsGrams: freshMap)
+        if selectedUnit.lowercased() == trimmed.lowercased(),
+           let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)),
+           let oldScale = scaleForAmount(
+               amount: amount, selectedUnit: selectedUnit,
+               serving: effectiveFood.serving, servingUnit: effectiveFood.servingUnit,
+               servingWeightGrams: effectiveFood.servingWeightGrams,
+               gramsPerUnit: gramsPerMassUnit(selectedUnit), unitWeightsGrams: oldMap
+           ),
+           let newPerUnit = scaleForAmount(
+               amount: 1, selectedUnit: selectedUnit,
+               serving: effectiveFood.serving, servingUnit: effectiveFood.servingUnit,
+               servingWeightGrams: effectiveFood.servingWeightGrams,
+               gramsPerUnit: gramsPerMassUnit(selectedUnit), unitWeightsGrams: freshMap
+           ), newPerUnit > 0 {
+            amountText = trim2String(oldScale / newPerUnit)
+        } else {
+            selectUnit(trimmed.lowercased(), unitWeightsGrams: freshMap)
+        }
         showingCustomUnitEditor = false
         customUnitFieldFocused = false
+    }
+
+    /// Writes this session's pending custom units to
+    /// UserDefaults (Patch 206, F181). Called only after a
+    /// successful save/log, or on pick — never on define.
+    /// Skipped when the sheet has no genuine food key (Quick
+    /// Log edits): nothing is written under an invented key.
+    private func persistPendingCustomUnits() {
+        guard genuineFavoriteKey else { return }
+        for (name, grams) in pendingCustomUnits {
+            storeCustomUnit(foodKey: effectiveFoodKey, unitName: name, grams: grams, in: .standard)
+        }
+        pendingCustomUnits = [:]
     }
 
     /// Whether the custom-unit form can save: a valid name and a
     /// positive finite grams weight.
     private var customUnitFormValid: Bool {
-        guard isValidCustomUnitName(customUnitName) else { return false }
+        guard isValidCustomUnitName(customUnitName), !customUnitNameIsServingUnit else { return false }
         guard let grams = Double(customUnitGramsText.trimmingCharacters(in: .whitespacesAndNewlines)),
               grams > 0, grams.isFinite else { return false }
         return true
@@ -906,19 +970,26 @@ struct AddFoodView: View {
         return !trimmed.isEmpty && isReservedUnitName(trimmed)
     }
 
-    /// Opens the custom-unit editor, prefilling the grams field
-    /// with the label's serving weight when known — never an
-    /// invented number; blank when the food lists no weight, and
-    /// blank on re-edits, where `food` carries the entry's
-    /// stored portion weight rather than the label weight.
+    /// Whether the typed name is this food's own serving unit
+    /// (Patch 206, F181): defining it would be silently dead —
+    /// the scale prices the serving unit from the listed
+    /// serving, never from a custom weight — so the form
+    /// rejects it with a message instead.
+    private var customUnitNameIsServingUnit: Bool {
+        let trimmed = customUnitName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let serving = effectiveFood.servingUnit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return !trimmed.isEmpty && !serving.isEmpty && trimmed == serving
+    }
+
+    /// Opens the custom-unit editor with BLANK grams (Patch
+    /// 206, F152). The pre-206 prefill put the whole listed
+    /// serving's weight in the field, so typing "slice" and
+    /// saving stored the serving weight as one slice — an
+    /// invented per-piece weight. The user types the grams in
+    /// one unit from the label or a scale; nothing is proposed.
     private func openCustomUnitEditor() {
         customUnitName = ""
-        if existingEntry == nil,
-           let weight = food.servingWeightGrams, weight > 0, weight.isFinite {
-            customUnitGramsText = exactNumberText(weight)
-        } else {
-            customUnitGramsText = ""
-        }
+        customUnitGramsText = ""
         showingCustomUnitEditor = true
     }
 
@@ -951,6 +1022,11 @@ struct AddFoodView: View {
         // or last-used writes, just the callback + dismiss,
         // mirroring the queue summary's onPick path.
         if let onPick {
+            // Patch 206 (F181): picking is the save decision for
+            // a unit defined in this sheet, so pending units
+            // persist now (the picked item also carries the
+            // effective map, so pricing never depends on it).
+            persistPendingCustomUnits()
             // Patch 197: the queued item carries the effective map,
             // so the queue summary prices custom units with the
             // same weights this sheet used.
@@ -981,12 +1057,25 @@ struct AddFoodView: View {
             existingEntry.magnesium = effectiveFood.magnesium.map { $0 * scale }
             existingEntry.potassium = effectiveFood.potassium.map { $0 * scale }
             existingEntry.zinc = effectiveFood.zinc.map { $0 * scale }
+            // Patch 206 (F182): when no catalogue row backs this
+            // entry (a saved-meal relog), the stored grams are
+            // the PORTION's grams, and an amount edit must move
+            // them proportionally or every later snapshot prices
+            // the old portion. With a catalogue row the stored
+            // weight stays the listed serving's, as before.
+            let oldAmount = existingEntry.servingAmount
+            let oldGrams = existingEntry.servingWeightGrams
             existingEntry.servingAmount = amount
             existingEntry.servingUnit = selectedUnit
             // The stored serving weight is per ORIGINAL listed
             // serving (from the rebuilt food), never the
             // per-logged-unit weight `effectiveFood` scales with.
-            existingEntry.servingWeightGrams = food.servingWeightGrams
+            if let oldGrams, oldAmount > 0,
+               existingEntry.foodKey.flatMap({ FoodDatabase.lookupByFoodKey($0) }) == nil {
+                existingEntry.servingWeightGrams = oldGrams * scale / oldAmount
+            } else {
+                existingEntry.servingWeightGrams = food.servingWeightGrams
+            }
             // Never overwrite a missing stored key with the
             // invented fallback (Patch 93.4): no stable key
             // stays no key.
@@ -1017,13 +1106,16 @@ struct AddFoodView: View {
         }
 
         let key = effectiveFoodKey
-        let alreadyFavorite = favorites.contains { $0.foodKey == key }
+        // Patch 206 (F180): legacy/padded favorite records count
+        // as this food's star; un-starring removes every
+        // equivalent record so no ghost star survives.
+        let equivalentFavorites = favorites.filter { foodKeysAreEquivalent($0.foodKey, key) }
+        let alreadyFavorite = !equivalentFavorites.isEmpty
         if genuineFavoriteKey {
             if isFavorite && !alreadyFavorite {
-                modelContext.insert(FavoriteFood(foodKey: key))
-            } else if !isFavorite && alreadyFavorite,
-                      let record = favorites.first(where: { $0.foodKey == key }) {
-                modelContext.delete(record)
+                modelContext.insert(FavoriteFood(foodKey: canonicalFoodKey(key)))
+            } else if !isFavorite {
+                for record in equivalentFavorites { modelContext.delete(record) }
             }
         } else if let record = favorites.first(where: { $0.foodKey == key }) {
             // Stale invented record (written before the Patch
@@ -1040,6 +1132,9 @@ struct AddFoodView: View {
         // counts as a failure is unchanged: `platonSave()` only
         // reports whether `save()` threw.
         guard modelContext.platonSave() else { return }
+        // Patch 206 (F181): units defined in this sheet persist
+        // only now that the log/edit actually saved.
+        persistPendingCustomUnits()
         // Remember this amount/unit for this foodKey only after the
         // log above, so a cancelled sheet never writes history and
         // a future add prefills the amount actually used.
@@ -1061,10 +1156,20 @@ struct AddFoodView: View {
 /// `NutritionView.swift`. Returns `true` only when `save()`
 /// succeeds; callers gate every success-only follow-on on it
 /// (last-used serving writes, dismissals, `onLogged()`), so a
-/// failed save never reads as a success. It adds no error UI
-/// and changes nothing about what counts as a failure — it
-/// only reports whether `save()` threw, instead of the old
-/// silent `try?`. Shared on purpose, like
+/// failed save never reads as a success.
+///
+/// Patch 206 (F153): a failed save now ROLLS THE CONTEXT BACK
+/// before returning false. Every caller inserts/mutates first
+/// and saves second; without the rollback the pending insert
+/// or edit stayed in the context, so a retry duplicated the
+/// entry and backing out still left the mutation to be saved
+/// by the next unrelated save. Rollback discards the pending
+/// insert/edit/delete whole — retry starts clean, back-out
+/// discards. It is context-wide by SwiftData's design: any
+/// other unsaved change in the same context is discarded too.
+/// That is safe here because these surfaces save immediately
+/// after mutating and nothing else holds pending changes
+/// across them (flagged for veto). Shared on purpose, like
 /// `KeyboardOverlapReader` below: internal, never private —
 /// the other two files call it, and a private helper here
 /// would be invisible there. No new file, so no project
@@ -1075,6 +1180,7 @@ extension ModelContext {
             try save()
             return true
         } catch {
+            rollback()
             return false
         }
     }
@@ -1205,10 +1311,18 @@ final class KeyboardOverlapView: UIView {
 /// `FoodItem.foodKey`. An EMPTY barcode counts as absent, the
 /// edge the previous `??` formula missed (an empty string is
 /// non-nil, so it became the key and never matched the stored
-/// favorite). Whitespace-only barcodes are not trimmed here,
-/// matching `FoodItem.foodKey` verbatim.
-func addFoodFavoriteKey(barcode: String?, source: String, name: String) -> String {
-    if let barcode, !barcode.isEmpty { return barcode }
+/// favorite). Patch 206 (F180): barcodes are canonicalized
+/// (padding-insensitive) and a branded custom food keys as
+/// "Custom food:<name>|<brand>" so same-name customs stop
+/// sharing one star/unit/last-used record. Whitespace-only
+/// barcodes are not trimmed here, matching `FoodItem.foodKey`
+/// verbatim.
+func addFoodFavoriteKey(barcode: String?, source: String, name: String, brand: String? = nil) -> String {
+    if let barcode, !barcode.isEmpty { return canonicalFoodKey(barcode) }
+    if source == "Custom food",
+       let brand = brand?.trimmingCharacters(in: .whitespacesAndNewlines), !brand.isEmpty {
+        return "Custom food:\(name)|\(brand)"
+    }
     return "\(source):\(name)"
 }
 
@@ -1247,6 +1361,13 @@ struct LastUsedServing: Codable, Equatable {
     var unit: String
 }
 
+/// EXPORT CONTRACT (Patch 206, F183 — stable for the Export
+/// All worker): UserDefaults key `platon.lastUsedAmounts.v1`,
+/// JSON object `{ foodKey: { "amount": Double, "unit": String } }`
+/// where foodKey is the canonical key (see `canonicalFoodKey`;
+/// legacy padded/brand-less spellings may also appear and are
+/// read-compatibly equivalent). Do not rename or reshape
+/// without updating export/import together.
 private let lastUsedAmountsDefaultsKey = "platon.lastUsedAmounts.v1"
 
 /// Decodes the stored last-used map, dropping invalid records
@@ -1267,7 +1388,13 @@ func loadLastUsedAmounts(from defaults: UserDefaults) -> [String: LastUsedServin
 }
 
 func loadLastUsedServing(foodKey: String, from defaults: UserDefaults) -> LastUsedServing? {
-    loadLastUsedAmounts(from: defaults)[foodKey]
+    // Patch 206 (F180): equivalent spellings (barcode padding,
+    // legacy custom key) resolve, best first.
+    let stored = loadLastUsedAmounts(from: defaults)
+    for key in equivalentStoredKeys(for: foodKey, in: stored.keys) {
+        if let serving = stored[key] { return serving }
+    }
+    return nil
 }
 
 /// Stores one last-used record, leaving the rest of the map
@@ -1277,7 +1404,16 @@ func storeLastUsedServing(foodKey: String, serving: LastUsedServing, in defaults
           !serving.unit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     else { return }
     var stored = loadLastUsedAmounts(from: defaults)
-    stored[foodKey] = serving
+    // Patch 206 (F180): write the canonical key and drop
+    // barcode-padding spellings of it (merged by the write).
+    // A legacy custom name-only record is KEPT: another
+    // same-name custom food may still read it.
+    let canonical = canonicalFoodKey(foodKey)
+    for key in equivalentStoredKeys(for: foodKey, in: stored.keys)
+    where key != canonical && legacyCustomName(of: canonical) != key {
+        stored.removeValue(forKey: key)
+    }
+    stored[canonical] = serving
     if let data = try? JSONEncoder().encode(stored) {
         defaults.set(data, forKey: lastUsedAmountsDefaultsKey)
     }
@@ -1286,11 +1422,19 @@ func storeLastUsedServing(foodKey: String, serving: LastUsedServing, in defaults
 // MARK: - Patch 197: per-food custom units ("slice" and friends)
 
 /// On-device custom household units, keyed by foodKey (the same
-/// key favorites use: barcode else "source:name"), each mapping a
-/// unit name to the grams in ONE unit. Never written to the
-/// bundled database; never a migration. Every number is either
-/// the label's serving weight (a suggested unit, confirmed by
-/// the user with one tap) or a number the user typed.
+/// key favorites use), each mapping a unit name to the grams in
+/// ONE unit. Never written to the bundled database; never a
+/// migration. Every number is a weight the user typed or
+/// confirmed for a serving the record proved is one piece
+/// (Patch 206, F152).
+///
+/// EXPORT CONTRACT (Patch 206, F183 — stable for the Export
+/// All worker): UserDefaults key `platon.customFoodUnits.v1`,
+/// JSON object `{ foodKey: { unitName: gramsPerUnit } }` where
+/// foodKey is the canonical key (see `canonicalFoodKey`;
+/// legacy padded/brand-less spellings may also appear and are
+/// read-compatibly equivalent). Do not rename or reshape
+/// without updating export/import together.
 private let customFoodUnitsDefaultsKey = "platon.customFoodUnits.v1"
 
 /// Unit names that may never be defined as custom units: the
@@ -1326,8 +1470,38 @@ func decodeCustomFoodUnits(_ data: Data?) -> [String: [String: Double]] {
     return cleaned
 }
 
+/// Patch 206 (W2-16): decode cache for the standard defaults.
+/// `effectiveUnitWeights` runs per row per render (queue
+/// summary, saved-meal editor); decoding the whole map each
+/// time was pure waste. The cache keys on the stored BYTES:
+/// any write (ours or an import's) changes them and the next
+/// load re-decodes, so it can never serve stale units.
+/// Non-standard suites (tests) bypass it. Lock-guarded: queue
+/// pricing can run off the main actor. The persisted format
+/// is unchanged (F183).
+private final class CustomFoodUnitsDecodeCache: @unchecked Sendable {
+    static let shared = CustomFoodUnitsDecodeCache()
+    private let lock = NSLock()
+    private var stamp: Data?
+    private var decoded: [String: [String: Double]] = [:]
+
+    func units(for data: Data?) -> [String: [String: Double]] {
+        lock.lock()
+        defer { lock.unlock() }
+        if stamp == data { return decoded }
+        let fresh = decodeCustomFoodUnits(data)
+        stamp = data
+        decoded = fresh
+        return fresh
+    }
+}
+
 func loadCustomFoodUnits(from defaults: UserDefaults) -> [String: [String: Double]] {
-    decodeCustomFoodUnits(defaults.data(forKey: customFoodUnitsDefaultsKey))
+    let data = defaults.data(forKey: customFoodUnitsDefaultsKey)
+    guard defaults === UserDefaults.standard else {
+        return decodeCustomFoodUnits(data)
+    }
+    return CustomFoodUnitsDecodeCache.shared.units(for: data)
 }
 
 /// The stored custom units for one foodKey, keyed by unit name as
@@ -1335,7 +1509,19 @@ func loadCustomFoodUnits(from defaults: UserDefaults) -> [String: [String: Doubl
 /// map is consumed, and menus display household names lowercased,
 /// like every other household unit).
 func loadCustomUnits(foodKey: String, from defaults: UserDefaults) -> [String: Double] {
-    loadCustomFoodUnits(from: defaults)[foodKey] ?? [:]
+    // Patch 206 (F180): merge every equivalent spelling (best
+    // first wins per unit name, case-insensitively) so units
+    // stored under a padded barcode or the legacy custom key
+    // are never orphaned by the canonical key.
+    let stored = loadCustomFoodUnits(from: defaults)
+    var merged: [String: Double] = [:]
+    for key in equivalentStoredKeys(for: foodKey, in: stored.keys) {
+        for (name, grams) in stored[key] ?? [:]
+        where !merged.keys.contains(where: { $0.lowercased() == name.lowercased() }) {
+            merged[name] = grams
+        }
+    }
+    return merged
 }
 
 /// Merges stored custom units over a food's database map. Stored
@@ -1371,12 +1557,21 @@ func storeCustomUnit(foodKey: String, unitName: String, grams: Double, in defaul
     let name = unitName.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !foodKey.isEmpty, isValidCustomUnitName(name), grams > 0, grams.isFinite else { return }
     var stored = loadCustomFoodUnits(from: defaults)
-    var units = stored[foodKey] ?? [:]
+    // Patch 206 (F180): consolidate equivalent spellings into
+    // the canonical key on write (their units merge in, so
+    // nothing is lost), except a legacy custom name-only
+    // record, which another same-name custom may still read.
+    let canonical = canonicalFoodKey(foodKey)
+    var units = loadCustomUnits(foodKey: foodKey, from: defaults)
+    for key in equivalentStoredKeys(for: foodKey, in: stored.keys)
+    where key != canonical && legacyCustomName(of: canonical) != key {
+        stored.removeValue(forKey: key)
+    }
     units = units.filter {
         $0.key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != name.lowercased()
     }
     units[name] = grams
-    stored[foodKey] = units
+    stored[canonical] = units
     if let data = try? JSONEncoder().encode(stored) {
         defaults.set(data, forKey: customFoodUnitsDefaultsKey)
     }
@@ -1402,9 +1597,18 @@ private let suggestedHouseholdUnitWords: [(words: Set<String>, unit: String)] = 
 /// Whole words that veto a suggestion outright, because the food
 /// is many pieces per serving (the cracker trap: 1 serving of
 /// crackers is ~15 crackers, so "1 cracker = 30 g" would mis-log
-/// 15x) or the piece count per serving is unknowable (rolls,
-/// sliced/piled pieces, liquid egg whites, substitutes).
+/// 15x), the piece count per serving is unknowable (rolls,
+/// sliced/piled pieces, liquid egg whites, substitutes), or the
+/// name is a compound dish (Patch 206, F152).
 private let householdSuggestionExclusions: Set<String> = [
+    // Patch 206 (F152): compound dishes whose name contains an
+    // allowlisted word but which are not one piece — egg
+    // noodles / fried rice / a sausage-egg sandwich, bread-and-
+    // butter pickles, cookie dough/butter, and kin.
+    "noodle", "noodles", "pasta", "fried", "rice",
+    "sandwich", "sandwiches", "pickle", "pickles",
+    "dough", "butter", "salad", "soup", "sauce", "spread",
+    "mix", "flour", "batter", "coating", "breaded", "stuffed",
     "cracker", "crackers", "chip", "chips", "crisps",
     "cereal", "granola", "popcorn",
     "crumb", "crumbs", "breadcrumb", "breadcrumbs",

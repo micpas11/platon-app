@@ -30,6 +30,13 @@ struct PelotonDetailView: View {
     @State private var errorMessage: String?
     @State private var syncMessage: String?
     @State private var syncFailed = false
+    /// Patch 206 (F206): the re-auth form, reachable while
+    /// tokens are still stored (expired sign-in). Shown on
+    /// demand and automatically after an auth sync failure.
+    @State private var showReauthForm = false
+    /// Patch 206 (F208): the in-flight connect/sync, so
+    /// toggle-off and sign-out can cancel it.
+    @State private var activeTask: Task<Void, Never>?
 
     /// Re-reads the connection state, keeping a Keychain
     /// failure distinct from "no tokens stored" (Patch 155,
@@ -73,16 +80,38 @@ struct PelotonDetailView: View {
         profile.pelotonEnabled
     }
 
+    /// Patch 206 (F147/F208): hoisted typed binding; turning
+    /// Peloton off cancels any in-flight connect/sync.
+    private var pelotonEnabledBinding: Binding<Bool> {
+        Binding(
+            get: { profile.pelotonEnabled },
+            set: { newValue in
+                profile.pelotonEnabled = newValue
+                try? modelContext.save()
+                if !newValue { cancelActiveWork() }
+            }
+        )
+    }
+
+    private func cancelActiveWork() {
+        activeTask?.cancel()
+        activeTask = nil
+    }
+
+    private func startWork(_ work: @escaping () async -> Void) {
+        activeTask?.cancel()
+        activeTask = Task { await work() }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             // Patch 106 (F15): the on/off control lives here
             // now — the Settings row no longer carries a toggle.
             PlatonCard {
-                Toggle("Peloton sync", isOn: Binding(
-                    get: { profile.pelotonEnabled },
-                    set: { profile.pelotonEnabled = $0; try? modelContext.save() }
-                ))
-                .font(.system(size: PlatonType.body, weight: .semibold))
+                Toggle("Peloton sync", isOn: pelotonEnabledBinding)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+                    .platonMesoSwitch()
             }
 
             if !pelotonEnabled {
@@ -93,9 +122,12 @@ struct PelotonDetailView: View {
                 PlatonCard {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         Text("Peloton is off")
-                            .font(.system(size: PlatonType.title3, weight: .semibold))
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .tracking(PlatonType.trackingSection)
+                            .foregroundStyle(PlatonColor.text)
                         Text("Peloton sync is turned off. Turn it on above to sign in or sync. Your Peloton sign-in and imported workouts are kept while it is off.")
-                            .font(.system(size: PlatonType.body))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
                     }
                 }
             }
@@ -106,12 +138,15 @@ struct PelotonDetailView: View {
                 PlatonCard {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         Text("Status")
-                            .font(.system(size: PlatonType.title3, weight: .semibold))
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .tracking(PlatonType.trackingSection)
+                            .foregroundStyle(PlatonColor.text)
                         Text(connectionText)
-                            .font(.system(size: PlatonType.body))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.text)
                         Text(lastSyncText)
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
                         // Patch 155 (W4-11): no error text
                         // here. A failure renders once: the
                         // Sync card when connected, the
@@ -130,20 +165,32 @@ struct PelotonDetailView: View {
                 PlatonCard {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         Text("Sync")
-                            .font(.system(size: PlatonType.title3, weight: .semibold))
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .tracking(PlatonType.trackingSection)
+                            .foregroundStyle(PlatonColor.text)
                         Text("Import new Peloton workouts as activities. Only completed workouts are imported. Workouts already imported are skipped, and your other activities are never changed.")
-                            .font(.system(size: PlatonType.body))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
                         Button("Sync now") {
-                            Task { await syncNow() }
+                            startWork { await syncNow() }
                         }
                         .platonPrimary()
                         .disabled(isBusy)
                         if let syncMessage {
                             Text(syncMessage)
-                                .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(syncFailed ? PlatonColor.danger : .secondary)
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .foregroundStyle(syncFailed ? PlatonColor.danger : PlatonColor.muted)
                         }
                     }
+                }
+
+                // Patch 206 (F206): re-auth without signing out
+                // first — the expired-sign-in message points here.
+                if showReauthForm {
+                    signInCard(title: "Sign in again")
+                } else {
+                    Button("Sign in again") { showReauthForm = true }
+                        .platonSecondary()
                 }
 
                 // (4) Sign out card. Imported rides stay: nothing
@@ -151,55 +198,64 @@ struct PelotonDetailView: View {
                 PlatonCard {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         Text("Sign out")
-                            .font(.system(size: PlatonType.title3, weight: .semibold))
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .tracking(PlatonType.trackingSection)
+                            .foregroundStyle(PlatonColor.text)
                         Text("Signing out removes your Peloton sign-in from this device. Rides already imported stay in the app.")
-                            .font(.system(size: PlatonType.body))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
                         Button("Sign out") { signOut() }
                             .platonSecondary()
                     }
                 }
             } else if pelotonEnabled {
-                // (2) Sign-in card, shown only when Peloton is
-                // on and not connected.
-                PlatonCard {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        Text("Sign in")
-                            .font(.system(size: PlatonType.title3, weight: .semibold))
-                        Text("Sign in with your Peloton account to import your workouts. Your password is never stored. Your email is saved on this device so Settings can show which account is connected.")
-                            .font(.system(size: PlatonType.body))
-                        TextField("Email", text: $emailText)
-                            .platonField()
-                            .keyboardType(.emailAddress)
-                            .textInputAutocapitalization(.never)
-                            .disableAutocorrection(true)
-                            .textContentType(.emailAddress)
-                        SecureField("Password", text: $passwordText)
-                            .platonField()
-                            .textContentType(.password)
-                        if let errorMessage {
-                            Text(errorMessage)
-                                .font(.system(size: PlatonType.sub))
-                                .foregroundStyle(PlatonColor.danger)
-                        }
-                        Button("Connect") {
-                            Task { await connect() }
-                        }
-                        .platonPrimary()
-                        .disabled(isBusy || emailText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || passwordText.isEmpty)
-                    }
-                }
+                signInCard(title: "Sign in")
             }
-
             Text(pelotonEnabled
                 ? "Peloton sync runs only when you tap Connect or Sync now — nothing syncs automatically."
                 : "Peloton is off, so nothing syncs. Turn it on above to sign in or sync.")
-                .font(.system(size: PlatonType.sub))
-                .foregroundStyle(.secondary)
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
         }
         .onAppear {
             refreshConnectionState()
             if emailText.isEmpty, let savedEmail = profile.pelotonAccountEmail {
                 emailText = savedEmail
+            }
+        }
+    }
+
+    /// The sign-in card (Patch 206, F206): one form for the
+    /// disconnected state and for re-auth while tokens are
+    /// stored, so the expired-sign-in message's "sign in again
+    /// on this page" always has a form to point at.
+    private func signInCard(title: String) -> some View {
+        PlatonCard {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                Text(title)
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .tracking(PlatonType.trackingSection)
+                    .foregroundStyle(PlatonColor.text)
+                Text("Sign in with your Peloton account to import your workouts. Your password is never stored. Your email is saved on this device so Settings can show which account is connected.")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                PlatonTextInput(placeholder: "Email", text: $emailText, keyboardType: .emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .disableAutocorrection(true)
+                    .textContentType(.emailAddress)
+                SecureField("Password", text: $passwordText)
+                    .platonField()
+                    .textContentType(.password)
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.danger)
+                }
+                Button("Connect") {
+                    startWork { await connect() }
+                }
+                .platonPrimary()
+                .disabled(isBusy || emailText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || passwordText.isEmpty)
             }
         }
     }
@@ -229,18 +285,37 @@ struct PelotonDetailView: View {
         }
         do {
             try await pelotonService.signIn(email: email, password: password)
+            // Patch 206 (F208): toggled off / signed out while
+            // connecting — do not save the email, flip the UI,
+            // or run the follow-up sync.
+            guard !Task.isCancelled, pelotonEnabled else {
+                refreshConnectionState()
+                return
+            }
             profile.pelotonAccountEmail = email
             try? modelContext.save()
             isConnected = true
             errorMessage = nil
+            showReauthForm = false
             emailText = email
             await performSync()
         } catch {
-            errorMessage = Self.messageForSignInError(error)
+            if Task.isCancelled { refreshConnectionState(); return }
+            let message = Self.messageForSignInError(error)
+            errorMessage = message
             // SN-2e: re-read the connection state — an auth
             // failure may have deleted the tokens, while a
             // transient failure leaves them in place.
             refreshConnectionState()
+            // Patch 206 (F207): tokens kept after a transient
+            // validation failure flips the page to Connected;
+            // the error must still show (Sync card) and the
+            // re-auth form stays reachable, never swallowed.
+            if isConnected {
+                syncFailed = true
+                syncMessage = message
+                showReauthForm = true
+            }
         }
     }
 
@@ -291,8 +366,15 @@ struct PelotonDetailView: View {
         // SN-2e: re-read the connection state after every
         // sync attempt, successful or not.
         defer { refreshConnectionState() }
+        // Patch 206 (F160): known ids first, so paging can
+        // stop early and de-dupe runs before any per-workout
+        // fetch. `since:` is deliberately not passed: a recent
+        // last-sync stamp must not strand older never-imported
+        // workouts behind the early stop.
+        var existingIds = Set(activityLogs.compactMap(\.pelotonWorkoutId))
         do {
-            let fetch = try await pelotonService.fetchWorkouts()
+            let fetch = try await pelotonService.fetchWorkouts(knownWorkoutIds: existingIds)
+            if Task.isCancelled { syncMessage = "Sync cancelled."; return }
             let workouts = fetch.workouts
             guard !workouts.isEmpty else {
                 // A completed fetch counts as a sync even
@@ -320,41 +402,47 @@ struct PelotonDetailView: View {
                     + Self.malformedSkipSuffix(skippedMalformedCount: fetch.skippedMalformedCount)
                 return
             }
-            var existingIds = Set(activityLogs.compactMap(\.pelotonWorkoutId))
             var importedCount = 0
+            var insertedLogs: [ActivityLog] = []
             var skippedIncompleteCount = 0
             var skippedWithoutDatesCount = 0
             var skippedAlreadyImportedCount = 0
             for var workout in workouts {
+                if Task.isCancelled {
+                    // Patch 206 (F208/W5-20e): nothing from a
+                    // cancelled sync persists.
+                    for log in insertedLogs { modelContext.delete(log) }
+                    syncFailed = true
+                    syncMessage = "Sync cancelled."
+                    errorMessage = syncMessage
+                    return
+                }
+                // Patch 206 (F160): de-dupe/status/date gate on
+                // the LIST item, before enrichment or metrics —
+                // already-imported history costs no requests.
+                guard PelotonImportedRide.shouldFetchDetails(workout: workout, existingIds: existingIds) else {
+                    if existingIds.contains(workout.id) || workout.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        skippedAlreadyImportedCount += 1
+                    } else if !PelotonImportedRide.hasCompleteStatus(workout.status) {
+                        skippedIncompleteCount += 1
+                    } else {
+                        skippedWithoutDatesCount += 1
+                    }
+                    continue
+                }
+                // Claim the id now so a duplicate later in this
+                // same fetch is gated before its own fetches.
+                existingIds.insert(workout.id)
                 // SN-2a: enrich a list item that carries no
-                // embedded ride, so its class title is not
-                // lost. A failed enrichment is swallowed per
-                // item: the list item itself still imports.
+                // embedded ride. Patch 206 (W5-20b): merge, never
+                // replace wholesale — fields the single-workout
+                // payload lacks keep the list item's values.
                 if workout.ride == nil,
                    let enriched = try? await pelotonService.fetchWorkout(id: workout.id) {
-                    workout = enriched
-                }
-                // Gate on the mapping without metrics first,
-                // so skipped workouts cost no metrics call.
-                let gateRide = PelotonImportedRide(workout: workout, metrics: nil)
-                guard PelotonImportedRide.hasCompleteStatus(gateRide.status) else {
-                    skippedIncompleteCount += 1
-                    continue
-                }
-                guard gateRide.hasTimestamp else {
-                    skippedWithoutDatesCount += 1
-                    continue
+                    workout = Self.mergedWorkout(list: workout, enriched: enriched)
                 }
                 let metrics = try? await pelotonService.fetchMetrics(workoutId: workout.id)
                 let ride = PelotonImportedRide(workout: workout, metrics: metrics)
-                guard PelotonImportedRide.shouldImport(
-                    pelotonWorkoutId: ride.pelotonWorkoutId,
-                    existingIds: existingIds
-                ) else {
-                    skippedAlreadyImportedCount += 1
-                    continue
-                }
-                existingIds.insert(ride.pelotonWorkoutId)
                 // SN-2c: a blank title is stored as nil;
                 // displayLabel renders the "Peloton ride"
                 // fallback at display time only.
@@ -365,7 +453,9 @@ struct PelotonDetailView: View {
                     durationMinutes: ride.durationMinutes,
                     calories: ride.calories,
                     distance: ride.distance,
-                    distanceUnit: ride.distanceUnit ?? "mi",
+                    // Patch 206 (F212): unknown unit stays
+                    // unknown ("") — never assumed miles.
+                    distanceUnit: ride.distanceUnit ?? "",
                     avgWatts: ride.avgWatts,
                     avgSpeed: ride.avgSpeed,
                     avgHR: ride.avgHR,
@@ -382,7 +472,15 @@ struct PelotonDetailView: View {
                     totalWorkKJ: ride.totalWorkKJ
                 )
                 modelContext.insert(log)
+                insertedLogs.append(log)
                 importedCount += 1
+            }
+            if Task.isCancelled {
+                for log in insertedLogs { modelContext.delete(log) }
+                syncFailed = true
+                syncMessage = "Sync cancelled."
+                errorMessage = syncMessage
+                return
             }
             // W4-19: the stamp is assigned as part of this
             // save, and restored if the save fails — see the
@@ -393,6 +491,10 @@ struct PelotonDetailView: View {
                 try modelContext.save()
             } catch {
                 profile.pelotonLastSyncAt = previousLastSyncAt
+                // Patch 206 (W5-20e): remove the pending inserts
+                // so a later unrelated save cannot persist a
+                // sync that reported failure.
+                for log in insertedLogs { modelContext.delete(log) }
                 syncFailed = true
                 syncMessage = "Sync failed — your imported workouts could not be saved. Try again."
                 errorMessage = syncMessage
@@ -409,11 +511,44 @@ struct PelotonDetailView: View {
                 fetchedCount: workouts.count
             )
         } catch {
+            if Task.isCancelled {
+                syncFailed = true
+                syncMessage = "Sync cancelled."
+                errorMessage = syncMessage
+                return
+            }
             let message = Self.messageForSyncError(error)
             errorMessage = message
             syncFailed = true
             syncMessage = message
+            // Patch 206 (F206): expired sign-in opens the
+            // re-auth form the message points at.
+            if let pelotonError = error as? PelotonError, case .auth = pelotonError {
+                showReauthForm = true
+            }
         }
+    }
+
+    /// Patch 206 (W5-20b): enrichment merged over the list
+    /// item — enriched values win where present, list values
+    /// survive where the single-workout payload is silent.
+    private static func mergedWorkout(list: PelotonWorkout, enriched: PelotonWorkout) -> PelotonWorkout {
+        var merged = enriched
+        if merged.startTime == nil { merged.startTime = list.startTime }
+        if merged.endTime == nil { merged.endTime = list.endTime }
+        if merged.created == nil { merged.created = list.created }
+        if merged.createdAt == nil { merged.createdAt = list.createdAt }
+        if merged.status == nil { merged.status = list.status }
+        if merged.fitnessDiscipline == nil { merged.fitnessDiscipline = list.fitnessDiscipline }
+        if merged.deviceType == nil { merged.deviceType = list.deviceType }
+        if merged.name == nil { merged.name = list.name }
+        if merged.title == nil { merged.title = list.title }
+        if merged.totalWork == nil { merged.totalWork = list.totalWork }
+        if merged.instructorName == nil { merged.instructorName = list.instructorName }
+        if merged.ride == nil { merged.ride = list.ride }
+        if merged.overallSummary == nil { merged.overallSummary = list.overallSummary }
+        if merged.distanceUnit == nil { merged.distanceUnit = list.distanceUnit }
+        return merged
     }
 
     // MARK: - Sign out
@@ -422,12 +557,29 @@ struct PelotonDetailView: View {
     /// account email and last-sync date on the profile.
     /// Imported rides STAY.
     private func signOut() {
+        // Patch 206 (F208): stop in-flight work first so it
+        // cannot land after sign-out.
+        cancelActiveWork()
         pelotonService.signOut()
+        // Patch 206 (W5-20a): verify the tokens are actually
+        // gone; a failed Keychain delete must not read as a
+        // successful sign-out.
+        refreshConnectionState()
+        if isConnected || keychainUnreadable {
+            let message = "Could not remove the Peloton sign-in from this device. Try signing out again."
+            errorMessage = message
+            syncFailed = true
+            syncMessage = message
+            showReauthForm = true
+            passwordText = ""
+            return
+        }
         profile.pelotonAccountEmail = nil
         profile.pelotonLastSyncAt = nil
         try? modelContext.save()
         isConnected = false
         keychainUnreadable = false
+        showReauthForm = false
         errorMessage = nil
         syncMessage = nil
         syncFailed = false

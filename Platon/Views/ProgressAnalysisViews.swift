@@ -101,10 +101,13 @@ func progressTargetBand(
 /// mirroring ProgressView's `rangedWeighIns` with the range passed
 /// explicitly so the card and the destination can each own theirs.
 func analysisRangedWeighIns(weighIns: [WeighIn], range: String, today: Date = Date()) -> [WeighIn] {
-    guard range != "All" else { return weighIns }
+    // Patch 206 (F156): future-dated rows are excluded at every
+    // range, All included.
+    let past = weighIns.filter { $0.date.dayStart <= today.dayStart }
+    guard range != "All" else { return past }
     let days = range == "14d" ? 14 : range == "30d" ? 30 : 183
-    guard let start = Calendar.current.date(byAdding: .day, value: -(days - 1), to: today.dayStart) else { return weighIns }
-    return weighIns.filter { $0.date >= start }
+    guard let start = Calendar.current.date(byAdding: .day, value: -(days - 1), to: today.dayStart) else { return past }
+    return past.filter { $0.date >= start }
 }
 
 /// Range titles for the Weight destination header (prototype
@@ -136,9 +139,12 @@ func fourteenDayWeightDelta(weighIns: [WeighIn], today: Date = Date()) -> Double
 /// Signed one-decimal weight delta ("-2.0 lbs", "+1.5 lbs") or
 /// "—" when nil. Explicit `%+.1f`: `cleanNumber` would print
 /// "-2" and drop the sign.
-func signedWeightText(_ value: Double?) -> String {
+func signedWeightText(_ value: Double?, isMetric: Bool = false) -> String {
     guard let value else { return "—" }
-    return String(format: "%+.1f lbs", value)
+    // Patch 206 (F157): kg preference honoured; imperial keeps
+    // the long-standing "lbs" spelling on this surface.
+    let display = isMetric ? lbsToKg(value) : value
+    return String(format: "%+.1f %@", display, isMetric ? "kg" : "lbs")
 }
 
 /// Per-day macro sums keyed by day start, for the adherence
@@ -161,12 +167,16 @@ func analysisDailySums(entries: [FoodEntry]) -> [Date: (calories: Double, protei
 /// of the 7 days have logged foods.
 func analysisWeekSum(
     sums: [Date: (calories: Double, protein: Double, carbs: Double, fat: Double)],
-    weekStart: Date
+    weekStart: Date,
+    today: Date = Date()
 ) -> (calories: Double, protein: Double, carbs: Double, fat: Double, loggedDays: Int) {
     var total = (calories: 0.0, protein: 0.0, carbs: 0.0, fat: 0.0)
     var loggedDays = 0
     for offset in 0..<7 {
         guard let day = Calendar.current.date(byAdding: .day, value: offset, to: weekStart) else { continue }
+        // Patch 206 (F156): days after today never contribute,
+        // even if future-dated entries exist for them.
+        guard day.dayStart <= today.dayStart else { continue }
         if let sum = sums[day.dayStart] {
             total.calories += sum.calories
             total.protein += sum.protein
@@ -193,7 +203,9 @@ struct AnalysisConsistency {
 }
 
 func analysisConsistency(sessions: [WorkoutSession], weekStart: WeekStart, today: Date = Date()) -> AnalysisConsistency {
-    let finished = sessions.filter { !$0.exercises.isEmpty }
+    // Patch 206 (F156/F192): empty and future-dated sessions
+    // never count as trained.
+    let finished = sessions.filter { !$0.exercises.isEmpty && $0.date.dayStart <= today.dayStart }
     let currentStart = Calendar.current.startOfWeek(for: today, weekStart: weekStart)
     func start(offsetWeeks: Int) -> Date {
         Calendar.current.date(byAdding: .day, value: offsetWeeks * 7, to: currentStart) ?? currentStart
@@ -202,11 +214,17 @@ func analysisConsistency(sessions: [WorkoutSession], weekStart: WeekStart, today
         guard let end = Calendar.current.date(byAdding: .day, value: 7, to: week) else { return false }
         return finished.contains { $0.date >= week && $0.date < end }
     }
-    let trainedWeeks = (0..<4).filter { hasFinishedSession(inWeekStarting: start(offsetWeeks: -$0)) }.count
+    // Patch 206 (F190): the incomplete current week is not
+    // judged as a missed week. Percent covers the last 4
+    // COMPLETE weeks (shifting to include this week once it has
+    // a finished session), and the streak stays alive through
+    // last week until this week ends — the day-streak rule.
+    let currentTrained = hasFinishedSession(inWeekStarting: currentStart)
+    let windowBase = currentTrained ? 0 : 1
+    let trainedWeeks = (0..<4).filter { hasFinishedSession(inWeekStarting: start(offsetWeeks: -(windowBase + $0))) }.count
     let percent = Int((Double(trainedWeeks) / 4.0 * 100).rounded())
-    // Streak: consecutive finished weeks ending this week.
     var streak = 0
-    var offset = 0
+    var offset = windowBase
     while hasFinishedSession(inWeekStarting: start(offsetWeeks: -offset)) {
         streak += 1
         offset += 1
@@ -244,7 +262,7 @@ func analysisMonthlyCountingSets(sessions: [WorkoutSession], today: Date = Date(
     // chained filter/flatMap/filter/count expression timed out
     // the type checker. Same result: completed working/drop
     // sets in the current calendar month.
-    let monthSessions: [WorkoutSession] = sessions.filter { $0.date >= monthStart && $0.date < nextMonth }
+    let monthSessions: [WorkoutSession] = sessions.filter { $0.date >= monthStart && $0.date < nextMonth && $0.date.dayStart <= today.dayStart }
     let monthExercises: [LoggedExercise] = monthSessions.flatMap { $0.exercises }
     let monthSets: [LoggedSet] = monthExercises.flatMap { $0.sets }
     return monthSets.filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }.count
@@ -268,26 +286,42 @@ struct AnalysisPR: Identifiable {
 }
 
 func analysisPersonalRecords(sessions: [WorkoutSession]) -> [AnalysisPR] {
-    var byExercise: [String: (name: String, values: [(estimate: Double, date: Date, weight: Double, reps: Int)])] = [:]
-    for session in sessions {
+    // Patch 206 (F156/F199): future sessions excluded; display
+    // name is the NEWEST spelling; previousBest is the best from
+    // a DIFFERENT session than the record's (two sets in one
+    // workout are not progress over time); ties for best resolve
+    // to the EARLIEST session that set it.
+    let past = sessions.filter { $0.date.dayStart <= Date().dayStart }
+    var newestName: [String: String] = [:]
+    var newestDate: [String: Date] = [:]
+    var values: [String: [(estimate: Double, date: Date, weight: Double, reps: Int, sessionId: PersistentIdentifier)]] = [:]
+    for session in past {
         for exercise in session.exercises {
+            if session.date >= (newestDate[exercise.exerciseId] ?? .distantPast) {
+                newestDate[exercise.exerciseId] = session.date
+                newestName[exercise.exerciseId] = exercise.exerciseName
+            }
             for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
                 let estimate = estimated1RM(weight: set.weight, reps: set.reps)
-                var entry = byExercise[exercise.exerciseId] ?? (name: exercise.exerciseName, values: [])
-                entry.name = exercise.exerciseName
-                entry.values.append((estimate: estimate, date: session.date, weight: set.weight, reps: set.reps))
-                byExercise[exercise.exerciseId] = entry
+                values[exercise.exerciseId, default: []].append((
+                    estimate: estimate, date: session.date,
+                    weight: set.weight, reps: set.reps,
+                    sessionId: session.persistentModelID
+                ))
             }
         }
     }
-    return byExercise.map { exerciseId, entry in
-        let sorted = entry.values.sorted { $0.estimate > $1.estimate }
-        let best = sorted[0]
-        let previous = sorted.count > 1 ? sorted[1].estimate : nil
+    return values.compactMap { exerciseId, entries in
+        guard let bestEstimate = entries.map(\.estimate).max() else { return nil }
+        let best = entries.filter { $0.estimate == bestEstimate }
+            .min(by: { $0.date < $1.date })!
+        let previous = entries
+            .filter { $0.sessionId != best.sessionId }
+            .map(\.estimate).max()
         return AnalysisPR(
             id: exerciseId,
             exerciseId: exerciseId,
-            name: entry.name,
+            name: newestName[exerciseId] ?? exerciseId,
             estimate: best.estimate,
             previousBest: previous,
             date: best.date,
@@ -301,17 +335,32 @@ func analysisPersonalRecords(sessions: [WorkoutSession]) -> [AnalysisPR] {
 /// best — the PRs set during that session. Used for the
 /// Highlights line and the per-row PR-count trophies.
 func analysisPRsSet(in session: WorkoutSession, allSessions: [WorkoutSession]) -> [String] {
-    var globalBest: [String: Double] = [:]
-    for record in analysisPersonalRecords(sessions: allSessions) {
-        globalBest[record.exerciseId] = record.estimate
+    // Patch 206 (F199): a PR is set only by BEATING every other
+    // session's best (tying the global best is not a new PR),
+    // duplicate entries of one exercise are read together, and
+    // each exercise is listed once.
+    guard session.date.dayStart <= Date().dayStart else { return [] }
+    var bestElsewhere: [String: Double] = [:]
+    for other in allSessions where other.persistentModelID != session.persistentModelID
+        && other.date.dayStart <= Date().dayStart {
+        for exercise in other.exercises {
+            for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
+                let estimate = estimated1RM(weight: set.weight, reps: set.reps)
+                bestElsewhere[exercise.exerciseId] = max(bestElsewhere[exercise.exerciseId] ?? 0, estimate)
+            }
+        }
     }
     var names: [String] = []
-    for exercise in session.exercises {
-        let bestInSession = exercise.sets
+    var seen: Set<String> = []
+    for exercise in session.exercises where !seen.contains(exercise.exerciseId) {
+        seen.insert(exercise.exerciseId)
+        let bestInSession = session.exercises
+            .filter { $0.exerciseId == exercise.exerciseId }
+            .flatMap(\.sets)
             .filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }
             .map { estimated1RM(weight: $0.weight, reps: $0.reps) }
             .max()
-        if let best = bestInSession, let global = globalBest[exercise.exerciseId], best >= global {
+        if let best = bestInSession, best > (bestElsewhere[exercise.exerciseId] ?? 0) {
             names.append(exercise.exerciseName)
         }
     }
@@ -381,6 +430,8 @@ struct TopFood: Identifiable {
 /// sums calories, sorts count desc (tie: calories desc), top 5.
 /// The display name/brand come from the group's latest entry.
 func analysisTopFoods(entries: [FoodEntry]) -> [TopFood] {
+    // Patch 206 (F156): future-dated entries don't rank yet.
+    let entries = entries.filter { $0.date.dayStart <= Date().dayStart }
     var groups: [String: (name: String, brand: String?, count: Int, calories: Double, latest: Date)] = [:]
     for entry in entries {
         let key = entry.foodKey ?? "\(entry.foodName)|\(entry.brand ?? "")"
@@ -409,6 +460,10 @@ enum AdherenceDayState {
     case missed
     case future
     case noTarget
+    /// Patch 206 (F190): today, not yet judgeable — the day is
+    /// not over, so under-target-so-far is neither Missed nor
+    /// Off Target.
+    case todayPending
 }
 
 /// Day state from the prototype's `pgRenderCal`: In range =
@@ -428,10 +483,14 @@ func adherenceDayState(
 ) -> AdherenceDayState {
     if day.dayStart > today.dayStart { return .future }
     guard let band = calorieBand else { return .noTarget }
-    guard hasFood else { return .missed }
+    let isToday = day.dayStart == today.dayStart
+    guard hasFood else { return isToday ? .todayPending : .missed }
     let inRange = calories >= band.low && calories <= band.high
     if inRange, let proteinLow, protein >= proteinLow { return .allMacrosHit }
-    return inRange ? .inRange : .offTarget
+    if inRange { return .inRange }
+    // Already over the band today is a fact; under it is not yet.
+    if isToday, calories < band.low { return .todayPending }
+    return .offTarget
 }
 
 // MARK: - Exercise progress points
@@ -446,9 +505,13 @@ struct ExerciseProgressPoint {
 }
 
 func analysisExercisePoints(sessions: [WorkoutSession], exerciseId: String) -> [ExerciseProgressPoint] {
-    sessions.compactMap { session in
-        guard let exercise = session.exercises.first(where: { $0.exerciseId == exerciseId }) else { return nil }
-        let counting = exercise.sets.filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }
+    // Patch 206 (F156/F199): future sessions excluded; duplicate
+    // entries of the exercise in one session are read together.
+    sessions.filter { $0.date.dayStart <= Date().dayStart }.compactMap { session in
+        let counting = session.exercises
+            .filter { $0.exerciseId == exerciseId }
+            .flatMap(\.sets)
+            .filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }
         guard !counting.isEmpty else { return nil }
         return ExerciseProgressPoint(
             date: session.date,
@@ -532,7 +595,7 @@ struct AnalysisPRRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: PlatonLayout.gap) {
             ExerciseThumbnailView(exerciseId: record.exerciseId, size: 48)
             VStack(alignment: .leading, spacing: 1) {
                 Text(record.name)
@@ -545,12 +608,14 @@ struct AnalysisPRRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .trailing, spacing: 4) {
-                Text("\(record.weight.cleanNumber) × \(record.reps)")
+                // Patch 206 (F157): badge weight in the preference
+                // unit, labelled — it was unlabelled pounds.
+                Text("\((isMetric ? lbsToKg(record.weight) : record.weight).cleanNumber) \(isMetric ? "kg" : "lb") × \(record.reps)")
                     .font(.system(size: PlatonType.footnote, weight: .bold))
                     .monospacedDigit()
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(PlatonColor.volt.opacity(0.15))
+                    .background(PlatonColor.voltSoft)
                     .foregroundStyle(PlatonColor.volt)
                     .clipShape(Capsule())
                 if let previous = record.previousBest, record.estimate - previous > 0 {
@@ -559,7 +624,7 @@ struct AnalysisPRRow: View {
                         .monospacedDigit()
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
-                        .background(PlatonColor.volt.opacity(0.15))
+                        .background(PlatonColor.voltSoft)
                         .foregroundStyle(PlatonColor.volt)
                         .clipShape(Capsule())
                 }
@@ -569,9 +634,9 @@ struct AnalysisPRRow: View {
             }
         }
         .padding(.vertical, 9)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, PlatonLayout.cardPadH)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
         .padding(.top, 8)
     }
 }
@@ -600,16 +665,27 @@ struct WeightChartView: View {
     var mode: WeightChartMode
 
     @State private var selectedDate: Date?
+    /// Patch 206 (F157): plot + callout in the preference unit.
+    @Query private var profiles: [Profile]
+    private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
+    private var weightUnit: String { isMetric ? "kg" : "lb" }
+    private func displayWeight(_ lbs: Double) -> Double {
+        isMetric ? lbsToKg(lbs) : lbs
+    }
 
     private var ranged: [WeighIn] {
         analysisRangedWeighIns(weighIns: weighIns, range: range)
     }
 
     private var points: [(date: Date, weight: Double, trend: Double?)] {
-        let weights = ranged.map(\.weightLbs)
-        let trendValues = mode == .analysis ? trendSeries(values: weights) : []
+        // Patch 206 (W4-28): time-windowed trend smoothing.
+        let trendValues = mode == .analysis
+            ? trendSeries(points: ranged.map { (date: $0.date, weightLbs: $0.weightLbs) })
+            : []
         return ranged.enumerated().map { index, entry in
-            (date: entry.date, weight: entry.weightLbs, trend: mode == .analysis ? trendValues[index] : nil)
+            (date: entry.date,
+             weight: displayWeight(entry.weightLbs),
+             trend: mode == .analysis ? displayWeight(trendValues[index]) : nil)
         }
     }
 
@@ -622,7 +698,7 @@ struct WeightChartView: View {
     private var yDomain: ClosedRange<Double> {
         let values = points.flatMap { [$0.weight, $0.trend].compactMap { $0 } }
         guard let low = values.min(), let high = values.max() else { return 0...1 }
-        let pad = max((high - low) * 0.25, 1.0)
+        let pad = max((high - low) * 0.25, isMetric ? 0.5 : 1.0)
         return max(0, low - pad)...(high + pad)
     }
 
@@ -635,7 +711,7 @@ struct WeightChartView: View {
         switch mode {
         case .card:
             guard let latest = ranged.filter({ $0.date.isSameDay(as: selectedDate) }).max(by: { $0.date < $1.date }) else { return nil }
-            return (latest.date, latest.weightLbs, nil)
+            return (latest.date, displayWeight(latest.weightLbs), nil)
         case .analysis:
             return points.min(by: { abs($0.date.timeIntervalSince(selectedDate)) < abs($1.date.timeIntervalSince(selectedDate)) })
         }
@@ -650,10 +726,15 @@ struct WeightChartView: View {
     }
 
     var body: some View {
-        if weighIns.isEmpty {
-            ProgressEmptyText(message: "No weigh-ins yet.", variant: .hist)
+        if ranged.isEmpty {
+            // Patch 206 (W4-21): empty IN RANGE gets the empty
+            // state too, not a bare chart with legend/pills.
+            PlatonEmptyState(
+                message: weighIns.isEmpty ? "No weigh-ins yet." : "No weigh-ins in this range.",
+                compact: true, showsIcon: false
+            )
         } else {
-            ProgressFlatTile(fill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
+            PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
                 VStack(alignment: .leading, spacing: 0) {
                     ZStack(alignment: .topTrailing) {
                         Chart(Array(points.enumerated()), id: \.offset) { _, point in
@@ -718,14 +799,14 @@ struct WeightChartView: View {
                                 AxisGridLine(stroke: StrokeStyle(lineWidth: 1))
                                     .foregroundStyle(PlatonColor.line)
                                 AxisValueLabel()
-                                    .font(.system(size: PlatonType.micro, weight: .semibold))
+                                    .font(.system(size: PlatonType.footnote, weight: .medium))
                                     .foregroundStyle(PlatonColor.muted)
                             }
                         }
                         .chartXAxis {
                             AxisMarks { _ in
                                 AxisValueLabel()
-                                    .font(.system(size: PlatonType.micro, weight: .semibold))
+                                    .font(.system(size: PlatonType.footnote, weight: .medium))
                                     .foregroundStyle(PlatonColor.muted)
                             }
                         }
@@ -745,7 +826,7 @@ struct WeightChartView: View {
                                             .font(.system(size: PlatonType.sub, weight: .medium))
                                             .foregroundStyle(PlatonColor.muted)
                                         Spacer()
-                                        Text("\(trendValue.cleanNumber) lb")
+                                        Text("\(trendValue.cleanNumber) \(weightUnit)")
                                             .font(.system(size: PlatonType.sub, weight: .bold))
                                             .monospacedDigit()
                                     }
@@ -758,7 +839,7 @@ struct WeightChartView: View {
                                         .font(.system(size: PlatonType.sub, weight: .medium))
                                         .foregroundStyle(PlatonColor.muted)
                                     Spacer()
-                                    Text("\(callout.weight.cleanNumber) lb")
+                                    Text("\(callout.weight.cleanNumber) \(weightUnit)")
                                         .font(.system(size: PlatonType.sub, weight: .bold))
                                         .monospacedDigit()
                                 }
@@ -767,12 +848,12 @@ struct WeightChartView: View {
                             .padding(.horizontal, 12)
                             .frame(minWidth: 182, alignment: .leading)
                             .background(PlatonColor.surfaceSolid)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 12)
+                                RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                                     .stroke(PlatonColor.glassLine, lineWidth: 1)
                             )
-                            .shadow(color: .black.opacity(0.3), radius: 28, x: 0, y: 10)
+                            .platonShadow(.menu)
                         }
                     }
 
@@ -802,13 +883,14 @@ struct WeightChartView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 9)
 
-                    ProgressPillGroup(
+                    PlatonSegmentControl(
                         options: ["14d", "30d", "6mo", "All"],
-                        selection: $range,
-                        horizontalPadding: 0,
-                        minHeight: 40
-                    )
-                    .padding(.top, 14)
+                        selection: $range
+                        )
+                    .padding(.top, PlatonLayout.cardPadV)
+                    // Patch 206 (W4-21): a selection from another
+                    // range must not snap the callout to an edge.
+                    .onChange(of: range) { _, _ in selectedDate = nil }
                 }
             }
         }
@@ -854,7 +936,7 @@ struct AnalysisMiniCard: View {
     var sparkValues: [Double]
 
     var body: some View {
-        ProgressFlatTile(fill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
+        PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.system(size: PlatonType.footnote, weight: .semibold))
@@ -879,10 +961,10 @@ struct WeightAnalysisHeaderView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("YOUR PROGRESS")
-                .font(.system(size: PlatonType.footnote, weight: .bold))
-                .foregroundStyle(PlatonColor.accent)
+                .platonEyebrow()
             Text(analysisRangeTitle(range))
                 .font(.system(size: PlatonType.title, weight: .bold))
+                .tracking(PlatonType.trackingPageTitle)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -892,6 +974,7 @@ struct WeightMiniCardsView: View {
     var overallChange: Double?
     var weeklyDelta: Double?
     var rangeTitle: String
+    var isMetric: Bool = false
     var sparkValues: [Double]
     /// Patch 153 (F110): the Weekly Trend card's own series —
     /// weekly medians, NOT the Overall Change trend series the
@@ -902,13 +985,13 @@ struct WeightMiniCardsView: View {
         HStack(spacing: PlatonLayout.gap) {
             AnalysisMiniCard(
                 title: "Overall Change",
-                valueText: signedWeightText(overallChange),
+                valueText: signedWeightText(overallChange, isMetric: isMetric),
                 subline: rangeTitle,
                 sparkValues: sparkValues
             )
             AnalysisMiniCard(
                 title: "Weekly Trend",
-                valueText: signedWeightText(weeklyDelta),
+                valueText: signedWeightText(weeklyDelta, isMetric: isMetric),
                 // Patch 190 (F134): the subline names the selected
                 // range, as the Overall Change card's does — the
                 // delta is no longer always the last 14 days, so
@@ -929,18 +1012,36 @@ struct WeightMiniCardsView: View {
 /// keep the rendering: one-decimal medians (Patch 173), arrow +
 /// `cleanNumber` changes (amber up / volt down).
 struct WeightChangeTableView: View {
-    var medians: [(weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)]
+    var medians: [WeeklyMedian]
+    /// Patch 206 (F157): preference unit for median + change.
+    @Query private var profiles: [Profile]
+    private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
+    private var weightUnit: String { isMetric ? "kg" : "lb" }
+    private func displayWeight(_ lbs: Double) -> Double {
+        isMetric ? lbsToKg(lbs) : lbs
+    }
 
     private var rangeLabelFormatter: DateFormatter {
         let formatter = DateFormatter()
         formatter.dateFormat = "MMM d"
         return formatter
     }
+    private var yearLabelFormatter: DateFormatter {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM d, yyyy"
+        return formatter
+    }
 
     private var rowData: [(weekStart: Date, label: String, medianLbs: Double, changeVsPrior: Double?)] {
         medians.enumerated().map { index, week in
             let end = Calendar.current.date(byAdding: .day, value: 6, to: week.weekStart) ?? week.weekStart
-            let label = "\(rangeLabelFormatter.string(from: week.weekStart)) - \(rangeLabelFormatter.string(from: end))"
+            // Patch 206 (W4-21): the year is shown, so multi-year
+            // history is unambiguous.
+            let sameYear = Calendar.current.component(.year, from: week.weekStart)
+                == Calendar.current.component(.year, from: end)
+            let label = sameYear
+                ? "\(rangeLabelFormatter.string(from: week.weekStart)) - \(yearLabelFormatter.string(from: end))"
+                : "\(yearLabelFormatter.string(from: week.weekStart)) - \(yearLabelFormatter.string(from: end))"
             if index == 0 { return (week.weekStart, label, week.medianLbs, week.changeVsPrior) }
             let previous = medians[index - 1]
             guard areAdjacentWeeks(previous.weekStart, week.weekStart) else {
@@ -951,7 +1052,7 @@ struct WeightChangeTableView: View {
     }
 
     var body: some View {
-        ProgressFlatTile(fill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
+        PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("Week")
@@ -965,17 +1066,19 @@ struct WeightChangeTableView: View {
                 .foregroundStyle(PlatonColor.muted)
                 Divider()
                 if rowData.isEmpty {
-                    ProgressEmptyText(message: "No weekly trends yet.", variant: .hist)
+                    PlatonEmptyState(message: "No weekly trends yet.", compact: true, showsIcon: false)
                 } else {
                     ForEach(rowData, id: \.weekStart) { row in
                         HStack(spacing: 10) {
                             Text(row.label)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Text("\(row.medianLbs.isFinite ? String(format: "%.1f", row.medianLbs) : "—") lb")
+                            Text("\(row.medianLbs.isFinite ? String(format: "%.1f", displayWeight(row.medianLbs)) : "—") \(weightUnit)")
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             if let change = row.changeVsPrior {
-                                Text("\(change >= 0 ? "↑" : "↓") \(abs(change).cleanNumber)")
-                                    .foregroundStyle(change >= 0 ? PlatonColor.amber : PlatonColor.volt)
+                                // Patch 206 (W4-21): zero change is
+                                // neutral, not an amber gain.
+                                Text(change == 0 ? "→ 0" : "\(change > 0 ? "↑" : "↓") \(abs(displayWeight(change)).cleanNumber)")
+                                    .foregroundStyle(change == 0 ? PlatonColor.muted : change > 0 ? PlatonColor.amber : PlatonColor.volt)
                                     .frame(maxWidth: .infinity, alignment: .trailing)
                             } else {
                                 Text("--")
@@ -1013,13 +1116,21 @@ struct WeightConfidenceCardView: View {
             }
         }()
         let loggedDays = Int((result.coverage * 30).rounded())
-        let recency = result.recencyDays == 0 ? "weighed in today" : result.recencyDays == 1 ? "last weighed in 1 day ago" : "last weighed in \(result.recencyDays) days ago"
-        return ProgressFlatTile(fill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
+        // Patch 206 (W4-20): degenerate values are labelled as
+        // absence, never printed as measured facts; the score
+        // rounds the same value the band uses.
+        let recency = result.recencyDays < 0 ? "no weigh-ins yet"
+            : result.recencyDays == 0 ? "weighed in today"
+            : result.recencyDays == 1 ? "last weighed in 1 day ago"
+            : "last weighed in \(result.recencyDays) days ago"
+        let gapText = result.longestGapDays < 0
+            ? "not enough weigh-ins to measure a gap"
+            : "longest gap \(result.longestGapDays) days"
+        return PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
                     Text("WEIGHT CONFIDENCE")
-                        .font(.system(size: PlatonType.sub, weight: .bold))
-                        .tracking(0.7)
+                        .platonEyebrow()
                     Spacer()
                     Text(result.band.rawValue.uppercased())
                         .font(.system(size: PlatonType.sub, weight: .bold))
@@ -1033,7 +1144,7 @@ struct WeightConfidenceCardView: View {
                     }
                 }
                 .padding(.top, 13)
-                Text("Score \(Int(result.score))/100 · \(loggedDays) of the last 30 days logged · longest gap \(result.longestGapDays) days · \(recency)")
+                Text("Score \(Int(result.score.rounded()))/100 · \(loggedDays) of the last 30 days logged · \(gapText) · \(recency)")
                     .font(.system(size: PlatonType.sub))
                     .lineSpacing(14 * 0.55)
                     .foregroundStyle(PlatonColor.muted)
@@ -1053,9 +1164,15 @@ struct CheckInSummaryCardView: View {
 
     var body: some View {
         let latest = checkIns.first
-        let weekdayName = profile.map { Calendar.current.weekdaySymbols[$0.checkInWeekday - 1] } ?? "—"
-        return ProgressFlatTile(fill: PlatonColor.surface, verticalPadding: 2, horizontalPadding: 16) {
-            HStack(spacing: 8) {
+        // Patch 206 (F145): a stored weekday outside 1...7
+        // (corrupt import) must never trap this page.
+        let weekdayName = profile.flatMap { profile -> String? in
+            (1...7).contains(profile.checkInWeekday)
+                ? Calendar.current.weekdaySymbols[profile.checkInWeekday - 1]
+                : nil
+        } ?? "—"
+        return PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: 2, horizontalPadding: 16) {
+            HStack(spacing: PlatonLayout.gapRow) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Last check-in")
                         .font(.system(size: PlatonType.footnote, weight: .medium))
@@ -1137,7 +1254,7 @@ struct WeightAnalysisView: View {
 
     /// Patch 190 (F134): the Weekly Trend number is the
     /// first-to-last change of the SAME ranged weekly-median
-    /// series its sparkline plots (`rangedWeeklyMedians`,
+    /// series its sparkline plots (`comparableWeeklyMedians`,
     /// below), so the delta window follows the selected range
     /// at every range instead of always being the last 14
     /// days. With fewer than two weekly medians the change is
@@ -1145,10 +1262,28 @@ struct WeightAnalysisView: View {
     /// unchanged; whether "Weekly Trend" still fits a
     /// whole-range change is a product call — see the
     /// companion.
+    /// Patch 206 (F191): only weeks that can fairly be compared
+    /// enter the Weekly Trend series — at least 3 logged days,
+    /// and (for a bounded range) fully inside the range, so the
+    /// range boundary no longer truncates the edge weeks into
+    /// 1–2-day medians whose centres sit ~10 days apart.
+    private var comparableWeeklyMedians: [WeeklyMedian] {
+        let rangeStart: Date? = {
+            guard range != "All" else { return nil }
+            let days = range == "14d" ? 14 : range == "30d" ? 30 : 183
+            return Calendar.current.date(byAdding: .day, value: -(days - 1), to: Date().dayStart)
+        }()
+        return datedMedians.filter { week in
+            guard week.loggedDays >= 3 else { return false }
+            if let rangeStart, week.weekStart.dayStart < rangeStart.dayStart { return false }
+            return true
+        }
+    }
+
     private var weeklyDelta: Double? {
-        guard rangedWeeklyMedians.count >= 2,
-              let first = rangedWeeklyMedians.first?.medianLbs,
-              let last = rangedWeeklyMedians.last?.medianLbs else { return nil }
+        guard comparableWeeklyMedians.count >= 2,
+              let first = comparableWeeklyMedians.first?.medianLbs,
+              let last = comparableWeeklyMedians.last?.medianLbs else { return nil }
         return last - first
     }
 
@@ -1158,26 +1293,11 @@ struct WeightAnalysisView: View {
     /// number and its sparkline cannot disagree.
     /// `trendSeries` smoothing is unchanged.
     private var overallTrendSeries: [Double] {
-        trendSeries(values: ranged.map(\.weightLbs))
+        trendSeries(points: ranged.map { (date: $0.date, weightLbs: $0.weightLbs) })
     }
 
     private var sparkValues: [Double] {
         sparklineSample(overallTrendSeries)
-    }
-
-    /// Patch 190 (F134): the ranged weekly medians are one
-    /// shared computation for `weeklySparkValues` and
-    /// `weeklyDelta`, so the Weekly Trend number and its
-    /// sparkline cannot disagree about the window. The
-    /// aggregation itself is Patch 153's, unchanged; no
-    /// profile means no medians, so both the sparkline and
-    /// the delta are empty/undefined.
-    private var rangedWeeklyMedians: [(weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)] {
-        guard let profile else { return [] }
-        return Platon.datedWeeklyMedians(
-            weighIns: ranged.map { (date: $0.date, weightLbs: $0.weightLbs) },
-            weekStart: profile.weekStart
-        )
     }
 
     /// Patch 153 (F110): the Weekly Trend sparkline plots the
@@ -1196,7 +1316,7 @@ struct WeightAnalysisView: View {
     /// conversion applies here; Patch 152's conversions elsewhere
     /// in this file are untouched.
     private var weeklySparkValues: [Double] {
-        sparklineSample(rangedWeeklyMedians.map(\.medianLbs))
+        sparklineSample(comparableWeeklyMedians.map(\.medianLbs))
     }
 
     private var showPeriodMarkers: Bool {
@@ -1207,7 +1327,7 @@ struct WeightAnalysisView: View {
         cycleStates.first?.periodStarts ?? []
     }
 
-    private var datedMedians: [(weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)] {
+    private var datedMedians: [WeeklyMedian] {
         guard let profile else { return [] }
         return Platon.datedWeeklyMedians(
             weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
@@ -1215,10 +1335,20 @@ struct WeightAnalysisView: View {
         )
     }
 
+    private var tableMedians: [WeeklyMedian] {
+        guard range != "All" else { return datedMedians }
+        let days = range == "14d" ? 14 : range == "30d" ? 30 : 183
+        guard let start = Calendar.current.date(byAdding: .day, value: -(days - 1), to: Date().dayStart),
+              let earliestWeek = Calendar.current.date(byAdding: .day, value: -6, to: start) else {
+            return datedMedians
+        }
+        return datedMedians.filter { $0.weekStart.dayStart >= earliestWeek.dayStart }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             if weighIns.isEmpty {
-                ProgressEmptyText(message: "No weigh-ins yet.", variant: .hist)
+                PlatonEmptyState(message: "No weigh-ins yet.", compact: true, showsIcon: false)
             } else {
                 AnyView(WeightAnalysisHeaderView(range: range))
                 AnyView(WeightMiniCardsView(
@@ -1226,7 +1356,8 @@ struct WeightAnalysisView: View {
                     weeklyDelta: weeklyDelta,
                     rangeTitle: analysisRangeTitle(range),
                     sparkValues: sparkValues,
-                    weeklySparkValues: weeklySparkValues
+                    weeklySparkValues: weeklySparkValues,
+                    isMetric: profile?.unitsWeight == .kilograms
                 ))
                 AnyView(WeightChartView(
                     weighIns: weighIns,
@@ -1245,7 +1376,10 @@ struct WeightAnalysisView: View {
                     )
                 }
                 AnyView(WeightConfidenceCardView(weighIns: weighIns))
-                AnyView(WeightChangeTableView(medians: datedMedians))
+                // Patch 206 (W4-21): the table honours the selected
+                // range (weeks overlapping it; each row's change
+                // still compares with the true prior week).
+                AnyView(WeightChangeTableView(medians: tableMedians))
                 AnyView(CheckInSummaryCardView(checkIns: checkIns, profile: profile))
             }
         }
@@ -1280,7 +1414,10 @@ struct WeeklyMacroChartView: View {
         let weekStart = Calendar.current.date(byAdding: .day, value: -weekOffset * 7, to: baseWeekStart) ?? baseWeekStart
         let days = (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: weekStart) }
         let values: [Double] = days.map { day in
-            foodEntries
+            // Patch 206 (F156): future days of the current week
+            // never show future-dated entries as already eaten.
+            guard day.dayStart <= Date().dayStart else { return 0 }
+            return foodEntries
                 .filter { $0.date.dayStart == day.dayStart }
                 .reduce(0) { $0 + metric.value(from: $1) }
         }
@@ -1303,10 +1440,10 @@ struct WeeklyMacroChartView: View {
         let firstWeekday = Calendar.current.component(.weekday, from: weekStart)
         // Single letters "SMTWTFS" (JS L40513).
         let labels = (0..<7).map { String(symbols[(firstWeekday - 1 + $0) % 7].prefix(1)) }
-        return ProgressFlatTile(fill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
+        return PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 0) {
                 if foodEntries.isEmpty {
-                    ProgressEmptyText(message: "No logged foods yet.", variant: .slot)
+                    PlatonEmptyState(message: "No logged foods yet.", compact: true, showsIcon: false)
                 } else {
                     // `.pg-weeknav` (L2103–2106): working 0/1
                     // weeknav (Patch 93.4) mirroring muscle
@@ -1319,7 +1456,7 @@ struct WeeklyMacroChartView: View {
                         // the chevron glyphs are unchanged (was 30pt).
                         Button { weekOffset = min(1, weekOffset + 1) } label: {
                             Image(systemName: "chevron.left")
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                                 .frame(minWidth: 44, minHeight: 44)
                                 .foregroundStyle(PlatonColor.muted)
                         }
@@ -1328,7 +1465,7 @@ struct WeeklyMacroChartView: View {
                             .font(.system(size: PlatonType.body, weight: .semibold))
                         Button { weekOffset = max(0, weekOffset - 1) } label: {
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                                 .frame(minWidth: 44, minHeight: 44)
                                 .foregroundStyle(PlatonColor.muted)
                         }
@@ -1418,8 +1555,10 @@ struct WeeklyMacroChartView: View {
                         Spacer()
                             .frame(width: 37)
                         HStack(spacing: 5) {
-                            ForEach(labels, id: \.self) { label in
-                                Text(label)
+                            // Patch 206 (W4-19): index identity —
+                            // weekday letters repeat (T/T, S/S).
+                            ForEach(labels.indices, id: \.self) { index in
+                                Text(labels[index])
                                     .font(.system(size: PlatonType.footnote, weight: .semibold))
                                     .foregroundStyle(PlatonColor.muted)
                                     .frame(maxWidth: .infinity)
@@ -1454,13 +1593,10 @@ struct WeeklyMacroChartView: View {
                     .foregroundStyle(PlatonColor.muted)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 9)
-                    ProgressPillGroup(
+                    PlatonSegmentControl(
                         options: MacroChartMetric.allCases,
-                        selection: $metric,
-                        title: { $0.label },
-                        horizontalPadding: 0,
-                        minHeight: 40
-                    )
+                        selection: $metric
+                        ) { $0.label }
                     .padding(.top, 16)
                 }
             }
@@ -1481,7 +1617,7 @@ struct AnalysisStatTile: View {
     var deltaText: String?
 
     var body: some View {
-        ProgressFlatTile(fill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
+        PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.system(size: PlatonType.footnote, weight: .semibold))
@@ -1536,6 +1672,14 @@ struct NutritionAverageTilesView: View {
         progressTargetBand(for: metric, profile: profile, calculationWeight: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay)
     }
 
+    /// Days of the current week that have happened (1...7).
+    private var elapsedDaysThisWeek: Int {
+        let days = Calendar.current.dateComponents(
+            [.day], from: thisWeekStart.dayStart, to: Date().dayStart
+        ).day ?? 6
+        return min(7, max(1, days + 1))
+    }
+
     private func tile(
         title: String,
         metric: MacroChartMetric,
@@ -1543,13 +1687,19 @@ struct NutritionAverageTilesView: View {
         lastValue: Double,
         unit: String
     ) -> AnalysisStatTile {
-        let average = thisValue / 7
+        // Patch 206 (F190): the current, partial week averages
+        // over the days that have HAPPENED, not 7 — Monday no
+        // longer reads ~1/7 of reality against a full last week.
+        // The delta is labelled "week so far" while partial.
+        let elapsed = elapsedDaysThisWeek
+        let average = thisValue / Double(elapsed)
         let lastAverage = lastValue / 7
         let rangeText: String
         if let band = band(for: metric) {
             rangeText = "Target \(band.low.macroWholeNumber)–\(band.high.macroWholeNumber) \(unit)"
+                + (elapsed < 7 ? " · week so far" : "")
         } else {
-            rangeText = "No target yet"
+            rangeText = elapsed < 7 ? "No target yet · week so far" : "No target yet"
         }
         let deltaText: String
         if lastWeek.loggedDays == 0 {
@@ -1558,6 +1708,7 @@ struct NutritionAverageTilesView: View {
             let delta = average - lastAverage
             let arrow = delta > 0 ? "↑" : delta < 0 ? "↓" : "→"
             deltaText = "\(arrow) \(abs(delta).macroWholeNumber) \(unit) vs last week"
+                + (elapsed < 7 ? " (so far)" : "")
         }
         return AnalysisStatTile(
             title: title,
@@ -1705,11 +1856,28 @@ struct AdherenceCalendarView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(dayState == .future)
+                .accessibilityLabel(dayAccessibilityLabel(day: day, state: dayState))
+                .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
             } else {
                 Spacer()
                     .frame(maxWidth: .infinity)
             }
         }
+    }
+
+    private func dayAccessibilityLabel(day: Date, state: AdherenceDayState) -> String {
+        let dateText = day.formatted(.dateTime.weekday(.wide).month(.wide).day())
+        let stateText: String
+        switch state {
+        case .inRange: stateText = "in range"
+        case .allMacrosHit: stateText = "all macros hit"
+        case .offTarget: stateText = "off target"
+        case .missed: stateText = "missed"
+        case .future: stateText = "future day"
+        case .noTarget: stateText = "no target yet"
+        case .todayPending: stateText = "today, still in progress"
+        }
+        return "\(dateText), \(stateText)"
     }
 
     private func dayForeground(_ state: AdherenceDayState) -> Color {
@@ -1718,25 +1886,29 @@ struct AdherenceCalendarView: View {
         case .offTarget: return PlatonColor.amber
         case .missed: return PlatonColor.muted
         case .future: return PlatonColor.faint
-        case .noTarget: return PlatonColor.text
+        case .noTarget, .todayPending: return PlatonColor.text
         }
     }
 
     private func dayFill(_ state: AdherenceDayState) -> Color {
         switch state {
         case .inRange, .allMacrosHit: return PlatonColor.linkSoft
-        case .offTarget, .missed, .future, .noTarget: return .clear
+        case .offTarget, .missed, .future, .noTarget, .todayPending: return .clear
         }
     }
 
     private var selectedDetail: some View {
         let sum = sums[selectedDay.dayStart]
         let dayState = state(for: selectedDay)
-        return ProgressFlatTile(fill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
+        return PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(selectedDay, style: .date)
                     .font(.system(size: PlatonType.body, weight: .bold))
-                if dayState == .future {
+                if dayState == .todayPending, sum == nil {
+                    Text("Today is still in progress — adherence is judged when the day ends.")
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                } else if dayState == .future {
                     Text("Future day — nothing logged yet.")
                         .font(.system(size: PlatonType.footnote, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
@@ -1816,9 +1988,11 @@ struct AdherenceCalendarView: View {
                 .accessibilityLabel("Next month")
             }
             HStack {
-                ForEach(weekdayHeaders, id: \.self) { header in
-                    Text(header)
-                        .font(.system(size: 10, weight: .bold))
+                // Patch 206 (W4-19/F240): index identity (short
+                // symbols can repeat); caption microtype.
+                ForEach(weekdayHeaders.indices, id: \.self) { index in
+                    Text(weekdayHeaders[index])
+                        .font(.system(size: PlatonType.caption, weight: .bold))
                         .foregroundStyle(PlatonColor.faint)
                         .frame(maxWidth: .infinity)
                 }
@@ -1870,24 +2044,23 @@ struct TopFoodsView: View {
     var entries: [FoodEntry]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("All Time")
-                .font(.system(size: PlatonType.footnote, weight: .bold))
-                .foregroundStyle(PlatonColor.muted)
+        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+            Text("ALL TIME")
+                .platonEyebrow()
             let top = analysisTopFoods(entries: entries)
             if top.isEmpty {
-                ProgressEmptyText(message: "No logged foods yet.", variant: .hist)
+                PlatonEmptyState(message: "No logged foods yet.", compact: true, showsIcon: false)
             } else {
                 ForEach(Array(top.enumerated()), id: \.element.id) { index, food in
                     let isHero = index == 0
-                    HStack(spacing: 12) {
+                    HStack(spacing: PlatonLayout.gap) {
                         Text("\(index + 1)")
                             .font(.system(size: isHero ? PlatonType.title2 : PlatonType.body, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(isHero ? PlatonColor.accent : PlatonColor.muted)
                             .frame(width: 36, height: 36)
                             .background(isHero ? PlatonColor.linkSoft : PlatonColor.surface3)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
                         VStack(alignment: .leading, spacing: 1) {
                             Text(food.name)
                                 .font(.system(size: isHero ? PlatonType.body : PlatonType.sub, weight: .semibold))
@@ -1911,9 +2084,9 @@ struct TopFoodsView: View {
                         }
                     }
                     .padding(.vertical, isHero ? 12 : 9)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, PlatonLayout.cardPadH)
                     .background(PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                 }
             }
         }
@@ -1936,28 +2109,35 @@ struct AnalysisMicroTile: View {
     /// nils. The averaging itself is unchanged: `microAverage`
     /// still divides the listed sum by logged days.
     private var microAverages: [MicroKey: Double?] {
-        let loggedDaysCount = Set(foodEntries.map(\.date.dayStart)).count
+        // Patch 206 (F156/W4-22): past entries only; denominator
+        // is days with food totalling > 0 cal (all time, labelled
+        // in the footer).
+        let past = foodEntries.filter { $0.date.dayStart <= Date().dayStart }
         return microAverage(
-            entries: foodEntries.map { entry in
+            entries: past.map { entry in
                 (fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
                  calcium: entry.calcium, iron: entry.iron, potassium: entry.potassium,
                  vitaminC: entry.vitaminC, vitaminD: entry.vitaminD)
             },
-            loggedDays: loggedDaysCount
+            loggedDays: microLoggedDaysCount
         )
     }
 
     private var microLoggedDaysCount: Int {
-        Set(foodEntries.map(\.date.dayStart)).count
+        var totalsByDay: [Date: Double] = [:]
+        for entry in foodEntries where entry.date.dayStart <= Date().dayStart {
+            totalsByDay[entry.date.dayStart, default: 0] += entry.calories
+        }
+        return totalsByDay.values.filter { $0 > 0 }.count
     }
 
     var body: some View {
-        ProgressFlatTile(fill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
+        PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Text("Micro Consumption")
                         .font(.system(size: PlatonType.body, weight: .bold))
-                        .tracking(-0.24)
+                        .tracking(PlatonType.trackingSection)
                     Spacer()
                     Button(action: onOpenMicroSettings) {
                         Image(systemName: "gearshape")
@@ -1971,12 +2151,15 @@ struct AnalysisMicroTile: View {
                     .accessibilityLabel("Micro settings")
                 }
                 if selectedMicros.isEmpty {
-                    ProgressEmptyText(message: "No micros selected. Choose up to 4 in Micro settings.", variant: .micro)
+                    PlatonEmptyState(message: "No micros selected. Choose up to 4 in Micro settings.", compact: true, showsIcon: false)
                 }
+                // Patch 206 (W4-26): averages computed once for
+                // the tile, not once per row.
+                let averages = microAverages
                 ForEach(Array(selectedMicros).sorted(), id: \.self) { micro in
-                    microRow(micro)
+                    microRow(micro, averages: averages)
                 }
-                Text("Amounts only. Values show only what was listed for logged foods, averaged over \(microLoggedDaysCount == 1 ? "1 day" : "\(microLoggedDaysCount) days") with logged foods.")
+                Text("Amounts only, all time. Values show only what was listed for logged foods, averaged over \(microLoggedDaysCount == 1 ? "1 day" : "\(microLoggedDaysCount) days") with logged foods.")
                     .font(.system(size: PlatonType.footnote, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 8)
@@ -1987,13 +2170,13 @@ struct AnalysisMicroTile: View {
     /// Copied verbatim from ProgressView's private `microRow`:
     /// display-string → MicroKey, unit per nutrient, "not listed"
     /// when no entry lists the nutrient, divider between rows.
-    private func microRow(_ micro: String) -> some View {
+    private func microRow(_ micro: String, averages: [MicroKey: Double?]) -> some View {
         let key: MicroKey? = [
             "Fiber": MicroKey.fiber, "Sodium": MicroKey.sodium, "Sugar": MicroKey.sugar,
             "Calcium": MicroKey.calcium, "Iron": MicroKey.iron, "Potassium": MicroKey.potassium,
             "Vitamin C": MicroKey.vitaminC, "Vitamin D": MicroKey.vitaminD,
         ][micro]
-        let value = key.flatMap { microAverages[$0] } ?? nil
+        let value = key.flatMap { averages[$0] } ?? nil
         let unit: String = {
             switch micro {
             case "Sodium", "Calcium", "Iron", "Potassium", "Vitamin C": return "mg"
@@ -2061,7 +2244,7 @@ struct NutritionAnalysisView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             if foodEntries.isEmpty {
-                ProgressEmptyText(message: "No logged foods yet.", variant: .hist)
+                PlatonEmptyState(message: "No logged foods yet.", compact: true, showsIcon: false)
             } else {
                 AnyView(WeeklyMacroChartView(
                     foodEntries: foodEntries,
@@ -2105,7 +2288,7 @@ struct SessionStatTile: View {
     var value: String
 
     var body: some View {
-        ProgressFlatTile(fill: PlatonColor.surfaceSecondary, verticalPadding: 12, horizontalPadding: 14) {
+        PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 12, horizontalPadding: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.system(size: PlatonType.footnote, weight: .semibold))
@@ -2158,7 +2341,7 @@ struct LastCompletedCardView: View {
     }
 
     var body: some View {
-        ProgressFlatTile(fill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
+        PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -2175,7 +2358,7 @@ struct LastCompletedCardView: View {
                             .monospacedDigit()
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
-                            .background(PlatonColor.volt.opacity(0.15))
+                            .background(PlatonColor.voltSoft)
                             .foregroundStyle(PlatonColor.volt)
                             .clipShape(Capsule())
                     }
@@ -2238,12 +2421,19 @@ struct HighlightsLineView: View {
 struct RecentWorkoutsListView: View {
     var sessions: [WorkoutSession]
     @State private var showAll = false
+    @Query(sort: \WorkoutSession.date, order: .reverse) private var allSessions: [WorkoutSession]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             let visible = showAll ? sessions : Array(sessions.prefix(3))
+            // Patch 206 (W4-26): PR counts computed once here;
+            // each row previously re-queried all sessions and
+            // recomputed every PR (O(rows × history)).
             ForEach(visible) { session in
-                RecentWorkoutRowView(session: session)
+                RecentWorkoutRowView(
+                    session: session,
+                    prCount: analysisPRsSet(in: session, allSessions: allSessions).count
+                )
             }
             if sessions.count > 3 {
                 Button { showAll.toggle() } label: {
@@ -2266,11 +2456,10 @@ struct RecentWorkoutsListView: View {
 
 struct RecentWorkoutRowView: View {
     var session: WorkoutSession
-    @Query(sort: \WorkoutSession.date, order: .reverse) private var allSessions: [WorkoutSession]
+    var prCount: Int
 
     var body: some View {
-        let prCount = analysisPRsSet(in: session, allSessions: allSessions).count
-        HStack(spacing: 12) {
+        HStack(spacing: PlatonLayout.gap) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(session.workoutName)
                     .font(.system(size: PlatonType.body, weight: .semibold))
@@ -2292,9 +2481,9 @@ struct RecentWorkoutRowView: View {
             }
         }
         .padding(.vertical, 9)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, PlatonLayout.cardPadH)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
         .padding(.top, 8)
     }
 }
@@ -2330,12 +2519,21 @@ struct ExerciseProgressSectionView: View {
     }
 
     private var loggedExercises: [(exerciseId: String, name: String, latestDate: Date)] {
+        // Patch 206 (F192/F199): only exercises with counting
+        // sets are listed (warmup-only/empty opened on an empty
+        // chart), future sessions excluded, newest spelling wins.
         var map: [String: (name: String, latest: Date)] = [:]
-        for session in sessions {
+        for session in sessions where session.date.dayStart <= Date().dayStart {
             for exercise in session.exercises {
+                let hasCounting = exercise.sets.contains {
+                    $0.isComplete && ($0.type == .working || $0.type == .drop)
+                }
+                guard hasCounting else { continue }
                 var entry = map[exercise.exerciseId] ?? (name: exercise.exerciseName, latest: session.date)
-                entry.name = exercise.exerciseName
-                if session.date > entry.latest { entry.latest = session.date }
+                if session.date >= entry.latest {
+                    entry.latest = session.date
+                    entry.name = exercise.exerciseName
+                }
                 map[exercise.exerciseId] = entry
             }
         }
@@ -2364,10 +2562,18 @@ struct ExerciseProgressSectionView: View {
     }
 
     private var rangedPoints: [ExerciseProgressPoint] {
-        guard range != "All" else { return allPoints }
+        let past = allPoints.filter { $0.date.dayStart <= Date().dayStart }
+        guard range != "All" else { return past }
         let days = range == "14d" ? 14 : range == "30d" ? 30 : 183
-        guard let start = Calendar.current.date(byAdding: .day, value: -(days - 1), to: Date().dayStart) else { return allPoints }
-        return allPoints.filter { $0.date >= start }
+        guard let start = Calendar.current.date(byAdding: .day, value: -(days - 1), to: Date().dayStart) else { return past }
+        return past.filter { $0.date >= start }
+    }
+
+    /// Patch 206 (F157): chart plots the preference unit, like
+    /// the Max tiles below it already did.
+    private func chartValue(from point: ExerciseProgressPoint) -> Double {
+        let raw = metric.value(from: point)
+        return isMetric ? lbsToKg(raw) : raw
     }
 
     private var bestRecord: AnalysisPR? {
@@ -2396,7 +2602,7 @@ struct ExerciseProgressSectionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Button { pickerExpanded.toggle() } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: PlatonLayout.gap) {
                     if let selected = selectedExercise {
                         ExerciseThumbnailView(exerciseId: selected.exerciseId, size: 40)
                         Text(selected.name)
@@ -2409,22 +2615,19 @@ struct ExerciseProgressSectionView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     Image(systemName: pickerExpanded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 52)
                 .background(PlatonColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
             }
             .buttonStyle(.plain)
+            .accessibilityValue(pickerExpanded ? "Expanded" : "Collapsed")
             if pickerExpanded {
-                TextField("Search exercises", text: $pickerQuery)
-                    .font(.system(size: PlatonType.body))
-                    .padding(.horizontal, 12)
-                    .frame(height: 44)
-                    .background(PlatonColor.surfaceSecondary)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                // Patch 206 (F227): the shared search field.
+                PlatonSearchField(placeholder: "Search exercises", text: $pickerQuery)
                 if filteredExercises.isEmpty {
                     Text("No exercises match.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
@@ -2435,7 +2638,7 @@ struct ExerciseProgressSectionView: View {
                             selectedExerciseId = exercise.exerciseId
                             pickerExpanded = false
                         } label: {
-                            HStack(spacing: 12) {
+                            HStack(spacing: PlatonLayout.gap) {
                                 ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 40)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(exercise.name)
@@ -2459,37 +2662,32 @@ struct ExerciseProgressSectionView: View {
                 }
             }
 
-            ProgressPillGroup(
+            PlatonSegmentControl(
                 options: ExerciseProgressMetric.allCases,
-                selection: $metric,
-                title: { $0.label },
-                horizontalPadding: 0,
-                minHeight: 40
-            )
-            ProgressPillGroup(
+                selection: $metric
+                ) { $0.label }
+            PlatonSegmentControl(
                 options: ["14d", "30d", "6mo", "All"],
-                selection: $range,
-                horizontalPadding: 0,
-                minHeight: 40
-            )
+                selection: $range
+                )
 
-            ProgressFlatTile(fill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
+            PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
                 if rangedPoints.isEmpty {
-                    ProgressEmptyText(message: "No sessions for this exercise in this range.", variant: .hist)
+                    PlatonEmptyState(message: "No sessions for this exercise in this range.", compact: true, showsIcon: false)
                 } else {
                     Chart(Array(rangedPoints.enumerated()), id: \.offset) { index, point in
                         LineMark(
                             x: .value("Date", point.date),
-                            y: .value(metric.label, metric.value(from: point))
+                            y: .value(metric.label, chartValue(from: point))
                         )
                         PointMark(
                             x: .value("Date", point.date),
-                            y: .value(metric.label, metric.value(from: point))
+                            y: .value(metric.label, chartValue(from: point))
                         )
                         if index == markerIndex {
                             PointMark(
                                 x: .value("Date", point.date),
-                                y: .value(metric.label, metric.value(from: point))
+                                y: .value(metric.label, chartValue(from: point))
                             )
                             .symbolSize(90)
                             .foregroundStyle(PlatonColor.amber)
@@ -2505,8 +2703,8 @@ struct ExerciseProgressSectionView: View {
                             AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
                                 .foregroundStyle(PlatonColor.glassLine)
                             AxisValueLabel(format: .dateTime.month(.abbreviated), centered: true)
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(PlatonColor.faint)
+                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
                         }
                     }
                     .chartYAxis {
@@ -2516,8 +2714,8 @@ struct ExerciseProgressSectionView: View {
                             AxisValueLabel {
                                 if let value = value.as(Double.self) {
                                     Text("\(value.cleanNumber)")
-                                        .font(.system(size: 10, weight: .medium))
-                                        .foregroundStyle(PlatonColor.faint)
+                                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                                        .foregroundStyle(PlatonColor.muted)
                                 }
                             }
                         }
@@ -2576,31 +2774,68 @@ struct MuscleFigureBlockView: View {
     @Query private var profiles: [Profile]
     private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
 
-    private var coverage: (rows: [(name: String, count: Int)], pct: Int) {
+    /// Patch 206 (F198): weighted coverage — primary muscle
+    /// counts 1.0 per set, secondary 0.5 (the decided W-27
+    /// weights), mapped through the canonical muscle names into
+    /// the coverage buckets. The 10-set weekly target per muscle
+    /// is labelled in the UI. Library is cached (W4-26: it was
+    /// reloaded on every body evaluation).
+    private static let libraryById: [String: ExerciseEntry] =
+        Dictionary(uniqueKeysWithValues: ExerciseLibrary.loadAll().map { ($0.id, $0) })
+
+    private func coverageBucket(forCanonical name: String) -> String? {
+        switch name {
+        case "pec major": return "Chest"
+        case "anterior deltoid", "lateral deltoid", "posterior deltoid", "shoulders":
+            return "Shoulders"
+        case "biceps", "brachialis", "brachioradialis": return "Biceps"
+        case "triceps": return "Triceps"
+        case "lats", "rhomboids", "upper back", "spinal erectors", "teres major", "traps":
+            return "Back"
+        case "quadriceps": return "Quadriceps"
+        case "hamstrings", "biceps femoris", "semitendinosus", "semimembranosus":
+            return "Hamstrings"
+        case "glutes", "gluteus medius", "gluteus minimus": return "Glutes"
+        case "calves", "gastrocnemius", "soleus": return "Calves"
+        case "core", "obliques", "transverse abdominis", "rectus abdominis": return "Abs"
+        default: return nil
+        }
+    }
+
+    private var coverage: (rows: [(name: String, count: Double)], pct: Int) {
         let muscles = ["Chest", "Back", "Shoulders", "Biceps", "Triceps", "Quadriceps", "Hamstrings", "Glutes", "Calves", "Abs"]
-        let groupMap: [String: String] = [
-            "CHEST": "Chest", "BACK": "Back", "SHOULDERS": "Shoulders", "BICEPS": "Biceps",
-            "TRICEPS": "Triceps", "QUADRICEPS": "Quadriceps", "HAMSTRINGS": "Hamstrings",
-            "GLUTES": "Glutes", "CALVES": "Calves", "ABS / CORE": "Abs",
-        ]
-        var counts: [String: Int] = Dictionary(uniqueKeysWithValues: muscles.map { ($0, 0) })
+        var counts: [String: Double] = Dictionary(uniqueKeysWithValues: muscles.map { ($0, 0.0) })
         let weekStartDate = Calendar.current.startOfWeek(for: Date(), weekStart: weekStart)
         guard let start = Calendar.current.date(byAdding: .day, value: -weekOffset * 7, to: weekStartDate),
               let end = Calendar.current.date(byAdding: .day, value: 7, to: start) else { return ([], 0) }
-        let library = Dictionary(uniqueKeysWithValues: ExerciseLibrary.loadAll().map { ($0.id, $0) })
-        for session in sessions where session.date >= start && session.date < end {
+        for session in sessions where session.date >= start && session.date < end
+            && session.date.dayStart <= Date().dayStart {
             for exercise in session.exercises {
-                guard let muscle = library[exercise.exerciseId].flatMap({ groupMap[$0.group] }) else { continue }
-                let sets = exercise.sets.filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }.count
-                counts[muscle, default: 0] += sets
+                guard let entry = Self.libraryById[exercise.exerciseId] else { continue }
+                let sets = Double(exercise.sets.filter {
+                    $0.isComplete && ($0.type == .working || $0.type == .drop)
+                }.count)
+                guard sets > 0 else { continue }
+                for (names, weight) in [(entry.primaryMuscles, 1.0), (entry.secondaryMuscles, 0.5)] {
+                    for raw in names {
+                        let canonical = canonicalMuscleNames(for: raw)
+                        guard !canonical.isEmpty else { continue }
+                        let each = sets * weight / Double(canonical.count)
+                        for name in canonical {
+                            if let bucket = coverageBucket(forCanonical: name) {
+                                counts[bucket, default: 0] += each
+                            }
+                        }
+                    }
+                }
             }
         }
-        let rows = muscles.compactMap { name -> (name: String, count: Int)? in
+        let rows = muscles.compactMap { name -> (name: String, count: Double)? in
             let count = counts[name] ?? 0
             return count > 0 ? (name, count) : nil
         }
         let covered: Double = muscles.reduce(0.0) { partial, name in
-            partial + min(1, Double(counts[name] ?? 0) / 10)
+            partial + min(1, (counts[name] ?? 0) / 10)
         }
         let pct = Int((covered / Double(muscles.count) * 100).rounded())
         return (rows, pct)
@@ -2608,7 +2843,9 @@ struct MuscleFigureBlockView: View {
 
     private var metricRows: [(workoutName: String, latestDate: Date, latestVolume: Double, sessionCount: Int, exerciseCount: Int)] {
         var grouped: [String: [WorkoutSession]] = [:]
-        for session in sessions { grouped[session.workoutName, default: []].append(session) }
+        for session in sessions where !session.exercises.isEmpty && session.date.dayStart <= Date().dayStart {
+            grouped[session.workoutName, default: []].append(session)
+        }
         return grouped.compactMap { name, group in
             guard let latest = group.max(by: { $0.date < $1.date }) else { return nil }
             return (
@@ -2667,7 +2904,11 @@ struct MuscleFigureBlockView: View {
                 .background(PlatonColor.linkSoft)
                 .foregroundStyle(PlatonColor.linkLight)
                 .clipShape(Capsule())
-                .padding(.top, 12)
+                .padding(.top, PlatonLayout.gap)
+            Text("Target: 10 weighted sets per muscle this week — primary muscle counts 1, secondary counts ½.")
+                .font(.system(size: PlatonType.footnote, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+                .padding(.top, PlatonLayout.gapRow)
             HStack(alignment: .top, spacing: 6) {
                 VStack(alignment: .leading, spacing: 0) {
                     if blockCoverage.rows.isEmpty {
@@ -2680,17 +2921,17 @@ struct MuscleFigureBlockView: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 (Text(row.name + " | ")
                                     .font(.system(size: PlatonType.body, weight: .semibold))
-                                    + Text("\(row.count)")
+                                    + Text("\(row.count.cleanNumber)")
                                         .font(.system(size: PlatonType.body, weight: .bold))
-                                    + Text(" of 10 sets")
+                                    + Text(" of 10 weighted sets")
                                         .font(.system(size: PlatonType.sub, weight: .medium))
                                         .foregroundStyle(PlatonColor.muted))
                                     .monospacedDigit()
                                     .lineLimit(1)
                                 HStack(spacing: 4) {
                                     ForEach(0..<10, id: \.self) { index in
-                                        RoundedRectangle(cornerRadius: 6)
-                                            .fill(index < min(row.count, 10) ? PlatonColor.accent : PlatonColor.surface3)
+                                        RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
+                                            .fill(Double(index) < min(row.count, 10) ? PlatonColor.accent : PlatonColor.surface3)
                                             .frame(maxWidth: 15)
                                             .frame(height: 21)
                                     }
@@ -2713,7 +2954,7 @@ struct MuscleFigureBlockView: View {
                             )
                         Text(showBackFigure ? "BACK" : "FRONT")
                             .font(.system(size: PlatonType.micro, weight: .bold))
-                            .tracking(1.5)
+                            .tracking(PlatonType.trackingEyebrow)
                             .foregroundStyle(PlatonColor.muted)
                     }
                     Button { showBackFigure.toggle() } label: {
@@ -2734,14 +2975,11 @@ struct MuscleFigureBlockView: View {
                 .frame(width: 118)
             }
             .padding(.top, 6)
-            HStack(spacing: 8) {
-                ProgressPillGroup(
+            HStack(spacing: PlatonLayout.gapRow) {
+                PlatonSegmentControl(
                     options: MuscleMetric.allCases,
-                    selection: $muscleMetric,
-                    title: { $0.label },
-                    horizontalPadding: 4,
-                    minHeight: 0
-                )
+                    selection: $muscleMetric
+                    ) { $0.label }
             }
             .padding(.top, 12)
             ForEach(metricRows, id: \.workoutName) { row in
@@ -2790,16 +3028,16 @@ struct VolumeTrendSectionView: View {
     }
 
     private var trend: [(workoutName: String, latestDate: Date, latestVolume: Double, previousDate: Date?, previousVolume: Double?)] {
-        workoutVolumeTrend(sessions: sessions.map {
-            (date: $0.date, workoutName: $0.workoutName, volume: $0.workingVolume)
-        })
+        workoutVolumeTrend(sessions: sessions
+            .filter { !$0.exercises.isEmpty && $0.date.dayStart <= Date().dayStart }
+            .map { (date: $0.date, workoutName: $0.workoutName, volume: $0.workingVolume) })
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Volume trend")
                 .font(.system(size: PlatonType.body, weight: .bold))
-                .tracking(-0.24)
+                .tracking(PlatonType.trackingSection)
                 .padding(.top, 20)
                 .padding(.bottom, 10)
             Text("Working volume counts completed working and drop sets only — warmup and deload sets are excluded. Each workout is compared only with its own previous session.")
@@ -2861,7 +3099,9 @@ struct WorkoutsAnalysisView: View {
     private var profile: Profile? { profiles.first }
 
     private var finishedSessions: [WorkoutSession] {
-        sessions.filter { !$0.exercises.isEmpty }
+        // Patch 206 (F156/F192): empty and future-dated sessions
+        // feed NO analysis section.
+        sessions.filter { !$0.exercises.isEmpty && $0.date.dayStart <= Date().dayStart }
     }
 
     private var lastCompleted: WorkoutSession? { finishedSessions.first }
@@ -2874,7 +3114,7 @@ struct WorkoutsAnalysisView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             if finishedSessions.isEmpty {
-                ProgressEmptyText(message: "No finished workouts yet.", variant: .hist)
+                PlatonEmptyState(message: "No finished workouts yet.", compact: true, showsIcon: false)
             } else {
                 AnyView(sectionEyebrow("HISTORY"))
                 if let last = lastCompleted {
@@ -2883,18 +3123,18 @@ struct WorkoutsAnalysisView: View {
                 AnyView(RecentWorkoutsListView(sessions: finishedSessions))
                 AnyView(sectionEyebrow("PERSONAL RECORDS"))
                 AnyView(ExerciseProgressSectionView(
-                    sessions: sessions,
+                    sessions: finishedSessions,
                     onOpenExerciseHistory: onOpenExerciseHistory
                 ))
                 AnyView(sectionEyebrow("MUSCLE COVERAGE"))
                 AnyView(MuscleFigureBlockView(
-                    sessions: sessions,
+                    sessions: finishedSessions,
                     weekStart: profile?.weekStart ?? .monday,
                     weekOffset: $muscleWeekOffset,
                     showBackFigure: $showBackFigure,
                     muscleMetric: $muscleMetric
                 ))
-                AnyView(VolumeTrendSectionView(sessions: sessions))
+                AnyView(VolumeTrendSectionView(sessions: finishedSessions))
             }
         }
         .platonPushedPage()
@@ -2902,8 +3142,7 @@ struct WorkoutsAnalysisView: View {
 
     private func sectionEyebrow(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: PlatonType.footnote, weight: .bold))
-            .foregroundStyle(PlatonColor.muted)
+            .platonEyebrow()
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -2932,20 +3171,26 @@ struct ExerciseHistoryView: View {
     }
 
     private var matching: [WorkoutSession] {
-        sessions.filter { $0.exercises.contains { $0.exerciseId == exerciseId } }
+        sessions.filter {
+            $0.date.dayStart <= Date().dayStart
+                && $0.exercises.contains { $0.exerciseId == exerciseId }
+        }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             if matching.isEmpty {
-                ProgressEmptyText(message: "No logged sessions for this exercise yet.", variant: .hist)
+                PlatonEmptyState(message: "No logged sessions for this exercise yet.", compact: true, showsIcon: false)
             } else {
                 ForEach(matching) { session in
-                    if let exercise = session.exercises.first(where: { $0.exerciseId == exerciseId }) {
-                        let counting = exercise.sets.filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }
+                    // Patch 206 (F199): duplicate entries read together.
+                    let entries = session.exercises.filter { $0.exerciseId == exerciseId }
+                    if !entries.isEmpty {
+                        let allSets = entries.flatMap(\.sets)
+                        let counting = allSets.filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }
                         let volume = counting.reduce(0) { $0 + $1.weight * Double($1.reps) }
-                        ProgressFlatTile(fill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
-                            VStack(alignment: .leading, spacing: 8) {
+                        PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
+                            VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(session.workoutName)
@@ -2960,9 +3205,11 @@ struct ExerciseHistoryView: View {
                                         .monospacedDigit()
                                         .foregroundStyle(PlatonColor.muted)
                                 }
-                                ForEach(Array(exercise.sets.enumerated()), id: \.offset) { _, set in
-                                    HStack(spacing: 8) {
-                                        Text("\(set.weight.cleanNumber) × \(set.reps)")
+                                ForEach(Array(allSets.enumerated()), id: \.offset) { _, set in
+                                    HStack(spacing: PlatonLayout.gapRow) {
+                                        // Patch 206 (F157): set weight in
+                                        // the preference unit, labelled.
+                                        Text("\((isMetric ? lbsToKg(set.weight) : set.weight).cleanNumber) \(isMetric ? "kg" : "lb") × \(set.reps)")
                                             .font(.system(size: PlatonType.sub, weight: .semibold))
                                             .monospacedDigit()
                                         if set.type != .working {

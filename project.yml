@@ -32,15 +32,19 @@ targets:
       - path: Platon/Models
       - path: Platon/Services
       - path: Platon/Views
-      # Patch 195: the rest Live Activity's SHARED attributes
-      # file ONLY. This one file is compiled into both the app
-      # and the PlatonLiveActivity extension (listed in both
-      # targets' sources) so the two sides agree on the
-      # activity type with no shared framework. The widget
-      # file itself must NEVER join this target: its `@main`
-      # bundle would collide with PlatonApp's. The extension
-      # target below lists both Swift files explicitly; the
-      # LiveActivity folder is never scanned as a whole here.
+      # Patch 195/202/206: the rest Live Activity's SHARED
+      # attributes file ONLY. The PlatonLiveActivity extension
+      # target was REMOVED in Patch 202 (parked until the paid
+      # Developer Program account) — there is no extension
+      # target in this file. This one file stays compiled into
+      # the app so the dormant app-side code
+      # (Platon/Logic/RestLiveActivity.swift, which no longer
+      # requests activities while parked) keeps building. The
+      # widget file itself must NEVER join this target: its
+      # `@main` bundle would collide with PlatonApp's. When
+      # the extension returns, it must list both Swift files
+      # explicitly; the LiveActivity folder is never scanned
+      # as a whole here.
       - path: Platon/LiveActivity/RestActivityAttributes.swift
       # Bundle resources as sources with buildPhase: resources. The
       # target-level `resources:` list was SILENTLY DROPPED by XcodeGen
@@ -52,11 +56,7 @@ targets:
         buildPhase: resources
       - path: Platon/Resources/LaunchScreen.storyboard
         buildPhase: resources
-      - path: Platon/Resources/beverages.json
-        buildPhase: resources
       - path: Platon/Resources/exercises.json
-        buildPhase: resources
-      - path: Platon/Resources/foods.json
         buildPhase: resources
       - path: Platon/Resources/foods.sqlite
         buildPhase: resources
@@ -101,12 +101,15 @@ targets:
         # Platon/Info.plist; no behavior change. Project
         # regeneration required for this to take effect.
         INFOPLIST_KEY_UIRequiresFullScreen: YES
-        # Patch 195: the app supports Live Activities (rest
-        # timer only). Set here as a build-setting key — the
-        # preferred mechanism in this project (see Patch 108
-        # above) — so the static Platon/Info.plist is left
-        # untouched for this key. The extension target carries
-        # the same key in its own Info.plist.
+        # Patch 195/202/206: Live Activities declaration (rest
+        # timer only), kept while the extension is parked so
+        # re-adding it needs no plist change; the app does not
+        # request activities in this state. Set here as a
+        # build-setting key — the preferred mechanism in this
+        # project (see Patch 108 above) — so the static
+        # Platon/Info.plist is left untouched for this key.
+        # (The parked extension's own Info.plist carries the
+        # same key for when it returns.)
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
         # Launch screen: a REAL LaunchScreen.storyboard, named here.
         # History: Patch 8 only REMOVED an empty UILaunchStoryboardName

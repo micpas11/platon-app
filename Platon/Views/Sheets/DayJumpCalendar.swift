@@ -79,24 +79,26 @@ struct DayJumpCalendarPopover: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             HStack {
                 Text(monthTitle)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .tracking(PlatonType.trackingRow)
                     .foregroundStyle(PlatonColor.text)
                 Spacer()
                 Button { stepMonth(-1) } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
-                        .frame(width: 28, height: 28)
+                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                 }
                 .buttonStyle(.plain)
                 Button { stepMonth(1) } label: {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                         .foregroundStyle(canGoForward ? PlatonColor.text : PlatonColor.muted)
-                        .frame(width: 28, height: 28)
+                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                        .opacity(canGoForward ? 1 : PlatonOpacity.disabled)
                 }
                 .buttonStyle(.plain)
                 .disabled(!canGoForward)
@@ -114,7 +116,7 @@ struct DayJumpCalendarPopover: View {
                 .font(.system(size: PlatonType.footnote, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
         }
-        .padding(14)
+        .padding(PlatonLayout.cardPadV)
         .frame(width: 300)
         .onAppear {
             // Patch 192 (F137): re-sync on every presentation,
@@ -144,7 +146,7 @@ struct DayJumpCalendarPopover: View {
             Text("\(calendar.component(.day, from: day))")
                 .font(.system(size: PlatonType.sub, weight: isSelected || isToday ? .bold : .medium))
                 .monospacedDigit()
-                .foregroundStyle(isSelected ? PlatonColor.buttonInk : (isDisabled ? PlatonColor.muted.opacity(0.5) : PlatonColor.text))
+                .foregroundStyle(isSelected ? PlatonColor.buttonInk : (isDisabled ? PlatonColor.faint : PlatonColor.text))
                 .frame(width: 28, height: 28)
                 .background(isSelected ? PlatonColor.accent : Color.clear, in: Circle())
                 .overlay {

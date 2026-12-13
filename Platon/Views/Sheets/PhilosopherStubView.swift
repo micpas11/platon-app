@@ -46,24 +46,27 @@ struct PhilosopherStubView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 Text("Answers come from a fixed set of built-in guidance matched to keywords in your question. There is no AI and no network connection here.")
-                    .font(.system(size: PlatonType.sub))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
 
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: PlatonLayout.gapRow) {
                 ForEach(Self.topicChips, id: \.label) { chip in
                     // Patch 31 (UM-32): the shared chip, not a
                     // hand-rolled capsule.
+                    // Patch 206 (F228): chip look, 44pt hit height.
                     Button { question = chip.question } label: {
                         PlatonChip(text: chip.label)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
             }
         }
 
-        TextField("Ask a question", text: $question, axis: .vertical)
-            .platonField()
+        // Patch 206 (F227): shared text field, not platonField.
+        PlatonTextInput(placeholder: "Ask a question", text: $question)
 
         Button("Ask") { answerQuestion() }
             .platonPrimary()
@@ -71,7 +74,8 @@ struct PhilosopherStubView: View {
         if let answer {
             PlatonCard {
                 Text(answer)
-                    .font(.system(size: PlatonType.body))
+                    .font(.system(size: PlatonType.body, weight: .medium))
+                    .foregroundStyle(PlatonColor.text)
             }
         } else {
             PlatonEmptyState(
@@ -82,9 +86,9 @@ struct PhilosopherStubView: View {
         }
             }
             .padding(PlatonLayout.margin)
-            // Patch 31 (UH-9): the bottom clearance was missing —
-            // the last row sat under the floating tab bar.
-            .padding(.bottom, PlatonLayout.bottomClearance)
+            // Patch 206 (F170): pushed page — margin, not the
+            // 96pt tab clearance.
+            .padding(.bottom, PlatonLayout.margin)
         }
         // Patch 31 (UH-1): the shared `.sheet-top` chrome
         // (Patch 73, SH-02) — the field background is painted by

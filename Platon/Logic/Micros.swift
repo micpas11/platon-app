@@ -130,11 +130,16 @@ public func microAverage(
 //     with it (the effective-centre rule).
 //  7. No pregnancy/lactation branches — the profile has no such
 //     input, and sex is Female/Male only.
-// Ages under 19 have no adult DRI: age-banded targets return
-// nil there. A target returns nil whenever its required inputs
-// (sex and/or age) are missing, exactly like `PlatonTargets` —
-// the row then shows consumed values only, never an invented
-// target.
+// Ages under 19 have no adult DRI (Patch 206, W2-13): EVERY
+// target returns nil there — including the sex-only rows
+// (vitamin C, potassium, zinc), the B12 constant, and the
+// cholesterol/sodium limits, which previously leaked adult
+// values to a child profile. The row then shows consumed
+// values only, never an adult target. A missing age keeps the
+// pre-206 behaviour (constants shown; age-banded rows nil),
+// exactly like `PlatonTargets` — only a KNOWN under-19 age
+// suppresses targets, since unknown age must not hide them
+// from the adult the profile almost always describes.
 
 /// How a target compares against consumption in the breakdown.
 public enum MicroTargetKind {
@@ -171,11 +176,12 @@ public struct MicroTarget {
 /// Minerals (calcium, iron, magnesium, potassium, sodium, zinc).
 /// Pure: the caller supplies the profile inputs; nothing is read.
 public func microTargets(sex: Sex?, ageYears: Int?, calorieCenter: Double?) -> [MicroTarget] {
-    // Adult DRI bands start at 19; younger ages get no
-    // age-banded target rather than a wrong one.
+    // Adult DRI bands start at 19; a known younger age gets NO
+    // target at all (Patch 206, W2-13) rather than an adult one.
     let adultAge: Int? = ageYears.flatMap { $0 >= 19 ? $0 : nil }
+    let isKnownMinor = ageYears.map { $0 < 19 } ?? false
 
-    let fiberValue: Double? = calorieCenter.map { (14 * $0 / 1000).rounded() }
+    let fiberValue: Double? = isKnownMinor ? nil : calorieCenter.map { (14 * $0 / 1000).rounded() }
     let fiber = MicroTarget(
         key: .fiber, name: "Fiber", kind: .minimum,
         value: fiberValue, unit: "g", consumedDisplayScale: 1,
@@ -183,8 +189,8 @@ public func microTargets(sex: Sex?, ageYears: Int?, calorieCenter: Double?) -> [
     )
     let cholesterol = MicroTarget(
         key: .cholesterol, name: "Cholesterol", kind: .limit,
-        value: 300, unit: "mg", consumedDisplayScale: 1,
-        displayTarget: "< 300mg"
+        value: isKnownMinor ? nil : 300, unit: "mg", consumedDisplayScale: 1,
+        displayTarget: isKnownMinor ? "" : "< 300mg"
     )
     let sugar = MicroTarget(
         key: .sugar, name: "Sugar", kind: .none,
@@ -192,7 +198,7 @@ public func microTargets(sex: Sex?, ageYears: Int?, calorieCenter: Double?) -> [
         displayTarget: ""
     )
 
-    let vitaminCValue: Double? = sex.map { $0 == .male ? 90 : 75 }
+    let vitaminCValue: Double? = isKnownMinor ? nil : sex.map { $0 == .male ? 90 : 75 }
     let vitaminC = MicroTarget(
         key: .vitaminC, name: "Vitamin C", kind: .single,
         value: vitaminCValue, unit: "mg", consumedDisplayScale: 1,
@@ -206,8 +212,8 @@ public func microTargets(sex: Sex?, ageYears: Int?, calorieCenter: Double?) -> [
     )
     let vitaminB12 = MicroTarget(
         key: .vitaminB12, name: "Vitamin B12", kind: .single,
-        value: 2.4, unit: "mcg", consumedDisplayScale: 1,
-        displayTarget: "2.4mcg"
+        value: isKnownMinor ? nil : 2.4, unit: "mcg", consumedDisplayScale: 1,
+        displayTarget: isKnownMinor ? "" : "2.4mcg"
     )
 
     let calciumValue: Double? = {
@@ -241,7 +247,7 @@ public func microTargets(sex: Sex?, ageYears: Int?, calorieCenter: Double?) -> [
         value: magnesiumValue, unit: "mg", consumedDisplayScale: 1,
         displayTarget: magnesiumValue.map { "\($0.cleanNumber)mg" } ?? ""
     )
-    let potassiumValue: Double? = sex.map { $0 == .male ? 3400 : 2600 }
+    let potassiumValue: Double? = isKnownMinor ? nil : sex.map { $0 == .male ? 3400 : 2600 }
     let potassium = MicroTarget(
         key: .potassium, name: "Potassium", kind: .single,
         value: potassiumValue, unit: "mg", consumedDisplayScale: 1,
@@ -249,10 +255,10 @@ public func microTargets(sex: Sex?, ageYears: Int?, calorieCenter: Double?) -> [
     )
     let sodium = MicroTarget(
         key: .sodium, name: "Sodium", kind: .limit,
-        value: 2300, unit: "mg", consumedDisplayScale: 1,
-        displayTarget: "< 2300mg"
+        value: isKnownMinor ? nil : 2300, unit: "mg", consumedDisplayScale: 1,
+        displayTarget: isKnownMinor ? "" : "< 2300mg"
     )
-    let zincValue: Double? = sex.map { $0 == .male ? 11 : 8 }
+    let zincValue: Double? = isKnownMinor ? nil : sex.map { $0 == .male ? 11 : 8 }
     let zinc = MicroTarget(
         key: .zinc, name: "Zinc", kind: .single,
         value: zincValue, unit: "mg", consumedDisplayScale: 1,

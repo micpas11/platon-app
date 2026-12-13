@@ -269,9 +269,19 @@ public struct FoodItem: Codable, Identifiable, Hashable {
     /// else "source:name" — the same formula AddFoodView uses when
     /// it records a favorite. (This is NOT `id`: `id` is the barcode
     /// or "name|brand", so comparing favorite keys to `id` silently
-    /// never matched barcode-less foods.)
+    /// never matched barcode-less foods.) Patch 206 (F180):
+    /// barcodes are canonicalized (GTIN padding-insensitive, so a
+    /// scanned code and the catalogue row share one key for
+    /// favorites, custom units, last-used, and boost), and a
+    /// branded custom food keys as "Custom food:<name>|<brand>"
+    /// so same-name customs stop sharing records. Legacy keys
+    /// stay readable via `foodKeysAreEquivalent`.
     public var foodKey: String {
-        if let barcode, !barcode.isEmpty { return barcode }
+        if let barcode, !barcode.isEmpty { return canonicalFoodKey(barcode) }
+        if source == "Custom food",
+           let brand = brand?.trimmingCharacters(in: .whitespacesAndNewlines), !brand.isEmpty {
+            return "Custom food:\(name)|\(brand)"
+        }
         return "\(source):\(name)"
     }
 
@@ -315,8 +325,9 @@ public struct FoodItem: Codable, Identifiable, Hashable {
 /// once, behind a lock: `FoodDatabase` is static/shared, and one
 /// `sqlite3` connection must never be used from two threads at once.
 /// If the resource is missing, unopenable, or the wrong schema
-/// version, every function behaves exactly as it did with a missing
-/// `foods.json`: empty results, never a crash.
+/// version, every function returns empty results, never a crash.
+/// The SQLite catalogue is the only bundled food source (the old
+/// JSON catalogues were deleted in Patch 206).
 ///
 /// Note: the XcodeGen project must include `Platon/Resources` as a
 /// resource bundle so `Bundle.main` can find `foods.sqlite` at runtime
@@ -405,7 +416,9 @@ public enum FoodDatabase {
     ///   optional log-count map, foodKey → times logged. Within
     ///   a tier, favorites stay pinned first; boosted rows then
     ///   sort by log count, highest first, before the
-    ///   often-logged order. Nil (or a map that misses a row)
+    ///   often-logged order. `oftenLogged` entries are foodKeys
+    ///   in most-logged order (Patch 206, W2-12 — promotion by
+    ///   key, never by shared name). Nil (or a map that misses a row)
     ///   means no boost for that row, and the pre-117 ordering
     ///   is exactly preserved.
     public static func search(
@@ -486,10 +499,19 @@ public enum FoodDatabase {
                 seenRowIDs.insert(rowid)
                 ordered.append(item)
             }
+            // Patch 206 (W2-12): often-logged entries are
+            // foodKeys, resolved exactly (barcode padding-
+            // insensitive, else source:name) — never first-per-
+            // name. A legacy name entry still resolves by name.
             let byName = itemsByNamesLocked(db: db, names: oftenLogged)
-            for name in oftenLogged {
-                if let (rowid, item) = byName[name], seenIDs.insert(item.id).inserted {
-                    seenRowIDs.insert(rowid)
+            for entry in oftenLogged {
+                let resolved: FoodItem?
+                if entry.contains(":") || entry.allSatisfy({ $0.isNumber }) {
+                    resolved = lookupByFoodKeyLocked(db: db, key: entry)
+                } else {
+                    resolved = byName[entry]?.item
+                }
+                if let item = resolved, seenIDs.insert(item.id).inserted {
                     ordered.append(item)
                 }
             }
@@ -556,18 +578,27 @@ public enum FoodDatabase {
     /// foods that match no bundled record return nil — honestly
     /// weightless. Purged keys (no surviving row) return nil.
     public static func lookupByFoodKey(_ key: String) -> FoodItem? {
+        BundledSQLiteStore.withDatabase { db in
+            lookupByFoodKeyLocked(db: db, key: key)
+        }
+    }
+
+    private static func lookupByFoodKeyLocked(db: OpaquePointer, key: String) -> FoodItem? {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        return BundledSQLiteStore.withDatabase { db in
-            if let byBarcode = lookupBarcodeLocked(db: db, code: trimmed) { return byBarcode }
-            let parts = trimmed.split(separator: ":", maxSplits: 1).map(String.init)
-            guard parts.count == 2 else { return nil }
-            let rows = sqliteQuery(db, sql: "SELECT \(foodColumns) FROM foods WHERE source = ? AND name = ? ORDER BY rowid LIMIT 1", bind: { statement in
-                sqliteBindText(statement, 1, parts[0])
-                sqliteBindText(statement, 2, parts[1])
-            }, map: { foodItem(from: $0) })
-            return rows.first
-        }
+        if let byBarcode = lookupBarcodeLocked(db: db, code: trimmed) { return byBarcode }
+        let parts = trimmed.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return nil }
+        // Patch 206 (F180): a brand-form custom key resolves by
+        // its name part like the legacy key did (no bundled row
+        // carries the Custom food source, so this stays nil
+        // there; the strip keeps the shape honest).
+        let name = parts[1].split(separator: "|", maxSplits: 1).map(String.init).first ?? parts[1]
+        let rows = sqliteQuery(db, sql: "SELECT \(foodColumns) FROM foods WHERE source = ? AND name = ? ORDER BY rowid LIMIT 1", bind: { statement in
+            sqliteBindText(statement, 1, parts[0])
+            sqliteBindText(statement, 2, name)
+        }, map: { foodItem(from: $0) })
+        return rows.first
     }
 
     /// The rewritten `source:name` key for a stored favorite key
@@ -684,13 +715,26 @@ public enum FoodDatabase {
         let tokens = foldedQueryTokens(folded)
         guard !tokens.isEmpty else { return [] }
         return BundledSQLiteStore.withDatabase { db in
-            var rows = fetchFoodTierFTS(db: db, match: ftsAndMatch(column: nil, tokens: tokens))
+            // Patch 206 (F185): capped fetches, promotion-ordered
+            // like tiered search. The uncapped form materialized
+            // every all-token match (18k+ rows for one broad
+            // word) on the caller's actor before the 100 cap.
+            var rows = fetchFoodTierFTS(
+                db: db,
+                match: ftsAndMatch(column: nil, tokens: tokens),
+                cap: cappedFTSFetch(
+                    favorites: favorites, oftenNames: oftenLogged, boost: boost,
+                    keepFirstSQL: tokens.map { _ in "(foods.search_name || ' ' || foods.search_brand) LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
+                    keepFirstBinds: tokens.map { "%" + likeEscaped($0) + "%" }
+                )
+            )
             rows += fetchFoodTierLIKE(
                 db: db,
                 whereClause: tokens.map { _ in "(search_name || ' ' || search_brand) LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
                 patterns: tokens.map { "%" + likeEscaped($0) + "%" },
-                favoriteBarcodes: favorites.filter { !$0.contains(":") },
-                oftenNames: oftenLogged
+                favorites: favorites,
+                oftenLogged: oftenLogged,
+                boost: boost
             )
             var seen = Set<Int64>()
             var matched: [LightFoodRow] = []
@@ -706,20 +750,19 @@ public enum FoodDatabase {
             // N-P3-4: GTIN-normalised favorite membership,
             // computed once per search call.
             let normalizedFavorites = normalizedFavoriteBarcodes(from: favorites)
+            let canonicalBoostMap = canonicalBoost(boost)
             // Patch 139 (F97): sort the LIGHT rows with exactly
             // the comparator below — it reads only light
             // columns (foodKey from barcode/source/name, brand,
             // name) — and materialize full rows, including the
             // `unitWeightsGrams` JSON parse, only for the
-            // displayed 100. The candidate set, the fetch order,
-            // and every sort key are unchanged, so the returned
-            // rows and their order are identical to sorting the
-            // full rows; only the wasted materialization is
-            // gone. The fetches themselves stay uncapped:
-            // Describe's candidate set is exactly today's, and
-            // the bound on work here is the 100-row display cap
-            // (the FTS fetch cap in `tieredFoodSearch` is the
-            // separate N-P3-2 guard and does not serve this path).
+            // displayed 100. Patch 206 (F185): the fetches are
+            // now capped and promotion-ordered (favorites/boost/
+            // often-logged first), so a broad description no
+            // longer materializes its whole match set; rows that
+            // can reach the displayed 100 sort to the front of
+            // the fetch. Flagged: the candidate set is bounded
+            // where it was exhaustive.
             let ordered = matched.sorted { a, b in
                 let aKey = foodKeyForRow(barcode: a.barcode, source: a.source, name: a.name)
                 let bKey = foodKeyForRow(barcode: b.barcode, source: b.source, name: b.name)
@@ -728,14 +771,15 @@ public enum FoodDatabase {
                 if aFav != bFav { return aFav }
                 // Patch 117 boost: log-count map, highest first,
                 // after favorites, before the generic tier.
-                let aBoost = boost?[aKey] ?? 0
-                let bBoost = boost?[bKey] ?? 0
+                let aBoost = canonicalBoostMap[aKey] ?? 0
+                let bBoost = canonicalBoostMap[bKey] ?? 0
                 if aBoost != bBoost { return aBoost > bBoost }
                 let aGeneric = isGenericBrand(a.brand)
                 let bGeneric = isGenericBrand(b.brand)
                 if aGeneric != bGeneric { return aGeneric }
-                let aOften = oftenIndex[a.name] ?? Int.max
-                let bOften = oftenIndex[b.name] ?? Int.max
+                // Patch 206 (W2-12): often-logged by foodKey.
+                let aOften = oftenIndex[aKey] ?? oftenIndex[a.name] ?? Int.max
+                let bOften = oftenIndex[bKey] ?? oftenIndex[b.name] ?? Int.max
                 if aOften != bOften { return aOften < bOften }
                 return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
             }
@@ -753,10 +797,8 @@ func normalizedSearchText(_ text: String) -> String {
 }
 
 /// Whether a food counts as generic for search ranking. The marker
-/// is the one the data actually carries, verified against all 23,216
-/// bundled entries in `foods.json`: the `brand` field is always
-/// present, and exactly 4,031 entries carry brand "Generic" (the only
-/// brand value containing "generic" in any case). The comparison is
+/// is the one the data actually carries: generic rows carry brand
+/// "Generic". The comparison is
 /// trimmed and case-insensitive so a " generic " variant would still
 /// match. A missing or blank brand (possible only for constructed
 /// items — custom foods and live-lookup items, whose brand is
@@ -790,8 +832,10 @@ struct IndexedFood {
 
     init(item: FoodItem) {
         self.item = item
-        self.name = normalizedSearchText(item.name)
-        self.brand = normalizedSearchText(item.brand ?? "")
+        // Patch 206 (W2-15): bundled fold, matching
+        // `descriptionTokens`.
+        self.name = foldedSearchText(item.name)
+        self.brand = foldedSearchText(item.brand ?? "")
         self.haystack = "\(name) \(brand)"
     }
 }
@@ -810,10 +854,12 @@ struct IndexedFood {
 /// serves the small exercise lists, where folding cost is trivial.
 /// Pure and testable without the bundle.
 func searchMatchRank(name: String, haystack: String, query: String, tokens: [String]) -> Int? {
-    let q = normalizedSearchText(query)
+    // Patch 206 (W2-15): bundled fold throughout, matching
+    // `descriptionTokens` (exercise search shares this rank).
+    let q = foldedSearchText(query)
     guard !q.isEmpty else { return nil }
-    let foldedName = normalizedSearchText(name)
-    let foldedHaystack = normalizedSearchText(haystack)
+    let foldedName = foldedSearchText(name)
+    let foldedHaystack = foldedSearchText(haystack)
     if foldedName == q { return 0 }
     if foldedName.hasPrefix(q) { return 1 }
     if !tokens.isEmpty, tokens.allSatisfy({ foldedName.contains($0) }) { return 2 }
@@ -845,7 +891,7 @@ func searchMatchRank(name: String, haystack: String, query: String, tokens: [Str
 func rankSearchIndex(_ index: [IndexedFood], query: String, favorites: Set<String>, oftenLogged: [String]) -> [FoodItem] {
     let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return [] }
-    let q = normalizedSearchText(trimmed)
+    let q = foldedSearchText(trimmed)
     guard !q.isEmpty else { return [] }
     let tokens = descriptionTokens(trimmed)
     let oftenIndex: [String: Int] = Dictionary(
@@ -881,7 +927,7 @@ func rankSearchIndex(_ index: [IndexedFood], query: String, favorites: Set<Strin
             rank: rank,
             sortName: entry.name,
             favorite: favorites.contains(entry.item.foodKey),
-            often: oftenIndex[entry.item.name] ?? Int.max
+            often: oftenIndex[entry.item.foodKey] ?? oftenIndex[entry.item.name] ?? Int.max
         ))
     }
     ranked.sort {
@@ -903,7 +949,10 @@ func rankSearchIndex(_ index: [IndexedFood], query: String, favorites: Set<Strin
 /// all-words rule so the behaviour is not misread.
 func descriptionTokens(_ query: String) -> [String] {
     let stopwords: Set<String> = ["and", "or", "with", "the", "a", "an", "of", "for"]
-    return normalizedSearchText(query)
+    // Patch 206 (W2-15): the bundled fold (ß→ss, ø→o, æ→ae…),
+    // not diacritic-only folding, so custom-food matching and
+    // Describe tokens fold exactly like catalogue search.
+    return foldedSearchText(query)
         .components(separatedBy: CharacterSet.alphanumerics.inverted)
         .filter { !$0.isEmpty && !stopwords.contains($0) }
 }
@@ -913,7 +962,7 @@ func descriptionTokens(_ query: String) -> [String] {
 /// "grilled" finds "Grilled" regardless of word order.
 func matchesDescriptionTokens(name: String, brand: String?, tokens: [String]) -> Bool {
     guard !tokens.isEmpty else { return false }
-    let haystack = normalizedSearchText("\(name) \(brand ?? "")")
+    let haystack = foldedSearchText("\(name) \(brand ?? "")")
     return tokens.allSatisfy { haystack.contains($0) }
 }
 
@@ -940,8 +989,11 @@ func tokenMatchingItems(_ items: [FoodItem], query: String, favorites: Set<Strin
         let aGeneric = isGenericFood($0)
         let bGeneric = isGenericFood($1)
         if aGeneric != bGeneric { return aGeneric }
-        let aOften = oftenIndex[$0.name] ?? Int.max
-        let bOften = oftenIndex[$1.name] ?? Int.max
+        // Patch 206 (W2-12): often-logged entries are foodKeys;
+        // the name lookup remains only for legacy/test callers
+        // that still pass names.
+        let aOften = oftenIndex[$0.foodKey] ?? oftenIndex[$0.name] ?? Int.max
+        let bOften = oftenIndex[$1.foodKey] ?? oftenIndex[$1.name] ?? Int.max
         if aOften != bOften { return aOften < bOften }
         return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
     }.prefix(100))
@@ -968,10 +1020,11 @@ private struct LightFoodRow {
 }
 
 /// The favorite key for a catalogue row: barcode when non-empty,
-/// else "source:name" — exactly `FoodItem.foodKey` (whitespace-only
-/// barcodes count as present here, matching that formula verbatim).
+/// else "source:name" — exactly `FoodItem.foodKey`, canonical
+/// barcode included (Patch 206, F180; whitespace-only barcodes
+/// count as present here, matching that formula verbatim).
 private func foodKeyForRow(barcode: String?, source: String, name: String) -> String {
-    if let barcode, !barcode.isEmpty { return barcode }
+    if let barcode, !barcode.isEmpty { return canonicalFoodKey(barcode) }
     return "\(source):\(name)"
 }
 
@@ -995,6 +1048,82 @@ private func isFavoriteKey(_ key: String, favorites: Set<String>, normalizedFavo
     guard !key.contains(":") else { return false }
     let normalized = FoodDatabase.normalizedBarcode(key)
     return !normalized.isEmpty && normalizedFavoriteBarcodes.contains(normalized)
+}
+
+/// Patch 206 (F180): the CANONICAL food key. A bare numeric
+/// barcode loses its leading zeros (GTIN padding: the scanned
+/// "0024126018312" and the catalogue's "24126018312" are one
+/// food, and custom units / last-used / boost / favorites must
+/// follow it across both spellings — before 206 only favorites
+/// normalized). Everything else passes through verbatim:
+/// "source:name", the custom brand form
+/// "Custom food:<name>|<brand>", and non-numeric barcodes
+/// (including whitespace-only, matching `FoodItem.foodKey`).
+func canonicalFoodKey(_ key: String) -> String {
+    let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, !trimmed.contains(":"),
+          trimmed.allSatisfy({ $0.isNumber }) else { return key }
+    let normalized = FoodDatabase.normalizedBarcode(trimmed)
+    return normalized.isEmpty ? key : normalized
+}
+
+/// The legacy custom-food key (pre-206): name only, no brand.
+/// Two same-name custom foods shared it; it stays READABLE
+/// forever so stored units/favorites under it are never
+/// orphaned, but new writes use the brand form when a brand
+/// exists.
+func legacyCustomFoodKey(name: String) -> String { "Custom food:\(name)" }
+
+/// The legacy name-only key a brand-form custom key falls back
+/// to, or nil for any other key shape.
+func legacyCustomName(of key: String) -> String? {
+    let prefix = "Custom food:"
+    guard key.hasPrefix(prefix), let bar = key.lastIndex(of: "|") else { return nil }
+    return String(key[..<bar])
+}
+
+/// Whether two stored keys name the same food (Patch 206,
+/// F180): exact, canonical-equal (barcode padding), or a
+/// legacy custom name-only key against its brand form. Used
+/// for favorite membership and store lookups so nothing
+/// written before 206 stops matching.
+func foodKeysAreEquivalent(_ lhs: String, _ rhs: String) -> Bool {
+    if lhs == rhs { return true }
+    if canonicalFoodKey(lhs) == canonicalFoodKey(rhs) { return true }
+    return legacyCustomName(of: lhs) == rhs || legacyCustomName(of: rhs) == lhs
+}
+
+/// Stored keys equivalent to `foodKey`, best first (Patch 206,
+/// F180): exact, then canonical, then the legacy custom form,
+/// then any other equivalent spelling sorted for determinism.
+/// Read paths merge in this order; nothing is deleted on read.
+func equivalentStoredKeys(for foodKey: String, in storedKeys: some Collection<String>) -> [String] {
+    let canonical = canonicalFoodKey(foodKey)
+    let legacy = legacyCustomName(of: foodKey)
+    return storedKeys
+        .filter { foodKeysAreEquivalent($0, foodKey) }
+        .sorted { a, b in
+            func rank(_ key: String) -> Int {
+                if key == foodKey { return 0 }
+                if key == canonical { return 1 }
+                if key == legacy { return 2 }
+                return 3
+            }
+            let (ra, rb) = (rank(a), rank(b))
+            return ra != rb ? ra < rb : a < b
+        }
+}
+
+/// Boost map with keys canonicalized and counts merged
+/// (Patch 206, F180): entries logged under either barcode
+/// padding boost the one catalogue row.
+func canonicalBoost(_ boost: [String: Int]?) -> [String: Int] {
+    guard let boost else { return [:] }
+    var merged: [String: Int] = [:]
+    for (key, count) in boost {
+        merged[canonicalFoodKey(key), default: 0] += count
+    }
+    return merged
 }
 
 extension FoodDatabase {
@@ -1065,6 +1194,64 @@ extension FoodDatabase {
     /// deterministic and equal to the uncapped order for rows
     /// tied on every earlier term, so the merged sort's sequence
     /// tiebreak is unchanged.
+    /// The promotion ORDER BY terms shared by every bounded
+    /// fetch (Patch 206, W2-11): favorites (exact foodKey, then
+    /// GTIN-normalised barcode), log-count boost highest first
+    /// (canonical keys), often-logged membership by foodKey
+    /// (Patch 206, W2-12; a legacy name entry still matches by
+    /// name). Before 206 the fuzzy fetch ordered by rank alone
+    /// and the LIKE fetch by barcode-favorite/name/rowid, so a
+    /// favorited or most-logged row beyond the cap never
+    /// reached the merged sort — the user's own foods could be
+    /// truncated away. `keyExpression`/`barcodeNormExpression`/
+    /// `nameExpression` let the FTS joins (qualified) and the
+    /// LIKE fetch (unqualified) share one builder.
+    private static func promotionOrderTerms(
+        favorites: Set<String>,
+        oftenLogged: [String],
+        boost: [String: Int]?,
+        keyExpression: String,
+        barcodeNormExpression: String,
+        barcodeExpression: String,
+        nameExpression: String
+    ) -> (terms: [String], binds: [TierFetchOrderBind]) {
+        var orderTerms: [String] = []
+        var binds: [TierFetchOrderBind] = []
+        let normalizedFavorites = normalizedFavoriteBarcodes(from: favorites)
+        if !favorites.isEmpty || !normalizedFavorites.isEmpty {
+            var conditions: [String] = []
+            if !favorites.isEmpty {
+                conditions.append("\(keyExpression) IN (\(favorites.sorted().map { _ in "?" }.joined(separator: ",")))")
+                binds += favorites.sorted().map { TierFetchOrderBind.text($0) }
+            }
+            if !normalizedFavorites.isEmpty {
+                conditions.append("\(barcodeExpression) <> '' AND \(barcodeNormExpression) IN (\(normalizedFavorites.sorted().map { _ in "?" }.joined(separator: ",")))")
+                binds += normalizedFavorites.sorted().map { TierFetchOrderBind.text($0) }
+            }
+            orderTerms.append("CASE WHEN (\(conditions.joined(separator: " OR "))) THEN 0 ELSE 1 END")
+        }
+        let canonicalBoostMap = canonicalBoost(boost)
+        if !canonicalBoostMap.isEmpty {
+            var whens: [String] = []
+            for key in canonicalBoostMap.keys.sorted() {
+                whens.append("WHEN ? THEN ?")
+                binds.append(TierFetchOrderBind.text(key))
+                binds.append(TierFetchOrderBind.int(Int64(canonicalBoostMap[key] ?? 0)))
+            }
+            // Canonical boost keys match the row's normalised
+            // barcode or its source:name key (Patch 206, F180).
+            orderTerms.append("(CASE WHEN \(barcodeExpression) <> '' THEN \(barcodeNormExpression) ELSE \(keyExpression) END \(whens.joined(separator: " ")) ELSE 0 END) DESC")
+        }
+        if !oftenLogged.isEmpty {
+            let placeholders = oftenLogged.map { _ in "?" }.joined(separator: ",")
+            orderTerms.append("CASE WHEN \(keyExpression) IN (\(placeholders)) OR (\(barcodeExpression) <> '' AND \(barcodeNormExpression) IN (\(placeholders))) OR \(nameExpression) IN (\(placeholders)) THEN 0 ELSE 1 END")
+            binds += oftenLogged.map { TierFetchOrderBind.text($0) }
+            binds += oftenLogged.map { TierFetchOrderBind.text(canonicalFoodKey($0)) }
+            binds += oftenLogged.map { TierFetchOrderBind.text($0) }
+        }
+        return (orderTerms, binds)
+    }
+
     private static func cappedFTSFetch(
         favorites: Set<String>,
         oftenNames: [String],
@@ -1075,41 +1262,13 @@ extension FoodDatabase {
         // The foodKey expression, exactly `foodKeyForRow`: the
         // barcode when non-empty, else "source:name".
         let keyExpression = "CASE WHEN foods.barcode <> '' THEN foods.barcode ELSE foods.source || ':' || foods.name END"
-        var orderTerms: [String] = []
-        var binds: [TierFetchOrderBind] = []
-        // Favorites: exact foodKey membership first (every
-        // currently-matching favorite still matches), then the
-        // GTIN-normalised barcode form (N-P3-4).
-        let normalizedFavorites = normalizedFavoriteBarcodes(from: favorites)
-        if !favorites.isEmpty || !normalizedFavorites.isEmpty {
-            var conditions: [String] = []
-            if !favorites.isEmpty {
-                conditions.append("\(keyExpression) IN (\(favorites.sorted().map { _ in "?" }.joined(separator: ",")))")
-                binds += favorites.sorted().map { TierFetchOrderBind.text($0) }
-            }
-            if !normalizedFavorites.isEmpty {
-                conditions.append("foods.barcode <> '' AND foods.barcode_norm IN (\(normalizedFavorites.sorted().map { _ in "?" }.joined(separator: ",")))")
-                binds += normalizedFavorites.sorted().map { TierFetchOrderBind.text($0) }
-            }
-            orderTerms.append("CASE WHEN (\(conditions.joined(separator: " OR "))) THEN 0 ELSE 1 END")
-        }
-        // Boost: log-count map, highest first. Keys and counts
-        // are both bound (keys as text, counts as integers).
-        // Omitted entirely when there is no boost, so callers
-        // that pass none get the pre-117 order exactly.
-        if let boost, !boost.isEmpty {
-            var whens: [String] = []
-            for key in boost.keys.sorted() {
-                whens.append("WHEN ? THEN ?")
-                binds.append(TierFetchOrderBind.text(key))
-                binds.append(TierFetchOrderBind.int(Int64(boost[key] ?? 0)))
-            }
-            orderTerms.append("(CASE \(keyExpression) \(whens.joined(separator: " ")) ELSE 0 END) DESC")
-        }
-        if !oftenNames.isEmpty {
-            orderTerms.append("CASE WHEN foods.name IN (\(oftenNames.map { _ in "?" }.joined(separator: ","))) THEN 0 ELSE 1 END")
-            binds += oftenNames.map { TierFetchOrderBind.text($0) }
-        }
+        var (orderTerms, binds) = promotionOrderTerms(
+            favorites: favorites, oftenLogged: oftenNames, boost: boost,
+            keyExpression: keyExpression,
+            barcodeNormExpression: "foods.barcode_norm",
+            barcodeExpression: "foods.barcode",
+            nameExpression: "foods.name"
+        )
         orderTerms.append("CASE WHEN \(keepFirstSQL) THEN 0 ELSE 1 END")
         binds += keepFirstBinds.map { TierFetchOrderBind.text($0) }
         orderTerms.append("foods.search_name")
@@ -1118,14 +1277,10 @@ extension FoodDatabase {
     }
 
     /// One FTS5 tier fetch (light rows). Uncapped when `cap` is
-    /// nil — the index narrows; Swift filtering + sorting
-    /// decide, so a favorite at a high rowid is never truncated
-    /// away by the fetch. `searchByTokens` (Describe) uses the
-    /// uncapped form: its candidate set is exactly today's, and
-    /// its bound is the materialization cap in that function.
-    /// `tieredFoodSearch` passes a cap (Patch 139, N-P3-2): the
-    /// ORDER BY puts promotion + keep-passing rows first, so the
-    /// LIMIT truncates only rows that cannot reach the top 100.
+    /// nil. Every production caller passes a cap (Patch 139,
+    /// N-P3-2; Describe joined in Patch 206, F185): the ORDER BY
+    /// puts promotion + keep-passing rows first, so the LIMIT
+    /// truncates only rows that cannot reach the top 100.
     private static func fetchFoodTierFTS(
         db: OpaquePointer,
         match: String,
@@ -1157,34 +1312,28 @@ extension FoodDatabase {
     /// (verified against the real database — "7", "up", "a"
     /// match nothing via MATCH, while the phrase "7 up" does),
     /// and LIKE is substring-exact, matching the old ranking
-    /// semantics. Bounded (5,000 rows, favorites and
-    /// often-logged first) because a one-character LIKE pattern
-    /// can match most of the catalogue; the Swift tier sort
-    /// still decides the final order within the fetched set.
+    /// semantics. Bounded (5,000 rows) because a one-character
+    /// LIKE pattern can match most of the catalogue; Patch 206
+    /// (W2-11) orders the bound by the full promotion order —
+    /// favorites (exact key incl. `source:name`, plus the
+    /// GTIN-normalised barcode), boost, often-logged by key —
+    /// where before only barcode favorites and often NAMES
+    /// preceded rowid, so the user's own foods could be cut.
     private static func fetchFoodTierLIKE(
         db: OpaquePointer,
         whereClause: String,
         patterns: [String],
-        favoriteBarcodes: [String],
-        oftenNames: [String]
+        favorites: Set<String>,
+        oftenLogged: [String],
+        boost: [String: Int]? = nil
     ) -> [LightFoodRow] {
-        var orderTerms: [String] = []
-        var extraBinds: [String] = []
-        // N-P3-4 (Patch 137): LIKE-side favorite ordering matches
-        // on the GTIN-normalised form (`barcode_norm`), the
-        // `lookupBarcode` equivalence — a favorite stored under
-        // one padding orders the row stored under another. This
-        // single site serves `searchByTokens` and every
-        // tiered-search LIKE fetch.
-        let normalizedFavoriteBarcodes = favoriteBarcodes.map { normalizedBarcode($0) }.filter { !$0.isEmpty }
-        if !normalizedFavoriteBarcodes.isEmpty {
-            orderTerms.append("CASE WHEN barcode_norm IN (\(normalizedFavoriteBarcodes.map { _ in "?" }.joined(separator: ","))) THEN 0 ELSE 1 END")
-            extraBinds += normalizedFavoriteBarcodes
-        }
-        if !oftenNames.isEmpty {
-            orderTerms.append("CASE WHEN name IN (\(oftenNames.map { _ in "?" }.joined(separator: ","))) THEN 0 ELSE 1 END")
-            extraBinds += oftenNames
-        }
+        var (orderTerms, binds) = promotionOrderTerms(
+            favorites: favorites, oftenLogged: oftenLogged, boost: boost,
+            keyExpression: "CASE WHEN barcode <> '' THEN barcode ELSE source || ':' || name END",
+            barcodeNormExpression: "barcode_norm",
+            barcodeExpression: "barcode",
+            nameExpression: "name"
+        )
         orderTerms.append("rowid")
         let sql = "SELECT \(lightFoodColumns) FROM foods WHERE \(whereClause) ORDER BY \(orderTerms.joined(separator: ", ")) LIMIT 5000"
         return sqliteQuery(db, sql: sql, bind: { statement in
@@ -1193,21 +1342,51 @@ extension FoodDatabase {
                 sqliteBindText(statement, index, pattern)
                 index += 1
             }
-            for value in extraBinds {
-                sqliteBindText(statement, index, value)
+            for bind in binds {
+                switch bind {
+                case .text(let value): sqliteBindText(statement, index, value)
+                case .int(let value): sqliteBindInt64(statement, index, value)
+                }
                 index += 1
             }
         }, map: { lightFoodRow(from: $0) })
     }
 
-    /// Fuzzy-tier fetch: trigram-OR MATCH, FTS5 rank order, capped
-    /// (the fuzzy tier is recall-heavy by construction — the probe
-    /// query returns 9,612 rows — so the rank cap is load-bearing).
-    private static func fetchFoodTierFuzzy(db: OpaquePointer, match: String, limit: Int) -> [LightFoodRow] {
-        let sql = "SELECT foods.rowid, foods.search_name, foods.search_brand, foods.brand, foods.barcode, foods.source, foods.name, foods_fts.rank FROM foods JOIN foods_fts ON foods.rowid = foods_fts.rowid WHERE foods_fts MATCH ? ORDER BY foods_fts.rank LIMIT ?"
+    /// Fuzzy-tier fetch: trigram-OR MATCH, capped (the fuzzy
+    /// tier is recall-heavy by construction — the probe query
+    /// returns 9,612 rows — so the cap is load-bearing). Patch
+    /// 206 (W2-11): the cap orders by promotion first
+    /// (favorites/boost/often-logged), then FTS5 rank, where
+    /// before rank alone decided and a favorited typo match
+    /// beyond the cap never reached the merged sort.
+    private static func fetchFoodTierFuzzy(
+        db: OpaquePointer,
+        match: String,
+        limit: Int,
+        favorites: Set<String> = [],
+        oftenLogged: [String] = [],
+        boost: [String: Int]? = nil
+    ) -> [LightFoodRow] {
+        let (terms, binds) = promotionOrderTerms(
+            favorites: favorites, oftenLogged: oftenLogged, boost: boost,
+            keyExpression: "CASE WHEN foods.barcode <> '' THEN foods.barcode ELSE foods.source || ':' || foods.name END",
+            barcodeNormExpression: "foods.barcode_norm",
+            barcodeExpression: "foods.barcode",
+            nameExpression: "foods.name"
+        )
+        let orderBy = (terms + ["foods_fts.rank"]).joined(separator: ", ")
+        let sql = "SELECT foods.rowid, foods.search_name, foods.search_brand, foods.brand, foods.barcode, foods.source, foods.name, foods_fts.rank FROM foods JOIN foods_fts ON foods.rowid = foods_fts.rowid WHERE foods_fts MATCH ? ORDER BY \(orderBy) LIMIT ?"
         return sqliteQuery(db, sql: sql, bind: { statement in
             sqliteBindText(statement, 1, match)
-            sqliteBindInt64(statement, 2, Int64(limit))
+            var index: Int32 = 2
+            for bind in binds {
+                switch bind {
+                case .text(let value): sqliteBindText(statement, index, value)
+                case .int(let value): sqliteBindInt64(statement, index, value)
+                }
+                index += 1
+            }
+            sqliteBindInt64(statement, index, Int64(limit))
         }, map: { lightFoodRowWithRank(from: $0) })
     }
 
@@ -1261,7 +1440,7 @@ extension FoodDatabase {
             oftenLogged.enumerated().map { ($0.element, $0.offset) },
             uniquingKeysWith: { first, _ in first }
         )
-        let favoriteBarcodes = Array(favorites.filter { !$0.contains(":") })
+        let canonicalBoostMap = canonicalBoost(boost)
         // N-P3-4: GTIN-normalised favorite membership, computed
         // once per search call alongside `favoriteBarcodes`.
         let normalizedFavorites = normalizedFavoriteBarcodes(from: favorites)
@@ -1303,8 +1482,9 @@ extension FoodDatabase {
                 db: db,
                 whereClause: "search_name LIKE ? ESCAPE '\\'",
                 patterns: [likeEscaped(foldedQuery) + "%"],
-                favoriteBarcodes: favoriteBarcodes,
-                oftenNames: oftenLogged
+                favorites: favorites,
+                oftenLogged: oftenLogged,
+                boost: boost
             )
             gather(rows, keep: { $0.searchName.hasPrefix(foldedQuery) }, tier: 1)
         }
@@ -1319,8 +1499,9 @@ extension FoodDatabase {
                 db: db,
                 whereClause: tokens.map { _ in "search_name LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
                 patterns: tokens.map { "%" + likeEscaped($0) + "%" },
-                favoriteBarcodes: favoriteBarcodes,
-                oftenNames: oftenLogged
+                favorites: favorites,
+                oftenLogged: oftenLogged,
+                boost: boost
             )
             gather(rows, keep: { row in tokens.allSatisfy { row.searchName.contains($0) } }, tier: 2)
         }
@@ -1335,8 +1516,9 @@ extension FoodDatabase {
                 db: db,
                 whereClause: tokens.map { _ in "(search_name || ' ' || search_brand) LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
                 patterns: tokens.map { "%" + likeEscaped($0) + "%" },
-                favoriteBarcodes: favoriteBarcodes,
-                oftenNames: oftenLogged
+                favorites: favorites,
+                oftenLogged: oftenLogged,
+                boost: boost
             )
             gather(rows, keep: { row in
                 let haystack = row.searchName + " " + row.searchBrand
@@ -1355,7 +1537,7 @@ extension FoodDatabase {
         // are fetched; ordering is the local-IDF score below.
         if !tokens.isEmpty, let fuzzy = ftsTrigramMatch(tokens: tokens) {
             gather(
-                fetchFoodTierFuzzy(db: db, match: fuzzy, limit: 1000),
+                fetchFoodTierFuzzy(db: db, match: fuzzy, limit: 1000, favorites: favorites, oftenLogged: oftenLogged, boost: boost),
                 keep: { meetsFuzzyFloor(tokens: tokens, haystack: $0.searchName + " " + $0.searchBrand) },
                 tier: 4
             )
@@ -1364,8 +1546,9 @@ extension FoodDatabase {
                 db: db,
                 whereClause: "search_name LIKE ? ESCAPE '\\' OR search_brand LIKE ? ESCAPE '\\'",
                 patterns: ["%" + likeEscaped(foldedQuery) + "%", "%" + likeEscaped(foldedQuery) + "%"],
-                favoriteBarcodes: favoriteBarcodes,
-                oftenNames: oftenLogged
+                favorites: favorites,
+                oftenLogged: oftenLogged,
+                boost: boost
             )
             gather(rows, keep: { $0.searchName.contains(foldedQuery) || $0.searchBrand.contains(foldedQuery) }, tier: 4)
         }
@@ -1409,13 +1592,17 @@ extension FoodDatabase {
             // after favorites, before often-logged order. A
             // missing key counts as zero, so callers that
             // pass no boost get the pre-117 order exactly.
-            // Boost keys stay raw: N-P3-4 normalisation is
-            // favorites-only by design (see the companion).
-            let aBoost = boost?[aKey] ?? 0
-            let bBoost = boost?[bKey] ?? 0
+            // Patch 206 (F180/W2-12): boost keys canonicalize
+            // (either barcode padding boosts the row) and
+            // often-logged promotes by foodKey, not by name —
+            // a never-logged same-name variant no longer
+            // inherits the logged food's promotion. The name
+            // lookup remains only for legacy/test callers.
+            let aBoost = canonicalBoostMap[aKey] ?? 0
+            let bBoost = canonicalBoostMap[bKey] ?? 0
             if aBoost != bBoost { return aBoost > bBoost }
-            let aOften = oftenIndex[$0.row.name] ?? Int.max
-            let bOften = oftenIndex[$1.row.name] ?? Int.max
+            let aOften = oftenIndex[aKey] ?? oftenIndex[$0.row.name] ?? Int.max
+            let bOften = oftenIndex[bKey] ?? oftenIndex[$1.row.name] ?? Int.max
             if aOften != bOften { return aOften < bOften }
             if $0.tier != $1.tier { return $0.tier < $1.tier }
             // Within one tier: the fuzzy tier orders by
@@ -1783,10 +1970,9 @@ private func likeEscaped(_ text: String) -> String {
 /// the foods (`drinks` table + `drinks_fts` trigram index). Same
 /// engine, same fold, same tiered ranking as the food search;
 /// bundled-only — drinks have no live lookup of any kind. Rows
-/// are the same tuple shape the picker has always consumed
-/// (`BeverageCatalogEntry` decoding + `beverageCatalogEntries`
-/// are retained, unused, for the JSON files that stay in the
-/// bundle; see the companion).
+/// are the tuple shape the picker consumes. The SQLite
+/// catalogue is the only bundled drink source (the old JSON
+/// catalogues were deleted in Patch 206).
 enum DrinkCatalog {
 
     /// One catalogue row, in the picker's tuple shape. `rowid`
@@ -1809,8 +1995,8 @@ enum DrinkCatalog {
         } ?? []
     }
 
-    /// Maps one drink row, applying the old
-    /// `beverageCatalogEntries` rules: unit must be ounces, name
+    /// Maps one drink row, applying the catalogue rules: unit
+    /// must be ounces, name
     /// non-empty, default amount positive; brand whitespace-trimmed
     /// and blank-to-nil; category passed through untrimmed and
     /// un-normalized. A row failing the rules maps to nil (the
@@ -1896,42 +2082,81 @@ enum DrinkCatalog {
         return sqliteQuery(db, sql: sql, bind: { sqliteBindText($0, 1, match) }, map: { lightDrinkRow(from: $0) })
     }
 
+    /// Promotion ORDER BY terms for the bounded drink fetches
+    /// (Patch 206, W2-11, drinks mirror): favorites by name,
+    /// then log-count boost by name highest first, so the cap
+    /// cannot truncate the user's own drinks. `nameExpression`
+    /// is qualified for the FTS join, bare for LIKE.
+    private static func drinkPromotionTerms(
+        favoriteNames: Set<String>,
+        boost: [String: Int]?,
+        nameExpression: String
+    ) -> (terms: [String], binds: [(text: String?, int: Int64?)]) {
+        var terms: [String] = []
+        var binds: [(text: String?, int: Int64?)] = []
+        if !favoriteNames.isEmpty {
+            terms.append("CASE WHEN \(nameExpression) IN (\(favoriteNames.sorted().map { _ in "?" }.joined(separator: ","))) THEN 0 ELSE 1 END")
+            binds += favoriteNames.sorted().map { (text: $0, int: nil) }
+        }
+        if let boost, !boost.isEmpty {
+            var whens: [String] = []
+            for key in boost.keys.sorted() {
+                whens.append("WHEN ? THEN ?")
+                binds.append((text: key, int: nil))
+                binds.append((text: nil, int: Int64(boost[key] ?? 0)))
+            }
+            terms.append("(CASE \(nameExpression) \(whens.joined(separator: " ")) ELSE 0 END) DESC")
+        }
+        return (terms, binds)
+    }
+
     private static func fetchDrinkTierLIKE(
         db: OpaquePointer,
         whereClause: String,
         patterns: [String],
-        favoriteNames: Set<String>
+        favoriteNames: Set<String>,
+        boost: [String: Int]? = nil
     ) -> [LightDrinkRow] {
         // Bounded like the food LIKE fallback (5,000 rows,
-        // favorites first): a one-character pattern can match
+        // promotion first): a one-character pattern can match
         // most of the catalogue.
-        let orderBy: String
-        var extraBinds: [String] = []
-        if favoriteNames.isEmpty {
-            orderBy = "rowid"
-        } else {
-            orderBy = "CASE WHEN name IN (\(favoriteNames.map { _ in "?" }.joined(separator: ","))) THEN 0 ELSE 1 END, rowid"
-            extraBinds = Array(favoriteNames)
-        }
-        let sql = "SELECT \(drinkColumns) FROM drinks WHERE \(whereClause) ORDER BY \(orderBy) LIMIT 5000"
+        var (terms, binds) = drinkPromotionTerms(favoriteNames: favoriteNames, boost: boost, nameExpression: "name")
+        terms.append("rowid")
+        let sql = "SELECT \(drinkColumns) FROM drinks WHERE \(whereClause) ORDER BY \(terms.joined(separator: ", ")) LIMIT 5000"
         return sqliteQuery(db, sql: sql, bind: { statement in
             var index: Int32 = 1
             for pattern in patterns {
                 sqliteBindText(statement, index, pattern)
                 index += 1
             }
-            for value in extraBinds {
-                sqliteBindText(statement, index, value)
+            for bind in binds {
+                if let text = bind.text { sqliteBindText(statement, index, text) }
+                if let int = bind.int { sqliteBindInt64(statement, index, int) }
                 index += 1
             }
         }, map: { lightDrinkRow(from: $0) })
     }
 
-    private static func fetchDrinkTierFuzzy(db: OpaquePointer, match: String, limit: Int) -> [LightDrinkRow] {
-        let sql = "SELECT \(drinkColumns), drinks_fts.rank FROM drinks JOIN drinks_fts ON drinks.rowid = drinks_fts.rowid WHERE drinks_fts MATCH ? ORDER BY drinks_fts.rank LIMIT ?"
+    private static func fetchDrinkTierFuzzy(
+        db: OpaquePointer,
+        match: String,
+        limit: Int,
+        favoriteNames: Set<String> = [],
+        boost: [String: Int]? = nil
+    ) -> [LightDrinkRow] {
+        // Patch 206 (W2-11): promotion before rank at the cap.
+        let (terms, binds) = drinkPromotionTerms(favoriteNames: favoriteNames, boost: boost, nameExpression: "drinks.name")
+        let orderBy = (terms + ["drinks_fts.rank"]).joined(separator: ", ")
+        let sql = "SELECT \(drinkColumns), drinks_fts.rank FROM drinks JOIN drinks_fts ON drinks.rowid = drinks_fts.rowid WHERE drinks_fts MATCH ? ORDER BY \(orderBy) LIMIT ?"
         return sqliteQuery(db, sql: sql, bind: { statement in
             sqliteBindText(statement, 1, match)
-            sqliteBindInt64(statement, 2, Int64(limit))
+            var index: Int32 = 2
+            for bind in binds {
+                if let text = bind.text { sqliteBindText(statement, index, text) }
+                if let int = bind.int { sqliteBindInt64(statement, index, int) }
+                index += 1
+            }
+            sqliteBindInt64(statement, index, Int64(limit))
         }, map: { lightDrinkRowWithRank(from: $0) })
     }
 
@@ -1976,7 +2201,8 @@ enum DrinkCatalog {
                 db: db,
                 whereClause: "search_name LIKE ? ESCAPE '\\'",
                 patterns: [likeEscaped(foldedQuery) + "%"],
-                favoriteNames: favorites
+                favoriteNames: favorites,
+                boost: boost
             )
             gather(rows, keep: { $0.searchName.hasPrefix(foldedQuery) }, tier: 1)
         }
@@ -1987,7 +2213,8 @@ enum DrinkCatalog {
                 db: db,
                 whereClause: tokens.map { _ in "search_name LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
                 patterns: tokens.map { "%" + likeEscaped($0) + "%" },
-                favoriteNames: favorites
+                favoriteNames: favorites,
+                boost: boost
             )
             gather(rows, keep: { row in tokens.allSatisfy { row.searchName.contains($0) } }, tier: 2)
         }
@@ -2000,7 +2227,8 @@ enum DrinkCatalog {
                 db: db,
                 whereClause: tokens.map { _ in "(search_name || ' ' || search_brand || ' ' || search_category) LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
                 patterns: tokens.map { "%" + likeEscaped($0) + "%" },
-                favoriteNames: favorites
+                favoriteNames: favorites,
+                boost: boost
             )
             gather(rows, keep: { row in
                 let haystack = row.searchName + " " + row.searchBrand + " " + row.searchCategory
@@ -2016,7 +2244,7 @@ enum DrinkCatalog {
         // local-IDF score below.
         if !tokens.isEmpty, let fuzzy = ftsTrigramMatch(tokens: tokens) {
             gather(
-                fetchDrinkTierFuzzy(db: db, match: fuzzy, limit: 1000),
+                fetchDrinkTierFuzzy(db: db, match: fuzzy, limit: 1000, favoriteNames: favorites, boost: boost),
                 keep: { meetsFuzzyFloor(tokens: tokens, haystack: $0.searchName + " " + $0.searchBrand + " " + $0.searchCategory) },
                 tier: 4
             )
@@ -2025,7 +2253,8 @@ enum DrinkCatalog {
                 db: db,
                 whereClause: "(search_name || ' ' || search_brand || ' ' || search_category) LIKE ? ESCAPE '\\'",
                 patterns: ["%" + likeEscaped(foldedQuery) + "%"],
-                favoriteNames: favorites
+                favoriteNames: favorites,
+                boost: boost
             )
             gather(rows, keep: { row in
                 let haystack = row.searchName + " " + row.searchBrand + " " + row.searchCategory

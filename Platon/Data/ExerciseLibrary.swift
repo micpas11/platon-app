@@ -81,7 +81,7 @@ public enum ExerciseLibrary {
     /// Case-insensitive search over name, equipment, and primary /
     /// secondary muscles. An empty query returns everything,
     /// alphabetical by name. No result cap: the library is small
-    /// (191 entries) and a cap silently hid exercises with no
+    /// (359 entries, measured Dec 13, 2026) and a cap silently hid exercises with no
     /// indication that the list was incomplete.
     public static func search(_ query: String) -> [ExerciseEntry] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)

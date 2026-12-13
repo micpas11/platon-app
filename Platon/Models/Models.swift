@@ -632,12 +632,19 @@ final class WorkoutSession {
     }
 
     init(date: Date = Date(), workoutName: String, isOutsideWorkout: Bool = false,
-         durationMinutes: Int? = nil, exercises: [LoggedExercise] = []) {
+         durationMinutes: Int? = nil, exercises: [LoggedExercise] = [],
+         removedExerciseIds: [String] = []) {
         self.date = date
         self.workoutName = workoutName
         self.isOutsideWorkout = isOutsideWorkout
         self.durationMinutes = durationMinutes
         self.exercisesData = JSONStore.encode(exercises)
+        // Patch 206 (F213): CSV import restores Patch 204
+        // tombstones through here. Empty stays nil (nil reads
+        // as "nothing removed"), so fresh sessions are stored
+        // exactly as before this parameter existed.
+        self.removedExerciseIdsData = removedExerciseIds.isEmpty
+            ? nil : JSONStore.encode(removedExerciseIds)
     }
 
     /// Working volume, matching Logic's workingVolume: working and
@@ -847,6 +854,10 @@ final class CycleState {
                 if !gaps.isEmpty {
                     averageCycleLengthDays = Int((Double(gaps.reduce(0, +)) / Double(gaps.count)).rounded())
                 }
+            } else {
+                // Patch 206 (F197): fewer than two starts have
+                // no average; never leave a stale one behind.
+                averageCycleLengthDays = nil
             }
         }
     }

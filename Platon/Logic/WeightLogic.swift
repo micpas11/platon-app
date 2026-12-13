@@ -122,6 +122,21 @@ private func weightWeekStart(for date: Date, weekStart: WeekStart) -> Date {
     return weightCalendar.date(byAdding: .day, value: -daysBack, to: start) ?? start
 }
 
+/// One weekly median with its evidence: how many distinct days
+/// carried weigh-ins (`loggedDays`) and the mean day of those
+/// weigh-ins (`centreDate`, start-of-day based). The centre is
+/// what a partial current week must be compared by (Patch 206,
+/// F155): two medians whose centres are 5 days apart are not a
+/// 7-day rate.
+public typealias WeeklyMedian = (
+    weekStart: Date,
+    weekLabel: String,
+    medianLbs: Double,
+    changeVsPrior: Double?,
+    loggedDays: Int,
+    centreDate: Date
+)
+
 /// Weekly medians for the Weight Change table, oldest week first.
 ///
 /// Weigh-ins are grouped by the week containing their day, per
@@ -155,18 +170,23 @@ public func weeklyMedians(
 public func datedWeeklyMedians(
     weighIns: [(date: Date, weightLbs: Double)],
     weekStart: WeekStart
-) -> [(weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)] {
+) -> [WeeklyMedian] {
     weeklyMediansDated(weighIns: weighIns, weekStart: weekStart)
 }
 
 private func weeklyMediansDated(
     weighIns: [(date: Date, weightLbs: Double)],
     weekStart: WeekStart
-) -> [(weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)] {
+) -> [WeeklyMedian] {
+    // Patch 206 (F156): future-dated rows (legacy/import) never
+    // enter a weekly median — a week that has not happened yet
+    // cannot be the check-in's "latest week" or a table row.
+    let todayStart = weightCalendar.startOfDay(for: Date())
     // One value per day: average multiple readings on the same day.
     var readingsByDay: [Date: [Double]] = [:]
     for weighIn in weighIns {
         let day = weightCalendar.startOfDay(for: weighIn.date)
+        guard day <= todayStart else { continue }
         readingsByDay[day, default: []].append(weighIn.weightLbs)
     }
     var dailyValues: [Date: Double] = [:]
@@ -174,11 +194,12 @@ private func weeklyMediansDated(
         dailyValues[day] = readings.reduce(0, +) / Double(readings.count)
     }
 
-    // Group daily values by week start.
-    var valuesByWeek: [Date: [Double]] = [:]
+    // Group daily values by week start, keeping the days so the
+    // week's centre (mean logged day) can be reported.
+    var valuesByWeek: [Date: [(day: Date, value: Double)]] = [:]
     for (day, value) in dailyValues {
         let start = weightWeekStart(for: day, weekStart: weekStart)
-        valuesByWeek[start, default: []].append(value)
+        valuesByWeek[start, default: []].append((day: day, value: value))
     }
 
     let formatter = DateFormatter()
@@ -186,18 +207,32 @@ private func weeklyMediansDated(
     formatter.timeZone = weightCalendar.timeZone
     formatter.dateFormat = "MMM d"
 
-    var result: [(weekStart: Date, weekLabel: String, medianLbs: Double, changeVsPrior: Double?)] = []
+    var result: [WeeklyMedian] = []
     var priorMedian: Double?
     for start in valuesByWeek.keys.sorted() {
-        let values = valuesByWeek[start] ?? []
-        guard let median = medianOfValues(values) else { continue }
+        let entries = valuesByWeek[start] ?? []
+        guard let median = medianOfValues(entries.map(\.value)) else { continue }
         let change: Double?
         if let priorMedian = priorMedian {
             change = median - priorMedian
         } else {
             change = nil
         }
-        result.append((weekStart: start, weekLabel: formatter.string(from: start), medianLbs: median, changeVsPrior: change))
+        // Centre = mean of the logged days (day offsets from the
+        // week start, averaged, back to a date). A full week
+        // logged daily centres mid-week; Mon–Wed centres Tuesday.
+        let meanOffset = entries.reduce(0.0) {
+            $0 + Double(weightDaysBetween(start, $1.day))
+        } / Double(max(entries.count, 1))
+        let centre = start.addingTimeInterval(meanOffset * 86_400)
+        result.append((
+            weekStart: start,
+            weekLabel: formatter.string(from: start),
+            medianLbs: median,
+            changeVsPrior: change,
+            loggedDays: entries.count,
+            centreDate: centre
+        ))
         priorMedian = median
     }
     return result
@@ -216,11 +251,14 @@ private func weeklyMediansDated(
 ///   between consecutive distinct weigh-in days inside the window:
 ///   gap <= 1 -> 20; gap == 2 -> 15; gap 3-4 -> 10; gap 5-6 -> 5;
 ///   gap >= 7 -> 0. When fewer than two distinct days fall inside the
-///   window there is no interior gap; longestGapDays is then reported
-///   as windowDays (so gapPoints is 0 for any window of 7+ days).
+///   window there is no interior gap; longestGapDays is then -1
+///   (Patch 206, W4-20: a sentinel the card labels honestly instead
+///   of printing the window length as a measured gap; gapPoints
+///   stays 0).
 /// - recencyPoints, from recencyDays, the calendar days from the most
 ///   recent weigh-in on or before `endDate` to `endDate` (any history,
-///   not only the window; windowDays when there is no such weigh-in):
+///   not only the window; -1 when there is no such weigh-in — the
+///   same honest-absence sentinel as longestGapDays):
 ///   0 -> 20; 1 -> 15; 2-3 -> 10; 4-6 -> 5; >= 7 -> 0.
 /// - fluctuationPoints, from the MAD (median absolute deviation) of
 ///   daily weights against their trailing 7-day rolling trend. Each
@@ -257,7 +295,7 @@ public func weightConfidence(
     // Longest interior gap between consecutive weigh-in days in the window.
     let longestGapDays: Int
     if windowDaysSorted.count < 2 {
-        longestGapDays = windowDays
+        longestGapDays = -1
     } else {
         var longest = 0
         for index in 1..<windowDaysSorted.count {
@@ -268,7 +306,7 @@ public func weightConfidence(
     }
     let gapPoints: Int
     switch longestGapDays {
-    case ...1:
+    case 0...1:
         gapPoints = 20
     case 2:
         gapPoints = 15
@@ -289,7 +327,7 @@ public func weightConfidence(
     if let latestDay = latestDay {
         recencyDays = weightDaysBetween(latestDay, endStart)
     } else {
-        recencyDays = windowDays
+        recencyDays = -1
     }
     let recencyPoints: Int
     switch recencyDays {
@@ -375,36 +413,47 @@ public func weightConfidence(
     )
 }
 
-/// Trend series (Patch 107, F35/F36): the prototype's `pgTrend`
-/// centered moving average over the plotted points, one point per
-/// weigh-in entry in order (not per-day aggregates). Window 5, or 9
-/// when more than 60 points; at the ends the average uses the
-/// available neighbors only. One point in gives that point back;
-/// empty in gives empty out. No smoothing artifacts are invented.
-public func trendSeries(values: [Double]) -> [Double] {
-    guard !values.isEmpty else { return [] }
-    let window = values.count > 60 ? 9 : 5
-    let half = window / 2
-    return values.indices.map { index in
-        let lower = max(0, index - half)
-        let upper = min(values.count - 1, index + half)
-        let slice = values[lower...upper]
-        return slice.reduce(0, +) / Double(slice.count)
+/// Trend series (Patch 107, F35/F36; Patch 206, W4-28): a
+/// centred moving average over TIME, not reading count — each
+/// point averages the readings within ±3 calendar days of it
+/// (±7 when the series holds more than 60 points, matching the
+/// old 5/9-reading windows for daily logging). A month-long gap
+/// is no longer smoothed across as if the readings either side
+/// were adjacent. Display smoothing only: the median trend the
+/// math uses is `rollingMedian` (user decision, Patch 169) and
+/// is untouched. One point in gives that point back; empty in
+/// gives empty out.
+public func trendSeries(points: [(date: Date, weightLbs: Double)]) -> [Double] {
+    guard !points.isEmpty else { return [] }
+    let halfWindowDays = points.count > 60 ? 7 : 3
+    let days = points.map { weightCalendar.startOfDay(for: $0.date) }
+    return points.indices.map { index in
+        var total = 0.0
+        var count = 0
+        for other in points.indices
+        where abs(weightDaysBetween(days[index], days[other])) <= halfWindowDays {
+            total += points[other].weightLbs
+            count += 1
+        }
+        return count > 0 ? total / Double(count) : points[index].weightLbs
     }
 }
 
-/// Sparkline sampling (Patch 107, F35): the prototype's `pgSpark`
-/// sampling — every `step`-th point, `step = max(1, floor(n/12))`,
-/// so the result holds at most 12 points. The first point is always
-/// included; the last point is appended when sampling skipped it,
-/// so the sparkline always ends at the latest value.
+/// Sparkline sampling (Patch 107, F35; cap enforced Patch 206,
+/// W4-28): at most `maxPoints` points, first and last always
+/// included. The stride is ceil((n-1)/(maxPoints-1)) so the
+/// sampled count plus the forced last point can never exceed
+/// the cap (the old floor(n/12) stride returned up to 14).
 public func sparklineSample(_ values: [Double], maxPoints: Int = 12) -> [Double] {
     guard maxPoints >= 1, !values.isEmpty else { return [] }
     guard values.count > maxPoints else { return values }
-    let step = max(1, values.count / maxPoints)
+    guard maxPoints > 1 else { return [values[values.count - 1]] }
+    let step = max(1, Int(ceil(Double(values.count - 1) / Double(maxPoints - 1))))
     var sampled = stride(from: 0, to: values.count, by: step).map { values[$0] }
     if sampled.last != values.last {
+        // Stride landed short of the end: the last point replaces
+        // nothing — the ceil stride guarantees room for it.
         sampled.append(values.last!)
     }
-    return sampled
+    return Array(sampled.prefix(maxPoints))
 }

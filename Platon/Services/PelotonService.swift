@@ -69,8 +69,14 @@ import Foundation
 // - Distance/speed units: the README example (10.19 distance
 //   at 20.39 avg speed over 30 minutes) is consistent with
 //   miles/mph for that account, but no unit field was found
-//   in the source. `PelotonImportedRide.distanceUnit` stays
-//   nil; callers must not assume a unit from this client.
+//   in the source. Patch 206 (F212): the client now reads a
+//   unit when the payload carries one (`distance_unit` on
+//   the workout/summary, or the distance series'
+//   `display_unit`) and normalizes it to "mi"/"km"/"m";
+//   when none is present `PelotonImportedRide.distanceUnit`
+//   stays nil = unit unknown, and callers must not assume
+//   miles (the old `?? "mi"` at the import site is the bug
+//   F212 names; removing it is the view worker's half).
 // - Performance-graph metric slugs other than "output", and
 //   `average_summaries` slugs, were not settled by the
 //   source (the parser only uses `slug` + `values`). The
@@ -165,6 +171,22 @@ struct PelotonWorkout: Decodable {
     var instructorName: String?
     var ride: PelotonRide?
     var overallSummary: PelotonWorkoutSummary?
+    /// Patch 206 (F212): distance unit when the payload
+    /// carries one (`distance_unit`); nil when absent — the
+    /// unit is then unknown, never assumed. Optional with a
+    /// nil default in decoding: missing key decodes nil.
+    var distanceUnit: String? = nil
+
+    /// The workout's start as a Date, when any timestamp is
+    /// present (Patch 206, F160): list items expose this so
+    /// sync can de-dupe / gate by id and date BEFORE fetching
+    /// enrichment or metrics for a workout.
+    var startDate: Date? {
+        if let startTime { return Date(timeIntervalSince1970: startTime) }
+        if let created { return Date(timeIntervalSince1970: created) }
+        if let createdAt { return Date(timeIntervalSince1970: createdAt) }
+        return nil
+    }
 }
 
 /// The class (`ride`) embedded in a workout.
@@ -200,6 +222,8 @@ struct PelotonWorkoutSummary: Decodable {
     var maxResistance: Double?
     var maxSpeed: Double?
     var totalWork: Double?
+    /// Patch 206 (F212): `distance_unit` when present.
+    var distanceUnit: String? = nil
 }
 
 struct PelotonWorkoutListResponse: Decodable {
@@ -350,9 +374,12 @@ struct PelotonImportedRide {
     var durationMinutes: Double?
     var calories: Double?
     var distance: Double?
-    /// Always nil: the payload carries no distance unit
-    /// (see the header UNSETTLED note). Callers supply
-    /// their own default when storing the ride.
+    /// "mi" / "km" / "m" when the payload states a unit
+    /// (Patch 206, F212); nil = unit unknown. Callers must
+    /// store the unknown honestly (or ask), never default
+    /// to miles: a metric account's kilometres stored as
+    /// miles are silently wrong and unfixable after the fact.
+    /// `avgSpeed` shares this unit (per hour).
     var distanceUnit: String?
     var avgWatts: Double?
     var maxWatts: Double?
@@ -414,7 +441,16 @@ struct PelotonImportedRide {
         // series is never summed or otherwise recomputed.
         calories = summary?.calories
         distance = summary?.distance
-        distanceUnit = nil
+        // Patch 206 (F212): read the unit from wherever the
+        // payload states it — summary, workout, then the
+        // metrics distance series / average summary display
+        // units. No stated unit stays nil (unknown).
+        distanceUnit = Self.normalizedDistanceUnit(summary?.distanceUnit)
+            ?? Self.normalizedDistanceUnit(workout.distanceUnit)
+            ?? Self.normalizedDistanceUnit(
+                metrics?.metrics?.first { $0.slug == "distance" }?.displayUnit)
+            ?? Self.normalizedDistanceUnit(
+                metrics?.averageSummaries?.first { $0.slug == "distance" }?.displayUnit)
 
         func series(_ slug: String) -> PelotonMetricSeries? {
             metrics?.metrics?.first { $0.slug == slug }
@@ -517,6 +553,38 @@ struct PelotonImportedRide {
         }
         return !existingIds.contains(pelotonWorkoutId)
     }
+
+    /// Patch 206 (F160): the pre-fetch de-dupe gate for one
+    /// LIST item — true only when the workout is new (id not
+    /// already imported), complete, and timestamped, i.e.
+    /// exactly the workouts worth an enrichment/metrics
+    /// request. Sync must run this on the list item BEFORE
+    /// `fetchWorkout`/`fetchMetrics`; the old order fetched
+    /// both for every workout in history, then de-duped.
+    static func shouldFetchDetails(workout: PelotonWorkout, existingIds: Set<String>) -> Bool {
+        shouldImport(pelotonWorkoutId: workout.id, existingIds: existingIds)
+            && hasCompleteStatus(workout.status)
+            && workout.startDate != nil
+    }
+
+    /// Patch 206 (F212): normalizes a payload distance-unit
+    /// string to "mi" / "km" / "m". Speed spellings
+    /// ("mph", "km/h") map to their distance unit. Anything
+    /// unrecognized returns nil (unknown) rather than being
+    /// stored raw or guessed.
+    static func normalizedDistanceUnit(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "mi", "mile", "miles", "mph":
+            return "mi"
+        case "km", "kilometer", "kilometers", "kilometre", "kilometres", "km/h", "kph":
+            return "km"
+        case "m", "meter", "meters", "metre", "metres":
+            return "m"
+        default:
+            return nil
+        }
+    }
 }
 
 // MARK: - Service
@@ -537,6 +605,26 @@ final class PelotonService {
     }
 
     private let session: URLSession
+
+    /// Patch 206 (F208): token-write generation. `signOut`
+    /// bumps it; an in-flight sign-in/refresh that started
+    /// before the bump must not save its tokens after the
+    /// sign-out delete (resurrected credentials). Static +
+    /// locked so the guard holds across service instances.
+    private static let generationLock = NSLock()
+    private static var tokenGeneration = 0
+
+    private static func currentGeneration() -> Int {
+        generationLock.lock()
+        defer { generationLock.unlock() }
+        return tokenGeneration
+    }
+
+    private static func bumpGeneration() {
+        generationLock.lock()
+        tokenGeneration += 1
+        generationLock.unlock()
+    }
 
     init(session: URLSession = .shared) {
         self.session = session
@@ -566,8 +654,12 @@ final class PelotonService {
             "username": email,
             "password": password,
         ]
+        let generation = Self.currentGeneration()
         let token = try await postToken(payload: payload)
         guard !token.accessToken.isEmpty else { throw PelotonError.auth }
+        // Patch 206 (F208): signed out while the request was
+        // in flight — do not resurrect the deleted tokens.
+        guard Self.currentGeneration() == generation else { throw PelotonError.auth }
         let expiresAt = token.expiresIn.map { Date().addingTimeInterval($0) }
         do {
             try PelotonKeychain.save(
@@ -596,6 +688,10 @@ final class PelotonService {
     /// Clears the Keychain tokens. Imported rides are
     /// untouched: this service never writes SwiftData.
     func signOut() {
+        // Patch 206 (F208): invalidate in-flight token writes
+        // BEFORE deleting, so a completing sign-in/refresh
+        // cannot save after this delete.
+        Self.bumpGeneration()
         PelotonKeychain.delete()
     }
 
@@ -642,8 +738,12 @@ final class PelotonService {
             "refresh_token": refreshToken,
             "redirect_uri": Endpoints.redirectURI,
         ]
+        let generation = Self.currentGeneration()
         let token = try await postToken(payload: payload)
         guard !token.accessToken.isEmpty else { throw PelotonError.auth }
+        // Patch 206 (F208): signed out mid-refresh — do not
+        // resurrect the deleted tokens.
+        guard Self.currentGeneration() == generation else { throw PelotonError.auth }
         // When the refresh response carries no new refresh
         // token, keep the previous one (pylotoncycle keeps it
         // in `last_auth`); when it carries no expiry, the new
@@ -697,7 +797,27 @@ final class PelotonService {
     /// failed. Items that fail to decode are skipped by the
     /// lenient list decode and counted in
     /// `skippedMalformedCount`, not silently dropped.
-    func fetchWorkouts() async throws -> WorkoutFetch {
+    ///
+    /// Patch 206 (F160): `since` / `knownWorkoutIds` bound
+    /// the paging. When either is supplied, paging stops
+    /// after the first page containing NO relevant workout
+    /// (every item already known, or older than `since`) —
+    /// pages are newest-first, so everything beyond that
+    /// page is older still. The stopping page IS included in
+    /// the result, so the caller's skipped/already-imported
+    /// counts stay honest for what was fetched; what changes
+    /// is only that older history is not paged through on
+    /// every sync. Defaults preserve the old full-history
+    /// behavior for existing callers. A workout with no
+    /// timestamp is always relevant (never a reason to stop).
+    /// Callers should pass the last-sync date and/or the
+    /// stored Peloton ids, and gate each list item with
+    /// `PelotonImportedRide.shouldFetchDetails` before any
+    /// per-workout fetch.
+    func fetchWorkouts(
+        since: Date? = nil,
+        knownWorkoutIds: Set<String> = []
+    ) async throws -> WorkoutFetch {
         try await refreshIfNeeded()
         let me = try await fetchMe()
         // One page fetch, shared by the paging loop and the
@@ -705,7 +825,7 @@ final class PelotonService {
         // same way.
         func fetchPage(_ page: Int) async throws -> PelotonWorkoutListResponse {
             var components = URLComponents(
-                string: "\(Endpoints.baseURL)/api/user/\(me.id)/workouts"
+                string: "\(Endpoints.baseURL)/api/user/\(me.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? me.id)/workouts"
             )
             components?.queryItems = [
                 URLQueryItem(name: "sort_by", value: "-created"),
@@ -731,6 +851,19 @@ final class PelotonService {
             if pageWorkouts.isEmpty { break }
             workouts.append(contentsOf: pageWorkouts)
             if pageWorkouts.count < Endpoints.pageSize { break }
+            // Patch 206 (F160): early stop — a full page with
+            // nothing relevant means every later page is older
+            // / already imported too.
+            if since != nil || !knownWorkoutIds.isEmpty {
+                let hasRelevant = pageWorkouts.contains { workout in
+                    if knownWorkoutIds.contains(workout.id) { return false }
+                    if let since, let start = workout.startDate, start < since {
+                        return false
+                    }
+                    return true
+                }
+                if !hasRelevant { break }
+            }
             page += 1
             if page >= Self.maxWorkoutPages {
                 // G7: a full page at the cap does not prove

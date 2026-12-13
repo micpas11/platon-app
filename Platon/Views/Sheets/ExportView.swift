@@ -73,9 +73,8 @@ struct ExportView: View {
                 // Patch 59 (E-02): `.set-sec` heading above the
                 // intro (it duplicates the page title, as the
                 // Appearance heading does).
-                Text("Export your data")
-                    .font(.system(size: PlatonType.body, weight: .bold))
-                    .tracking(-0.24)
+                PlatonSectionHeader(title: "Export your data")
+                    .padding(.bottom, -PlatonLayout.gap)
                 // Patch 67 (V-81): `.set-note` — faint 14/500,
                 // line-height 1.45. Wording is unchanged: the
                 // reference wording says "in this session"
@@ -111,7 +110,7 @@ struct ExportView: View {
                     Button {
                         toggleSelection(section)
                     } label: {
-                        HStack(spacing: 12) {
+                        HStack(spacing: PlatonLayout.gap) {
                             // Patch 103: `.theme-check` circle
                             // (PlatonOptionRow look) — 25×25, volt
                             // fill + volt-ink check when selected,
@@ -133,7 +132,7 @@ struct ExportView: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(section.name)
                                     .font(.system(size: PlatonType.body, weight: .bold))
-                                    .tracking(-0.16)
+                                    .tracking(PlatonType.trackingRow)
                                     .foregroundStyle(PlatonColor.text)
                                 Text(sectionDetail(for: section))
                                     .font(.system(size: PlatonType.sub, weight: .medium))
@@ -141,8 +140,8 @@ struct ExportView: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .padding(.vertical, 14)
-                        .padding(.horizontal, 16)
+                        .padding(.vertical, PlatonLayout.cardPadV)
+                        .padding(.horizontal, PlatonLayout.cardPadH)
                         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                         .background(PlatonColor.surface)
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
@@ -158,32 +157,32 @@ struct ExportView: View {
                 Button {
                     shareSections(exportSections.filter { selectedFilenames.contains($0.filename) })
                 } label: {
-                    HStack(spacing: 12) {
+                    HStack(spacing: PlatonLayout.gap) {
                         Text("Share Selected (\(selectedFilenames.count))")
                             .font(.system(size: PlatonType.body, weight: .bold))
-                            .tracking(-0.16)
+                            .tracking(PlatonType.trackingRow)
                             .foregroundStyle(PlatonColor.text)
                         Spacer()
                         Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 17))
+                            .font(.system(size: PlatonLayout.glyphChevron))
                             .foregroundStyle(PlatonColor.faint)
                     }
-                    .padding(.vertical, 14)
-                    .padding(.horizontal, 16)
+                    .padding(.vertical, PlatonLayout.cardPadV)
+                    .padding(.horizontal, PlatonLayout.cardPadH)
                     .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                     .background(PlatonColor.surface)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                 }
                 .buttonStyle(.plain)
                 .disabled(selectedFilenames.isEmpty || isExporting)
-                .opacity(selectedFilenames.isEmpty || isExporting ? 0.5 : 1)
+                .opacity(selectedFilenames.isEmpty || isExporting ? PlatonOpacity.disabled : 1)
 
                 if isExporting {
-                    HStack(spacing: 8) {
+                    HStack(spacing: PlatonLayout.gapRow) {
                         ProgressView()
                         Text("Preparing export…")
                             .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(PlatonColor.muted)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -196,9 +195,8 @@ struct ExportView: View {
                 // day, everything else is added, and nothing is
                 // deleted. Files are matched by filename, so only
                 // CSV files exported by Platón are read.
-                Text("Import from CSV")
-                    .font(.system(size: PlatonType.body, weight: .bold))
-                    .tracking(-0.24)
+                PlatonSectionHeader(title: "Import from CSV")
+                    .padding(.bottom, -PlatonLayout.gap)
                 Text("Import merges into your existing data: entries for a day you already have update that day, everything else is added, and nothing is deleted. Choose CSV files exported by Platón — individual files are matched by name, and the single merged export file is recognized by its contents, so it imports even if renamed. Unknown files are skipped.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
@@ -206,18 +204,18 @@ struct ExportView: View {
                 Button {
                     showImporter = true
                 } label: {
-                    HStack(spacing: 12) {
+                    HStack(spacing: PlatonLayout.gap) {
                         Text("Choose CSV files")
                             .font(.system(size: PlatonType.body, weight: .bold))
-                            .tracking(-0.16)
+                            .tracking(PlatonType.trackingRow)
                             .foregroundStyle(PlatonColor.text)
                         Spacer()
                         Image(systemName: "folder")
-                            .font(.system(size: 17))
+                            .font(.system(size: PlatonLayout.glyphChevron))
                             .foregroundStyle(PlatonColor.faint)
                     }
-                    .padding(.vertical, 14)
-                    .padding(.horizontal, 16)
+                    .padding(.vertical, PlatonLayout.cardPadV)
+                    .padding(.horizontal, PlatonLayout.cardPadH)
                     .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                     .background(PlatonColor.surface)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
@@ -226,7 +224,7 @@ struct ExportView: View {
                 .disabled(isImporting)
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
+            .padding(.bottom, PlatonLayout.margin)
         }
         // Patch 31 (UH-1/UH-9): the shared `.sheet-top` chrome
         // (Patch 73, SH-02) — the field background is painted by
@@ -373,11 +371,22 @@ struct ExportView: View {
             ExportSection(name: "DEXA results", filename: "dexa-results.csv", rowCount: dexaResults.count) {
                 CSVExportService.dexaResultsCSV(dexaResults)
             },
-            // Patch 103: Steps (last row).
+            // Patch 103: Steps.
             ExportSection(name: "Steps", filename: "steps.csv", rowCount: stepEntries.count) {
                 CSVExportService.stepsCSV(stepEntries)
             },
+            // Patch 206 (F183/W6-11): UserDefaults user data
+            // (custom units, last-used servings, favorite
+            // drinks) — last row, matching exportFiles order.
+            ExportSection(name: "User defaults", filename: CSVExportService.userDefaultsFilename, rowCount: userDefaultsRowCount) {
+                CSVExportService.userDefaultsCSV()
+            },
         ]
+    }
+
+    /// Data rows in user-defaults.csv (header excluded).
+    private var userDefaultsRowCount: Int {
+        max(0, CSVExportService.userDefaultsCSV().components(separatedBy: "\n").count - 1)
     }
 
     private var tapeRowCount: Int {
@@ -453,35 +462,25 @@ struct ExportView: View {
             var urls: [URL] = []
             var wroteAll = true
             for fileData in files {
-                let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileData.0)
-                // Only share files that actually wrote: a failed
-                // write must not hand the share sheet a missing
-                // file, and a partial set must not share at all.
+                // Patch 206 (W6-16): unique temp directory per
+                // file, cleaned up on share completion — no
+                // fixed-name export lingers in tmp.
                 do {
-                    try fileData.1.write(to: url, atomically: true, encoding: .utf8)
-                    urls.append(url)
+                    urls.append(try CSVExportService.writeExportFile(filename: fileData.0, csv: fileData.1))
                 } catch {
                     wroteAll = false
                 }
             }
-            // Patch 108: immutable snapshots for the MainActor
-            // hop — capturing the `var`s directly warned as
-            // references to captured vars in concurrently
-            // executing code (a Swift 6-mode error). Same
-            // values, same order.
             let finishedURLs = urls
             let finishedWroteAll = wroteAll
             let finishedSections = sections
             await MainActor.run {
                 guard finishedWroteAll, !finishedURLs.isEmpty else {
+                    CSVExportService.cleanupExportFiles(finishedURLs)
                     isExporting = false
                     showExportError = true
                     return
                 }
-                // `isExporting` stays true until the activity
-                // controller's completion fires (see
-                // `presentShareSheet`); the downloaded marking
-                // happens there, not here.
                 presentShareSheet(urls: finishedURLs, sections: finishedSections)
             }
         }
@@ -506,30 +505,21 @@ struct ExportView: View {
         guard !isExporting else { return }
         isExporting = true
         let files = exportSections.map { ($0.filename, $0.buildCSV()) }
-        let merged = CSVExportService.mergedCSV(files)
         let allSections = exportSections
-        Task.detached {
-            let url = FileManager.default.temporaryDirectory
-                .appendingPathComponent(CSVExportService.mergedExportFilename)
-            var wroteFile = true
-            do {
-                try merged.write(to: url, atomically: true, encoding: .utf8)
-            } catch {
-                wroteFile = false
-            }
-            // Patch 108: immutable snapshot for the MainActor
-            // hop — same pattern as `shareSections`.
-            let finishedWroteFile = wroteFile
+        Task {
+            // Patch 206 (W6-16): merged join + file write off
+            // the main actor, into a unique temp directory.
+            let merged = await CSVExportService.mergedCSVOffMain(files)
+            let url = await Task.detached {
+                try? CSVExportService.writeExportFile(
+                    filename: CSVExportService.mergedExportFilename, csv: merged)
+            }.value
             await MainActor.run {
-                guard finishedWroteFile else {
+                guard let url else {
                     isExporting = false
                     showExportError = true
                     return
                 }
-                // `isExporting` stays true until the activity
-                // controller's completion fires (see
-                // `presentShareSheet`); the downloaded marking
-                // happens there, not here.
                 presentShareSheet(urls: [url], sections: allSections)
             }
         }
@@ -569,7 +559,7 @@ struct ExportView: View {
     private func presentShareSheet(urls: [URL], sections: [ExportSection]) {
         let controller = UIActivityViewController(activityItems: urls, applicationActivities: nil)
         let presenter = Self.topViewController()
-        controller.completionWithItemsHandler = { _, completed, _, _ in
+        controller.completionWithItemsHandler = { _, completed, _, error in
             Task { @MainActor in
                 // Patch 122.1: UIKit owns dismissal of the
                 // activity controller in every path (Cancel,
@@ -588,17 +578,23 @@ struct ExportView: View {
                 // instead of rewriting to "Downloaded".
                 // `isExporting` still resets on every path —
                 // the page must never strand disabled.
-                if completed {
+                // Patch 206 (W6-17): downloaded only on a
+                // completed share with no error.
+                if completed, error == nil {
                     for section in sections {
                         self.downloadedFilenames.insert(section.filename)
                     }
                 }
+                // Patch 206 (W6-16): remove the unique temp
+                // export directories on every completion path.
+                CSVExportService.cleanupExportFiles(urls)
             }
         }
         guard let presenter else {
             // No presenting view controller (no key window):
             // never strand the page with `isExporting` stuck
             // true — report the failure instead.
+            CSVExportService.cleanupExportFiles(urls)
             isExporting = false
             showExportError = true
             return
@@ -635,80 +631,118 @@ struct ExportView: View {
         }
     }
 
+    /// Patch 206 (F217): per-type arrays seeded from the
+    /// @Query snapshots and appended with each outcome's
+    /// inserts, so a second file (or duplicate merged section)
+    /// in the same pick dedupes against current state, not
+    /// the stale snapshot the view rendered with.
+    private struct ImportState {
+        var weighIns: [WeighIn]
+        var foodEntries: [FoodEntry]
+        var sessions: [WorkoutSession]
+        var hydrationEntries: [HydrationEntry]
+        var photoSets: [ProgressPhotoSet]
+        var activities: [ActivityLog]
+        var checkIns: [CheckInRecord]
+        var cycleStates: [CycleState]
+        var profiles: [Profile]
+        var customFoods: [CustomFood]
+        var savedMeals: [SavedMeal]
+        var trainingPrograms: [TrainingProgram]
+        var favoriteFoods: [FavoriteFood]
+        var customDrinks: [CustomDrink]
+        var recipes: [Recipe]
+        var dexaResults: [DEXAResult]
+        var stepEntries: [StepEntry]
+        /// Patch 206 (F183): prepared UserDefaults merges,
+        /// applied only after the model save succeeds.
+        var pendingDefaults: [CSVImportService.UserDefaultsImport] = []
+    }
+
     /// Dispatches one parsed file by exact filename to its
     /// import function and applies the outcome. Unknown
     /// filenames return nil and are never guessed: the caller
     /// reports them as skipped.
-    private func importRows(_ rows: [[String: String]], filename: String) -> CSVImportService.ImportCounts? {
+    private func importRows(
+        _ rows: [[String: String]],
+        filename: String,
+        state: inout ImportState
+    ) -> CSVImportService.ImportCounts? {
         switch filename {
         case "weigh-ins.csv":
-            let outcome = CSVImportService.importWeighIns(rows, existing: weighIns)
-            applyImportOutcome(outcome)
+            let outcome = CSVImportService.importWeighIns(rows, existing: state.weighIns)
+            applyImportOutcome(outcome); state.weighIns += outcome.toInsert
             return outcome.counts
         case "food-entries.csv":
-            let outcome = CSVImportService.importFoodEntries(rows, existing: foodEntries)
-            applyImportOutcome(outcome)
+            let outcome = CSVImportService.importFoodEntries(rows, existing: state.foodEntries)
+            applyImportOutcome(outcome); state.foodEntries += outcome.toInsert
             return outcome.counts
         case "workouts.csv":
-            let outcome = CSVImportService.importWorkouts(rows, existing: sessions)
-            applyImportOutcome(outcome)
+            let outcome = CSVImportService.importWorkouts(rows, existing: state.sessions)
+            applyImportOutcome(outcome); state.sessions += outcome.toInsert
             return outcome.counts
         case "hydration.csv":
-            let outcome = CSVImportService.importHydration(rows, existing: hydrationEntries)
-            applyImportOutcome(outcome)
+            let outcome = CSVImportService.importHydration(rows, existing: state.hydrationEntries)
+            applyImportOutcome(outcome); state.hydrationEntries += outcome.toInsert
             return outcome.counts
         case "tape-measurements.csv":
-            let outcome = CSVImportService.importTapeMeasurements(rows, existing: photoSets)
-            applyImportOutcome(outcome)
+            let outcome = CSVImportService.importTapeMeasurements(rows, existing: state.photoSets)
+            applyImportOutcome(outcome); state.photoSets += outcome.toInsert
             return outcome.counts
         case "activities.csv":
-            let outcome = CSVImportService.importActivities(rows, existing: activities)
-            applyImportOutcome(outcome)
+            let outcome = CSVImportService.importActivities(rows, existing: state.activities)
+            applyImportOutcome(outcome); state.activities += outcome.toInsert
             return outcome.counts
         case "check-ins.csv":
-            let outcome = CSVImportService.importCheckIns(rows, existing: checkIns)
-            applyImportOutcome(outcome)
+            let outcome = CSVImportService.importCheckIns(rows, existing: state.checkIns)
+            applyImportOutcome(outcome); state.checkIns += outcome.toInsert
             return outcome.counts
         case "cycle-starts.csv":
-            let outcome = CSVImportService.importCycleStarts(rows, existing: cycleStates)
-            applyImportOutcome(outcome)
+            let outcome = CSVImportService.importCycleStarts(rows, existing: state.cycleStates)
+            applyImportOutcome(outcome); state.cycleStates += outcome.toInsert
             return outcome.counts
         case "profile-targets.csv":
-            let outcome = CSVImportService.importProfile(rows, existing: profiles)
-            applyImportOutcome(outcome)
+            let outcome = CSVImportService.importProfile(rows, existing: state.profiles)
+            applyImportOutcome(outcome); state.profiles += outcome.toInsert
             return outcome.counts
         case "custom-foods.csv":
-            let outcome = CSVImportService.importCustomFoods(rows, existing: customFoods)
-            applyImportOutcome(outcome)
+            let outcome = CSVImportService.importCustomFoods(rows, existing: state.customFoods)
+            applyImportOutcome(outcome); state.customFoods += outcome.toInsert
             return outcome.counts
         case "saved-meals.csv":
-            let outcome = CSVImportService.importSavedMeals(rows, existing: savedMeals)
-            applyImportOutcome(outcome)
+            let outcome = CSVImportService.importSavedMeals(rows, existing: state.savedMeals)
+            applyImportOutcome(outcome); state.savedMeals += outcome.toInsert
             return outcome.counts
         case "training-programs.csv":
-            let outcome = CSVImportService.importTrainingPrograms(rows, existing: trainingPrograms)
-            applyImportOutcome(outcome)
+            let outcome = CSVImportService.importTrainingPrograms(rows, existing: state.trainingPrograms)
+            applyImportOutcome(outcome); state.trainingPrograms += outcome.toInsert
             return outcome.counts
         case "favorite-foods.csv":
-            let outcome = CSVImportService.importFavoriteFoods(rows, existing: favoriteFoods)
-            applyImportOutcome(outcome)
+            let outcome = CSVImportService.importFavoriteFoods(rows, existing: state.favoriteFoods)
+            applyImportOutcome(outcome); state.favoriteFoods += outcome.toInsert
             return outcome.counts
         case "custom-drinks.csv":
-            let outcome = CSVImportService.importCustomDrinks(rows, existing: customDrinks)
-            applyImportOutcome(outcome)
+            let outcome = CSVImportService.importCustomDrinks(rows, existing: state.customDrinks)
+            applyImportOutcome(outcome); state.customDrinks += outcome.toInsert
             return outcome.counts
         case "recipes.csv":
-            let outcome = CSVImportService.importRecipes(rows, existing: recipes)
-            applyImportOutcome(outcome)
+            let outcome = CSVImportService.importRecipes(rows, existing: state.recipes)
+            applyImportOutcome(outcome); state.recipes += outcome.toInsert
             return outcome.counts
         case "dexa-results.csv":
-            let outcome = CSVImportService.importDEXAResults(rows, existing: dexaResults)
-            applyImportOutcome(outcome)
+            let outcome = CSVImportService.importDEXAResults(rows, existing: state.dexaResults)
+            applyImportOutcome(outcome); state.dexaResults += outcome.toInsert
             return outcome.counts
         case "steps.csv":
-            let outcome = CSVImportService.importSteps(rows, existing: stepEntries)
-            applyImportOutcome(outcome)
+            let outcome = CSVImportService.importSteps(rows, existing: state.stepEntries)
+            applyImportOutcome(outcome); state.stepEntries += outcome.toInsert
             return outcome.counts
+        case CSVExportService.userDefaultsFilename:
+            // Patch 206 (F183/W6-11): prepare only — apply()
+            // runs after the model save succeeds (importFiles).
+            let prepared = CSVImportService.prepareUserDefaultsImport(rows)
+            state.pendingDefaults.append(prepared)
+            return prepared.counts
         default:
             return nil
         }
@@ -720,25 +754,35 @@ struct ExportView: View {
             importErrorText = "No files could be picked: \(error.localizedDescription)"
             showImportError = true
         case .success(let urls):
-            importFiles(urls)
+            Task { await importFiles(urls) }
         }
     }
 
     /// Reads, parses, and imports each picked file in turn,
     /// then saves once and reports one line per file
-    /// (added/updated/skipped). Runs synchronously on the main
-    /// actor: the files are small backups, and every model
-    /// insert/update must stay on the main actor. Picked URLs
+    /// (added/updated/skipped). Parsing runs off-main
+    /// (Patch 206, W6-16); every model insert/update stays
+    /// on the main actor. Picked URLs
     /// are security-scoped, so each is accessed only while it
     /// is being read. A file that cannot be read or parsed is
     /// reported on its own line and never blocks the rest.
-    private func importFiles(_ urls: [URL]) {
+    @MainActor
+    private func importFiles(_ urls: [URL]) async {
         guard !urls.isEmpty else { return }
         isImporting = true
         defer { isImporting = false }
         var lines: [String] = []
         var failedLines: [String] = []
         var didChange = false
+        var state = ImportState(
+            weighIns: weighIns, foodEntries: foodEntries, sessions: sessions,
+            hydrationEntries: hydrationEntries, photoSets: photoSets,
+            activities: activities, checkIns: checkIns, cycleStates: cycleStates,
+            profiles: profiles, customFoods: customFoods, savedMeals: savedMeals,
+            trainingPrograms: trainingPrograms, favoriteFoods: favoriteFoods,
+            customDrinks: customDrinks, recipes: recipes,
+            dexaResults: dexaResults, stepEntries: stepEntries
+        )
         for url in urls {
             let filename = url.lastPathComponent
             let accessing = url.startAccessingSecurityScopedResource()
@@ -756,7 +800,7 @@ struct ExportView: View {
             // their own lines and never block the rest.
             let mergedChunks: [CSVImportService.MergedChunk]?
             do {
-                mergedChunks = try CSVImportService.splitMergedSections(text)
+                mergedChunks = try await CSVImportService.splitMergedSectionsOffMain(text)
             } catch {
                 failedLines.append("\(filename): could not be parsed — \(error.localizedDescription)")
                 continue
@@ -765,7 +809,7 @@ struct ExportView: View {
                 for chunk in chunks {
                     switch chunk {
                     case .section(let sectionFilename, let rows):
-                        guard let counts = importRows(rows, filename: sectionFilename) else {
+                        guard let counts = importRows(rows, filename: sectionFilename, state: &state) else {
                             failedLines.append("\(filename): [\(sectionFilename)] skipped — unknown section.")
                             continue
                         }
@@ -781,12 +825,12 @@ struct ExportView: View {
             }
             let rows: [[String: String]]
             do {
-                rows = try CSVImportService.parseRows(text)
+                rows = try await CSVImportService.parseRowsOffMain(text)
             } catch {
                 failedLines.append("\(filename): could not be parsed — \(error.localizedDescription)")
                 continue
             }
-            guard let counts = importRows(rows, filename: filename) else {
+            guard let counts = importRows(rows, filename: filename, state: &state) else {
                 failedLines.append("\(filename): skipped — unknown file name.")
                 continue
             }
@@ -806,8 +850,19 @@ struct ExportView: View {
             do {
                 try modelContext.save()
             } catch {
+                // Patch 206 (F215): roll back the pending
+                // inserts/updates so "Nothing was saved" is
+                // true and a later unrelated save cannot
+                // persist this failed import.
+                modelContext.rollback()
                 saveError = error
             }
+        }
+        // Patch 206 (F183): UserDefaults merges apply only
+        // after the model save succeeded (or when no model
+        // change needed saving).
+        if saveError == nil {
+            for pending in state.pendingDefaults { pending.apply() }
         }
         let allLines = lines + failedLines
         if let saveError {

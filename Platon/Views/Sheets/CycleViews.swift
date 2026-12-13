@@ -142,6 +142,13 @@ struct CycleTrackingView: View {
     private var profile: Profile? { profiles.first }
     private var cycleState: CycleState? { cycleStates.first }
 
+    /// Patch 206 (F197): a stored average is only honored
+    /// with at least 2 logged starts; below that it is stale
+    /// (deletion to one start) and predictions fall back.
+    private func effectiveAverage(starts: [Date]) -> Int? {
+        starts.count >= 2 ? cycleState?.averageCycleLengthDays : nil
+    }
+
     var body: some View {
         // Patch 31 (UM-28): defensive gate INSIDE this view — when
         // the profile sex is not Female (or no profile exists yet),
@@ -158,7 +165,7 @@ struct CycleTrackingView: View {
                     )
                 }
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.bottomClearance)
+                .padding(.bottom, PlatonLayout.margin)
             }
             .platonSheetTopChrome(title: "Cycle")
         }
@@ -225,7 +232,7 @@ struct CycleTrackingView: View {
                 }
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
+            .padding(.bottom, PlatonLayout.margin)
         }
         // The `.id` resets the scroll offset on every panel swap,
         // mirroring `cycleShowPanel`'s `scrollTop = 0` (v.126
@@ -255,6 +262,11 @@ struct CycleTrackingView: View {
                         Button("Delete") {
                             if let state = cycleState {
                                 state.periodStarts = state.periodStarts.filter { !$0.isSameDay(as: start) }
+                                // Patch 206 (F197): clear the
+                                // stored average below 2 starts.
+                                if state.periodStarts.count < 2 {
+                                    state.averageCycleLengthDays = nil
+                                }
                                 try? modelContext.save()
                             }
                             pendingDeleteStart = nil
@@ -266,7 +278,7 @@ struct CycleTrackingView: View {
                             .foregroundStyle(PlatonColor.text)
                             .padding(11)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 14)
                     }
                 }
@@ -285,7 +297,7 @@ struct CycleTrackingView: View {
         guard let last = starts.max() else { return nil }
         return phaseForCycle(
             lastPeriodStart: last,
-            averageCycleLengthDays: cycleState?.averageCycleLengthDays,
+            averageCycleLengthDays: effectiveAverage(starts: starts),
             today: Date()
         )
     }
@@ -355,11 +367,11 @@ struct CycleTrackingView: View {
         Button {
             showingCalendarPanel = true
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: PlatonLayout.gap) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Calendar & history")
                         .font(.system(size: PlatonType.body, weight: .bold))
-                        .tracking(-0.16)
+                        .tracking(PlatonType.trackingRow)
                         .foregroundStyle(PlatonColor.text)
                     Text(starts.count == 1 ? "1 period logged" : "\(starts.count) periods logged")
                         .font(.system(size: PlatonType.sub, weight: .medium))
@@ -368,11 +380,11 @@ struct CycleTrackingView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(PlatonColor.text)
+                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                    .foregroundStyle(PlatonColor.faint)
             }
-            .padding(.vertical, 14)
-            .padding(.horizontal, 16)
+            .padding(.vertical, PlatonLayout.cardPadV)
+            .padding(.horizontal, PlatonLayout.cardPadH)
             .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
             .background(PlatonColor.surfaceSecondary)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
@@ -457,11 +469,11 @@ struct CycleTrackingView: View {
                 } label: {
                     HStack {
                         Text("What the research says")
-                            .font(.system(size: PlatonType.sub, weight: .bold))
+                            .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                             .foregroundStyle(PlatonColor.cycle)
                         Spacer()
                         Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: PlatonType.sub, weight: .bold))
+                            .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                             .foregroundStyle(PlatonColor.cycle)
                     }
                     // `.cy-research-btn` padding `10px 0 0` INSIDE
@@ -526,7 +538,7 @@ struct CycleTrackingView: View {
             // changes, 6 → 18.
             Text(cycleMonthFormatter.string(from: Date()))
                 .font(.system(size: PlatonType.title2, weight: .bold))
-                .tracking(-0.4)
+                .tracking(PlatonType.trackingValue)
                 .foregroundStyle(PlatonColor.text)
                 .padding(.top, 18)
             LazyVGrid(
@@ -585,7 +597,7 @@ struct CycleTrackingView: View {
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity)
         case .day(let date):
-            let logged = isPeriodDay(date: date, starts: starts, averageLength: cycleState?.averageCycleLengthDays)
+            let logged = isPeriodDay(date: date, starts: starts, averageLength: effectiveAverage(starts: starts))
             let predicted = !logged && isPredictedPeriodDay(date, starts: starts)
             let isToday = Calendar.current.isDateInToday(date)
             Text("\(Calendar.current.component(.day, from: date))")
@@ -641,7 +653,7 @@ struct CycleTrackingView: View {
 
     private func cycleCalendarNote(starts: [Date]) -> some View {
         let predicted = predictedNextStart(starts: starts)
-        if let predicted, let average = cycleState?.averageCycleLengthDays {
+        if let predicted, let average = effectiveAverage(starts: starts) {
             return cycleSetNote(
                 "Each period shows as 5 days from its logged start. Your next period is predicted around \(cycleShortDateFormatter.string(from: predicted)) from your average cycle of \(average) days — a prediction, never certain."
             )
@@ -675,7 +687,7 @@ struct CycleTrackingView: View {
             // bottom margin and is unchanged.
             Text("Cycle history")
                 .font(.system(size: PlatonType.title3, weight: .bold))
-                .tracking(-0.27)
+                .tracking(PlatonType.trackingCardTitle)
                 .foregroundStyle(PlatonColor.text)
                 .padding(.top, 26)
             VStack(spacing: 0) {
@@ -704,7 +716,7 @@ struct CycleTrackingView: View {
             Rectangle()
                 .fill(PlatonColor.line)
                 .frame(height: 1)
-            HStack(spacing: 12) {
+            HStack(spacing: PlatonLayout.gap) {
                 Text("Period started \(cycleHistoryDateFormatter.string(from: start))")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
@@ -741,7 +753,7 @@ struct CycleTrackingView: View {
     /// untouched; this row mirrors the reference surface so
     /// discreet mode can be left from the page itself.
     private var discreetToggleRow: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: PlatonLayout.gap) {
             Text("Discreet mode")
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)
@@ -751,7 +763,7 @@ struct CycleTrackingView: View {
                 .platonMesoSwitch()
                 .accessibilityLabel("Discreet mode")
         }
-        .padding(.vertical, 14)
+        .padding(.vertical, PlatonLayout.cardPadV)
         .overlay(alignment: .top) {
             Rectangle()
                 .fill(PlatonColor.line)
@@ -796,8 +808,6 @@ struct CyclePhasePill: View {
     var profile: Profile
     var cycleState: CycleState?
 
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
         // Gating is verified-clean (D20): Female + tracking on +
         // discreet off + a logged start. Unchanged.
@@ -806,58 +816,29 @@ struct CyclePhasePill: View {
            !profile.cycleDiscreetMode,
            let starts = cycleState?.periodStarts,
            let last = starts.max() {
-            // `.cycle-pill` (v.126 L2825–L2832): full-width card
-            // row, gap 10, padding 12/16, radius 18, glass-line
-            // border, card bg/shadow, min-height 48; 10×10 cycle
-            // dot; title 16/700. Patch 78 (D-05): the trailing
-            // `.cp-s` slot carries muted 14/500 "Your Cycle"
-            // (static HTML L3160 — always rendered, never
-            // rewritten by JS), and the pill carries the
-            // `--card-shadow` inset top highlight PlatonCard
-            // reproduces (1pt top-edge line, inset by the 18pt
-            // corner radius).
-            // Margin-top 12 is NOT added here: the Dashboard
-            // stack gap (12pt) already provides it; adding it
-            // would double the gap.
-            HStack(spacing: 10) {
-                Circle()
-                    .fill(PlatonColor.cycle)
-                    .frame(width: 10, height: 10)
-                Text(cyclePhaseLabel(lastPeriodStart: last, averageCycleLengthDays: cycleState?.averageCycleLengthDays))
+            // Patch 206 (W7-36): shared card + chip geometry
+            // instead of the bespoke pill (own shadow/highlight
+            // deleted). Full-width row, cycle dot, phase label,
+            // "Your Cycle" chip trailing.
+            PlatonCard(density: .flat, verticalPadding: PlatonLayout.gap, minHeight: 48) {
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(PlatonColor.cycle)
+                        .frame(width: 10, height: 10)
+                    Text(cyclePhaseLabel(
+                        lastPeriodStart: last,
+                        // Patch 206 (F197): stale average ignored
+                        // below 2 starts.
+                        averageCycleLengthDays: starts.count >= 2 ? cycleState?.averageCycleLengthDays : nil
+                    ))
                     .font(.system(size: PlatonType.body, weight: .bold))
+                    .tracking(PlatonType.trackingRow)
                     .foregroundStyle(PlatonColor.text)
-                Spacer()
-                Text("Your Cycle")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
+                    Spacer()
+                    PlatonChip(text: "Your Cycle", kind: .plain)
+                }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .background(PlatonCardBackground())
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
-            .overlay(alignment: .top) {
-                RoundedRectangle(cornerRadius: 1)
-                    .fill(Color.white.opacity(colorScheme == .dark ? 0.14 : 0.75))
-                    .frame(height: 1)
-                    .padding(.horizontal, PlatonLayout.radiusS)
-            }
-            .overlay(
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
-                    .stroke(PlatonColor.glassLine, lineWidth: 1)
-            )
-            .shadow(color: pillShadowColor, radius: 34, x: 0, y: 14)
         }
-    }
-
-    /// `--card-shadow` colors (PlatonCard's values): Light
-    /// rgba(31,78,140,0.13), Dark black 0.35. The inset top
-    /// highlight is not reproduced: it is PlatonCard-internal
-    /// and not quoted for `.cycle-pill`.
-    private var pillShadowColor: Color {
-        colorScheme == .dark
-            ? Color.black.opacity(0.35)
-            : Color(red: 0.122, green: 0.306, blue: 0.549).opacity(0.13)
     }
 }
 
@@ -943,6 +924,9 @@ private struct CycleLogSheet: View {
                             starts.append(startDate.dayStart)
                         }
                         state.periodStarts = starts
+                        if starts.count < 2 {
+                            state.averageCycleLengthDays = nil
+                        }
                         try? modelContext.save()
                         dismiss()
                     }

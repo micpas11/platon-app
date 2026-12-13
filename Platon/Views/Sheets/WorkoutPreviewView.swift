@@ -54,6 +54,10 @@ struct WorkoutPreviewView: View {
     var onAddDayExercise: ((ExerciseEntry) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
+    /// Patch 206 (F175): the day's outside activities, read
+    /// here so the preview's Complete predicate matches the
+    /// schedule card's (Patch 205) without a new parent input.
+    @Query(sort: \ActivityLog.date, order: .reverse) private var activities: [ActivityLog]
     @State private var detailEntry: ExerciseEntry?
     @State private var showWarmup = false
     /// Patch 99.11: the `+` picker sheet — the exercise
@@ -81,12 +85,58 @@ struct WorkoutPreviewView: View {
     /// (see `previewMenuOverlay`).
     @State private var menuPlanIndex: Int?
 
+    /// Patch 206 (F147): typed destination bindings,
+    /// hoisted out of `body` so the Release compiler
+    /// type-checks each once instead of solving the inline
+    /// `Binding(get:set:)` jointly with the destination.
+    private var detailBinding: Binding<Bool> {
+        Binding(get: { detailEntry != nil }, set: { if !$0 { detailEntry = nil } })
+    }
+
+    private var swapPlanBinding: Binding<Bool> {
+        Binding(get: { swapPlanIndex != nil }, set: { if !$0 { swapPlanIndex = nil } })
+    }
+
+    private var swapSessionBinding: Binding<Bool> {
+        Binding(get: { swapSessionIndex != nil }, set: { if !$0 { swapSessionIndex = nil } })
+    }
+
+    private var editPlanBinding: Binding<Bool> {
+        Binding(get: { editPlanIndex != nil }, set: { if !$0 { editPlanIndex = nil } })
+    }
+
+    private var supersetPlanBinding: Binding<Bool> {
+        Binding(get: { supersetSourcePlanIndex != nil }, set: { if !$0 { supersetSourcePlanIndex = nil } })
+    }
+
+    private var editSessionBinding: Binding<Bool> {
+        Binding(get: { editSessionIndex != nil }, set: { if !$0 { editSessionIndex = nil } })
+    }
+
+    private var supersetSessionBinding: Binding<Bool> {
+        Binding(get: { supersetSourceSessionIndex != nil }, set: { if !$0 { supersetSourceSessionIndex = nil } })
+    }
+
     // MARK: - Derived data
 
-    /// Patch 99.11: completed means a recorded session with
-    /// at least one exercise — an empty session is not a
-    /// completed workout (same rule as the schedule row).
-    private var isCompleted: Bool { session.map { !$0.exercises.isEmpty } ?? false }
+    /// Patch 206 (F175): completed matches the schedule
+    /// card's Patch 205 predicate exactly — a recorded
+    /// session holding exercises, OR a Full workout logged
+    /// as an outside activity that day. An empty session
+    /// alone is not a completed workout, and no other
+    /// activity kind completes the day.
+    private var hasRecordedExercises: Bool { session.map { !$0.exercises.isEmpty } ?? false }
+
+    private var hasOutsideFullWorkout: Bool {
+        activities.contains { $0.date.isSameDay(as: plan.date) && $0.kind == .fullWorkout }
+    }
+
+    private var isCompleted: Bool { hasRecordedExercises || hasOutsideFullWorkout }
+
+    /// Completed only by the outside log: there is no
+    /// recorded session to review, so the footer must not
+    /// start a fresh workout on top of the outside log.
+    private var isOutsideOnlyCompleted: Bool { hasOutsideFullWorkout && !hasRecordedExercises }
 
     private var displayName: String {
         let name = session?.workoutName ?? plan.workoutName
@@ -102,12 +152,15 @@ struct WorkoutPreviewView: View {
         let calendar = Calendar.current
         let dateStr = "\(plan.date.formatted(.dateTime.weekday(.abbreviated))), \(plan.date.formatted(.dateTime.month(.abbreviated).day()))"
         if plan.isRest { return dateStr }
+        // Patch 206 (F175): a completed day reads Completed
+        // even when it is today, matching the card's
+        // Complete label (was: "Today's Workout" hid it).
+        if isCompleted { return "Completed · \(dateStr)" }
         if calendar.isDateInToday(plan.date) { return "Today's Workout" }
         if let tomorrow = calendar.date(byAdding: .day, value: 1, to: Date()),
            calendar.isDate(plan.date, inSameDayAs: tomorrow) {
             return "Tomorrow's Workout"
         }
-        if isCompleted { return "Completed · \(dateStr)" }
         return dateStr
     }
 
@@ -124,8 +177,33 @@ struct WorkoutPreviewView: View {
     /// L36396–36408). Chip name casing (raw vs `.capitalized`)
     /// lives in `DayTargetMuscleChip` (`WorkoutView.swift:5155`)
     /// — another worker's file, not changed here.
+    /// Patch 206 (F151): plan ids tombstoned on this day's
+    /// session (removed/swapped away in Preview or Review)
+    /// that no recorded row still claims. A recorded row
+    /// always wins: a re-added exercise is not suppressed.
+    private var tombstonedPlanIds: Set<String> {
+        guard let session else { return [] }
+        return Set(session.removedExerciseIds)
+            .subtracting(session.exercises.map(\.exerciseId))
+    }
+
     private var sourceExerciseIds: [String] {
-        plan.exercises.map(\.exerciseId)
+        plan.exercises.map(\.exerciseId).filter { !tombstonedPlanIds.contains($0) }
+    }
+
+    /// Patch 206 (F151): tombstone one recorded exercise id
+    /// on the session (the Patch 204 design), so the plan
+    /// row cannot reappear in this preview or in the Review
+    /// seed. Written on the session object before the
+    /// parent callback mutates + saves it, so both writes
+    /// land in the parent's one save. The template is never
+    /// touched.
+    private func tombstoneSessionExercise(at index: Int) {
+        guard let session, session.exercises.indices.contains(index) else { return }
+        let exerciseId = session.exercises[index].exerciseId
+        if !session.removedExerciseIds.contains(exerciseId) {
+            session.removedExerciseIds = session.removedExerciseIds + [exerciseId]
+        }
     }
 
     private var targets: [(name: String, percent: Int, exerciseId: String)] {
@@ -179,7 +257,9 @@ struct WorkoutPreviewView: View {
                     sessionIndex: sessionIndex
                 )
             }
-            let planOnlyRows = plan.exercises.enumerated().filter { !claimedPlanIndices.contains($0.offset) }.map { index, programExercise in
+            // Patch 206 (F151): tombstoned plan rows stay
+            // removed (see `tombstonedPlanIds`).
+            let planOnlyRows = plan.exercises.enumerated().filter { !claimedPlanIndices.contains($0.offset) && !tombstonedPlanIds.contains($0.element.exerciseId) }.map { index, programExercise in
                 PreviewRow(
                     exerciseId: programExercise.exerciseId,
                     name: library.first { $0.id == programExercise.exerciseId }?.name ?? programExercise.exerciseId,
@@ -193,7 +273,10 @@ struct WorkoutPreviewView: View {
             }
             return sessionRows + planOnlyRows
         }
-        return plan.exercises.enumerated().map { index, programExercise in
+        // Patch 206 (F151): even when the session emptied,
+        // tombstoned plan rows do not come back as the
+        // fallback list.
+        return plan.exercises.enumerated().filter { !tombstonedPlanIds.contains($0.element.exerciseId) }.map { index, programExercise in
             PreviewRow(
                 exerciseId: programExercise.exerciseId,
                 name: library.first { $0.id == programExercise.exerciseId }?.name ?? programExercise.exerciseId,
@@ -224,34 +307,6 @@ struct WorkoutPreviewView: View {
         guard let session, session.exercises.indices.contains(index) else { return false }
         if session.exercises[index].isSupersetWithNext { return true }
         return index > 0 && session.exercises[index - 1].isSupersetWithNext
-    }
-
-    /// Patch 100 (M27): the plan row that is the same entry
-    /// as a session-only row — the row the session-menu
-    /// Remove must delete together with the recorded row, so
-    /// the plan cannot resurrect the old exercise once the
-    /// session empties and the preview falls back to plan
-    /// rows. The match is positional (same index), and only
-    /// when the two lists are the same length: a live swap
-    /// changes the id at a position without changing the
-    /// count, while a live-added row makes the session longer
-    /// (or sits past the plan's end), so it has no plan
-    /// counterpart to delete. A same-id plan row would
-    /// already have claimed this session row in `rows` and
-    /// opened the plan menu instead, so if the id appears
-    /// anywhere in the plan (a duplicate or a reorder) the
-    /// match is not guessed — the plan is left alone. This
-    /// helper only ever runs for session-menu Remove; plan-
-    /// menu Remove keeps the M30 behavior (plan row only,
-    /// recorded row stays history).
-    private func matchingPlanIndex(forSessionIndex sessionIndex: Int) -> Int? {
-        guard let session,
-              session.exercises.indices.contains(sessionIndex),
-              plan.exercises.indices.contains(sessionIndex),
-              session.exercises.count == plan.exercises.count else { return nil }
-        let logged = session.exercises[sessionIndex]
-        guard !plan.exercises.contains(where: { $0.exerciseId == logged.exerciseId }) else { return nil }
-        return sessionIndex
     }
 
     /// Consecutive superset-linked rows share one grouped card
@@ -348,10 +403,7 @@ struct WorkoutPreviewView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
-        .navigationDestination(isPresented: Binding(
-            get: { detailEntry != nil },
-            set: { if !$0 { detailEntry = nil } }
-        )) {
+        .navigationDestination(isPresented: detailBinding) {
             if let entry = detailEntry {
                 ExerciseDetailView(entry: entry)
             }
@@ -386,15 +438,12 @@ struct WorkoutPreviewView: View {
         // Patch 99.6: kebab-menu destinations. The swap sheet
         // is a partial sheet (Patch 99.11), fed the plan
         // exercise's id + name.
-        .sheet(isPresented: Binding(
-            get: { swapPlanIndex != nil },
-            set: { if !$0 { swapPlanIndex = nil } }
-        )) {
+        .sheet(isPresented: swapPlanBinding) {
             if let index = swapPlanIndex,
                plan.exercises.indices.contains(index),
                let entry = ExerciseLibrary.loadAll().first(where: { $0.id == plan.exercises[index].exerciseId }) {
                 PlatonSheet {
-                    SwapExerciseSheet(exerciseId: entry.id, exerciseName: entry.name) { replacement in
+                    SwapExerciseSheet(exerciseId: entry.id, exerciseName: entry.name, excludedExerciseIds: Set(plan.exercises.map(\.exerciseId))) { replacement in
                         onSwapPlanExercise?(index, replacement)
                         swapPlanIndex = nil
                     }
@@ -409,15 +458,18 @@ struct WorkoutPreviewView: View {
         // partial sheet, fed the recorded exercise's id +
         // name, so it suggests alternatives to what was
         // actually done.
-        .sheet(isPresented: Binding(
-            get: { swapSessionIndex != nil },
-            set: { if !$0 { swapSessionIndex = nil } }
-        )) {
+        .sheet(isPresented: swapSessionBinding) {
             if let index = swapSessionIndex,
                let session, session.exercises.indices.contains(index),
                let entry = ExerciseLibrary.loadAll().first(where: { $0.id == session.exercises[index].exerciseId }) {
                 PlatonSheet {
-                    SwapExerciseSheet(exerciseId: entry.id, exerciseName: entry.name) { replacement in
+                    SwapExerciseSheet(exerciseId: entry.id, exerciseName: entry.name, excludedExerciseIds: Set(session.exercises.map(\.exerciseId))) { replacement in
+                        // Patch 206 (F151): tombstone the OLD
+                        // id so its plan row cannot reappear
+                        // beside the replacement.
+                        if replacement.id != entry.id, onSwapSessionExercise != nil {
+                            tombstoneSessionExercise(at: index)
+                        }
                         onSwapSessionExercise?(index, replacement)
                         swapSessionIndex = nil
                     }
@@ -428,10 +480,7 @@ struct WorkoutPreviewView: View {
                 .presentationBackgroundInteraction(.enabled)
             }
         }
-        .sheet(isPresented: Binding(
-            get: { editPlanIndex != nil },
-            set: { if !$0 { editPlanIndex = nil } }
-        )) {
+        .sheet(isPresented: editPlanBinding) {
             if let index = editPlanIndex,
                plan.exercises.indices.contains(index) {
                 let exercise = plan.exercises[index]
@@ -450,13 +499,10 @@ struct WorkoutPreviewView: View {
                 }
                 // Patch 100: taller sheet, matching the
                 // exercise-browser sheets.
-                .presentationDetents([.fraction(0.8), .large])
+                .presentationDetents([.fraction(0.8)])
             }
         }
-        .sheet(isPresented: Binding(
-            get: { supersetSourcePlanIndex != nil },
-            set: { if !$0 { supersetSourcePlanIndex = nil } }
-        )) {
+        .sheet(isPresented: supersetPlanBinding) {
             if let sourceIndex = supersetSourcePlanIndex,
                plan.exercises.indices.contains(sourceIndex) {
                 PlanSupersetPickerSheet(sourceIndex: sourceIndex, exercises: plan.exercises) { partnerIndex in
@@ -465,16 +511,15 @@ struct WorkoutPreviewView: View {
                 } onCancel: {
                     supersetSourcePlanIndex = nil
                 }
+                .presentationDetents([.fraction(0.8)])
+                .presentationDragIndicator(.visible)
             }
         }
 
         // Patch 99.10: session-row destinations. Edit
         // resizes the recorded sets; the superset picker
         // groups recorded rows without moving them.
-        .sheet(isPresented: Binding(
-            get: { editSessionIndex != nil },
-            set: { if !$0 { editSessionIndex = nil } }
-        )) {
+        .sheet(isPresented: editSessionBinding) {
             if let index = editSessionIndex,
                let session, session.exercises.indices.contains(index) {
                 let logged = session.exercises[index]
@@ -491,13 +536,10 @@ struct WorkoutPreviewView: View {
                 }
                 // Patch 100: taller sheet, matching the
                 // exercise-browser sheets.
-                .presentationDetents([.fraction(0.8), .large])
+                .presentationDetents([.fraction(0.8)])
             }
         }
-        .sheet(isPresented: Binding(
-            get: { supersetSourceSessionIndex != nil },
-            set: { if !$0 { supersetSourceSessionIndex = nil } }
-        )) {
+        .sheet(isPresented: supersetSessionBinding) {
             if let sourceIndex = supersetSourceSessionIndex,
                let session, session.exercises.indices.contains(sourceIndex) {
                 SessionSupersetPickerSheet(sourceIndex: sourceIndex, exercises: session.exercises) { partnerIndex in
@@ -506,20 +548,19 @@ struct WorkoutPreviewView: View {
                 } onCancel: {
                     supersetSourceSessionIndex = nil
                 }
+                .presentationDetents([.fraction(0.8)])
+                .presentationDragIndicator(.visible)
             }
         }
         // Session Remove confirms first, mirroring the
         // plan remove dialog — the copy names the finished
         // workout, since the recorded row is what goes.
-        // Patch 100 (M27): confirming also removes the
-        // matching plan row (see `matchingPlanIndex`), so
-        // the whole entry goes and the old exercise cannot
-        // resurrect from the plan fallback. The match is
-        // resolved BEFORE either callback runs, from the
-        // unmutated plan/session state; the two callbacks
-        // address independent arrays, so neither index is
-        // shifted by the other removal. Plan-menu Remove is
-        // untouched (M30: plan row only, recorded row stays).
+        // Patch 206 (F151): confirming tombstones the
+        // removed id on the session; the matching plan row
+        // is NOT deleted from the template (the old
+        // positional `matchingPlanIndex` deletion is gone —
+        // the tombstone suppresses the plan row in this
+        // preview and in Review, and future weeks keep it).
 
         .sheet(isPresented: $showWarmup) { warmupSheet }
         // Patch 126 (P10): the two Remove confirms as custom
@@ -545,36 +586,22 @@ struct WorkoutPreviewView: View {
                             .foregroundStyle(PlatonColor.text)
                             .padding(11)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 14)
                     }
                 }
             } else if let sessionIndex = removeSessionIndex {
                 PlatonPopDialog(title: "Remove this exercise?", onClose: { removeSessionIndex = nil }) {
                     VStack(alignment: .leading, spacing: 0) {
-                        // Patch 100 (M27): confirming also removes the
-                        // matching plan row (see `matchingPlanIndex`), so
-                        // the whole entry goes and the old exercise cannot
-                        // resurrect from the plan fallback. The match is
-                        // resolved BEFORE either callback runs, from the
-                        // unmutated plan/session state.
-                        if matchingPlanIndex(forSessionIndex: sessionIndex) != nil {
-                            Text("The recorded exercise and all its sets will be removed from this finished workout, and the matching exercise will be removed from the day's plan so it cannot return.")
-                                .font(.system(size: PlatonType.body))
-                                .lineSpacing(16 * 0.55)
-                                .padding(.top, 8)
-                        } else {
-                            Text("The recorded exercise and all its sets will be removed from this finished workout.")
-                                .font(.system(size: PlatonType.body))
-                                .lineSpacing(16 * 0.55)
-                                .padding(.top, 8)
-                        }
+                        Text("The recorded exercise and all its sets will be removed from this finished workout.")
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
                         Button("Remove") {
-                            let planIndex = matchingPlanIndex(forSessionIndex: sessionIndex)
-                            onRemoveSessionExercise?(sessionIndex)
-                            if let planIndex {
-                                onRemovePlanExercise?(planIndex)
+                            if onRemoveSessionExercise != nil {
+                                tombstoneSessionExercise(at: sessionIndex)
                             }
+                            onRemoveSessionExercise?(sessionIndex)
                             removeSessionIndex = nil
                         }
                         .platonPopStart()
@@ -584,7 +611,7 @@ struct WorkoutPreviewView: View {
                             .foregroundStyle(PlatonColor.text)
                             .padding(11)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 14)
                     }
                 }
@@ -609,9 +636,9 @@ struct WorkoutPreviewView: View {
         HStack(alignment: .top, spacing: 10) {
             Button(action: { dismiss() }) {
                 Image(systemName: "arrow.left")
-                    .font(.system(size: 19, weight: .semibold))
+                    .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
-                    .frame(width: 36, height: 36)
+                    .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                     .background(PlatonColor.surfaceSecondary)
                     .clipShape(Circle())
                     .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
@@ -625,14 +652,14 @@ struct WorkoutPreviewView: View {
                 HStack(alignment: .center, spacing: 6) {
                     Text(displayName)
                         .font(.system(size: PlatonType.title, weight: .bold))
-                        .tracking(-0.52)
+                        .tracking(PlatonType.trackingPageTitle)
                         .foregroundStyle(PlatonColor.text)
                     // Edit pencil: screenshot-only chrome (no
                     // v.126 counterpart — flagged). Same
                     // destination as the day editor.
                     Button(action: onEdit) {
                         Image(systemName: "pencil")
-                            .font(.system(size: 16, weight: .medium))
+                            .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
                             .foregroundStyle(PlatonColor.faint)
                     }
                     .buttonStyle(.plain)
@@ -643,13 +670,13 @@ struct WorkoutPreviewView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: onOpenLibrary) {
                 Image(systemName: "bolt.fill")
-                    .font(.system(size: 20))
+                    .font(.system(size: PlatonLayout.tileStandardGlyph))
                     .foregroundStyle(PlatonColor.accent)
-                    .frame(width: 40, height: 40)
+                    .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
                     .background(PlatonColor.linkSoft)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12)
+                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                             .stroke(PlatonColor.glassLine, lineWidth: 1)
                     )
             }
@@ -672,12 +699,12 @@ struct WorkoutPreviewView: View {
         HStack(spacing: 10) {
             Text(countText)
                 .font(.system(size: PlatonType.title3, weight: .bold))
-                .tracking(-0.27)
+                .tracking(PlatonType.trackingCardTitle)
                 .foregroundStyle(PlatonColor.text)
             Spacer()
             Button { showDayPicker = true } label: {
                 Image(systemName: "plus")
-                    .font(.system(size: 21, weight: .semibold))
+                    .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
                     .frame(width: 34, height: 34)
                     .contentShape(Circle())
@@ -693,10 +720,14 @@ struct WorkoutPreviewView: View {
     /// 16. The `+` it names opens the exercise picker, not the
     /// day editor — flagged.
     private var emptyNote: some View {
-        Text("No exercises recorded for this workout yet. Tap + to build it from the Exercise Library.")
-            .font(.system(size: PlatonType.body))
-            .foregroundStyle(PlatonColor.muted)
-            .padding(.top, 16)
+        // Patch 206 (F223): shared message-only empty state
+        // (copy verbatim; was bespoke text).
+        PlatonEmptyState(
+            message: "No exercises recorded for this workout yet. Tap + to build it from the Exercise Library.",
+            compact: true,
+            showsIcon: false
+        )
+        .padding(.top, 16)
     }
 
     // MARK: - Exercise rows (`.exrow`)
@@ -711,13 +742,16 @@ struct WorkoutPreviewView: View {
     /// inside a group share the one card with 8pt between
     /// them (no v.126 grouped-card value exists — flagged).
     private func groupCard(_ group: [PreviewRow]) -> some View {
-        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-            ForEach(group.indices, id: \.self) { index in
-                exerciseRow(group[index], isGroupFirst: index == 0, groupSets: group[0].sets)
+        // Patch 206 (F165/F238): shared row-density card;
+        // the rows carry their own padding, so the card's
+        // is zeroed.
+        PlatonCard(density: .row, verticalPadding: 0, horizontalPadding: 0) {
+            VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+                ForEach(group.indices, id: \.self) { index in
+                    exerciseRow(group[index], isGroupFirst: index == 0, groupSets: group[0].sets)
+                }
             }
         }
-        .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
     }
 
     /// Row content: the 60×60 thumb filled EDGE-TO-EDGE
@@ -747,20 +781,20 @@ struct WorkoutPreviewView: View {
     /// already carries.
     private func exerciseRow(_ row: PreviewRow, isGroupFirst: Bool, groupSets: Int) -> some View {
         let isSupersetFirst = isGroupFirst && row.isSupersetWithNext
-        return HStack(spacing: 13) {
+        return HStack(spacing: PlatonLayout.gap) {
             Button {
                 if let entry = ExerciseLibrary.loadAll().first(where: { $0.id == row.exerciseId }) {
                     detailEntry = entry
                 }
             } label: {
-                HStack(spacing: 13) {
+                HStack(spacing: PlatonLayout.gap) {
                     ExerciseThumbnailView(exerciseId: row.exerciseId, size: 60)
                     VStack(alignment: .leading, spacing: 2) {
                         if isSupersetFirst {
                             HStack(spacing: 3) {
                                 Text("\(groupSets) SETS • SUPERSET")
                                     .font(.system(size: PlatonType.sub, weight: .semibold))
-                                    .tracking(0.5)
+                                    .tracking(PlatonType.trackingCaption)
                                     .foregroundStyle(PlatonColor.accent)
                                 Image(systemName: "bolt.fill")
                                     .font(.system(size: 11, weight: .semibold))
@@ -769,7 +803,7 @@ struct WorkoutPreviewView: View {
                         }
                         Text(row.name)
                             .font(.system(size: PlatonType.body, weight: .semibold))
-                            .tracking(-0.16)
+                            .tracking(PlatonType.trackingRow)
                             .foregroundStyle(PlatonColor.text)
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -792,7 +826,7 @@ struct WorkoutPreviewView: View {
             }
         }
         .padding(.vertical, PlatonLayout.rowPadV)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, PlatonLayout.cardPadH)
         .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
         // Patch 99.9: report the row's bounds for the kebab
         // popover, keyed by the menu's target index — the
@@ -883,7 +917,7 @@ struct WorkoutPreviewView: View {
                                 previewSessionMenuCard(sessionIndex: sessionIndex)
                             }
                         }
-                        .padding(.trailing, 16)
+                        .padding(.trailing, PlatonLayout.margin)
                         if lowRow {
                             Spacer().frame(height: max(proxy.size.height - (rect?.maxY ?? proxy.size.height), 8))
                         } else {
@@ -897,37 +931,32 @@ struct WorkoutPreviewView: View {
     }
 
     private func previewMenuCard(index: Int) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            PreviewMenuButton(title: "Swap") {
+        PlatonMenuCard {
+            PlatonMenuRow(title: "Swap") {
                 menuPlanIndex = nil
                 swapPlanIndex = index
             }
-            PreviewMenuButton(title: "Remove") {
+            PlatonMenuRow(title: "Remove") {
                 menuPlanIndex = nil
                 removePlanIndex = index
             }
-            PreviewMenuButton(title: "Edit Sets & Reps") {
+            PlatonMenuRow(title: "Edit Sets & Reps") {
                 menuPlanIndex = nil
                 editPlanIndex = index
             }
             if isPlanInSupersetGroup(index) {
-                PreviewMenuButton(title: "Remove from superset") {
+                PlatonMenuRow(title: "Remove from superset") {
                     menuPlanIndex = nil
                     onUngroupPlanExercise?(index)
                 }
             } else {
-                PreviewMenuButton(title: "Superset with...") {
+                PlatonMenuRow(title: "Superset with...") {
                     menuPlanIndex = nil
                     supersetSourcePlanIndex = index
                 }
             }
         }
-        .padding(8)
-        .frame(width: 232)
-        .background(PlatonColor.surfaceSolid)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(PlatonColor.glassLine, lineWidth: 1))
-        .shadow(color: .black.opacity(0.45), radius: 24, x: 0, y: 12)
+
     }
 
     /// Patch 99.10: the same popover for a recorded
@@ -939,37 +968,32 @@ struct WorkoutPreviewView: View {
     /// superset item groups/unlinks the recorded rows
     /// (recorded order never moves).
     private func previewSessionMenuCard(sessionIndex: Int) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            PreviewMenuButton(title: "Swap") {
+        PlatonMenuCard {
+            PlatonMenuRow(title: "Swap") {
                 menuSessionIndex = nil
                 swapSessionIndex = sessionIndex
             }
-            PreviewMenuButton(title: "Remove") {
+            PlatonMenuRow(title: "Remove") {
                 menuSessionIndex = nil
                 removeSessionIndex = sessionIndex
             }
-            PreviewMenuButton(title: "Edit Sets & Reps") {
+            PlatonMenuRow(title: "Edit Sets & Reps") {
                 menuSessionIndex = nil
                 editSessionIndex = sessionIndex
             }
             if isSessionInSupersetGroup(sessionIndex) {
-                PreviewMenuButton(title: "Remove from superset") {
+                PlatonMenuRow(title: "Remove from superset") {
                     menuSessionIndex = nil
                     onUngroupSessionExercise?(sessionIndex)
                 }
             } else {
-                PreviewMenuButton(title: "Superset with...") {
+                PlatonMenuRow(title: "Superset with...") {
                     menuSessionIndex = nil
                     supersetSourceSessionIndex = sessionIndex
                 }
             }
         }
-        .padding(8)
-        .frame(width: 232)
-        .background(PlatonColor.surfaceSolid)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(PlatonColor.glassLine, lineWidth: 1))
-        .shadow(color: .black.opacity(0.45), radius: 24, x: 0, y: 12)
+
     }
 
     /// `.exs` subline, the editor's `Text`-concatenation form:
@@ -998,17 +1022,10 @@ struct WorkoutPreviewView: View {
         return text
     }
 
-    /// The codebase kebab geometry (three 3pt dots, 2.8pt
-    /// spacing, faint) — `WkKebabGlyph` is private to
-    /// WorkoutView.swift, so the glyph is drawn inline.
+    /// Patch 206 (F224): the shared kebab glyph (was drawn
+    /// inline because the Workout tab's glyph is private).
     private var previewKebab: some View {
-        VStack(spacing: 2.8) {
-            ForEach(0..<3, id: \.self) { _ in
-                Circle().frame(width: 3, height: 3)
-            }
-        }
-        .frame(width: 20, height: 20)
-        .foregroundStyle(PlatonColor.faint)
+        PlatonKebabGlyph(color: PlatonColor.faint)
     }
 
     // MARK: - Footer (`.wo-actions`)
@@ -1029,16 +1046,22 @@ struct WorkoutPreviewView: View {
     /// it — the rule is dead code there.
     private var footerView: some View {
         VStack(spacing: 10) {
+            // Patch 206 (F166): shared secondary geometry
+            // (was a hand-rolled outline pill).
             Button("See Warmup") { showWarmup = true }
-                .font(.system(size: PlatonType.body, weight: .semibold))
-                .foregroundStyle(PlatonColor.linkLight)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 99)
-                        .stroke(PlatonColor.accent, lineWidth: 1.5)
-                )
-            Button(ctaLabel, action: onStart)
-                .platonPrimary()
+                .platonSecondary()
+            // Patch 206 (F175): an outside-only completed
+            // day's "View Workout" returns to the schedule
+            // (where the outside log is listed) instead of
+            // starting a fresh session over it.
+            Button(ctaLabel) {
+                if isOutsideOnlyCompleted {
+                    dismiss()
+                } else {
+                    onStart()
+                }
+            }
+            .platonPrimary()
         }
         .padding(EdgeInsets(top: 14, leading: PlatonLayout.margin, bottom: 4, trailing: PlatonLayout.margin))
         .background(PlatonColor.sheetBg)
@@ -1062,7 +1085,7 @@ struct WorkoutPreviewView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Before \(displayName)")
                     .font(.system(size: PlatonType.title2, weight: .bold))
-                    .tracking(-0.4)
+                    .tracking(PlatonType.trackingValue)
                     .foregroundStyle(PlatonColor.text)
                     .padding(.top, 22)
                 Text("About 8 minutes before your first working set")
@@ -1174,13 +1197,14 @@ private struct EditPlanSetsSheet: View {
             onDone: { onSave(sets, repLower, repUpper) }
         ) {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 13) {
+                PlatonCard(density: .row, minHeight: 80) {
+                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+                    HStack(spacing: PlatonLayout.gap) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 12)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                                 .fill(PlatonColor.surface2)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
+                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                                         .stroke(PlatonColor.line, lineWidth: 1)
                                 )
                             ExerciseThumbnailView(exerciseId: exerciseId, size: 60)
@@ -1189,7 +1213,7 @@ private struct EditPlanSetsSheet: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(exerciseName)
                                 .font(.system(size: PlatonType.body, weight: .semibold))
-                                .tracking(-0.16)
+                                .tracking(PlatonType.trackingRow)
                                 .foregroundStyle(PlatonColor.text)
                             if !meta.isEmpty {
                                 Text(meta)
@@ -1215,11 +1239,7 @@ private struct EditPlanSetsSheet: View {
                     }
                     .font(.system(size: PlatonType.sub))
                 }
-                .padding(.vertical, 9)
-                .padding(.horizontal, 16)
-                .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
-                .background(PlatonColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
+                }
                 Spacer()
             }
             .padding(.horizontal, PlatonLayout.margin)
@@ -1269,13 +1289,14 @@ private struct EditSessionSetsSheet: View {
             onDone: { onSave(sets, reps) }
         ) {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 13) {
+                PlatonCard(density: .row, minHeight: 80) {
+                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+                    HStack(spacing: PlatonLayout.gap) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 12)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                                 .fill(PlatonColor.surface2)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
+                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                                         .stroke(PlatonColor.line, lineWidth: 1)
                                 )
                             ExerciseThumbnailView(exerciseId: exerciseId, size: 60)
@@ -1284,7 +1305,7 @@ private struct EditSessionSetsSheet: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(exerciseName)
                                 .font(.system(size: PlatonType.body, weight: .semibold))
-                                .tracking(-0.16)
+                                .tracking(PlatonType.trackingRow)
                                 .foregroundStyle(PlatonColor.text)
                             if !meta.isEmpty {
                                 Text(meta)
@@ -1299,11 +1320,7 @@ private struct EditSessionSetsSheet: View {
                     Stepper("Reps: \(reps)", value: $reps, in: 1...30)
                         .font(.system(size: PlatonType.sub))
                 }
-                .padding(.vertical, 9)
-                .padding(.horizontal, 16)
-                .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
-                .background(PlatonColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
+                }
                 Spacer()
             }
             .padding(.horizontal, PlatonLayout.margin)
@@ -1361,7 +1378,7 @@ private struct PlanSupersetPickerSheet: View {
             cancelLabel: "Cancel"
         ) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     Text("Group \(sourceName) with another exercise in this workout. They will share one card and one rest timer.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
@@ -1369,15 +1386,9 @@ private struct PlanSupersetPickerSheet: View {
                         .padding(.top, 8)
                         .padding(.bottom, 6)
                     if otherIndices.isEmpty {
-                        // `SheetNote` is private to
-                        // WorkoutView.swift; the empty copy
-                        // renders as plain muted note text.
-                        Text("There are no other exercises in this workout yet — add one first, then group them.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
-                            .lineSpacing(3)
+                        PlatonEmptyState(message: "There are no other exercises in this workout yet — add one first, then group them.", compact: true, showsIcon: false)
                     } else {
-                        LazyVStack(spacing: 8) {
+                        LazyVStack(spacing: PlatonLayout.gapRow) {
                             ForEach(otherIndices, id: \.self) { index in
                                 Button {
                                     onPick(index)
@@ -1408,12 +1419,13 @@ private struct PlanSupersetPickerSheet: View {
         let entry = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }
         let muscle = entry?.primaryMuscles.first ?? entry?.group
         let subline = muscle.map { "\($0) · \(exercise.sets) sets" } ?? "\(exercise.sets) sets"
-        return HStack(spacing: 13) {
+        return PlatonCard(density: .row, minHeight: 76) {
+        HStack(spacing: PlatonLayout.gap) {
             ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 60)
             VStack(alignment: .leading, spacing: 0) {
                 Text(entry?.name ?? exercise.exerciseId)
                     .font(.system(size: PlatonType.body, weight: .semibold))
-                    .tracking(-0.16)
+                    .tracking(PlatonType.trackingRow)
                 Text(subline)
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .monospacedDigit()
@@ -1422,11 +1434,7 @@ private struct PlanSupersetPickerSheet: View {
             }
             Spacer()
         }
-        .padding(.vertical, 9)
-        .padding(.horizontal, 16)
-        .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
-        .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 24))
+        }
     }
 }
 
@@ -1475,7 +1483,7 @@ private struct SessionSupersetPickerSheet: View {
             cancelLabel: "Cancel"
         ) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     Text("Group \(exercises[sourceIndex].exerciseName) with a neighboring exercise in this finished workout. They will share one card. Recorded order never moves.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
@@ -1483,15 +1491,9 @@ private struct SessionSupersetPickerSheet: View {
                         .padding(.top, 8)
                         .padding(.bottom, 6)
                     if eligibleIndices.isEmpty {
-                        // `SheetNote` is private to
-                        // WorkoutView.swift; the empty copy
-                        // renders as plain muted note text.
-                        Text("There is no neighboring exercise to group with yet — add one first, then group them.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
-                            .lineSpacing(3)
+                        PlatonEmptyState(message: "There is no neighboring exercise to group with yet — add one first, then group them.", compact: true, showsIcon: false)
                     } else {
-                        LazyVStack(spacing: 8) {
+                        LazyVStack(spacing: PlatonLayout.gapRow) {
                             ForEach(eligibleIndices, id: \.self) { index in
                                 Button {
                                     onPick(index)
@@ -1519,12 +1521,13 @@ private struct SessionSupersetPickerSheet: View {
         let entry = ExerciseLibrary.loadAll().first { $0.id == logged.exerciseId }
         let muscle = entry?.primaryMuscles.first ?? entry?.group
         let subline = muscle.map { "\($0) · \(logged.sets.count) sets" } ?? "\(logged.sets.count) sets"
-        return HStack(spacing: 13) {
+        return PlatonCard(density: .row, minHeight: 76) {
+        HStack(spacing: PlatonLayout.gap) {
             ExerciseThumbnailView(exerciseId: logged.exerciseId, size: 60)
             VStack(alignment: .leading, spacing: 0) {
                 Text(logged.exerciseName)
                     .font(.system(size: PlatonType.body, weight: .semibold))
-                    .tracking(-0.16)
+                    .tracking(PlatonType.trackingRow)
                 Text(subline)
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .monospacedDigit()
@@ -1533,41 +1536,6 @@ private struct SessionSupersetPickerSheet: View {
             }
             Spacer()
         }
-        .padding(.vertical, 9)
-        .padding(.horizontal, 16)
-        .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
-        .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-    }
-}
-
-/// Patch 99.8: one row of the kebab menu overlay —
-/// `LiveMenuButton` (`WorkoutView.swift`), mirrored: the
-/// reference `.live-menu button` is 46pt TOTAL, so the frame
-/// goes last and the padding counts toward the 46; pressed
-/// fill `surfaceSecondary`, r11 clip. (`LiveMenuButton`
-/// itself is private to WorkoutView.swift.)
-private struct PreviewMenuButton: View {
-    var title: String
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: PlatonType.body, weight: .semibold))
-                .foregroundStyle(PlatonColor.text)
-                .padding(.vertical, 11)
-                .padding(.horizontal, 14)
-                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
         }
-        .buttonStyle(PreviewMenuButtonStyle())
-    }
-}
-
-private struct PreviewMenuButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? PlatonColor.surfaceSecondary : Color.clear)
-            .clipShape(RoundedRectangle(cornerRadius: 11))
     }
 }

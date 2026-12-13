@@ -20,7 +20,21 @@ import Foundation
 /// manager only mirrors the deadline into the activity. If the
 /// activity is absent (disabled, dismissed, or the app was
 /// killed), the in-app bar is unaffected.
+///
+/// Patch 206 (W6-10): the extension target is parked (Patch
+/// 202, until the paid Developer Program account), so there
+/// is nothing to render an activity. `start`/`update` are
+/// no-ops while `isExtensionAvailable` is false instead of
+/// issuing an ActivityKit request that throws and is
+/// swallowed on every rest period. `end` still runs, to
+/// clear any activity a pre-202 build left behind. When the
+/// extension returns (re-applying Patches 195-195.3), flip
+/// the flag in the same patch.
 enum RestLiveActivity {
+
+    /// False while the PlatonLiveActivity extension is
+    /// parked (Patch 202). See the type comment above.
+    static let isExtensionAvailable = false
 
     /// Start (or restart) the rest activity for `deadline`,
     /// labelled with `workoutName`. Ends any existing rest
@@ -29,6 +43,7 @@ enum RestLiveActivity {
     /// had already ended on completion, so an update there
     /// would no-op with no activity to update).
     static func start(deadline: Date, workoutName: String) {
+        guard isExtensionAvailable else { return }
         Task {
             await endExistingActivities()
             do {
@@ -57,6 +72,7 @@ enum RestLiveActivity {
     /// activity exists — the fresh-rest case goes through
     /// `start` instead.
     static func update(deadline: Date, workoutName: String) {
+        guard isExtensionAvailable else { return }
         Task {
             for activity in Activity<RestActivityAttributes>.activities {
                 await activity.update(
