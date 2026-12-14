@@ -97,6 +97,10 @@ targets:
           - CFBundleURLName: com.platon.app
             CFBundleURLSchemes:
               - platon
+        # Patch 223 (Dec 13, 2026, user): portrait only — the
+        # app cannot be used in landscape.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.platon.app
