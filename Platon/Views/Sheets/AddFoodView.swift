@@ -674,7 +674,11 @@ struct AddFoodView: View {
                                     zinc: updated.zinc
                                 )
                                 if !units.contains(selectedUnit), units.contains("g") { selectedUnit = "g" }
-                            }
+                            },
+                            // Patch 233: the food was deleted —
+                            // this Add food page's food no longer
+                            // exists, so pop back to search/list.
+                            onDeleted: { dismiss() }
                         )
                     }
                 }

@@ -2960,6 +2960,11 @@ struct CustomFoodPage: View {
     /// Patch 227: called after a successful edit save with
     /// the updated record, so the presenting page refreshes.
     var onEdited: ((CustomFood) -> Void)? = nil
+    /// Patch 233: called after the record is deleted, so the
+    /// presenting Add food page (whose food no longer exists)
+    /// pops itself. Past logged entries are untouched — they
+    /// carry their own values.
+    var onDeleted: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -2982,6 +2987,8 @@ struct CustomFoodPage: View {
     @State private var barcode = ""
     /// Focus for the Add Food keyboard pattern (UM-9).
     @FocusState private var fieldFocused: Bool
+    /// Patch 233: delete confirmation for the trash button.
+    @State private var showingDeleteConfirmation = false
 
     /// Patch 105: keyboard lift state, mirroring Patch 104.3's
     /// `AddFoodView` wiring — the shared
@@ -3139,7 +3146,35 @@ struct CustomFoodPage: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .scrollDismissesKeyboard(.interactively)
-        .platonSheetTopChrome(title: editing == nil ? "Custom food" : "Edit custom food", paintsField: false)
+        // Patch 233 (user, Dec 14, 2026): trash circle in the
+        // chrome's trailing slot, top-right of the title like
+        // the pencil beside the star — edit mode with a saved
+        // record only (an unsaved database-edit draft has
+        // nothing to delete yet; Back discards it).
+        .platonSheetTopChrome(title: editing == nil ? "Custom food" : "Edit custom food", paintsField: false) {
+            if let editing, editing.modelContext != nil {
+                Button { showingDeleteConfirmation = true } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: PlatonLayout.tileLargeGlyph))
+                        .foregroundStyle(PlatonColor.danger)
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(PlatonColor.surfaceSecondary))
+                        .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Delete this food")
+            }
+        }
+        .confirmationDialog(
+            "Delete \(editing?.name ?? "this food")?",
+            isPresented: $showingDeleteConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Delete food", role: .destructive) { deleteCustomFood() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("It leaves search and scan. Foods already logged stay as they are.")
+        }
         // Patch 105: the keyboard's overlap with this page and
         // whether the keyboard is up at all, reported by
         // `KeyboardOverlapReader` (AddFoodView.swift) from
@@ -3246,6 +3281,19 @@ struct CustomFoodPage: View {
     /// resigns through it; it never saves.
     private var customFoodDonePill: some View {
         PlatonDonePill { fieldFocused = false }
+    }
+
+    /// Patch 233: delete the edited record (own custom food
+    /// or edited database copy — deleting a copy simply
+    /// un-overrides, the bundled row shows again). Past
+    /// entries keep their logged values. The presenter pops
+    /// its Add food page via `onDeleted`; this page dismisses.
+    private func deleteCustomFood() {
+        guard let editing, editing.modelContext != nil else { return }
+        modelContext.delete(editing)
+        guard modelContext.platonSave() else { return }
+        onDeleted?()
+        dismiss()
     }
 
     /// Builds the custom-food record (and, when `logEntry`, the
