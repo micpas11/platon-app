@@ -915,7 +915,16 @@ struct FoodSearchView: View {
                 meal: meal,
                 date: date,
                 onSelect: { openFoodDetailReplacingCurrent($0) },
-                onAddCustom: { replaceTop(with: .customFood(initialName: "", openAddFoodAfterSave: false)) }
+                onAddCustom: { replaceTop(with: .customFood(initialName: "", openAddFoodAfterSave: false)) },
+                // Patch 224: Back pops the path explicitly.
+                // The chrome's default dismiss() pop desynced
+                // navPath on this page (Dec 13, 2026): the tile
+                // went dead (duplicate-top guard saw .barcode
+                // still on top) and a later push trapped with
+                // AnyNavigationPath comparisonTypeMismatch.
+                onBack: {
+                    if navPath.last == .barcode { navPath.removeLast() }
+                }
             )
         case .aiScan:
             AIScanPage()
@@ -2590,6 +2599,8 @@ private struct BarcodePage: View {
     /// the live lookup genuinely did not find), replacing this
     /// page on the stack. Nil when the parent offers no such path.
     var onAddCustom: (() -> Void)? = nil
+    /// Patch 224: explicit path pop for Back (see call site).
+    var onBack: (() -> Void)? = nil
 
     @State private var barcode = ""
     @State private var message: String?
@@ -2781,7 +2792,7 @@ private struct BarcodePage: View {
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .platonSheetTopChrome(title: "Barcode", paintsField: false)
+        .platonSheetTopChrome(title: "Barcode", onBack: onBack, paintsField: false)
         // Patch 93.1 (G5): consume a staged scan a full update
         // turn after the camera callback wrote it — the
         // scanner view is gone by now, so the lookup (and any
