@@ -2792,7 +2792,7 @@ private struct BarcodePage: View {
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .platonSheetTopChrome(title: "Barcode", onBack: onBack, paintsField: false)
+        .platonSheetTopChrome(title: "Barcode", onBack: onBack, paintsField: false) { EmptyView() }
         // Patch 93.1 (G5): consume a staged scan a full update
         // turn after the camera callback wrote it — the
         // scanner view is gone by now, so the lookup (and any
