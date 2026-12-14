@@ -1997,6 +1997,16 @@ struct PlatonSheet<Content: View>: View {
     var body: some View {
         content
             .background(PlatonColor.sheetBg)
+            // Patch 226 (Dec 14, 2026): pushed pages inside the
+            // sheet paint no field of their own and relied on
+            // this background showing through — it does not:
+            // the NavigationStack's pushed page covers it with
+            // the system sheet white, so in Light mode the
+            // translucent white cards sat on white and the
+            // form was nearly invisible (Custom food). The
+            // presentation background makes the whole sheet,
+            // pushed pages included, sheetBg.
+            .presentationBackground(PlatonColor.sheetBg)
     }
 }
 
