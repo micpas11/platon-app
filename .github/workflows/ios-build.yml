@@ -275,6 +275,17 @@ jobs:
           # shipping silently. Both are dormant while the Live
           # Activity extension is parked (Patch 202); the gate
           # is what makes re-adding it safe.
+          # Patch 221 (run #184, Dec 13, 2026): Xcode DOES drop
+          # CFBundleURLTypes from the static plist, exactly
+          # like the camera/location keys above — the assert
+          # fired on a correctly-defined scheme. Inject it the
+          # same PlistBuddy way, then keep the gate as proof.
+          /usr/libexec/PlistBuddy -c "Delete :CFBundleURLTypes" "$APP_DEST/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$APP_DEST/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" "$APP_DEST/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLName string com.platon.app" "$APP_DEST/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$APP_DEST/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string platon" "$APP_DEST/Info.plist"
           URL_SCHEME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:0' "$APP_DEST/Info.plist" 2>/dev/null || true)"
           test "$URL_SCHEME" = "platon" || { echo "ERROR: platon:// URL scheme missing from shipped Info.plist (got '$URL_SCHEME')" >&2; exit 1; }
           LIVE_ACTIVITIES="$(/usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$APP_DEST/Info.plist" 2>/dev/null || true)"
