@@ -371,7 +371,7 @@ struct AddFoodView: View {
                 // edit the values shown are entry totals, not
                 // the food's listed serving.
                 if existingEntry == nil {
-                    Button("Edit food values") {
+                    Button {
                         if matchingCustomFood == nil {
                             overrideDraft = CustomFood(
                                 name: food.name, brand: food.brand,
@@ -389,9 +389,22 @@ struct AddFoodView: View {
                             )
                         }
                         showingCustomFoodEditor = true
+                    } label: {
+                        // Patch 231 (user, Dec 14, 2026): the
+                        // plain text link read as no edit button
+                        // at all. Full-width secondary button
+                        // with a pencil, impossible to miss.
+                        HStack(spacing: PlatonLayout.gapRow) {
+                            Image(systemName: "pencil")
+                            Text("Edit food values")
+                        }
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, PlatonLayout.cardPadV)
+                        .background(PlatonColor.surface)
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                     }
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .foregroundStyle(PlatonColor.accent)
                     .buttonStyle(.plain)
                 }
 
