@@ -49,7 +49,9 @@ enum PlatonType {
 // MARK: - Layout
 
 enum PlatonLayout {
-    static let margin: CGFloat = 20
+    // Patch 235 (user, Dec 14, 2026): side margin 20 → 12,
+    // app felt crammed; noticeably roomier chosen.
+    static let margin: CGFloat = 12
     static let gap: CGFloat = 12
     static let bottomClearance: CGFloat = 96
     /// `--row-pad-v: 9px` (row-card vertical padding).
