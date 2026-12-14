@@ -120,6 +120,20 @@ targets:
         # screen size. The storyboard file itself is a buildPhase resource
         # below so Xcode compiles it into the bundle.
         INFOPLIST_KEY_UILaunchStoryboardName: LaunchScreen
+        # Patch 222 (Dec 13, 2026): mirror the camera and
+        # location usage descriptions as build settings, like
+        # the fullscreen/launch keys above. Xcode's plist
+        # processing drops them from the static Info.plist
+        # (proven: plutil on the local Release build printed
+        # no camera key), CI re-injects them into shipped
+        # IPAs, but local Xcode builds shipped without them —
+        # and iOS kills any app that requests camera or
+        # location access without its description. That is
+        # the barcode crash-on-open in Xcode builds. Values
+        # match Platon/Info.plist and the CI injection
+        # verbatim. Project regeneration required.
+        INFOPLIST_KEY_NSCameraUsageDescription: "Platón uses the camera to scan food barcodes and take progress photos. Photos and video never leave your device."
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Platón uses your location only to work out sunrise and sunset for the System appearance. Your location stays on this device and is never sent anywhere."
     # No `entitlements:` key on purpose (see header comment).
 
   PlatonTests:
