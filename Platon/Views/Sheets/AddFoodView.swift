@@ -46,6 +46,13 @@ struct AddFoodView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Query private var favorites: [FavoriteFood]
+    /// Patch 227: own custom foods, to find the record behind
+    /// a "Custom food" item for editing.
+    @Query private var customFoods: [CustomFood]
+    /// Patch 227: after an edit save, the refreshed item —
+    /// `food` is a let, so the page reads this override.
+    @State private var editedFood: FoodItem?
+    @State private var showingCustomFoodEditor = false
 
     @State private var amountText: String = ""
     @State private var selectedUnit: String = ""
@@ -165,10 +172,27 @@ struct AddFoodView: View {
     /// NOTE: the serving weight here is per logged unit and must
     /// never be stored on the entry — `save()` stores the
     /// original `food.servingWeightGrams` (per listed serving).
+    /// Patch 227: the stored record behind a "Custom food"
+    /// item, matched by barcode when present, else exact
+    /// name + brand. Nil for database/live foods.
+    private var matchingCustomFood: CustomFood? {
+        guard food.source == "Custom food" else { return nil }
+        if let barcode = food.barcode, !barcode.isEmpty,
+           let match = customFoods.first(where: { $0.barcode == barcode }) {
+            return match
+        }
+        return customFoods.first {
+            $0.name == food.name && ($0.brand ?? "") == (food.brand ?? "")
+        }
+    }
+
     private var effectiveFood: FoodItem {
-        guard let existingEntry else { return food }
+        // Patch 227: an edited custom food replaces the
+        // passed-in item everywhere below.
+        let base = editedFood ?? food
+        guard let existingEntry else { return base }
         let amount = existingEntry.servingAmount
-        guard amount > 0, amount.isFinite else { return food }
+        guard amount > 0, amount.isFinite else { return base }
         // Patch 148 (F72): copy-then-mutate, not a fresh
         // initializer — every field `food` carries survives
         // unless divided below, so a nutrient a fresh
@@ -178,7 +202,7 @@ struct AddFoodView: View {
         // ("not listed"), a listed value divides by the
         // logged amount, and saving at the same amount/unit
         // reproduces the entry totals exactly.
-        var divided = food
+        var divided = base
         divided.serving = 1
         divided.servingUnit = existingEntry.servingUnit
         divided.calories /= amount
@@ -326,6 +350,15 @@ struct AddFoodView: View {
                 if food.source == "Custom food" {
                     Text(listedServingText)
                         .font(.system(size: PlatonType.sub)).foregroundStyle(PlatonColor.muted)
+                    // Patch 227: own foods are editable — values,
+                    // serving, and serving weight (1 serving =
+                    // X g, which unlocks gram portions below).
+                    if matchingCustomFood != nil {
+                        Button("Edit food values") { showingCustomFoodEditor = true }
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.accent)
+                            .buttonStyle(.plain)
+                    }
                 }
 
                 // 4-stat grid: 4 columns, gap 8, centred, margin
@@ -571,6 +604,39 @@ struct AddFoodView: View {
         // search sheet's stack (opaque sheetBg governs), and
         // repainting either background would break the other.
         .platonSheetTopChrome(title: existingEntry == nil ? "Add food" : "Edit food", paintsField: false)
+        // Patch 227: edit-values sheet for own custom foods.
+        // On save the page refreshes from the updated record,
+        // so a newly set serving weight immediately offers
+        // gram portions.
+        .sheet(isPresented: $showingCustomFoodEditor) {
+            if let record = matchingCustomFood {
+                PlatonSheet {
+                    NavigationStack {
+                        CustomFoodPage(
+                            meal: meal, date: date,
+                            editing: record,
+                            onEdited: { updated in
+                                editedFood = FoodItem(
+                                    name: updated.name, brand: updated.brand,
+                                    serving: updated.servingAmount, servingUnit: updated.servingUnit,
+                                    calories: updated.calories, protein: updated.protein,
+                                    carbs: updated.carbs, fat: updated.fat,
+                                    fiber: updated.fiber, sugar: updated.sugar, sodium: updated.sodium,
+                                    barcode: updated.barcode, source: "Custom food",
+                                    servingWeightGrams: updated.servingWeightGrams,
+                                    cholesterol: updated.cholesterol, vitaminC: updated.vitaminC,
+                                    vitaminD: updated.vitaminD, vitaminB12: updated.vitaminB12,
+                                    calcium: updated.calcium, iron: updated.iron,
+                                    magnesium: updated.magnesium, potassium: updated.potassium,
+                                    zinc: updated.zinc
+                                )
+                                if !units.contains(selectedUnit), units.contains("g") { selectedUnit = "g" }
+                            }
+                        )
+                    }
+                }
+            }
+        }
         // No Cancel toolbar item (UM-22): this page is always
         // pushed (inside the search sheet's stack or the
         // Nutrition stack), so the chrome bar's back circle is

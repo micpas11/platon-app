@@ -2901,7 +2901,9 @@ private struct QuickLogPage: View {
 
 }
 
-private struct CustomFoodPage: View {
+/// Patch 227: internal (not private) — AddFoodView presents
+/// this same form to edit an existing custom food.
+struct CustomFoodPage: View {
     var meal: Meal
     var date: Date
     /// Name field's starting value. Patch 128.1: prefilled
@@ -2933,6 +2935,14 @@ private struct CustomFoodPage: View {
     /// (omni-scanner Label mode), applied once on appear to
     /// still-empty fields. Editable; nothing saves itself.
     var prefill: LabelPrefill? = nil
+    /// Patch 227: edit mode — the existing record whose
+    /// values prefill the form and which Save updates in
+    /// place (no duplicate check against itself, no
+    /// Save & log). Nil = create, exactly as before.
+    var editing: CustomFood? = nil
+    /// Patch 227: called after a successful edit save with
+    /// the updated record, so the presenting page refreshes.
+    var onEdited: ((CustomFood) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -2995,7 +3005,10 @@ private struct CustomFoodPage: View {
         let trimmedBrand = brand.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !trimmedName.isEmpty else { return false }
         return allCustomFoods.contains {
-            $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == trimmedName
+            // Patch 227: the record being edited is not its
+            // own duplicate.
+            $0.persistentModelID != editing?.persistentModelID
+                && $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == trimmedName
                 && ($0.brand ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == trimmedBrand
         }
     }
@@ -3057,8 +3070,8 @@ private struct CustomFoodPage: View {
                 .padding(.vertical, PlatonLayout.cardPadV)
                 .background(PlatonColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
-                FoodFormProw(label: "Serving weight", text: $servingWeight, placeholder: "Not listed", unitSuffix: "g", focus: $fieldFocused)
-                Text("Serving weight is never guessed. Leave it blank when it is not listed.")
+                FoodFormProw(label: "1 serving =", text: $servingWeight, placeholder: "100", unitSuffix: "g", focus: $fieldFocused)
+                Text("Set what one serving weighs — then you can log portions in grams (150 g of a 100 g serving scales the macros). Leave blank if not listed; it is never guessed.")
                     .font(.system(size: PlatonType.sub, weight: .medium)).foregroundStyle(PlatonColor.muted)
                 FoodFormProw(label: "Calories", text: $calories, focus: $fieldFocused)
                 FoodFormProw(label: "Protein", text: $protein, unitSuffix: "g", focus: $fieldFocused)
@@ -3086,7 +3099,7 @@ private struct CustomFoodPage: View {
                 // to the new food's Add Food detail instead of
                 // dismissing — see `saveCustomFood`; "Save &
                 // log" still dismisses, since it already logged.
-                Button("Save") { saveCustomFood(logEntry: false) }
+                Button(editing == nil ? "Save" : "Save changes") { saveCustomFood(logEntry: false) }
                     .platonSecondary()
                     // Patch 105: one combined disabled call (a
                     // second `.disabled` would be shadowed) — the
@@ -3097,7 +3110,7 @@ private struct CustomFoodPage: View {
                     .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood || isCustomFoodKeyboardUp)
                     .opacity(isCustomFoodKeyboardUp ? 0 : 1)
                     .accessibilityHidden(isCustomFoodKeyboardUp)
-                if !pickMode {
+                if !pickMode, editing == nil {
                     Button("Save & log") { saveCustomFood(logEntry: true) }
                         .platonPrimary()
                         .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood || isCustomFoodKeyboardUp)
@@ -3109,7 +3122,7 @@ private struct CustomFoodPage: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .scrollDismissesKeyboard(.interactively)
-        .platonSheetTopChrome(title: "Custom food", paintsField: false)
+        .platonSheetTopChrome(title: editing == nil ? "Custom food" : "Edit custom food", paintsField: false)
         // Patch 105: the keyboard's overlap with this page and
         // whether the keyboard is up at all, reported by
         // `KeyboardOverlapReader` (AddFoodView.swift) from
@@ -3148,6 +3161,24 @@ private struct CustomFoodPage: View {
         // scroll-drag, tapping another field, the back circle,
         // or the Save buttons.
         .onAppear {
+            // Patch 227: edit mode prefills every field from
+            // the record (empty fields only, so a re-appear
+            // never overwrites typing).
+            if let editing, name.isEmpty {
+                name = editing.name
+                brand = editing.brand ?? ""
+                servingAmount = exactNumberText(editing.servingAmount)
+                if unitOptions.contains(editing.servingUnit) { servingUnit = editing.servingUnit }
+                servingWeight = editing.servingWeightGrams.map(exactNumberText) ?? ""
+                calories = exactNumberText(editing.calories)
+                protein = exactNumberText(editing.protein)
+                carbs = exactNumberText(editing.carbs)
+                fat = exactNumberText(editing.fat)
+                fiber = editing.fiber.map(exactNumberText) ?? ""
+                sugar = editing.sugar.map(exactNumberText) ?? ""
+                sodium = editing.sodium.map(exactNumberText) ?? ""
+                barcode = editing.barcode ?? ""
+            }
             if name.isEmpty, !initialName.isEmpty {
                 name = initialName
             }
@@ -3180,8 +3211,8 @@ private struct CustomFoodPage: View {
     /// keyboard is up.
     private var floatingCustomFoodButton: some View {
         Group {
-            if pickMode {
-                Button("Save") { saveCustomFood(logEntry: false) }
+            if pickMode || editing != nil {
+                Button(editing == nil ? "Save" : "Save changes") { saveCustomFood(logEntry: false) }
                     .platonSecondary()
                     .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood)
             } else {
@@ -3241,6 +3272,28 @@ private struct CustomFoodPage: View {
         let fiberListed: Double? = fiber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : fiberValue
         let sugarListed: Double? = sugar.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : sugarValue
         let sodiumListed: Double? = sodium.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : sodiumValue
+        // Patch 227: edit mode updates the record in place —
+        // no insert, no entry. Past log entries keep their
+        // logged values; only the food definition changes.
+        if let editing {
+            editing.name = trimmedName
+            editing.brand = trimmedBrand.isEmpty ? nil : trimmedBrand
+            editing.servingAmount = amount
+            editing.servingUnit = trimmedUnit
+            editing.servingWeightGrams = weightGrams
+            editing.calories = caloriesValue
+            editing.protein = proteinValue
+            editing.carbs = carbsValue
+            editing.fat = fatValue
+            editing.fiber = fiberListed
+            editing.sugar = sugarListed
+            editing.sodium = sodiumListed
+            editing.barcode = trimmedBarcode.isEmpty ? nil : trimmedBarcode
+            guard modelContext.platonSave() else { return }
+            onEdited?(editing)
+            dismiss()
+            return
+        }
         let custom = CustomFood(
             name: trimmedName,
             brand: trimmedBrand.isEmpty ? nil : trimmedBrand,
