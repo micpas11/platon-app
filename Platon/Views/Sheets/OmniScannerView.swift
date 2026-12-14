@@ -138,7 +138,6 @@ struct OmniScannerPage: View {
                 Text(status)
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
-                    .accessibilityLiveRegion(.polite)
 
                 if phase == .checking || phase == .capturing {
                     HStack(spacing: PlatonLayout.gapRow) {
@@ -901,7 +900,7 @@ private final class VoiceRecorder: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 guard status == .authorized else {
-                    fail("Speech recognition is off. Allow it in Settings to describe by voice.")
+                    self.fail("Speech recognition is off. Allow it in Settings to describe by voice.")
                     return
                 }
                 AVAudioApplication.requestRecordPermission { granted in
@@ -953,10 +952,10 @@ private final class VoiceRecorder: ObservableObject {
                 guard let self else { return }
                 if let result {
                     let spoken = result.bestTranscription.formattedString
-                    onTranscript(baseText.isEmpty ? spoken : baseText + " " + spoken)
-                    if result.isFinal { stop() }
+                    onTranscript(self.baseText.isEmpty ? spoken : self.baseText + " " + spoken)
+                    if result.isFinal { self.stop() }
                 }
-                if error != nil { stop() }
+                if error != nil { self.stop() }
             }
         }
     }
