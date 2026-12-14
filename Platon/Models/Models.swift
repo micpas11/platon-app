@@ -251,6 +251,87 @@ enum JSONStore {
     }
 }
 
+/// Patch 238: decoded-JSON cache for the hot model accessors
+/// (`WorkoutSession.exercises`, `TrainingProgram.days` /
+/// `accessoryRoutines`). Those computed getters JSON-decoded
+/// the whole stored blob on EVERY access — the live workout
+/// reads history sessions' `exercises` per card per render,
+/// so a rest-timer tick or a keystroke re-decoded the same
+/// sessions again and again.
+///
+/// Correctness rests on exact `Data` equality, never on
+/// identity alone: an entry is keyed by (owner identity,
+/// field name) and stores the exact bytes it was decoded
+/// from; a hit requires the current stored bytes to equal
+/// those bytes. Any write — through the computed setter
+/// (which primes the cache with the value it just encoded),
+/// a direct `exercisesData`/`daysData` assignment, or a
+/// SwiftData refresh delivering different bytes — therefore
+/// misses or re-primes, never serves stale. Address reuse
+/// after an owner deallocates is likewise harmless: the
+/// bytes must still match, and equal bytes decode to an
+/// equal value. Returned arrays are value types, so a
+/// caller mutating its copy cannot poison the cached one
+/// (copy-on-write).
+///
+/// The cache lives OUTSIDE the @Model classes (no
+/// `@Transient` stored properties, no schema surface at
+/// all) and is bounded: past the cap it clears wholesale —
+/// a clear only costs re-decodes, never correctness. A lock
+/// guards the dictionary; decoding itself happens outside
+/// the lock so a slow decode never blocks other accessors
+/// (two racing decodes of the same bytes produce equal
+/// values, last store wins).
+private enum DecodedJSONCache {
+    private struct Key: Hashable {
+        let owner: ObjectIdentifier
+        let field: String
+    }
+
+    private struct Entry {
+        let data: Data
+        let value: Any
+    }
+
+    private static let lock = NSLock()
+    private static var entries: [Key: Entry] = [:]
+    private static let capacity = 1024
+
+    static func value<T>(owner: AnyObject, field: String, data: Data,
+                         decode: () -> T) -> T {
+        let key = Key(owner: ObjectIdentifier(owner), field: field)
+        lock.lock()
+        if let entry = entries[key], entry.data == data,
+           let cached = entry.value as? T {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+        let decoded = decode()
+        store(key: key, data: data, value: decoded)
+        return decoded
+    }
+
+    /// Record a value the caller already holds (the setter
+    /// path), so the next getter skips decoding entirely.
+    static func prime<T>(owner: AnyObject, field: String, data: Data, value: T) {
+        // An empty blob means encoding failed (`JSONStore`
+        // falls back to `Data()`); priming then would serve
+        // a value the stored bytes do not decode to. Leave
+        // the entry absent so the getter decodes honestly.
+        guard !data.isEmpty else { return }
+        store(key: Key(owner: ObjectIdentifier(owner), field: field),
+              data: data, value: value)
+    }
+
+    private static func store(key: Key, data: Data, value: Any) {
+        lock.lock()
+        if entries.count >= capacity { entries.removeAll() }
+        entries[key] = Entry(data: data, value: value)
+        lock.unlock()
+    }
+}
+
 // MARK: - Models
 
 @Model
@@ -606,8 +687,16 @@ final class WorkoutSession {
     var exercisesData: Data
 
     var exercises: [LoggedExercise] {
-        get { JSONStore.decode([LoggedExercise].self, from: exercisesData) ?? [] }
-        set { exercisesData = JSONStore.encode(newValue) }
+        get {
+            DecodedJSONCache.value(owner: self, field: "exercises", data: exercisesData) {
+                JSONStore.decode([LoggedExercise].self, from: exercisesData) ?? []
+            }
+        }
+        set {
+            exercisesData = JSONStore.encode(newValue)
+            DecodedJSONCache.prime(owner: self, field: "exercises",
+                                   data: exercisesData, value: newValue)
+        }
     }
 
     /// Patch 204: exerciseIds the user deliberately removed while
@@ -626,9 +715,17 @@ final class WorkoutSession {
     var removedExerciseIds: [String] {
         get {
             guard let data = removedExerciseIdsData else { return [] }
-            return JSONStore.decode([String].self, from: data) ?? []
+            return DecodedJSONCache.value(owner: self, field: "removedExerciseIds", data: data) {
+                JSONStore.decode([String].self, from: data) ?? []
+            }
         }
-        set { removedExerciseIdsData = JSONStore.encode(newValue) }
+        set {
+            removedExerciseIdsData = JSONStore.encode(newValue)
+            if let data = removedExerciseIdsData {
+                DecodedJSONCache.prime(owner: self, field: "removedExerciseIds",
+                                       data: data, value: newValue)
+            }
+        }
     }
 
     init(date: Date = Date(), workoutName: String, isOutsideWorkout: Bool = false,
@@ -645,6 +742,10 @@ final class WorkoutSession {
         // exactly as before this parameter existed.
         self.removedExerciseIdsData = removedExerciseIds.isEmpty
             ? nil : JSONStore.encode(removedExerciseIds)
+        // Patch 238: the value is already in hand — prime so
+        // the first `exercises` read skips the decode.
+        DecodedJSONCache.prime(owner: self, field: "exercises",
+                               data: exercisesData, value: exercises)
     }
 
     /// Working volume, matching Logic's workingVolume: working and
@@ -1035,13 +1136,29 @@ final class TrainingProgram {
     var accessoryData: Data
 
     var days: [ProgramDay] {
-        get { JSONStore.decode([ProgramDay].self, from: daysData) ?? [] }
-        set { daysData = JSONStore.encode(newValue) }
+        get {
+            DecodedJSONCache.value(owner: self, field: "days", data: daysData) {
+                JSONStore.decode([ProgramDay].self, from: daysData) ?? []
+            }
+        }
+        set {
+            daysData = JSONStore.encode(newValue)
+            DecodedJSONCache.prime(owner: self, field: "days",
+                                   data: daysData, value: newValue)
+        }
     }
 
     var accessoryRoutines: [AccessoryRoutine] {
-        get { JSONStore.decode([AccessoryRoutine].self, from: accessoryData) ?? [] }
-        set { accessoryData = JSONStore.encode(newValue) }
+        get {
+            DecodedJSONCache.value(owner: self, field: "accessoryRoutines", data: accessoryData) {
+                JSONStore.decode([AccessoryRoutine].self, from: accessoryData) ?? []
+            }
+        }
+        set {
+            accessoryData = JSONStore.encode(newValue)
+            DecodedJSONCache.prime(owner: self, field: "accessoryRoutines",
+                                   data: accessoryData, value: newValue)
+        }
     }
 
     init(name: String, isCustom: Bool, isActive: Bool = false,
@@ -1053,6 +1170,12 @@ final class TrainingProgram {
         self.createdAt = createdAt
         self.daysData = JSONStore.encode(days)
         self.accessoryData = JSONStore.encode(accessoryRoutines)
+        // Patch 238: prime both caches with the values in
+        // hand (see `WorkoutSession.init`).
+        DecodedJSONCache.prime(owner: self, field: "days",
+                               data: daysData, value: days)
+        DecodedJSONCache.prime(owner: self, field: "accessoryRoutines",
+                               data: accessoryData, value: accessoryRoutines)
     }
 
     /// The day assigned to a Calendar weekday, if the program has one.

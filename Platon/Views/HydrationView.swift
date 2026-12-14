@@ -80,23 +80,80 @@ private let fallbackBundledDrinks: [(rowid: Int64, name: String, amountOz: Doubl
 /// `PlatonConversion.mlPerFluidOunce` (Design.swift, UN-3) — no
 /// local copy, so the ml factor cannot drift between files.
 
-/// Bundled generic drinks (not the user's personal plan drinks),
-/// loaded from the SQLite database (Patch 115) with the fallback above.
-private let bundledDrinks: [(rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?)] = BeverageCatalog.load()
+/// Patch 238: one bundled catalogue row with its folded name
+/// precomputed at load time (the Patch 206.5 fold, kept).
+/// Bundled generic drinks (not the user's personal plan
+/// drinks), loaded from the SQLite database (Patch 115) with
+/// the fallback above.
+private struct BundledDrinkRow: Sendable {
+    var rowid: Int64
+    var name: String
+    var defaultOz: Double
+    var category: String?
+    var brand: String?
+    var foldedName: String
+}
 
-/// Patch 206.5: the catalogue's folded names, index-aligned
-/// with `bundledDrinks`, computed ONCE on first access (the
-/// same lazy one-time cost `bundledDrinks` itself already
-/// pays). Before this, `visibleDrinks` re-folded every one of
-/// the ~120,000 catalogue names on EVERY picker redraw —
-/// once to stamp the star, again to stamp the log-count
-/// boost — which made opening Add Beverage and every
-/// interaction in it visibly lag, worst in Debug builds.
-/// Folding is the expensive step (ASCII normalization +
-/// lowercasing + punctuation spacing); the picker now reads
-/// these precomputed values and folds only the handful of
-/// custom-drink and typed-result names per redraw.
-private let bundledDrinkFoldedNames: [String] = bundledDrinks.map { foldedDrinkName($0.name) }
+/// Patch 238: the whole bundled catalogue as one immutable,
+/// Sendable snapshot. Before this, `bundledDrinks` and
+/// `bundledDrinkFoldedNames` were lazy file globals: the
+/// first picker open (or the first logged-entry edit) paid
+/// the ~120,000-row SQLite load AND the ~120,000 name folds
+/// synchronously on the main thread, inside the redraw that
+/// first touched them. The snapshot is now built once,
+/// off-main, by `DrinkCatalogueCache` and handed to views
+/// through `@State` (`.task`), so opening Add Beverage never
+/// waits on the load; the picker shows a spinner until the
+/// snapshot lands, then the same idle list as before.
+private struct DrinkCatalogueSnapshot: Sendable {
+    var rows: [BundledDrinkRow]
+
+    /// Loads + folds the catalogue. Call OFF the main thread
+    /// only (`DrinkCatalogueCache` does): both steps walk the
+    /// full ~120k-row catalogue.
+    static func load() -> DrinkCatalogueSnapshot {
+        DrinkCatalogueSnapshot(rows: BeverageCatalog.load().map { drink in
+            BundledDrinkRow(
+                rowid: drink.rowid,
+                name: drink.name,
+                defaultOz: drink.amountOz,
+                category: drink.category,
+                brand: drink.brand,
+                foldedName: foldedDrinkName(drink.name)
+            )
+        })
+    }
+}
+
+/// Patch 238: process-wide catalogue cache. The first caller
+/// starts the off-main load; concurrent callers (the Hydration
+/// root and the picker can both ask) await the same in-flight
+/// task instead of loading twice, and every later caller gets
+/// the cached snapshot immediately. The load itself is
+/// detached, so cancelling a caller's `.task` (leaving the
+/// picker mid-load) never cancels or repeats the load — the
+/// snapshot is cached for the next open either way. The
+/// SQLite store behind `DrinkCatalog` serializes on its own
+/// lock, so the detached load is safe alongside typed search.
+private actor DrinkCatalogueCache {
+    static let shared = DrinkCatalogueCache()
+
+    private var cached: DrinkCatalogueSnapshot?
+    private var inFlight: Task<DrinkCatalogueSnapshot, Never>?
+
+    func snapshot() async -> DrinkCatalogueSnapshot {
+        if let cached { return cached }
+        if let inFlight { return await inFlight.value }
+        let task = Task.detached(priority: .userInitiated) {
+            DrinkCatalogueSnapshot.load()
+        }
+        inFlight = task
+        let loaded = await task.value
+        cached = loaded
+        inFlight = nil
+        return loaded
+    }
+}
 
 // MARK: - Favorite drinks
 //
@@ -252,6 +309,27 @@ struct HydrationView: View {
     /// Goal-editor dialog (Patch 45): a centered dialog over the
     /// tab, matching the reference — not a pushed page.
     @State private var showingGoalDialog = false
+    /// Patch 238: the bundled catalogue snapshot, loaded
+    /// off-main through `DrinkCatalogueCache` only once a
+    /// destination needs it (the picker, or a logged-entry
+    /// edit resolving its category/brand agreement) — never
+    /// as a lazy global on the main thread, and never just
+    /// for opening the Hydration tab.
+    @State private var drinkCatalogue: DrinkCatalogueSnapshot?
+
+    /// Whether a pushed page needs the catalogue snapshot
+    /// (Patch 238): the beverage picker and the logged-entry
+    /// editor. Drives the `.task(id:)` load below.
+    private var needsDrinkCatalogue: Bool {
+        path.contains { page in
+            switch page {
+            case .beverages, .editEntry:
+                return true
+            case .logDrink, .newDrink, .editDrink, .renameEntry:
+                return false
+            }
+        }
+    }
 
     private var profile: Profile? { profiles.first }
     private var goalOz: Double { profile?.hydrationGoalOz ?? 128 }
@@ -629,6 +707,17 @@ struct HydrationView: View {
                 // Drinks log instead of leaving it expanded.
                 drinksExpanded = false
             }
+            // Patch 238: load the drink catalogue off-main the
+            // first time a pushed page needs it. Until it lands,
+            // the picker shows its spinner and the entry editor
+            // shows no category/brand subtitle; both fill in
+            // when the snapshot publishes. Cached afterwards.
+            .task(id: needsDrinkCatalogue) {
+                guard needsDrinkCatalogue, drinkCatalogue == nil else { return }
+                let snapshot = await DrinkCatalogueCache.shared.snapshot()
+                guard !Task.isCancelled else { return }
+                drinkCatalogue = snapshot
+            }
             .navigationDestination(for: HydrationPage.self) { page in
                 switch page {
                 case .beverages(let date):
@@ -665,7 +754,11 @@ struct HydrationView: View {
                         // category it never came from. No
                         // agreement (or no match) means no
                         // subtitle, never a possibly-wrong one.
-                        let entryRows = bundledDrinks.filter { $0.name == entry.drinkName }
+                        // Patch 238: from the off-main snapshot;
+                        // empty until it lands (no subtitle,
+                        // never a guessed one), then the same
+                        // agreement rule as before.
+                        let entryRows = drinkCatalogue?.rows.filter { $0.name == entry.drinkName } ?? []
                         let entryCategories = entryRows.map(\.category)
                         let entryCategory = Set(entryCategories).count == 1 ? entryCategories.first ?? nil : nil
                         // Patch 206 (W3-8): same agreement rule
@@ -1693,6 +1786,61 @@ private struct BeverageDetailPage: View {
     }
 }
 
+/// Patch 238: picker list limits. Idle keeps the Patch 219
+/// 100-row cap; typed results, previously UNCAPPED (a broad
+/// query handed SwiftUI every match — thousands of rows to
+/// diff), now display at most 100, mirroring the food
+/// search's 100-row cap and the idle list. The engine rows
+/// taken into the merge/dedupe/partition are capped at 500
+/// first, so that work stays bounded while the displayed
+/// top 100 is the same list the old pipeline produced,
+/// except when more than 400 of the top 500 engine rows are
+/// hidden by same-name custom drinks (then the list can run
+/// short of 100 instead of pulling deeper rows up).
+private enum DrinkPickerLimits {
+    static let idleRows = 100
+    static let typedDisplayedRows = 100
+    static let typedEngineRows = 500
+    /// Typed-search debounce (Patch 238): keystrokes inside
+    /// this window never reach SQLite; only the settled
+    /// query searches, off-main.
+    static let searchDebounceNanoseconds: UInt64 = 200_000_000
+}
+
+/// Patch 238: one picker row as plain Sendable values, the
+/// form the off-main idle/typed computations produce.
+/// `PickerDrink` itself carries the `CustomDrink` model
+/// object, so it is materialized on the main actor from
+/// these rows (custom rows resolve their model by `id`;
+/// a custom deleted mid-computation simply drops out).
+private struct ResolvedDrinkRow: Sendable {
+    var id: String
+    var name: String
+    var defaultOz: Double
+    var kind: String
+    var isCustom: Bool
+    var category: String?
+    var brand: String?
+    var isStarred: Bool
+    var foldedName: String
+}
+
+/// Patch 238: everything the idle list depends on, as one
+/// Hashable key for `.task(id:)`. The idle list recomputes
+/// (off-main) only when one of these changes — a redraw
+/// alone never rescans the catalogue. `historySignature`
+/// is count + newest/oldest entry identity: while the
+/// picker is open, history can only grow by logging, which
+/// pops the picker, so an in-place rename of a middle
+/// entry cannot strand a stale boost/section set here.
+private struct DrinkIdleKey: Hashable {
+    var catalogueLoaded: Bool
+    var favoriteNamesJSON: String
+    var filter: FoodSearchFilter
+    var customSignature: [String]
+    var historySignature: String
+}
+
 /// Beverage picker (web "Add Beverage" page pattern, Patch 59):
 /// a pushed page with a pill search field, `.foodrow` drink rows
 /// in ONE list (Patch 76, H-26: the reference has a single
@@ -1754,15 +1902,17 @@ private struct PickerDrink: Identifiable {
         return kindText.isEmpty ? nil : kindText
     }
     /// Whether this row is starred (Patch 93.1, H1): stamped
-    /// by `visibleDrinks` from the ONE favorites decode per
-    /// evaluation, so the list body never re-decodes the
-    /// favorites JSON per row. Name-keyed, like the star
-    /// itself: same-name rows share the star.
+    /// by the off-main list computations (Patch 238) and
+    /// restamped by `visibleDrinks` from the current
+    /// favorites, so a star tap fills before the reorder
+    /// lands. Name-keyed, like the star itself: same-name
+    /// rows share the star.
     var isStarred: Bool = false
     /// The row name's folded form (Patch 206.5), stamped by
-    /// `visibleDrinks` from the precomputed catalogue folds
-    /// (bundled rows) or a one-off fold (custom rows), so the
-    /// star stamp and the boost stamp never re-fold a name.
+    /// the list computations from the snapshot's precomputed
+    /// catalogue folds (bundled rows) or a one-off fold
+    /// (custom/typed rows), so the star stamp and the boost
+    /// stamp never re-fold a name.
     var foldedName: String = ""
 }
 private struct BeverageSearchView: View {
@@ -1799,7 +1949,100 @@ private struct BeverageSearchView: View {
     /// full catalogue, as before.
     @State private var drinkFilter: FoodSearchFilter = .smart
 
+    // Patch 238: the picker no longer computes its list
+    // inside `body`. The catalogue snapshot, the capped idle
+    // slice, and the capped typed results are all produced
+    // off-main and published into @State; `visibleDrinks`
+    // only restamps stars / drops deleted customs over at
+    // most 100 rows per redraw.
+    /// The bundled catalogue snapshot (nil until the off-main
+    /// load lands; the idle list shows a spinner meanwhile).
+    @State private var catalogue: DrinkCatalogueSnapshot?
+    /// The precomputed capped idle list for `idleDrinksKey`.
+    @State private var idleDrinks: [PickerDrink] = []
+    /// The key `idleDrinks` was computed for; a mismatch with
+    /// the current key means a recompute is in flight (the
+    /// previous list stays visible, restamped, meanwhile).
+    @State private var idleDrinksKey: DrinkIdleKey?
+    /// The capped typed results for `typedResultsQuery`.
+    /// While a newer query debounces/searches, the previous
+    /// results stay visible (the food picker's Patch 120.2
+    /// rule — no empty-state flash per keystroke); the
+    /// generation + query guards below keep a stale landing
+    /// from ever overwriting fresher results.
+    @State private var typedDrinks: [PickerDrink] = []
+    /// The settled query `typedDrinks` answers; nil when no
+    /// typed search has settled (idle, or first search still
+    /// pending — the empty note + create row wait for a
+    /// settled search, never showing on a pending one).
+    @State private var typedResultsQuery: String?
+    /// The trimmed query currently debouncing or searching.
+    @State private var pendingSearchQuery: String?
+    @State private var searchTask: Task<Void, Never>?
+    @State private var searchGeneration = 0
+    /// The favorites/customs/history signature the settled
+    /// typed results were computed under (Patch 238), so
+    /// returning from a pushed page can tell whether a star
+    /// toggle or custom edit over there stranded the shown
+    /// ordering and a rerun is owed.
+    @State private var typedInputsSignature: String?
+    /// Folded names ever logged (Patch 117, F54; Patch 141
+    /// folded form), cached in @State by the idle refresh
+    /// (Patch 238) instead of re-folding the whole history
+    /// on every redraw. Empty folds never match. See
+    /// `drinkResultsList` for why the Previously Logged
+    /// section holds one row per folded name.
+    @State private var previouslyLoggedDrinkNames: Set<String> = []
+
     private var favoriteNames: [String] { decodeFavoriteDrinkNames(favoriteNamesJSON) }
+
+    /// The raw favorite set (exact names, as the drink
+    /// engine and `passesDrink` compare — Patch 141).
+    private var favoriteSet: Set<String> { Set(decodeFavoriteDrinkNames(favoriteNamesJSON)) }
+
+    /// The folded favorite set, for stamping `isStarred`
+    /// only (Patch 141): a star stored under another casing
+    /// of a row's name still fills that row.
+    private var foldedFavoriteSet: Set<String> {
+        Set(favoriteSet.map { foldedDrinkName($0) }.filter { !$0.isEmpty })
+    }
+
+    /// Identity + display fields of the custom drinks, for
+    /// the idle key and the typed-rerun trigger. Small N,
+    /// computed per evaluation like the old custom-row map.
+    private var customSignature: [String] {
+        customDrinks.map { drink in
+            "\(ObjectIdentifier(drink))|\(drink.name)|\(drink.defaultAmountOz)|\(customDrinkKind(drink))"
+        }
+    }
+
+    /// History identity for the idle key (see `DrinkIdleKey`).
+    private var historySignature: String {
+        "\(hydrationHistory.count)|\(hydrationHistory.first?.persistentModelID.hashValue ?? 0)|\(hydrationHistory.last?.persistentModelID.hashValue ?? 0)"
+    }
+
+    /// The current idle-list inputs as one task key.
+    private var idleKey: DrinkIdleKey {
+        DrinkIdleKey(
+            catalogueLoaded: catalogue != nil,
+            favoriteNamesJSON: favoriteNamesJSON,
+            filter: drinkFilter,
+            customSignature: customSignature,
+            historySignature: historySignature
+        )
+    }
+
+    /// Whether a typed search for the current text has not
+    /// settled yet (debouncing or searching off-main).
+    private var isTypedSearchPending: Bool {
+        !trimmedQuery.isEmpty && typedResultsQuery != trimmedQuery
+    }
+
+    /// The current typed-search inputs as one signature
+    /// (see `typedInputsSignature`).
+    private var currentTypedInputsSignature: String {
+        "\(favoriteNamesJSON)|\(customSignature)|\(historySignature)"
+    }
 
     /// Search text trimmed, as the reference trims before
     /// filtering (`renderDrinkList`, v.126 L34436).
@@ -1813,192 +2056,399 @@ private struct BeverageSearchView: View {
     }
 
     /// The single merged drink list (Patch 76, H-25/H-26/H-27):
-    /// bundled catalogue rows + custom drinks in one list. A
-    /// typed query runs the tiered FTS5 drink search for bundled
-    /// rows (Patch 115) and the name + kind + brand + category
-    /// substring filter for custom rows (Patch 93: brand and
-    /// category text, so a brand search finds branded drinks
-    /// and a category search still finds them); favorites first
-    /// with otherwise stable order (the reference `renderDrinkList`
-    /// sort, v.126 L34435–34437 — re-sorted on every render,
-    /// including after a star toggle). Custom drinks carry kind
-    /// "Custom" or their brand (Patch 91.1).
-    /// DEDUPE (Patch 91.1): a custom drink hides the catalogue
-    /// row of the same name (custom wins; comparison is
-    /// case-insensitive), and duplicate customs collapse to one
-    /// row (first in @Query order — flagged choice). The dedupe
-    /// recomputes every render, so deleting the winning custom
-    /// reveals the hidden row again. Favorites stay name-keyed;
-    /// a rename migrates the star to the new name (Patch 91.16,
-    /// `migrateFavoriteDrinkName`). Before Patch 93, visible
-    /// names were unique after dedupe; with branded catalogue
-    /// rows the same name may now appear under several brands,
-    /// and starring stays name-keyed (same-name rows share the
-    /// star) — the pre-existing name-keyed semantics, unchanged.
+    /// bundled catalogue rows + custom drinks in one list.
+    /// Patch 238: this is now a cheap read of the precomputed
+    /// @State lists — the idle slice (`refreshIdleDrinks`) and
+    /// the typed results (`runTypedSearch`) are computed
+    /// off-main and capped (see `DrinkPickerLimits`), where
+    /// before every redraw rescanned the ~120k catalogue for
+    /// the idle list and every keystroke ran the SQLite drink
+    /// search synchronously, uncapped, on the main thread.
+    /// The only per-redraw work left is over the ≤100 shown
+    /// rows: restamping `isStarred` from the current
+    /// favorites (so a star tap fills instantly, before the
+    /// off-main reorder lands) and dropping a custom row
+    /// whose definition was just deleted.
     private var visibleDrinks: [PickerDrink] {
-        // Patch 93.1 (H1): the favorites decode happens ONCE
-        // here, into a Set, and the sort + row flags read the
-        // Set. Before, the sort comparator called `isStarred`
-        // -> the computed `favoriteNames` property -> a JSON
-        // parse on EVERY comparison (~200k parses over the
-        // 7,539-row catalogue per evaluation), which froze
-        // the picker the moment Patch 93 grew the catalogue.
-        let favoriteSet = Set(decodeFavoriteDrinkNames(favoriteNamesJSON))
-        // Patch 141 (N-P3-10): the folded favorite set, for
-        // stamping `isStarred` only — a star stored under
-        // another casing of a row's name still fills that row.
-        // The raw set above stays the one passed to the drink
-        // engine (`searchDrinks`, exact `name IN (...)`) and to
-        // `passesDrink` (FoodSearchView.swift, outside this
-        // patch): folding either of those would break their
-        // exact-name comparisons, so they keep raw names.
-        let foldedFavoriteSet: Set<String> = Set(favoriteSet.map { foldedDrinkName($0) }.filter { !$0.isEmpty })
-        // Patch 206.5: the star check reads a PRE-folded name
-        // (catalogue folds are precomputed once; custom and
-        // typed-result names fold once per evaluation, a
-        // handful of rows) instead of folding per row.
+        let base = trimmedQuery.isEmpty ? idleDrinks : typedDrinks
+        let foldedFavorites = foldedFavoriteSet
+        return base.compactMap { row in
+            var row = row
+            if row.isCustom {
+                guard let drink = row.drink,
+                      customDrinks.contains(where: { $0 === drink }) else { return nil }
+            }
+            row.isStarred = !row.foldedName.isEmpty && foldedFavorites.contains(row.foldedName)
+            return row
+        }
+    }
+
+    /// Log-count boost map for the drink engine (Patch 117):
+    /// drink name → times logged, whole history. Names are the
+    /// drink identity (favorites are name-keyed too). Patch
+    /// 238: read only when scheduling a computation (idle
+    /// refresh / typed search), never per redraw.
+    private var drinkBoostCounts: [String: Int] {
+        var counts: [String: Int] = [:]
+        for entry in hydrationHistory {
+            counts[entry.drinkName, default: 0] += 1
+        }
+        return counts
+    }
+
+    /// The boost map keyed by folded name (Patch 206 F154),
+    /// for stamping/ordering rows by their precomputed
+    /// folded names.
+    private func foldedBoostCounts(_ boost: [String: Int]) -> [String: Int] {
+        Dictionary(boost.map { (foldedDrinkName($0.key), $0.value) }, uniquingKeysWith: +)
+    }
+
+    /// Custom drinks as Sendable row snapshots for the
+    /// off-main computations (Patch 238). Kind is the brand
+    /// when set, else "Custom" (Patch 91.1).
+    private func customDrinkSnapshots(foldedFavorites: Set<String>) -> [ResolvedDrinkRow] {
+        customDrinks.map { drink in
+            let folded = foldedDrinkName(drink.name)
+            return ResolvedDrinkRow(
+                id: "custom-\(ObjectIdentifier(drink))",
+                name: drink.name,
+                defaultOz: drink.defaultAmountOz,
+                kind: customDrinkKind(drink),
+                isCustom: true,
+                category: nil,
+                brand: nil,
+                isStarred: !folded.isEmpty && foldedFavorites.contains(folded),
+                foldedName: folded
+            )
+        }
+    }
+
+    /// Materializes computed rows into picker rows on the
+    /// main actor (Patch 238), resolving each custom row's
+    /// model object by id. A custom deleted while the
+    /// computation ran drops out here (its key change already
+    /// scheduled the recompute that reveals any bundled twin).
+    private func pickerDrinks(from resolved: [ResolvedDrinkRow]) -> [PickerDrink] {
+        resolved.compactMap { row in
+            let drink: CustomDrink?
+            if row.isCustom {
+                guard let found = customDrinks.first(where: { "custom-\(ObjectIdentifier($0))" == row.id }) else {
+                    return nil
+                }
+                drink = found
+            } else {
+                drink = nil
+            }
+            return PickerDrink(id: row.id, name: row.name, defaultOz: row.defaultOz, kind: row.kind, isCustom: row.isCustom, drink: drink, category: row.category, brand: row.brand, isStarred: row.isStarred, foldedName: row.foldedName)
+        }
+    }
+
+    /// Recomputes the capped idle list off-main (Patch 238),
+    /// driven by `.task(id: idleKey)`: it runs when the
+    /// catalogue lands or favorites / filter / customs /
+    /// history change, and a key change cancels the previous
+    /// run (the detached scan itself is short; its result is
+    /// discarded by the cancellation check before publishing).
+    /// Also refreshes the cached previously-logged name set.
+    /// The previous idle list stays visible meanwhile.
+    @MainActor
+    private func refreshIdleDrinks(key: DrinkIdleKey) async {
+        previouslyLoggedDrinkNames = Set(
+            hydrationHistory.map { foldedDrinkName($0.drinkName) }.filter { !$0.isEmpty }
+        )
+        guard let catalogue else { return }
+        let favorites = favoriteSet
+        let foldedFavorites = foldedFavoriteSet
+        let foldedBoost = foldedBoostCounts(drinkBoostCounts)
+        let customs = customDrinkSnapshots(foldedFavorites: foldedFavorites)
+        let filterRawValue = drinkFilter.rawValue
+        let resolved = await Task.detached(priority: .userInitiated) {
+            Self.computeIdleDrinks(
+                catalogue: catalogue,
+                customRows: customs,
+                favoriteSet: favorites,
+                foldedFavoriteSet: foldedFavorites,
+                foldedBoost: foldedBoost,
+                filterRawValue: filterRawValue
+            )
+        }.value
+        guard !Task.isCancelled, key == idleKey else { return }
+        idleDrinks = pickerDrinks(from: resolved)
+        idleDrinksKey = key
+    }
+
+    /// The idle list computation (Patch 238), off-main: the
+    /// exact Patch 219 list — starred head, then
+    /// previously-logged (boost) head, each boost-desc /
+    /// catalogue-offset-asc, then catalogue rest, then
+    /// customs; browse filter (Patch 121); custom-hides-
+    /// bundled dedupe (Patch 91.1, duplicate customs collapse
+    /// to their first row in list order); 100-row cap — but
+    /// materializing only the rows that survive to the cap.
+    /// The catalogue scan collects lightweight (offset,
+    /// boost) head entries and at most 100 rest offsets, so
+    /// a name starred/logged across hundreds of catalogue
+    /// rows (e.g. every "Kombucha") never builds hundreds of
+    /// row values only to be cut by the cap; the filter /
+    /// dedupe / cap walk then resolves rows lazily in exact
+    /// list order and stops at 100 survivors. The rest cap
+    /// keeps its Patch 219 meaning: the first 100 non-head
+    /// catalogue rows are the rest candidates, customs always
+    /// join the rest, and rows the filter/dedupe drops are
+    /// not backfilled from deeper in the catalogue.
+    private static func computeIdleDrinks(
+        catalogue: DrinkCatalogueSnapshot,
+        customRows: [ResolvedDrinkRow],
+        favoriteSet: Set<String>,
+        foldedFavoriteSet: Set<String>,
+        foldedBoost: [String: Int],
+        filterRawValue: String
+    ) -> [ResolvedDrinkRow] {
+        let filter = FoodSearchFilter(rawValue: filterRawValue) ?? .smart
         func isFavorite(folded: String) -> Bool {
             !folded.isEmpty && foldedFavoriteSet.contains(folded)
         }
-        func bundledPickerRow(_ drink: (rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?), foldedName: String) -> PickerDrink {
-            PickerDrink(id: "bundled-\(drink.rowid)|\(drink.name)|\(drink.brand ?? "")", name: drink.name, defaultOz: drink.amountOz, kind: drink.category ?? "", isCustom: false, drink: nil, category: drink.category, brand: drink.brand, isStarred: isFavorite(folded: foldedName), foldedName: foldedName)
+        // Lightweight head/rest entries: catalogue offsets
+        // (customs offset after the catalogue, as before) and
+        // custom indices. No row values are built here.
+        var starred: [(offset: Int, boost: Int, customIndex: Int?)] = []
+        var boosted: [(offset: Int, boost: Int, customIndex: Int?)] = []
+        var restOffsets: [Int] = []
+        var restCustomIndices: [Int] = []
+        for (offset, row) in catalogue.rows.enumerated() {
+            let boost = foldedBoost[row.foldedName] ?? 0
+            if isFavorite(folded: row.foldedName) {
+                starred.append((offset: offset, boost: boost, customIndex: nil))
+            } else if boost > 0 {
+                boosted.append((offset: offset, boost: boost, customIndex: nil))
+            } else if restOffsets.count < DrinkPickerLimits.idleRows {
+                restOffsets.append(offset)
+            }
         }
-        let customRows: [PickerDrink] = customDrinks.map { drink in
-            let folded = foldedDrinkName(drink.name)
-            return PickerDrink(id: "custom-\(ObjectIdentifier(drink))", name: drink.name, defaultOz: drink.defaultAmountOz, kind: customDrinkKind(drink), isCustom: true, drink: drink, category: nil, brand: nil, isStarred: isFavorite(folded: folded), foldedName: folded)
+        for (index, row) in customRows.enumerated() {
+            // Customs always materialize as candidates: the
+            // Custom browse filter must find them even when
+            // the catalogue rest cap filled first.
+            let boost = foldedBoost[row.foldedName] ?? 0
+            let offset = catalogue.rows.count + index
+            if row.isStarred {
+                starred.append((offset: offset, boost: boost, customIndex: index))
+            } else if boost > 0 {
+                boosted.append((offset: offset, boost: boost, customIndex: index))
+            } else {
+                restCustomIndices.append(index)
+            }
         }
-        // Patch 219 (user, Dec 13, 2026: "something we added
-        // must have broken it — it wasn't like that before"):
-        // the idle picker materialized ALL ~120,207 catalogue
-        // rows as PickerDrink structs (string-interpolated ids
-        // included) on EVERY evaluation, handed all of them to
-        // a ForEach for SwiftUI to diff, and `drinkResultsList`
-        // re-folded every name again. That was survivable at
-        // the old ~7,500-drink catalogue; Patch 133's widening
-        // to 120k made opening Add Beverage and every
-        // interaction in it visibly lag. Patch 206.5 removed
-        // the per-row folding here but left the 120k struct
-        // build + diff. The idle list now mirrors food browse:
-        // starred and previously-logged drinks lead (the same
-        // partition order as before), then catalogue rows up
-        // to a 100-row cap — typing searches the full
-        // catalogue through the engine, exactly as before.
-        // Only materialized rows are built; the scan reads the
-        // precomputed folded names and builds nothing for the
-        // ~120k rows past the cap.
-        if trimmedQuery.isEmpty {
-            let foldedBoost = Dictionary(drinkBoostCounts.map { (foldedDrinkName($0.key), $0.value) }, uniquingKeysWith: +)
-            var starred: [(offset: Int, row: PickerDrink, boost: Int)] = []
-            var boosted: [(offset: Int, row: PickerDrink, boost: Int)] = []
-            var rest: [PickerDrink] = []
-            // Customs merge into the head groups by star/boost
-            // like bundled rows (Patch 206 F154); their offsets
-            // continue after the catalogue, as before.
-            func place(_ row: PickerDrink, offset: Int, alwaysKeep: Bool = false) {
-                let boost = foldedBoost[row.foldedName] ?? 0
-                if row.isStarred {
-                    starred.append((offset: offset, row: row, boost: boost))
-                } else if boost > 0 {
-                    boosted.append((offset: offset, row: row, boost: boost))
-                } else if alwaysKeep || rest.count < 100 {
-                    rest.append(row)
+        func headOrder(
+            _ lhs: (offset: Int, boost: Int, customIndex: Int?),
+            _ rhs: (offset: Int, boost: Int, customIndex: Int?)
+        ) -> Bool {
+            if lhs.boost != rhs.boost { return lhs.boost > rhs.boost }
+            return lhs.offset < rhs.offset
+        }
+        // Exact list order as (offset, customIndex) entries:
+        // starred head, boosted head, catalogue rest, custom
+        // rest. Bundled entries carry their catalogue offset
+        // in both slots' meaning: customIndex nil = bundled
+        // row at `offset`.
+        let ordered: [(offset: Int, customIndex: Int?)] =
+            starred.sorted(by: headOrder).map { (offset: $0.offset, customIndex: $0.customIndex) }
+            + boosted.sorted(by: headOrder).map { (offset: $0.offset, customIndex: $0.customIndex) }
+            + restOffsets.map { (offset: $0, customIndex: nil) }
+            + restCustomIndices.map { (offset: catalogue.rows.count + $0, customIndex: $0) }
+        // Custom names that pass the browse filter hide
+        // same-name bundled rows (Patch 91.1) — computed from
+        // the customs alone, since every custom is an idle
+        // candidate; identical to reading them off the
+        // filtered list, including customs past the cap.
+        let customNames = Set(
+            customRows
+                .filter { filter.passesDrink(name: $0.name, isCustom: true, favorites: favoriteSet) }
+                .map { $0.name.lowercased() }
+        )
+        var seenCustomNames: Set<String> = []
+        var idle: [ResolvedDrinkRow] = []
+        idle.reserveCapacity(DrinkPickerLimits.idleRows)
+        for entry in ordered {
+            if idle.count >= DrinkPickerLimits.idleRows { break }
+            if let customIndex = entry.customIndex {
+                let row = customRows[customIndex]
+                guard filter.passesDrink(name: row.name, isCustom: true, favorites: favoriteSet) else { continue }
+                if !customNames.isEmpty {
+                    guard seenCustomNames.insert(row.name.lowercased()).inserted else { continue }
                 }
+                idle.append(row)
+            } else {
+                let row = catalogue.rows[entry.offset]
+                guard filter.passesDrink(name: row.name, isCustom: false, favorites: favoriteSet) else { continue }
+                if !customNames.isEmpty, customNames.contains(row.name.lowercased()) { continue }
+                idle.append(resolvedBundledDrink(
+                    rowid: row.rowid,
+                    name: row.name,
+                    defaultOz: row.defaultOz,
+                    category: row.category,
+                    brand: row.brand,
+                    foldedName: row.foldedName,
+                    foldedFavoriteSet: foldedFavoriteSet
+                ))
             }
-            for (offset, pair) in zip(bundledDrinks, bundledDrinkFoldedNames).enumerated() {
-                let folded = pair.1
-                let boost = foldedBoost[folded] ?? 0
-                // Build the row only if it can appear: starred,
-                // boosted, or inside the rest cap. The scan
-                // itself is set lookups over precomputed folds.
-                guard isFavorite(folded: folded) || boost > 0 || rest.count < 100 else { continue }
-                place(bundledPickerRow(pair.0, foldedName: folded), offset: offset)
-            }
-            for (index, row) in customRows.enumerated() {
-                // Customs always materialize: the Custom browse
-                // filter must find them even when the catalogue
-                // rest cap filled first.
-                place(row, offset: bundledDrinks.count + index, alwaysKeep: true)
-            }
-            func headOrder(_ lhs: (offset: Int, row: PickerDrink, boost: Int), _ rhs: (offset: Int, row: PickerDrink, boost: Int)) -> Bool {
-                if lhs.boost != rhs.boost { return lhs.boost > rhs.boost }
-                return lhs.offset < rhs.offset
-            }
-            var idle = starred.sorted(by: headOrder).map(\.row)
-                + boosted.sorted(by: headOrder).map(\.row)
-                + rest
-            // Browse filter (Patch 121) + custom-hides-bundled
-            // dedupe (Patch 91.1), same semantics as the full
-            // list: every row that could pass the filter or be
-            // hidden by a custom is materialized above (starred
-            // and customs always are), so filtering the capped
-            // list matches filtering the catalogue.
-            idle = idle.filter { drinkFilter.passesDrink(name: $0.name, isCustom: $0.isCustom, favorites: favoriteSet) }
-            let customNames = Set(idle.filter(\.isCustom).map { $0.name.lowercased() })
-            if !customNames.isEmpty {
-                var seenCustomNames: Set<String> = []
-                idle = idle.filter { row in
-                    let key = row.name.lowercased()
-                    if row.isCustom {
-                        guard !seenCustomNames.contains(key) else { return false }
-                        seenCustomNames.insert(key)
-                        return true
-                    }
-                    return !customNames.contains(key)
-                }
-            }
-            return Array(idle.prefix(100))
         }
-        let rows: [PickerDrink]
-        if trimmedQuery.isEmpty {
-            rows = []
-        } else {
-            // Patch 115: bundled rows come from the tiered FTS5
-            // drink search (same folded/tiered ranking as the
-            // food search), not from filtering the whole
-            // catalogue in memory. Custom drinks are not in the
-            // database, so they keep the old substring filter
-            // over name + kind + brand + category.
-            // Patch 206 (W3-9): folded like the bundled search,
-            // so "cafe" finds a custom "Café Latte" and
-            // "lemon-water" finds "Lemon water".
-            let q = foldedSearchText(trimmedQuery)
-            // Patch 117: the log-count boost (drink name → times
-            // logged) rides the engine's reserved hook; favorites
-            // stay pinned first inside each tier.
-            let searched = DrinkCatalog.searchDrinks(trimmedQuery, favorites: favoriteSet, boost: drinkBoostCounts)
-            let matchingCustoms = customRows.filter {
-                let haystack = $0.name + " " + $0.kind + " " + ($0.brand ?? "") + " " + ($0.category ?? "")
-                return q.isEmpty ? haystack.lowercased().contains(trimmedQuery.lowercased()) : foldedSearchText(haystack).contains(q)
-            }
-            // Patch 206.5: typed results are engine-capped, so
-            // folding each result name once here stays cheap.
-            rows = searched.map { bundledPickerRow($0, foldedName: foldedDrinkName($0.name)) } + matchingCustoms
+        return idle
+    }
+
+    /// One bundled row in resolved form. Identity is the
+    /// SQLite rowid (Patch 130.1 — name + brand is not
+    /// unique); kind is the catalogue category (Patch 91.1).
+    private static func resolvedBundledDrink(
+        rowid: Int64,
+        name: String,
+        defaultOz: Double,
+        category: String?,
+        brand: String?,
+        foldedName: String,
+        foldedFavoriteSet: Set<String>
+    ) -> ResolvedDrinkRow {
+        ResolvedDrinkRow(
+            id: "bundled-\(rowid)|\(name)|\(brand ?? "")",
+            name: name,
+            defaultOz: defaultOz,
+            kind: category ?? "",
+            isCustom: false,
+            category: category,
+            brand: brand,
+            isStarred: !foldedName.isEmpty && foldedFavoriteSet.contains(foldedName),
+            foldedName: foldedName
+        )
+    }
+
+    /// Schedules the typed search for the current text
+    /// (Patch 238): 200ms debounce, cancelling whatever was
+    /// pending, so fast typing never queues a SQLite search
+    /// per keystroke. Clearing the field settles back to the
+    /// idle list immediately and invalidates any in-flight
+    /// search. Text that only changed in surrounding
+    /// whitespace (same trimmed query already settled or
+    /// pending) schedules nothing.
+    private func scheduleTypedSearch() {
+        let trimmed = trimmedQuery
+        searchTask?.cancel()
+        searchTask = nil
+        if trimmed.isEmpty {
+            searchGeneration += 1
+            pendingSearchQuery = nil
+            typedResultsQuery = nil
+            typedDrinks = []
+            return
         }
-        // Patch 117: the filter applied to typed searches only
-        // (see `drinkFilter`); the idle list stayed unfiltered.
-        // Patch 121 (F58): INVERTED — the filter applies to the
-        // idle (browse) list only and never to typed results.
-        // Typed searches are always unfiltered; the control
-        // shows on the browse list the moment the picker opens
-        // and hides while searching. This supersedes the Dec 9
-        // F53 drinks-parity decision for the search half; the
-        // browse scope stands. The selection persists (session
-        // @State), so leaving a search restores the filtered
-        // browse view.
-        let filtered = trimmedQuery.isEmpty ? rows.filter { drinkFilter.passesDrink(name: $0.name, isCustom: $0.isCustom, favorites: favoriteSet) } : rows
-        // Patch 206.5: with no custom rows in the filtered
-        // list the dedupe below is the identity (every bundled
-        // row passes `!customNames.contains`), so skip its
-        // per-row lowercasing over the full idle catalogue.
-        // With customs present the original pass runs
-        // unchanged.
-        let customNames = Set(filtered.filter(\.isCustom).map { $0.name.lowercased() })
-        let deduped: [PickerDrink]
+        guard trimmed != typedResultsQuery, trimmed != pendingSearchQuery else { return }
+        pendingSearchQuery = trimmed
+        searchGeneration += 1
+        let generation = searchGeneration
+        searchTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: DrinkPickerLimits.searchDebounceNanoseconds)
+            guard !Task.isCancelled, generation == searchGeneration, trimmed == trimmedQuery else { return }
+            await runTypedSearch(query: trimmed, generation: generation)
+        }
+    }
+
+    /// Re-runs the typed search immediately, without the
+    /// debounce (Patch 238), when its inputs change under a
+    /// settled/pending query — a star toggle, a custom-drink
+    /// create/edit/delete, or a history change must re-rank
+    /// the shown results exactly as the old per-redraw
+    /// computation did. The previous results stay visible
+    /// (stars restamped) until the new ones land.
+    private func rerunTypedSearchIfNeeded() {
+        let trimmed = trimmedQuery
+        guard !trimmed.isEmpty else { return }
+        searchTask?.cancel()
+        searchTask = nil
+        pendingSearchQuery = trimmed
+        searchGeneration += 1
+        let generation = searchGeneration
+        searchTask = Task { @MainActor in
+            guard !Task.isCancelled, generation == searchGeneration, trimmed == trimmedQuery else { return }
+            await runTypedSearch(query: trimmed, generation: generation)
+        }
+    }
+
+    /// Runs one typed search off-main and publishes it
+    /// (Patch 238), guarded by generation + query so a
+    /// search overtaken by newer typing (or a rerun) can
+    /// never land. The detached engine call itself is not
+    /// interruptible — the SQLite store serializes it — but
+    /// the debounce means it only ever runs for settled
+    /// text, and its result is discarded if stale.
+    @MainActor
+    private func runTypedSearch(query: String, generation: Int) async {
+        let inputsSignature = currentTypedInputsSignature
+        let favorites = favoriteSet
+        let foldedFavorites = foldedFavoriteSet
+        let boost = drinkBoostCounts
+        let foldedBoost = foldedBoostCounts(boost)
+        let customs = customDrinkSnapshots(foldedFavorites: foldedFavorites)
+        let resolved = await Task.detached(priority: .userInitiated) {
+            Self.computeTypedDrinks(
+                query: query,
+                customRows: customs,
+                favoriteSet: favorites,
+                foldedFavoriteSet: foldedFavorites,
+                boost: boost,
+                foldedBoost: foldedBoost
+            )
+        }.value
+        guard generation == searchGeneration, query == trimmedQuery else { return }
+        typedDrinks = pickerDrinks(from: resolved)
+        typedResultsQuery = query
+        typedInputsSignature = inputsSignature
+        pendingSearchQuery = nil
+    }
+
+    /// The typed-search computation (Patch 238), off-main:
+    /// the same pipeline as before — tiered FTS5 drink
+    /// search for bundled rows (Patch 115, favorites/boost
+    /// riding the engine), folded substring filter for
+    /// customs (Patch 206 W3-9), custom-hides-bundled dedupe
+    /// (Patch 91.1), then favorites-first / boost / stable
+    /// partition (Patch 206 F154) — with the Patch 238 caps
+    /// (see `DrinkPickerLimits`). Typed searches stay
+    /// unfiltered (Patch 121): the browse filter never
+    /// applies here.
+    private static func computeTypedDrinks(
+        query: String,
+        customRows: [ResolvedDrinkRow],
+        favoriteSet: Set<String>,
+        foldedFavoriteSet: Set<String>,
+        boost: [String: Int],
+        foldedBoost: [String: Int]
+    ) -> [ResolvedDrinkRow] {
+        let searched = DrinkCatalog.searchDrinks(query, favorites: favoriteSet, boost: boost)
+        let q = foldedSearchText(query)
+        let matchingCustoms = customRows.filter { row in
+            let haystack = row.name + " " + row.kind + " " + (row.brand ?? "") + " " + (row.category ?? "")
+            return q.isEmpty ? haystack.lowercased().contains(query.lowercased()) : foldedSearchText(haystack).contains(q)
+        }
+        let rows: [ResolvedDrinkRow] = searched.prefix(DrinkPickerLimits.typedEngineRows).map { drink in
+            resolvedBundledDrink(
+                rowid: drink.rowid,
+                name: drink.name,
+                defaultOz: drink.amountOz,
+                category: drink.category,
+                brand: drink.brand,
+                foldedName: foldedDrinkName(drink.name),
+                foldedFavoriteSet: foldedFavoriteSet
+            )
+        } + matchingCustoms
+        // Dedupe (Patch 91.1): a custom hides the catalogue
+        // row of the same name; duplicate customs collapse
+        // to the first in list order.
+        let customNames = Set(rows.filter(\.isCustom).map { $0.name.lowercased() })
+        let deduped: [ResolvedDrinkRow]
         if customNames.isEmpty {
-            deduped = filtered
+            deduped = rows
         } else {
             var seenCustomNames: Set<String> = []
-            deduped = filtered.filter { row in
+            deduped = rows.filter { row in
                 let key = row.name.lowercased()
                 if row.isCustom {
                     guard !seenCustomNames.contains(key) else { return false }
@@ -2008,67 +2458,35 @@ private struct BeverageSearchView: View {
                 return !customNames.contains(key)
             }
         }
-        // Patch 206 (F154 drinks half): favorites first, then
-        // log-count boost, then stable pre-sort order — custom
-        // drinks merge by how often they were logged instead
-        // of trailing the whole bundled list (the engine's
-        // boost only ever ranked bundled rows). Boost keys are
-        // folded, like the favorite stamp.
-        // Patch 206.5: the ordering is a partition, not a
-        // full sort of the ~120,000-row idle catalogue on
-        // every redraw. Starred rows (boost desc, then
-        // pre-sort offset), then unstarred boosted rows
-        // (boost desc, then offset), then everything else in
-        // its original order — exactly the total order the
-        // previous `sorted(by:)` produced (starred desc,
-        // boost desc, offset asc), with only the two small
-        // head groups ever sorted. The boost stamp reads the
-        // row's precomputed folded name; no name is folded
-        // here.
-        let foldedBoost = Dictionary(drinkBoostCounts.map { (foldedDrinkName($0.key), $0.value) }, uniquingKeysWith: +)
-        var starred: [(offset: Int, row: PickerDrink, boost: Int)] = []
-        var boosted: [(offset: Int, row: PickerDrink, boost: Int)] = []
-        var rest: [PickerDrink] = []
-        rest.reserveCapacity(deduped.count)
+        // Partition (Patch 206 F154 / 206.5): starred rows
+        // (boost desc, then pre-sort offset), then unstarred
+        // boosted rows (boost desc, then offset), then the
+        // rest in engine order — then the Patch 238 display
+        // cap.
+        var starred: [(offset: Int, row: ResolvedDrinkRow, boost: Int)] = []
+        var boosted: [(offset: Int, row: ResolvedDrinkRow, boost: Int)] = []
+        var rest: [ResolvedDrinkRow] = []
         for (offset, row) in deduped.enumerated() {
-            let boost = foldedBoost[row.foldedName] ?? 0
+            let rowBoost = foldedBoost[row.foldedName] ?? 0
             if row.isStarred {
-                starred.append((offset: offset, row: row, boost: boost))
-            } else if boost > 0 {
-                boosted.append((offset: offset, row: row, boost: boost))
+                starred.append((offset: offset, row: row, boost: rowBoost))
+            } else if rowBoost > 0 {
+                boosted.append((offset: offset, row: row, boost: rowBoost))
             } else {
                 rest.append(row)
             }
         }
-        func headOrder(_ lhs: (offset: Int, row: PickerDrink, boost: Int), _ rhs: (offset: Int, row: PickerDrink, boost: Int)) -> Bool {
+        func headOrder(
+            _ lhs: (offset: Int, row: ResolvedDrinkRow, boost: Int),
+            _ rhs: (offset: Int, row: ResolvedDrinkRow, boost: Int)
+        ) -> Bool {
             if lhs.boost != rhs.boost { return lhs.boost > rhs.boost }
             return lhs.offset < rhs.offset
         }
-        return starred.sorted(by: headOrder).map(\.row)
+        let ordered = starred.sorted(by: headOrder).map(\.row)
             + boosted.sorted(by: headOrder).map(\.row)
             + rest
-    }
-
-    /// Log-count boost map for the drink engine (Patch 117):
-    /// drink name → times logged, whole history. Names are the
-    /// drink identity (favorites are name-keyed too).
-    private var drinkBoostCounts: [String: Int] {
-        var counts: [String: Int] = [:]
-        for entry in hydrationHistory {
-            counts[entry.drinkName, default: 0] += 1
-        }
-        return counts
-    }
-
-    /// Names ever logged (Patch 117, F54 drinks parity), in
-    /// folded form (Patch 141, W3-F9): a history entry typed
-    /// "kombucha" matches the bundled "Kombucha" rows, and a
-    /// case-only rename no longer drops the drink from the
-    /// section. Empty folds never match. See
-    /// `drinkResultsList` for why the section holds one row
-    /// per folded name instead of every same-name row.
-    private var previouslyLoggedDrinkNames: Set<String> {
-        Set(hydrationHistory.map { foldedDrinkName($0.drinkName) }.filter { !$0.isEmpty })
+        return Array(ordered.prefix(DrinkPickerLimits.typedDisplayedRows))
     }
 
     /// The drink-picker filter control (Patch 117): the same
@@ -2244,17 +2662,21 @@ private struct BeverageSearchView: View {
 
     /// The picker list, sectioned while searching (Patch 117,
     /// F54 drinks parity). Reads a single `visibleDrinks`
-    /// evaluation: the uncapped drink search is expensive, and
-    /// the empty check, the sections, and the rows must all
-    /// read the same evaluation. (The create-custom-drink
-    /// gates below evaluate it once more each, as before.)
-    /// Idle (no query): the flat list, no sections, no section
-    /// header — exactly as before (the browse filter row
-    /// renders in the body, outside this list). Searching:
+    /// evaluation (Patch 238: a cheap read of the precomputed
+    /// capped lists, so the empty check, the sections, and
+    /// the rows all read the same rows). Idle (no query): the
+    /// flat list, no sections, no section header — exactly as
+    /// before (the browse filter row renders in the body,
+    /// outside this list); while the catalogue/idle slice is
+    /// still loading and nothing is shown yet, a spinner
+    /// stands in instead of a false empty note. Searching:
     /// Previously Logged first (when any), then Other Results
     /// (heading only when the first section is present), else
-    /// the empty note when nothing matches. Patch 121 (F57):
-    /// the create-custom row closes the typed list, after both
+    /// — only once the search has settled — the empty note
+    /// when nothing matches; a pending search with no
+    /// previous results to keep on screen shows the spinner,
+    /// never a premature no-match. Patch 121 (F57): the
+    /// create-custom row closes the typed list, after both
     /// sections.
     private var drinkResultsList: some View {
         let drinks = visibleDrinks
@@ -2283,13 +2705,24 @@ private struct BeverageSearchView: View {
                 rest.append(row)
             }
         }
+        // Patch 238: loading states. Idle with no list yet
+        // (catalogue load / first idle slice in flight, or a
+        // filter change away from an empty list) and a
+        // pending typed search with no previous results both
+        // show the spinner; a pending search WITH previous
+        // results keeps them on screen below.
+        let isIdleLoading = trimmedQuery.isEmpty && drinks.isEmpty && idleDrinksKey != idleKey
         return Group {
-            if drinks.isEmpty {
+            if isIdleLoading || (isTypedSearchPending && drinks.isEmpty) {
+                drinkLoadingSpinner
+            } else if drinks.isEmpty {
                 // Patch 121 (F58): the idle list is filtered
                 // now, so an empty idle list means the filter
                 // hid every row — the browse note, not the
-                // search note. A typed empty list is always a
-                // genuine no-match (typed results unfiltered).
+                // search note. A typed empty list here is a
+                // settled genuine no-match (Patch 238: pending
+                // searches take the spinner branch above;
+                // typed results unfiltered).
                 // Patch 130 (F62): the empty-state create row
                 // lives here now (moved from the body, where it
                 // sat below this list in the old scrolling
@@ -2346,6 +2779,19 @@ private struct BeverageSearchView: View {
                 }
             }
         }
+    }
+
+    /// Patch 238: the picker's loading spinner (catalogue
+    /// load / pending search with nothing to show yet).
+    /// `SwiftUI.`-qualified: the app has its own
+    /// `ProgressView` tab type.
+    private var drinkLoadingSpinner: some View {
+        HStack {
+            Spacer()
+            SwiftUI.ProgressView()
+            Spacer()
+        }
+        .padding(.vertical, PlatonLayout.gap)
     }
 
     private func toggleStar(_ name: String) {
@@ -2442,6 +2888,54 @@ private struct BeverageSearchView: View {
         // "+ Create custom drink" lives inside the scroll content
         // above (Patch 85) — the pinned footer never rendered on
         // a real iPhone.
+        // Patch 238: catalogue load + idle slice, off-main.
+        // The catalogue task publishes the cached snapshot
+        // (instant after the first load); the idle task
+        // recomputes only when its key changes.
+        .task {
+            guard catalogue == nil else { return }
+            let snapshot = await DrinkCatalogueCache.shared.snapshot()
+            guard !Task.isCancelled else { return }
+            catalogue = snapshot
+        }
+        .task(id: idleKey) {
+            await refreshIdleDrinks(key: idleKey)
+        }
+        // Patch 238: debounced typed search; input changes
+        // under a typed query rerun it immediately.
+        .onChange(of: query) { _, _ in
+            scheduleTypedSearch()
+        }
+        .onChange(of: favoriteNamesJSON) { _, _ in
+            rerunTypedSearchIfNeeded()
+        }
+        .onChange(of: customSignature) { _, _ in
+            rerunTypedSearchIfNeeded()
+        }
+        .onChange(of: historySignature) { _, _ in
+            rerunTypedSearchIfNeeded()
+        }
+        .onAppear {
+            // Returning from a pushed page: if a search was
+            // pending when the page covered the picker, or
+            // favorites/customs/history changed over there,
+            // rerun now (previous results stay visible).
+            guard !trimmedQuery.isEmpty else { return }
+            if isTypedSearchPending || typedInputsSignature != currentTypedInputsSignature {
+                pendingSearchQuery = nil
+                rerunTypedSearchIfNeeded()
+            }
+        }
+        .onDisappear {
+            // A pushed page covers the picker (or it pops):
+            // cancel pending search work and invalidate any
+            // in-flight landing; `onAppear` reschedules if
+            // the query still needs results.
+            searchTask?.cancel()
+            searchTask = nil
+            pendingSearchQuery = nil
+            searchGeneration += 1
+        }
     }
 }
 

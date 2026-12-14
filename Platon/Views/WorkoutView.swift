@@ -4217,6 +4217,69 @@ private func encodeInProgressSnapshot(_ snapshot: InProgressWorkoutSnapshot) -> 
 
 // MARK: - Live workout
 
+/// Patch 238: the ticking rest-countdown text, isolated in
+/// its own named child view. The countdown used to live in
+/// `LiveWorkoutView.restRemaining` @State, mutated once a
+/// second by the countdown task — every tick invalidated
+/// the WHOLE live view (every card, every set row, every
+/// history lookup) just to change two digits. Now the
+/// deadline is the only input and a `TimelineView` inside
+/// this child re-derives the remainder each second, so a
+/// tick re-renders this text and nothing else (the same
+/// declarative tick the elapsed cluster and the timed-hold
+/// cell already used). Formatting is `fmtRest`'s zero-padded
+/// mm:ss, duplicated here because `fmtRest` is private to
+/// `LiveWorkoutView`; the remainder is clamped at zero so a
+/// late finish task can never render a negative time (the
+/// bar still dismisses at 0:00 via the finish task).
+private struct RestCountdownText: View {
+    var deadline: Date
+
+    var body: some View {
+        TimelineView(.periodic(from: Date(), by: 1.0)) { context in
+            let remaining = max(0, Int(ceil(deadline.timeIntervalSince(context.date))))
+            Text("\(String(format: "%02d", remaining / 60)):\(String(format: "%02d", remaining % 60))")
+        }
+    }
+}
+
+/// Patch 238: per-exercise history results for one live
+/// workout (`previousSets` + `mostRecentNote`), cached in a
+/// reference-type box held in @State. A plain @State
+/// dictionary cannot be written from inside `body` (the
+/// lookups run during rendering — "modifying state during
+/// view update"); mutating this box's fields publishes
+/// nothing and invalidates nothing, and the results are
+/// deterministic for a given history fingerprint, so
+/// rendering stays pure in effect. The fingerprint (see
+/// `historyFingerprint`) covers everything the results
+/// depend on; any change clears the box wholesale.
+private final class LiveHistoryCache {
+    struct Entry {
+        var previous: [LoggedSet]
+        var note: (date: Date, note: String)?
+    }
+
+    var fingerprint: Int?
+    var entries: [String: Entry] = [:]
+}
+
+/// Patch 238: exercise-library entry by id, built once.
+/// `ExerciseLibrary.loadAll()` already caches the array,
+/// but the live view then linear-scanned all ~359 entries
+/// per card header and per set row on every render (every
+/// keystroke). First match wins, exactly as
+/// `loadAll().first { $0.id == ... }` behaved.
+private enum LiveExerciseLookup {
+    static let byId: [String: ExerciseEntry] = {
+        var map: [String: ExerciseEntry] = [:]
+        for entry in ExerciseLibrary.loadAll() where map[entry.id] == nil {
+            map[entry.id] = entry
+        }
+        return map
+    }()
+}
+
 struct LiveWorkoutView: View {
     var workoutName: String
     /// The day this session belongs to (the tapped schedule day).
@@ -4234,6 +4297,10 @@ struct LiveWorkoutView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    /// Patch 238: flushes the coalesced snapshot persist
+    /// when the app leaves the foreground (see
+    /// `flushPersistInProgressState`).
+    @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
     @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
 
@@ -4251,6 +4318,14 @@ struct LiveWorkoutView: View {
     @State private var showPhilosopher = false
     @State private var wrapUpData: WrapUpData?
     @State private var restSeconds = 90
+    /// Patch 238: no longer ticked once a second (that
+    /// invalidated the whole view per tick). It is now the
+    /// "a rest is running" flag plus the remainder as of the
+    /// last sync (start / adjust / restore); every reader
+    /// except the countdown text only nil-checks it, and
+    /// the text itself derives live from `restDeadline` in
+    /// `RestCountdownText`. Do not read its numeric value
+    /// as current — it is stale by design between syncs.
     @State private var restRemaining: Int?
     @State private var restGeneration = 0
     /// Patch 206 (F173): exercises removed via the picker (or
@@ -4324,6 +4399,11 @@ struct LiveWorkoutView: View {
     /// the done bar dismisses at 0:00 instead of staying
     /// visible until Skip / a new rest. The exercise that
     /// started the rest names the banner subline.
+    /// Patch 238: history-lookup cache (see
+    /// `LiveHistoryCache`) and the coalesced-persist task
+    /// (see `schedulePersistInProgressState`).
+    @State private var historyCache = LiveHistoryCache()
+    @State private var persistTask: Task<Void, Never>?
     @State private var restBannerVisible = false
     @State private var restExerciseName: String?
     @FocusState private var focusedSetField: String?
@@ -4527,6 +4607,43 @@ struct LiveWorkoutView: View {
         inProgressWorkoutJSON = encodeInProgressSnapshot(snapshot)
     }
 
+    /// Patch 238: coalesced persist. Every keystroke that
+    /// changes a parsed set value used to run the full
+    /// persist synchronously — baseline comparison, JSON
+    /// encode, and an AppStorage/UserDefaults write that
+    /// also invalidated every other reader of the key.
+    /// Edits now schedule one persist 0.5s after the LAST
+    /// edit in a burst; the persist reads the then-current
+    /// state, so the snapshot written is exactly the one
+    /// the old per-keystroke path would have written last.
+    /// Back-save semantics are preserved by flushing at
+    /// every exit: the back chevron (before `dismiss()`),
+    /// cover dismissal (`onDisappear`), and the app leaving
+    /// the foreground (`scenePhase`). The only loss window
+    /// left is the process dying within 0.5s of the final
+    /// keystroke with no exit path taken. `finish()`
+    /// cancels any pending persist before clearing the
+    /// snapshot, so a late fire can never resurrect the
+    /// resume marker (the `didFinish` guard inside
+    /// `persistInProgressState` is the second lock).
+    private func schedulePersistInProgressState() {
+        persistTask?.cancel()
+        persistTask = Task {
+            do {
+                try await Task.sleep(nanoseconds: 500_000_000)
+            } catch { return }
+            persistInProgressState()
+        }
+    }
+
+    /// Patch 238: write any pending snapshot NOW (exit
+    /// paths — see `schedulePersistInProgressState`).
+    private func flushPersistInProgressState() {
+        persistTask?.cancel()
+        persistTask = nil
+        persistInProgressState()
+    }
+
     /// Patch 206 (F151): make a Review removal durable at
     /// once — tombstone the id AND remove the recorded row
     /// from the session immediately, instead of waiting for
@@ -4649,7 +4766,13 @@ struct LiveWorkoutView: View {
             }
             // Patch 183: every live edit persists the resumable
             // snapshot (guarded inside persistInProgressState).
-            .onChange(of: exercises) { _, _ in persistInProgressState() }
+            // Patch 238: coalesced 0.5s after the last edit in
+            // a burst, flushed on every exit path (back
+            // chevron, cover dismissal, backgrounding).
+            .onChange(of: exercises) { _, _ in schedulePersistInProgressState() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { flushPersistInProgressState() }
+            }
             .onChange(of: restSeconds) { oldValue, newValue in
                 // Patch 206 (W1-15): changing the wheel while a
                 // rest is running moves the countdown by the
@@ -4657,7 +4780,7 @@ struct LiveWorkoutView: View {
                 if restRemaining != nil {
                     adjustRest(by: newValue - oldValue)
                 }
-                persistInProgressState()
+                schedulePersistInProgressState()
             }
             // PUSHED (Patch 28): the live workout's own
             // NavigationStack is the flow's single stack, so its
@@ -4907,6 +5030,11 @@ struct LiveWorkoutView: View {
             // Pushing Add Exercise / Notes History / Swap
             // Exercise must not kill the rest countdown;
             // dismissing the whole full-screen cover must.
+            // Patch 238: same exit flushes any pending
+            // coalesced snapshot persist (a no-op after
+            // Finish — `didFinish` guards it, so the cleared
+            // snapshot stays cleared).
+            flushPersistInProgressState()
             restGeneration += 1
             restRemaining = nil
             restDeadline = nil
@@ -5305,6 +5433,10 @@ struct LiveWorkoutView: View {
         // Glyph 22pt is a screenshot estimate (veto-flagged).
         HStack(alignment: .center, spacing: 4) {
             Button {
+                // Patch 238: back-save — flush the coalesced
+                // snapshot before leaving, so the resume bar
+                // behind this cover reads the final state.
+                flushPersistInProgressState()
                 dismiss()
             } label: {
                 // Patch 206 (F229): sheet-top circle geometry.
@@ -5588,19 +5720,30 @@ struct LiveWorkoutView: View {
     }
 
     /// (Re)starts the countdown task against the persisted
-    /// deadline. The task recomputes the remainder from the
-    /// deadline each second; the generation guard still stops a
-    /// stale task from double-decrementing a newer countdown.
+    /// deadline. Patch 238: the task no longer ticks
+    /// `restRemaining` once a second — that @State write
+    /// invalidated the whole live view every tick. The
+    /// displayed remainder now derives from the deadline
+    /// inside `RestCountdownText`'s TimelineView, and this
+    /// task only sleeps until the deadline, then runs the
+    /// unchanged finish branch (bar dismisses at 0:00,
+    /// banner + haptic, Live Activity ends). The generation
+    /// guard still stops a stale task (stopped, adjusted,
+    /// restarted, cover dismissed) from finishing a newer
+    /// countdown: a superseded task wakes at its old
+    /// deadline, sees the generation moved, and does
+    /// nothing. Backgrounding suspends the sleep exactly
+    /// as it suspended the old tick loop;
+    /// `restoreRestCountdownIfNeeded` on re-appear remains
+    /// the correction path.
     private func resumeRestCountdown() {
         guard let deadline = restDeadline, existingSession == nil else { return }
         restGeneration += 1
         let generation = restGeneration
         Task {
-            while restGeneration == generation {
-                let remaining = Int(ceil(deadline.timeIntervalSinceNow))
-                guard remaining > 0 else { break }
-                restRemaining = remaining
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            let interval = deadline.timeIntervalSinceNow
+            if interval > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(min(interval, 2_592_000) * 1_000_000_000))
             }
             if restGeneration == generation {
                 restRemaining = nil
@@ -5720,6 +5863,14 @@ struct LiveWorkoutView: View {
             // Patch 195: mirror the moved deadline into the
             // running Live Activity.
             RestLiveActivity.update(deadline: newDeadline, workoutName: workoutName)
+            // Patch 238: reschedule the finish task at the
+            // moved deadline. The old tick loop captured the
+            // ORIGINAL deadline, so ±15 and wheel changes
+            // (Patch 206 W1-15) moved the displayed remainder
+            // for one tick and then snapped back, finishing
+            // at the unadjusted time; now the adjustment
+            // actually moves the finish, as W1-15 intended.
+            resumeRestCountdown()
         }
     }
 
@@ -5843,13 +5994,24 @@ struct LiveWorkoutView: View {
                             // Patch 198: 30pt local size in this bar
                             // only — the shared PlatonType.timer
                             // token stays 38pt for any other use.
-                            Text(fmtRest(restRemaining ?? 0))
-                                .font(.system(size: 30, weight: .bold))
-                                .monospacedDigit()
-                                // Patch 206 (F230): ~84pt timer box
-                                // (was 126).
-                                .frame(minWidth: 84)
-                                .foregroundStyle(PlatonColor.text)
+                            // Patch 238: the ticking text is the
+                            // isolated `RestCountdownText` child
+                            // (deadline-derived, TimelineView);
+                            // the fallback keeps the old static
+                            // text if no deadline is set.
+                            Group {
+                                if let restDeadline {
+                                    RestCountdownText(deadline: restDeadline)
+                                } else {
+                                    Text(fmtRest(restRemaining ?? 0))
+                                }
+                            }
+                            .font(.system(size: 30, weight: .bold))
+                            .monospacedDigit()
+                            // Patch 206 (F230): ~84pt timer box
+                            // (was 126).
+                            .frame(minWidth: 84)
+                            .foregroundStyle(PlatonColor.text)
                             // Patch 177: second spacer balances the
                             // first, so the time sits centered.
                             Spacer()
@@ -6477,7 +6639,7 @@ struct LiveWorkoutView: View {
                   (previousSet.type == .working || previousSet.type == .drop),
                   (set.type == .working || set.type == .drop),
                   !set.isComplete,
-                  let entry = ExerciseLibrary.loadAll().first(where: { $0.id == exercises[exerciseIndex].exerciseId }),
+                  let entry = LiveExerciseLookup.byId[exercises[exerciseIndex].exerciseId],
                   let range = defaultRepRange(for: entry),
                   let result = overloadSuggestion(
                     previousReps: previousSet.reps, repRange: range,
@@ -6516,7 +6678,7 @@ struct LiveWorkoutView: View {
     /// chevron (reference collapsed-group crop).
     private func exerciseCardHeader(index: Int, groupLetter: String?, headerOnly: Bool = false) -> some View {
         let exercise = exercises[index]
-        let entry = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }
+        let entry = LiveExerciseLookup.byId[exercise.exerciseId]
         let previous = previousSets(for: exercise)
         let isDone = isExerciseDone(exercise)
         return HStack(alignment: .top, spacing: PlatonLayout.gap) {
@@ -7238,7 +7400,7 @@ struct LiveWorkoutView: View {
         return PlatonMenuCard {
             PlatonMenuRow(title: "Form Guide") {
                 liveMenuIndex = nil
-                if let entry = ExerciseLibrary.loadAll().first(where: { $0.id == exercise.exerciseId }) {
+                if let entry = LiveExerciseLookup.byId[exercise.exerciseId] {
                     detailEntry = entry
                 }
             }
@@ -7488,19 +7650,85 @@ struct LiveWorkoutView: View {
     /// qualifying session; an exercise done only in a different
     /// workout never becomes "last time".
     private func previousSets(for exercise: LoggedExercise) -> [LoggedSet] {
+        historyEntry(for: exercise).previous
+    }
+
+    /// Patch 238: everything a history result depends on,
+    /// as one cheap hash: the workout scope (name, day,
+    /// reviewed session) and, per history session, identity
+    /// + date + name + stored-blob size. Reading
+    /// `exercisesData.count` does not decode. In-place
+    /// content edits that keep the same byte count cannot
+    /// stale the cache in practice: the only session
+    /// editable while this view is open is the reviewed one
+    /// (excluded from every lookup, and its identity is in
+    /// the fingerprint), a Review removal writes only that
+    /// session, and Finish's same-day reuse mutates history
+    /// only after its last `previousSets` call, with the
+    /// view dismissing via the wrap-up. Any @Query refresh
+    /// delivering new instances changes identities and
+    /// clears the cache. A clear only costs one re-walk.
+    private var historyFingerprint: Int {
+        var hasher = Hasher()
+        hasher.combine(workoutName)
+        hasher.combine(Calendar.current.startOfDay(for: date))
+        hasher.combine(existingSession.map { ObjectIdentifier($0) })
+        hasher.combine(sessions.count)
+        for session in sessions {
+            hasher.combine(ObjectIdentifier(session))
+            hasher.combine(session.date)
+            hasher.combine(session.workoutName == workoutName)
+            hasher.combine(session.exercisesData.count)
+        }
+        return hasher.finalize()
+    }
+
+    /// Patch 238: the cached history entry for one
+    /// exercise — previous completed sets AND most recent
+    /// note from a single walk, computed once per exercise
+    /// per fingerprint instead of once per card per render
+    /// (the header, the body, and the notes row each walked
+    /// and decoded history on every keystroke and every
+    /// rest tick). The walk preserves both original
+    /// rules exactly, independently: previous = first
+    /// qualifying session (same workout name, on/before
+    /// this day, not the reviewed session, date-descending)
+    /// whose match has completed sets; note = first
+    /// qualifying session whose match has a non-empty
+    /// note, completed sets not required. The two may come
+    /// from different sessions, as before; the walk stops
+    /// once both are found.
+    private func historyEntry(for exercise: LoggedExercise) -> LiveHistoryCache.Entry {
+        let fingerprint = historyFingerprint
+        if historyCache.fingerprint != fingerprint {
+            historyCache.fingerprint = fingerprint
+            historyCache.entries = [:]
+        }
+        if let cached = historyCache.entries[exercise.exerciseId] {
+            return cached
+        }
         let currentDay = Calendar.current.startOfDay(for: date)
+        var previous: [LoggedSet]?
+        var note: (date: Date, note: String)?
         for session in sessions where session.id != existingSession?.id {
+            if previous != nil, note != nil { break }
             guard session.workoutName == workoutName else { continue }
             guard Calendar.current.startOfDay(for: session.date) <= currentDay else { continue }
-            if let match = session.exercises.first(where: { $0.exerciseId == exercise.exerciseId }) {
+            guard let match = session.exercises.first(where: { $0.exerciseId == exercise.exerciseId }) else { continue }
+            if previous == nil {
                 let completed = match.sets.filter(\.isComplete)
                 // A session with no completed sets for this
-                // exercise must not hide an older session's real
-                // sets: keep looking instead of returning empty.
-                if !completed.isEmpty { return completed }
+                // exercise must not hide an older session's
+                // real sets: keep looking (original rule).
+                if !completed.isEmpty { previous = completed }
+            }
+            if note == nil, let matchNote = match.note, !matchNote.isEmpty {
+                note = (session.date, matchNote)
             }
         }
-        return []
+        let entry = LiveHistoryCache.Entry(previous: previous ?? [], note: note)
+        historyCache.entries[exercise.exerciseId] = entry
+        return entry
     }
 
     /// The most recent recorded note for one exercise, scoped
@@ -7510,16 +7738,9 @@ struct LiveWorkoutView: View {
     /// required: a note is a note even if no set was ticked.
     /// Sessions are date-descending, so the first match wins.
     private func mostRecentNote(for exercise: LoggedExercise) -> (date: Date, note: String)? {
-        let currentDay = Calendar.current.startOfDay(for: date)
-        for session in sessions where session.id != existingSession?.id {
-            guard session.workoutName == workoutName else { continue }
-            guard Calendar.current.startOfDay(for: session.date) <= currentDay else { continue }
-            if let logged = session.exercises.first(where: { $0.exerciseId == exercise.exerciseId }),
-               let note = logged.note, !note.isEmpty {
-                return (session.date, note)
-            }
-        }
-        return nil
+        // Patch 238: served from the same cached walk as
+        // `previousSets` (see `historyEntry`).
+        historyEntry(for: exercise).note
     }
 
     /// Plateau rows for the review, from the shared computation:
@@ -7594,6 +7815,11 @@ struct LiveWorkoutView: View {
             return
         }
         didFinish = true
+        // Patch 238: cancel any coalesced persist still
+        // pending, so it cannot fire after the clear below
+        // and resurrect the resume marker.
+        persistTask?.cancel()
+        persistTask = nil
         // Patch 183: finishing clears the resumable snapshot, so
         // no stale resume bar appears for a completed workout.
         inProgressWorkoutJSON = ""
@@ -7990,7 +8216,7 @@ private struct SupersetPickerSheet: View {
     /// the `ExRowView` equipment subline.
     private func supersetRow(_ index: Int) -> some View {
         let exercise = exercises[index]
-        let entry = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }
+        let entry = LiveExerciseLookup.byId[exercise.exerciseId]
         let muscle = entry?.primaryMuscles.first ?? entry?.group
         let setCount = exercise.sets.count
         let subline = muscle.map { "\($0) · \(setCount) sets" } ?? "\(setCount) sets"
