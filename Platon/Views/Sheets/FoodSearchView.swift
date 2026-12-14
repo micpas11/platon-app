@@ -115,9 +115,8 @@ enum FoodSearchFilter: String, CaseIterable {
 /// `navigationDestination(for:)` value type.
 enum FoodSearchDestination: Hashable {
     case barcode
-    case aiScan
     case quickLog
-    case customFood(initialName: String, openAddFoodAfterSave: Bool)
+    case customFood(initialName: String, openAddFoodAfterSave: Bool, prefill: LabelPrefill?)
     case addFood(FoodItem)
     /// Patch 92 (C): the multi-log summary for the session-only
     /// selection queue. No payload: the queue lives in
@@ -911,11 +910,21 @@ struct FoodSearchView: View {
     private func destinationView(for destination: FoodSearchDestination) -> some View {
         switch destination {
         case .barcode:
-            BarcodePage(
+            OmniScannerPage(
                 meal: meal,
                 date: date,
                 onSelect: { openFoodDetailReplacingCurrent($0) },
-                onAddCustom: { replaceTop(with: .customFood(initialName: "", openAddFoodAfterSave: false)) },
+                onAddCustom: { prefill in
+                    replaceTop(with: .customFood(initialName: prefill.name, openAddFoodAfterSave: false, prefill: prefill))
+                },
+                onDescribe: { text in
+                    // Meal mode hands its description to the
+                    // inline Describe bar on the root page.
+                    navPath = []
+                    if tab == .meals { tab = .food }
+                    describeExpanded = true
+                    describeText = text
+                },
                 // Patch 224: Back pops the path explicitly.
                 // The chrome's default dismiss() pop desynced
                 // navPath on this page (Dec 13, 2026): the tile
@@ -926,11 +935,9 @@ struct FoodSearchView: View {
                     if navPath.last == .barcode { navPath.removeLast() }
                 }
             )
-        case .aiScan:
-            AIScanPage()
         case .quickLog:
             QuickLogPage(meal: meal, date: date)
-        case .customFood(let initialName, let openAddFoodAfterSave):
+        case .customFood(let initialName, let openAddFoodAfterSave, let prefill):
             CustomFoodPage(
                 meal: meal, date: date, initialName: initialName,
                 openAddFoodAfterSave: openAddFoodAfterSave,
@@ -947,7 +954,8 @@ struct FoodSearchView: View {
                 // Argument order (Patch 93.4.2): the memberwise
                 // init takes `onCreated` before `pickMode`
                 // (declaration order in `CustomFoodPage`).
-                pickMode: isPickMode
+                pickMode: isPickMode,
+                prefill: prefill
             )
         case .addFood(let item):
             // Patch 93.4: in pick mode the detail hands its
@@ -1323,8 +1331,10 @@ struct FoodSearchView: View {
         // open. The Describe tile TOGGLES the inline bar —
         // there is no pushed Describe page anymore (N-18).
         HStack(spacing: PlatonLayout.gapRow) {
-            SearchTile(title: "Barcode", systemImage: "barcode.viewfinder") { pushDestination(.barcode) }
-            SearchTile(title: "AI Scan", systemImage: "camera.viewfinder") { pushDestination(.aiScan) }
+            // Patch 225: one Scan tile opens the omni-scanner
+            // (Barcode / Label / Meal modes on one camera
+            // surface), replacing the Barcode + AI Scan tiles.
+            SearchTile(title: "Scan", systemImage: "barcode.viewfinder") { pushDestination(.barcode) }
             SearchTile(title: "Describe", systemImage: "text.bubble", isOn: describeExpanded) {
                 if describeExpanded {
                     collapseDescribe()
@@ -1406,7 +1416,7 @@ struct FoodSearchView: View {
     /// margin).
     private func createCustomRow(centered: Bool = false, prefillName: String = "") -> some View {
         Button {
-            pushDestination(.customFood(initialName: prefillName, openAddFoodAfterSave: true))
+            pushDestination(.customFood(initialName: prefillName, openAddFoodAfterSave: true, prefill: nil))
         } label: {
             HStack(spacing: PlatonLayout.gap) {
                 // Patch 128: a leading Spacer balancing the
@@ -1449,9 +1459,14 @@ struct FoodSearchView: View {
     /// exact inset is device-only to confirm.
     private var describeBar: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-            Text("Describe one food — every word must match it. Matches come from the food database only.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
-                .foregroundStyle(PlatonColor.muted)
+            HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
+                Text("Describe one food — every word must match it. Matches come from the food database only.")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                Spacer()
+                // Patch 225: voice input (on-device only).
+                DescribeVoiceButton(text: $describeText)
+            }
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $describeText)
                     .font(.system(size: PlatonType.body))
@@ -2589,598 +2604,11 @@ private struct AddSavedMealView: View {
 // shared field directly; no second search-field style exists
 // in this file.
 
-// MARK: - Barcode
-
-private struct BarcodePage: View {
-    var meal: Meal
-    var date: Date
-    var onSelect: (FoodItem) -> Void
-    /// Opens the custom-food page in the parent (for a barcode
-    /// the live lookup genuinely did not find), replacing this
-    /// page on the stack. Nil when the parent offers no such path.
-    var onAddCustom: (() -> Void)? = nil
-    /// Patch 224: explicit path pop for Back (see call site).
-    var onBack: (() -> Void)? = nil
-
-    @State private var barcode = ""
-    @State private var message: String?
-    /// A food resolved by the LIVE lookup only, awaiting the
-    /// user's "Add {name}" tap. Bundled hits never land here:
-    /// they navigate at once via `deliverFound` (Patch 92.1,
-    /// F6). Keeping the live result behind a tap avoids
-    /// hijacking the stack if the user left the page while
-    /// the network lookup was still running.
-    @State private var found: FoodItem?
-    @State private var barcodeNotFound = false
-    @State private var scanning = true
-    @State private var scanSession = 0
-    @State private var cameraDenied = false
-    /// Live-lookup in progress (UN-2g): the Look up button is
-    /// disabled and a progress indicator shows while the
-    /// network lookup runs, and a second tap cannot fire a
-    /// duplicate lookup.
-    @State private var isLookingUp = false
-    /// Monotonic generation of lookups: "Scan again" bumps
-    /// it, and a live lookup whose generation is stale when
-    /// it resolves drops its result instead of resurrecting
-    /// state the user already moved past (Patch 92.1, F6).
-    @State private var lookupGeneration = 0
-    /// A code the camera just delivered, awaiting lookup
-    /// (Patch 93.1, G5): the camera callback writes ONLY
-    /// this + `barcode` + `scanning`, and the `.onChange`
-    /// below consumes it a full update turn later, after
-    /// the scanner view is gone — so the navigation a
-    /// bundled hit triggers never lands inside the update
-    /// that removes the scanner (the Dec 2
-    /// `boundPathChange` trap; see `deliverFound`).
-    @State private var pendingScannedCode: String?
-
-    var body: some View {
-        // Scroll container (UN-2m): the 260pt scanner plus the
-        // fields must work at the largest accessibility size.
-        // No field background: this page is pushed inside the
-        // sheet flow, whose opaque sheet background governs
-        // (the chrome wrapper does not repaint it).
-        // No Cancel toolbar item (UM-22): pushed page, the
-        // chrome bar's back circle is the exit.
-        ScrollView {
-            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                // Patch 120 (N-35): the "Logging to" restatement
-                // line is gone — the chrome title + meal context
-                // already carry it, and the reference shows no
-                // such line here.
-                if scanning && !cameraDenied {
-                    BarcodeScannerView(
-                        onCode: { code in
-                            // Patch 93.1 (G5): stage ONLY. The
-                            // camera callback must not look up
-                            // or navigate: the path write it
-                            // used to trigger (via the dispatch
-                            // hop in `deliverFound`) landed
-                            // inside the update that removes
-                            // this scanner view and tripped the
-                            // NavigationStack `boundPathChange`
-                            // assertion (both Dec 2 crash logs).
-                            // The staged code is consumed by the
-                            // `.onChange` below, a full update
-                            // turn later, after the scanner is
-                            // gone.
-                            barcode = code
-                            scanning = false
-                            pendingScannedCode = code
-                        },
-                        onDenied: { denialMessage in
-                            cameraDenied = true
-                            message = denialMessage
-                        }
-                    )
-                    .id(scanSession)
-                    // D20: aspect 4/3, radius 18, black
-                    // background, guide-box overlay (below).
-                    .frame(maxWidth: .infinity)
-                    .aspectRatio(4 / 3, contentMode: .fit)
-                    .background(Color.black)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
-                    .overlay(BarcodeGuideOverlay())
-                    Text("Point the camera at the barcode.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-                } else {
-                    // Patch 93.1 (G5): "Scan again" is offered
-                    // whenever the scanner is not showing —
-                    // INCLUDING the denied state. Before, the
-                    // `!cameraDenied` gate hid the only retry
-                    // exactly when the camera could not start,
-                    // wedging the page on the denial message
-                    // (check 23): after allowing the camera in
-                    // Settings, there was no way back to the
-                    // camera. The reset below already clears
-                    // `cameraDenied`; the fresh scanner re-runs
-                    // permission/configure and reports honestly
-                    // again if it still cannot start.
-                    Button("Scan again") {
-                        // Full reset (Patch 92.1, F6): a stale
-                        // in-flight live lookup is superseded
-                        // (generation bump), and a transient
-                        // camera failure does not wedge the
-                        // page in the denied state — the fresh
-                        // scanner re-runs permission/configure
-                        // and reports honestly again if it
-                        // still cannot start.
-                        lookupGeneration += 1
-                        isLookingUp = false
-                        pendingScannedCode = nil
-                        found = nil
-                        message = nil
-                        barcode = ""
-                        barcodeNotFound = false
-                        cameraDenied = false
-                        scanSession += 1
-                        scanning = true
-                    }
-                    .platonSecondary()
-                }
-                Text("Or type or paste the barcode digits:")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
-                    // Patch 120 (N-19): 16pt above this label
-                    // (12pt stack gap + 4pt here — the reference
-                    // `.scanmanual` margin-top). The scanner's
-                    // top is the page's 20pt margin (first child
-                    // now that the restatement line is gone).
-                    .padding(.top, 4)
-                // `.scanrow`: `.pinput.grow` barcode input + a
-                // `.mealpick` Look up button (surface, radius
-                // 10, link 700, padding 10/14; gap 9 — the
-                // `.scanrow` override governs over surface-2).
-                // The input is the grow variant — full width,
-                // left-aligned — so it is composed here from the
-                // quoted values rather than the fixed-84pt
-                // PlatonPInput. Code39 barcodes carry letters,
-                // so the keyboard must accept letters, not digits
-                // only; no autocapitalisation/correction.
-                HStack(spacing: PlatonLayout.gapRow) {
-                    // Patch 206 (F227): the shared text input
-                    // (letters allowed for Code39, no
-                    // autocapitalisation/correction; Return
-                    // looks the code up, Patch 92.1 F6).
-                    PlatonTextInput(placeholder: "Barcode digits", text: $barcode)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .onSubmit { lookUp(code: barcode) }
-                    Button("Look up") { lookUp(code: barcode) }
-                        .font(.system(size: PlatonType.body, weight: .bold))
-                        .foregroundStyle(PlatonColor.accent)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(PlatonColor.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
-                        .opacity(barcode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLookingUp ? PlatonOpacity.disabled : 1)
-                        .disabled(barcode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLookingUp)
-                }
-                if isLookingUp {
-                    HStack(spacing: PlatonLayout.gapRow) {
-                        ProgressView()
-                        Text("Looking up…")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(PlatonColor.muted)
-                    }
-                }
-                if let message {
-                    Text(message)
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(PlatonColor.muted)
-                }
-                if let found {
-                    // No dismiss here: the parent replaces this page
-                    // with Add Food on the stack, so Back from Add Food
-                    // returns to search, not here.
-                    Button("Add \(found.name)") {
-                        onSelect(found)
-                    }
-                    .platonSecondary()
-                }
-                if barcodeNotFound, let onAddCustom {
-                    // No dismiss here: the parent replaces this page
-                    // with the custom-food page on the stack.
-                    Button("Add as a custom food") {
-                        onAddCustom()
-                    }
-                    .platonSecondary()
-                }
-            }
-            .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
-        }
-        .platonSheetTopChrome(title: "Barcode", onBack: onBack, paintsField: false) { EmptyView() }
-        // Patch 93.1 (G5): consume a staged scan a full update
-        // turn after the camera callback wrote it — the
-        // scanner view is gone by now, so the lookup (and any
-        // navigation it triggers) starts a fresh update
-        // instead of riding the scanner-removal update.
-        .onChange(of: pendingScannedCode) { _, code in
-            guard let code else { return }
-            pendingScannedCode = nil
-            lookUp(code: code)
-        }
-    }
-
-    /// Navigates to the Add Food page for a food the bundled
-    /// lookup resolved (Patch 92.1, F6): scanning or typing a
-    /// known barcode brings the food up at once — no second
-    /// "Add {name}" tap for the user to miss. One deferred hop
-    /// so the path write always lands in a fresh update turn
-    /// (Patch 92, F: never mid-update), then the parent's
-    /// single replace-top choke point. RETAINED in Patch 93.1
-    /// (G5) as the second deferral: the primary separation is
-    /// now the pending-code staging above (camera callback
-    /// turn -> onChange turn -> this hop turn -> path write).
-    /// The hop alone was proven insufficient by the second
-    /// Dec 2 crash log, which postdates it — but nothing
-    /// proves it harmful, so it stays.
-    private func deliverFound(_ item: FoodItem) {
-        let select = onSelect
-        DispatchQueue.main.async { select(item) }
-    }
-
-    private func lookUp(code rawCode: String) {
-        // Trim the entered code, and look it up through
-        // FoodDatabase.lookupBarcode (which normalises GTIN
-        // zero-padding — Patch 92.1, F6 — instead of
-        // scanning the whole database inline). The live
-        // fallback receives the trimmed code, and the service
-        // distinguishes "not found" from "unavailable", so
-        // each gets its own message.
-        // The code arrives as a PARAMETER, never read back
-        // from @State after writing it: the staged scan and
-        // the manual button share one exact path, and no
-        // state-read timing can silently swallow a scan.
-        // Order (Patch 93.1, G5): bundled FIRST, then the
-        // live-lookup guard. The guard used to run first, so
-        // a scan arriving while a live lookup was in flight
-        // was silently swallowed — the scanner vanished, no
-        // lookup ran, no message appeared (the "wedged"
-        // reports, checks 20/21).
-        let code = rawCode.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !code.isEmpty else { return }
-        if let bundled = FoodDatabase.lookupBarcode(code) {
-            found = nil
-            message = nil
-            barcodeNotFound = false
-            // Supersede any in-flight live lookup: this page
-            // is about to be replaced, and a late result must
-            // not resurrect state afterwards.
-            lookupGeneration += 1
-            isLookingUp = false
-            deliverFound(bundled)
-            return
-        }
-        // Double-tap safe (UN-2g): a live lookup already
-        // running cannot be started again — but the attempt
-        // is NOT silent: the code stays in the field and the
-        // message says to retry when the lookup finishes.
-        guard !isLookingUp else {
-            message = "A lookup is already running — tap Look up again when it finishes."
-            return
-        }
-        isLookingUp = true
-        let generation = lookupGeneration
-        // @MainActor Task (Patch 91.17, Item 12 — barcode
-        // crash): this lookup runs from TWO contexts with
-        // different actor isolation. The manual "Look up"
-        // button runs on the main actor; the CAMERA callback
-        // arrives through the AVFoundation delegate closure
-        // on DispatchQueue.main — the main THREAD, but not
-        // the MainActor — so a plain Task inherited NO actor,
-        // resumed on the global executor after the network
-        // await, and mutated @State off the main actor. The
-        // @MainActor Task hops back to the main actor after
-        // the await, so every write below runs where SwiftUI
-        // state must run. The lookup itself, the scanner UI,
-        // the camera permission flow, and the dismiss-once/stop
-        // semantics are unchanged; duplicate callbacks were
-        // already impossible (`didReport` in the coordinator +
-        // the `isLookingUp` guard above).
-        Task { @MainActor in
-            let result = await OpenFoodFactsService.lookupBarcode(code)
-            // Superseded ("Scan again" bumped the generation
-            // while this lookup ran): drop the result —
-            // stale state must not resurrect, and nothing
-            // here may navigate after the user moved on.
-            guard generation == lookupGeneration else { return }
-            switch result {
-            case .success(let item):
-                // Live-resolved foods wait for the "Add
-                // {name}" tap (see `found`): auto-navigating
-                // from an async continuation could hijack the
-                // stack after the user left the page.
-                found = item
-                message = nil
-                barcodeNotFound = false
-            case .failure(.notFound):
-                found = nil
-                barcodeNotFound = true
-                message = "No match for this barcode in the built-in or live database."
-            case .failure(.unavailable):
-                found = nil
-                // Patch 135 (F101): no bundled match exists here
-                // either — the bundled lookup ran first and missed
-                // — so the custom-food create path is offered
-                // exactly as for `.notFound`. `barcodeNotFound`
-                // is the create-path flag, not a claim that the
-                // live lookup ran: the message still says the
-                // live lookup was unavailable.
-                barcodeNotFound = true
-                message = "Live lookup unavailable — showing the built-in database only. No match in the built-in database for this barcode."
-            }
-            isLookingUp = false
-        }
-    }
-}
-
-/// D20 guide box (V-16, Patch 67): `.scanguide` inset
-/// `24% 11%` means 24% top/bottom, 11% left/right → left
-/// 11%, width 78%, top 24%, height 52% (landscape box; the
-/// axes were swapped before this fix). 2.5pt white .92
-/// border, radius 14, with 30% dimming around it.
-/// SwiftUI shadows have no spread, so the dimming is an
-/// even-odd cutout fill instead of the reference
-/// `box-shadow: 0 0 0 999px rgba(0,0,0,.30)` (flagged
-/// approximation). Camera-preview rendering itself is
-/// device-only.
-private struct BarcodeGuideOverlay: View {
-    var body: some View {
-        GeometryReader { geo in
-            let guide = CGRect(
-                x: geo.size.width * 0.11,
-                y: geo.size.height * 0.24,
-                width: geo.size.width * 0.78,
-                height: geo.size.height * 0.52
-            )
-            ZStack {
-                Path { path in
-                    path.addRect(CGRect(origin: .zero, size: geo.size))
-                    path.addRoundedRect(in: guide, cornerSize: CGSize(width: 14, height: 14))
-                }
-                .fill(Color.black.opacity(0.30), style: FillStyle(eoFill: true))
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusMD)
-                    .stroke(Color.white.opacity(0.92), lineWidth: 2.5)
-                    .frame(width: guide.width, height: guide.height)
-                    .position(x: guide.midX, y: guide.midY)
-            }
-        }
-        .allowsHitTesting(false)
-    }
-}
-
-// MARK: - Barcode camera scanner (AVFoundation, on-device only)
-
-/// Live camera barcode scanning. Frames never leave the device: the
-/// capture session only reports the decoded number, which is looked
-/// up exactly like a manually entered barcode.
-private struct BarcodeScannerView: UIViewRepresentable {
-    var onCode: (String) -> Void
-    /// Reports that the camera cannot be used, with the honest
-    /// message for the cause: permission denial blames Settings;
-    /// a configure failure says the camera could not start.
-    /// (Patch 92.1, F6: configure failures used to report the
-    /// permission message, sending the user to Settings for a
-    /// problem Settings cannot fix.)
-    var onDenied: (String) -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onCode: onCode, onDenied: onDenied)
-    }
-
-    func makeUIView(context: Context) -> ScannerPreviewView {
-        let view = ScannerPreviewView()
-        context.coordinator.start(in: view)
-        return view
-    }
-
-    func updateUIView(_ uiView: ScannerPreviewView, context: Context) {}
-
-    static func dismantleUIView(_ uiView: ScannerPreviewView, coordinator: Coordinator) {
-        coordinator.teardown()
-    }
-
-    final class Coordinator: NSObject, AVCaptureMetadataOutputObjectsDelegate {
-        /// Message for a real permission denial (wording
-        /// unchanged from before Patch 92.1).
-        private static let cameraOffMessage = "Camera access is off. Allow camera access in Settings to scan, or enter the barcode below."
-        /// Message when permission is granted (or undecided and
-        /// then granted) but the session could not be
-        /// configured: never blame Settings for it.
-        private static let cameraUnavailableMessage = "The camera couldn't start on this device. You can still enter the barcode below."
-
-        private let onCode: (String) -> Void
-        private let onDenied: (String) -> Void
-        private var session: AVCaptureSession?
-        private var didReport = false
-        /// The view is gone: no callback may reach SwiftUI state
-        /// anymore. Set ONLY by teardown (view dismantled), never
-        /// by `stop()` — stopping after a successful scan must
-        /// still deliver the code.
-        private var cancelled = false
-
-        init(onCode: @escaping (String) -> Void, onDenied: @escaping (String) -> Void) {
-            self.onCode = onCode
-            self.onDenied = onDenied
-        }
-
-        func start(in view: ScannerPreviewView) {
-            switch AVCaptureDevice.authorizationStatus(for: .video) {
-            case .authorized:
-                configure(in: view)
-            case .notDetermined:
-                AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
-                    guard let self, !cancelled else { return }
-                    if granted {
-                        DispatchQueue.main.async { [weak self] in
-                            guard let self, !cancelled else { return }
-                            self.configure(in: view)
-                        }
-                    } else {
-                        reportDenied(Self.cameraOffMessage)
-                    }
-                }
-            default:
-                // Patch 92 (F): NEVER call onDenied() synchronously
-                // here. `start` runs from `makeUIView`, inside
-                // SwiftUI's view update; a synchronous @State
-                // write from it (camera denied/restricted, or no
-                // camera at all) lands mid-update — the
-                // NavigationStack's `boundPathChange` assertion
-                // context in the Dec 2 crash log. Every denial
-                // is deferred to the next runloop turn.
-                reportDenied(Self.cameraOffMessage)
-            }
-        }
-
-        /// Halts the capture session. `stopRunning()` blocks
-        /// until the session stops, so it runs off the main
-        /// thread (Patch 92, F): calling it synchronously from
-        /// the delegate callback or from view teardown stalls
-        /// the update dispatch it arrived in. The session is
-        /// nilled out synchronously, so a second stop is a
-        /// no-op and a late `startRunning` never fires.
-        func stop() {
-            guard let running = session else { return }
-            session = nil
-            DispatchQueue.global(qos: .userInitiated).async {
-                running.stopRunning()
-            }
-        }
-
-        /// View dismantled: halt the session and never deliver
-        /// another callback.
-        func teardown() {
-            cancelled = true
-            stop()
-        }
-
-        /// Delivers a camera denial on the next runloop turn,
-        /// never synchronously from a UIKit lifecycle call.
-        /// (Patch 92, F — see `start`.) The message names the
-        /// actual cause (Patch 92.1, F6).
-        private func reportDenied(_ message: String) {
-            DispatchQueue.main.async { [weak self] in
-                guard let self, !cancelled else { return }
-                onDenied(message)
-            }
-        }
-
-        /// Delivers a scanned code on the next runloop turn,
-        /// never synchronously from the capture callback.
-        /// (Patch 92, F: the delegate fires on the capture
-        /// queue's main dispatch context, not a SwiftUI action
-        /// context; the @State writes it triggers — barcode,
-        /// scanning, lookup — must start a fresh update, not
-        /// ride the callback's dispatch.)
-        private func reportCode(_ code: String) {
-            DispatchQueue.main.async { [weak self] in
-                guard let self, !cancelled else { return }
-                onCode(code)
-            }
-        }
-
-        private func configure(in view: ScannerPreviewView) {
-            guard !cancelled,
-                  let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
-                  let input = try? AVCaptureDeviceInput(device: device) else {
-                reportDenied(Self.cameraUnavailableMessage)
-                return
-            }
-            let session = AVCaptureSession()
-            let output = AVCaptureMetadataOutput()
-            guard session.canAddInput(input), session.canAddOutput(output) else {
-                reportDenied(Self.cameraUnavailableMessage)
-                return
-            }
-            session.addInput(input)
-            session.addOutput(output)
-            output.setMetadataObjectsDelegate(self, queue: .main)
-            // Only types this camera actually offers: setting an
-            // unsupported type throws.
-            output.metadataObjectTypes = [.ean8, .ean13, .upce, .code39, .code128]
-                .filter { output.availableMetadataObjectTypes.contains($0) }
-            // Safe cast: layerClass guarantees the preview layer's
-            // type, but a failed cast must not trap — without a
-            // preview layer there is nothing to show the camera in.
-            guard let previewLayer = view.previewLayer else {
-                reportDenied(Self.cameraUnavailableMessage)
-                return
-            }
-            previewLayer.session = session
-            previewLayer.videoGravity = .resizeAspectFill
-            self.session = session
-            // Never start a session whose view is already gone:
-            // without this the camera would keep running after the
-            // page closed.
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                guard let self, session === self.session else { return }
-                session.startRunning()
-                // Re-apply the detectable types once running
-                // (Patch 92.1, F6 — hypothesis hardening, not a
-                // proven defect): `availableMetadataObjectTypes`
-                // is only trustworthy once the output is
-                // attached to a running session. If the
-                // configure-time filter yielded nothing, the
-                // camera would show but detection would
-                // silently never fire; recomputing here
-                // restores it. Idempotent when the types were
-                // already set.
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, session === self.session, !cancelled else { return }
-                    let types: [AVMetadataObject.ObjectType] = [.ean8, .ean13, .upce, .code39, .code128]
-                        .filter { output.availableMetadataObjectTypes.contains($0) }
-                    if !types.isEmpty { output.metadataObjectTypes = types }
-                }
-            }
-        }
-
-        func metadataOutput(
-            _ output: AVCaptureMetadataOutput,
-            didOutput metadataObjects: [AVMetadataObject],
-            from connection: AVCaptureConnection
-        ) {
-            guard !didReport, !cancelled,
-                  let code = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
-                  let value = code.stringValue, !value.isEmpty else { return }
-            didReport = true
-            stop()
-            reportCode(value)
-        }
-    }
-}
-
-private final class ScannerPreviewView: UIView {
-    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
-
-    /// Safe optional cast instead of a force-unwrap: `layerClass`
-    /// guarantees this type for this view, and the caller falls back
-    /// (camera-denied path) if the cast ever fails, with behaviour
-    /// identical to before when it succeeds.
-    var previewLayer: AVCaptureVideoPreviewLayer? { layer as? AVCaptureVideoPreviewLayer }
-}
-
-// MARK: - AI Scan (honest stub) and Describe
-
-private struct AIScanPage: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            Text("AI Scan is not yet available — on-device only.")
-                .font(.system(size: PlatonType.title3, weight: .semibold))
-            Text("Photo-based food recognition is not available yet. When it arrives it will run on-device only — no photos will leave the device. Use search, barcode entry, or Quick Log instead.")
-                .font(.system(size: PlatonType.body))
-            Spacer()
-        }
-        .padding(PlatonLayout.margin)
-        .platonSheetTopChrome(title: "AI Scan", paintsField: false)
-        // No Close toolbar item (UM-22): pushed page, the
-        // chrome bar's back circle returns to search.
-    }
-}
+// MARK: - Scanner
+//
+// Patch 225: the Barcode page, its camera scanner, and the
+// AI Scan stub moved into OmniScannerView.swift as one
+// omni-scanner surface (Barcode / Label / Meal).
 
 // MARK: - Quick Log and Custom Food
 
@@ -3501,6 +2929,10 @@ private struct CustomFoodPage: View {
     /// `openAddFoodAfterSave` set it continues to the detail,
     /// which picks instead of logging.
     var pickMode: Bool = false
+    /// Patch 225: values read from a nutrition-label photo
+    /// (omni-scanner Label mode), applied once on appear to
+    /// still-empty fields. Editable; nothing saves itself.
+    var prefill: LabelPrefill? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -3718,6 +3150,22 @@ private struct CustomFoodPage: View {
         .onAppear {
             if name.isEmpty, !initialName.isEmpty {
                 name = initialName
+            }
+            // Patch 225: label-scan prefill, empty fields only.
+            if let prefill {
+                if servingAmount.isEmpty { servingAmount = prefill.servingAmount }
+                if !prefill.servingUnit.isEmpty, unitOptions.contains(prefill.servingUnit) {
+                    servingUnit = prefill.servingUnit
+                }
+                if servingWeight.isEmpty { servingWeight = prefill.servingWeight }
+                if calories.isEmpty { calories = prefill.calories }
+                if protein.isEmpty { protein = prefill.protein }
+                if carbs.isEmpty { carbs = prefill.carbs }
+                if fat.isEmpty { fat = prefill.fat }
+                if fiber.isEmpty { fiber = prefill.fiber }
+                if sugar.isEmpty { sugar = prefill.sugar }
+                if sodium.isEmpty { sodium = prefill.sodium }
+                if barcode.isEmpty { barcode = prefill.barcode }
             }
         }
     }

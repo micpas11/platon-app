@@ -60,9 +60,9 @@ final class FoodSearchPathTests: XCTestCase {
 
     func testPushingDoesNotMutateTheInputPath() {
         let original: [FoodSearchDestination] = [.barcode]
-        let pushed = foodSearchPathPushing(original, .aiScan)
+        let pushed = foodSearchPathPushing(original, .quickLog)
         XCTAssertEqual(original, [.barcode])
-        XCTAssertEqual(pushed, [.barcode, .aiScan])
+        XCTAssertEqual(pushed, [.barcode, .quickLog])
     }
 
     // MARK: - Replacing the top page (barcode / Describe -> detail)
@@ -99,7 +99,7 @@ final class FoodSearchPathTests: XCTestCase {
 
     func testReplacingTopTwiceKeepsOnlyTheLatestDestination() {
         let item = patch24FoodItem(id: "apple", name: "Apple")
-        let once = foodSearchPathReplacingTop([.barcode], .customFood(initialName: "", openAddFoodAfterSave: false))
+        let once = foodSearchPathReplacingTop([.barcode], .customFood(initialName: "", openAddFoodAfterSave: false, prefill: nil))
         let twice = foodSearchPathReplacingTop(once, .addFood(item))
         XCTAssertEqual(twice, [.addFood(item)])
     }
@@ -107,20 +107,19 @@ final class FoodSearchPathTests: XCTestCase {
     func testReplacingTopForBarcodeCustomFoodCarriesEmptyPrefill() {
         // The barcode "Add as a custom food" path carries no
         // prefilled name (unlike the not-found search path).
-        let path = foodSearchPathReplacingTop([.barcode], .customFood(initialName: "", openAddFoodAfterSave: false))
-        XCTAssertEqual(path, [.customFood(initialName: "", openAddFoodAfterSave: false)])
+        let path = foodSearchPathReplacingTop([.barcode], .customFood(initialName: "", openAddFoodAfterSave: false, prefill: nil))
+        XCTAssertEqual(path, [.customFood(initialName: "", openAddFoodAfterSave: false, prefill: nil)])
     }
 
     func testReplacingTopForNotFoundSearchCarriesSearchedName() {
-        let path = foodSearchPathReplacingTop([], .customFood(initialName: "bagel", openAddFoodAfterSave: true))
-        XCTAssertEqual(path, [.customFood(initialName: "bagel", openAddFoodAfterSave: true)])
+        let path = foodSearchPathReplacingTop([], .customFood(initialName: "bagel", openAddFoodAfterSave: true, prefill: nil))
+        XCTAssertEqual(path, [.customFood(initialName: "bagel", openAddFoodAfterSave: true, prefill: nil)])
     }
 
     // MARK: - Destination identity (Hashable / Equatable)
 
     func testSameCaseDestinationsAreEqual() {
         XCTAssertEqual(FoodSearchDestination.barcode, .barcode)
-        XCTAssertEqual(FoodSearchDestination.aiScan, .aiScan)
         XCTAssertEqual(FoodSearchDestination.describe, .describe)
         XCTAssertEqual(FoodSearchDestination.quickLog, .quickLog)
     }
@@ -130,12 +129,12 @@ final class FoodSearchPathTests: XCTestCase {
         // prefill-name difference (production: the not-found
         // search entry passes true, the barcode entry false).
         XCTAssertNotEqual(
-            FoodSearchDestination.customFood(initialName: "bagel", openAddFoodAfterSave: false),
-            .customFood(initialName: "", openAddFoodAfterSave: false)
+            FoodSearchDestination.customFood(initialName: "bagel", openAddFoodAfterSave: false, prefill: nil),
+            .customFood(initialName: "", openAddFoodAfterSave: false, prefill: nil)
         )
         XCTAssertEqual(
-            FoodSearchDestination.customFood(initialName: "bagel", openAddFoodAfterSave: false),
-            .customFood(initialName: "bagel", openAddFoodAfterSave: false)
+            FoodSearchDestination.customFood(initialName: "bagel", openAddFoodAfterSave: false, prefill: nil),
+            .customFood(initialName: "bagel", openAddFoodAfterSave: false, prefill: nil)
         )
     }
 
