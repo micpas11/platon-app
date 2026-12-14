@@ -73,8 +73,30 @@ targets:
     # `Decoding failed at "path": Nothing found`. The plist lives at
     # Platon/Info.plist; build-setting INFOPLIST_KEY_* entries below still
     # apply on top of it.
+    # Patch 222.1 (Dec 13, 2026): XcodeGen REGENERATES the plist
+    # at info.path from `properties:` on every generate — with
+    # no properties declared it rewrote Platon/Info.plist to a
+    # bare template, wiping the camera/location descriptions,
+    # the platon:// scheme, and every other custom key (proven:
+    # plutil on the local build showed none of them, and the
+    # barcode crash message names the missing camera key).
+    # Every custom key is now declared here so regeneration
+    # writes them back. Keep this list in sync with
+    # Platon/Info.plist; the file on disk is generated output.
     info:
       path: Platon/Info.plist
+      properties:
+        CFBundleDisplayName: Platón
+        CFBundleName: Platón
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchStoryboardName: LaunchScreen
+        UIRequiresFullScreen: true
+        NSCameraUsageDescription: "Platón uses the camera to scan food barcodes and take progress photos. Photos and video never leave your device."
+        NSLocationWhenInUseUsageDescription: "Platón uses your location only to work out sunrise and sunset for the System appearance. Your location stays on this device and is never sent anywhere."
+        CFBundleURLTypes:
+          - CFBundleURLName: com.platon.app
+            CFBundleURLSchemes:
+              - platon
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.platon.app
