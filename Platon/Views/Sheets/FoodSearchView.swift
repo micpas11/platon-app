@@ -3317,7 +3317,7 @@ private struct QuickLogPage: View {
                 // Patch 220 (user, Dec 13, 2026): macro rows
                 // carry their macro colors, like every other
                 // macro surface in the app.
-                FoodFormProw(label: "Calories", text: $caloriesText, unitSuffix: "Cal", focus: $fieldFocused, labelColor: PlatonColor.linkLight)
+                FoodFormProw(label: "Calories", text: $caloriesText, unitSuffix: "C", focus: $fieldFocused, labelColor: PlatonColor.linkLight)
                 FoodFormProw(label: "Protein", text: $proteinText, unitSuffix: "g", focus: $fieldFocused, labelColor: PlatonColor.protein)
                 FoodFormProw(label: "Carbs", text: $carbsText, unitSuffix: "g", focus: $fieldFocused, labelColor: PlatonColor.carbs)
                 FoodFormProw(label: "Fat", text: $fatText, unitSuffix: "g", focus: $fieldFocused, labelColor: PlatonColor.fat)
