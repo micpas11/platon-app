@@ -2196,7 +2196,7 @@ private struct BeverageSearchView: View {
     /// catalogue rows are the rest candidates, customs always
     /// join the rest, and rows the filter/dedupe drops are
     /// not backfilled from deeper in the catalogue.
-    private static func computeIdleDrinks(
+    private nonisolated static func computeIdleDrinks(
         catalogue: DrinkCatalogueSnapshot,
         customRows: [ResolvedDrinkRow],
         favoriteSet: Set<String>,
@@ -2414,7 +2414,7 @@ private struct BeverageSearchView: View {
     /// (see `DrinkPickerLimits`). Typed searches stay
     /// unfiltered (Patch 121): the browse filter never
     /// applies here.
-    private static func computeTypedDrinks(
+    private nonisolated static func computeTypedDrinks(
         query: String,
         customRows: [ResolvedDrinkRow],
         favoriteSet: Set<String>,
