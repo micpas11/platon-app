@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import UIKit
+import ImageIO
 
 // MARK: - Week schedule
 //
@@ -10307,6 +10308,36 @@ private func thumbnailGlyph(forEquipment equipment: String) -> ThumbnailGlyph {
 /// Thumbnail from the bundled webp, loaded via a Bundle file URL.
 /// Falls back to the equipment-specific 26px reference glyph
 /// when there is no thumbnail.
+/// Patch 236: exercise thumbnails are 1600x1600 webps shown at
+/// 48-64pt. Decoding full-res synchronously on main per row
+/// (and again on every re-scroll) was a scroll hitch. Shared
+/// cache + ImageIO downsample off-main.
+private enum ExerciseImageCache {
+    static let cache = NSCache<NSString, UIImage>()
+    static func load(fileName: String, maxPixel: Int, completion: @escaping (UIImage?) -> Void) {
+        let key = "\(fileName)|\(maxPixel)" as NSString
+        if let hit = cache.object(forKey: key) { completion(hit); return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let base = (fileName as NSString).deletingPathExtension
+            let ext = (fileName as NSString).pathExtension
+            guard let url = Bundle.main.url(forResource: base, withExtension: ext.isEmpty ? nil : ext, subdirectory: "Thumbnails")
+                ?? Bundle.main.url(forResource: base, withExtension: ext.isEmpty ? nil : ext),
+                  let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                      kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+                      kCGImageSourceCreateThumbnailWithTransform: true
+                  ] as CFDictionary) else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            let image = UIImage(cgImage: cg)
+            cache.setObject(image, forKey: key)
+            DispatchQueue.main.async { completion(image) }
+        }
+    }
+}
+
 struct ExerciseThumbnailView: View {
     var exerciseId: String
     /// Rendered size (W-31/W-20): 60 for live cards, library
@@ -10362,13 +10393,9 @@ struct ExerciseThumbnailView: View {
         // showing it under the new name.
         image = nil
         guard let fileName = ThumbnailMap.imageName(forExerciseId: exerciseId) else { return }
-        let base = (fileName as NSString).deletingPathExtension
-        let ext = (fileName as NSString).pathExtension
-        if let url = Bundle.main.url(forResource: base, withExtension: ext.isEmpty ? nil : ext, subdirectory: "Thumbnails")
-            ?? Bundle.main.url(forResource: base, withExtension: ext.isEmpty ? nil : ext),
-           let data = try? Data(contentsOf: url),
-           let loaded = UIImage(data: data) {
-            image = loaded
+        let requestedId = exerciseId
+        ExerciseImageCache.load(fileName: fileName, maxPixel: 256) { loaded in
+            if requestedId == exerciseId { image = loaded }
         }
     }
 }
@@ -10412,12 +10439,7 @@ private struct ExercisePhotoView: View {
     /// → bundled webp in the Thumbnails subdirectory.
     private func load() {
         guard let fileName = ThumbnailMap.imageName(forExerciseId: exerciseId) else { return }
-        let base = (fileName as NSString).deletingPathExtension
-        let ext = (fileName as NSString).pathExtension
-        if let url = Bundle.main.url(forResource: base, withExtension: ext.isEmpty ? nil : ext, subdirectory: "Thumbnails")
-            ?? Bundle.main.url(forResource: base, withExtension: ext.isEmpty ? nil : ext),
-           let data = try? Data(contentsOf: url),
-           let loaded = UIImage(data: data) {
+        ExerciseImageCache.load(fileName: fileName, maxPixel: 1200) { loaded in
             image = loaded
         }
     }

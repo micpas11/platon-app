@@ -632,7 +632,10 @@ private struct OmniCameraView: UIViewRepresentable {
         }
 
         private func applyTorch() {
-            guard let device, device.hasTorch else { return }
+            // Patch 236: no lock/configure when already in the
+            // wanted state (apply runs per keystroke).
+            guard let device, device.hasTorch,
+                  device.torchMode != (wantsTorch ? .on : .off) else { return }
             do {
                 try device.lockForConfiguration()
                 device.torchMode = wantsTorch ? .on : .off

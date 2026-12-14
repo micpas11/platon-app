@@ -20,11 +20,13 @@ private enum NutritionPage: Hashable {
     case renameMeal(PersistentIdentifier)
 }
 
+/// Non-invalidating frame holder (Patch 236).
+private final class CopyButtonFrameBox { var frame: CGRect = .zero }
+
 struct NutritionView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [Profile]
     @Query(sort: \FoodEntry.date) private var allEntries: [FoodEntry]
-    @Query private var favorites: [FavoriteFood]
     @Query private var savedMeals: [SavedMeal]
     @Query(sort: \ActivityLog.date) private var activities: [ActivityLog]
     @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
@@ -57,7 +59,9 @@ struct NutritionView: View {
     @State private var showCopyPopover = false
     /// Live global frame of the Meals-header copy button, tracked
     /// in the `NutritionRoot` coordinate space (Patch 91.9).
-    @State private var copyButtonFrame: CGRect = .zero
+    // Patch 236: reference box, not @State — writing the frame
+    // on every scroll tick re-evaluated the whole tab per frame.
+    @State private var copyButtonFrameBox = CopyButtonFrameBox()
     /// Frame snapshot taken when the popover opens (Patch 91.9):
     /// the reference `.nut-pop` is `position: fixed` — it stays
     /// put while the page scrolls, so the open-time frame, not
@@ -666,7 +670,7 @@ struct NutritionView: View {
                             showCopyPopover = false
                             popoverAnchor = nil
                         } else {
-                            popoverAnchor = copyButtonFrame
+                            popoverAnchor = copyButtonFrameBox.frame
                             showCopyPopover = true
                         }
                     } label: {
@@ -677,9 +681,9 @@ struct NutritionView: View {
                     .background(
                         GeometryReader { proxy in
                             Color.clear
-                                .onAppear { copyButtonFrame = proxy.frame(in: .named("NutritionRoot")) }
+                                .onAppear { copyButtonFrameBox.frame = proxy.frame(in: .named("NutritionRoot")) }
                                 .onChange(of: proxy.frame(in: .named("NutritionRoot"))) { _, newValue in
-                                    copyButtonFrame = newValue
+                                    copyButtonFrameBox.frame = newValue
                                 }
                         }
                     )
@@ -1841,9 +1845,7 @@ struct NutritionTotalsRow: View {
 /// butter, ice cream before cream, eggplant before egg);
 /// 🍽️ when nothing matches. Shared by search rows and
 /// meal-item tiles so every food row reads the same.
-func foodIconEmoji(forName name: String) -> String {
-    let n = " " + name.lowercased() + " "
-    let rules: [([String], String)] = [
+private let foodIconRules: [([String], String)] = [
         (["peanut butter", "almond butter", "nut butter", "cookie butter", "biscoff"], "🥜"),
         (["ice cream", "gelato", "sorbet", "froyo", "frozen yogurt"], "🍨"),
         (["eggplant", "aubergine"], "🍆"),
@@ -1923,10 +1925,23 @@ func foodIconEmoji(forName name: String) -> String {
         (["olive oil", "oil", "vinegar", "dressing", "sauce", "ketchup", "mayonnaise", "mayo", "mustard", "salsa"], "🧂"),
         (["fruit"], "🍎"),
     ]
-    for (keywords, emoji) in rules where keywords.contains(where: { n.contains($0) }) {
-        return emoji
+
+/// Patch 236: memoized — rows re-render constantly while
+/// scrolling; the rule table is built once, results cached
+/// by name.
+private var foodIconCache: [String: String] = [:]
+
+func foodIconEmoji(forName name: String) -> String {
+    if let cached = foodIconCache[name] { return cached }
+    let n = " " + name.lowercased() + " "
+    var result = "🍽️"
+    for (keywords, emoji) in foodIconRules where keywords.contains(where: { n.contains($0) }) {
+        result = emoji
+        break
     }
-    return "🍽️"
+    if foodIconCache.count > 2000 { foodIconCache.removeAll() }
+    foodIconCache[name] = result
+    return result
 }
 
 /// The food tile used by saved-meal item rows (Patch 92,
