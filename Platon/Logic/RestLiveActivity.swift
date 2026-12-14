@@ -47,7 +47,7 @@ enum RestLiveActivity {
         Task {
             await endExistingActivities()
             do {
-                _ = try await Activity.request(
+                _ = try Activity.request(
                     attributes: RestActivityAttributes(),
                     content: ActivityContent(
                         state: RestActivityAttributes.ContentState(
