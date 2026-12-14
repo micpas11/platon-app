@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 import AVFoundation
-import Vision
+@preconcurrency import Vision
 import Speech
 import PhotosUI
 
