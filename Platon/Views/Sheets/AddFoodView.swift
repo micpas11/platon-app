@@ -1311,9 +1311,11 @@ struct KeyboardOverlapReader: UIViewRepresentable {
     /// 0 when the keyboard is down or a hardware keyboard is
     /// attached.
     @Binding var overlap: CGFloat
-    /// Whether the on-screen keyboard is up, from the keyboard
-    /// guide's own frame height (non-empty while the keyboard
-    /// is up). Patch 104.3: this drives the floating pills'
+    /// Whether the on-screen keyboard is up. Patch 237:
+    /// driven by keyboardWillShow/Hide notifications, NOT the
+    /// guide's frame — Patch 229's safe-area test still read
+    /// "up" idle on the Add sheet (user screenshot Dec 14,
+    /// 2026 6:47 PM). This drives the floating pills'
     /// visibility, not the overlap.
     @Binding var isKeyboardUp: Bool
 
@@ -1371,6 +1373,14 @@ final class KeyboardOverlapView: UIView {
     private let measureView = UIView()
     private var lastReportedHeight: CGFloat = -1
     private var lastReportedKeyboardUp = false
+    /// Patch 237: notification-driven keyboard state, the
+    /// single source of truth for pill visibility. Starts
+    /// false; only a real keyboardWillShow (with an end frame
+    /// taller than the bottom safe area, so a hardware
+    /// keyboard's shortcut bar alone does not count) sets it,
+    /// keyboardWillHide clears it. The guide frame is no
+    /// longer consulted for visibility at all.
+    private var keyboardIsUp = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -1406,13 +1416,49 @@ final class KeyboardOverlapView: UIView {
             name: UIResponder.keyboardWillHideNotification,
             object: nil
         )
+        // Patch 237: show is the other half of the gate.
+        // keyboardWillChangeFrame covers split/floating/
+        // undocked transitions and frame changes while up.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(keyboardWillShowOrChangeFrame(_:)),
+            name: UIResponder.keyboardWillShowNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(keyboardWillShowOrChangeFrame(_:)),
+            name: UIResponder.keyboardWillChangeFrameNotification,
+            object: nil
+        )
     }
 
     deinit {
         NotificationCenter.default.removeObserver(self)
     }
 
+    @objc private func keyboardWillShowOrChangeFrame(_ notification: Notification) {
+        // Only a software keyboard counts: its end frame is
+        // far taller than the bottom safe area. A hardware
+        // keyboard reports a short accessory frame; the pill
+        // would float over nothing.
+        let endFrame = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+        let safeBottom = window?.safeAreaInsets.bottom ?? safeAreaInsets.bottom
+        // On-screen check: keyboardWillChangeFrame also fires
+        // while hiding, with the end frame parked below the
+        // screen at full keyboard height — height alone would
+        // re-raise the gate after keyboardWillHide cleared it.
+        let screenHeight = window?.bounds.height ?? UIScreen.main.bounds.height
+        let onScreen = (endFrame?.minY ?? screenHeight) < screenHeight - 0.5
+        let up = onScreen && (endFrame?.height ?? 0) > safeBottom + 0.5
+        guard up != keyboardIsUp else { return }
+        keyboardIsUp = up
+        lastReportedKeyboardUp = up
+        onKeyboardChange?(lastReportedHeight < 0 ? 0 : lastReportedHeight, up)
+    }
+
     @objc private func keyboardWillHide() {
+        keyboardIsUp = false
         guard lastReportedHeight != 0 || lastReportedKeyboardUp else { return }
         lastReportedHeight = 0
         lastReportedKeyboardUp = false
@@ -1435,20 +1481,13 @@ final class KeyboardOverlapView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let height = measureView.frame.height
-        // Patch 104.3: keyboard-up comes from the guide's own
-        // frame, not from the overlap. The container shrinks to
-        // the keyboard's top edge as the keyboard appears, so
-        // the overlap ramps to zero while the guide's frame
-        // stays non-empty; a hardware keyboard or a dismissed
-        // keyboard collapses the guide to zero height.
-        // Patch 229 (user screenshot, Dec 14, 2026): the Done
-        // pill showed on the Add sheet before any tap, keyboard
-        // down. The guide's frame is not zero with the keyboard
-        // down — it spans the bottom safe area (home indicator),
-        // so a bare > 0.5 test reads "keyboard up" at rest in a
-        // sheet. Keyboard-up means the guide extends ABOVE the
-        // safe area.
-        let keyboardUp = keyboardLayoutGuide.layoutFrame.height > safeAreaInsets.bottom + 0.5
+        // Patch 237: keyboard-up comes from show/hide
+        // notifications only (see `keyboardIsUp`). The guide
+        // frame tests of Patches 104.3/229 both read "up"
+        // idle in a sheet — the reader view's safe area is
+        // not the window's, so the comparison never held.
+        // Layout still reports the overlap height for lift.
+        let keyboardUp = keyboardIsUp
         guard height != lastReportedHeight || keyboardUp != lastReportedKeyboardUp else { return }
         lastReportedHeight = height
         lastReportedKeyboardUp = keyboardUp
