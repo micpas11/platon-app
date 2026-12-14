@@ -1834,22 +1834,118 @@ struct NutritionTotalsRow: View {
     }
 }
 
+/// Patch 234 (user, Dec 14, 2026): little food icons on food
+/// rows, like the reference app's category icons — generic
+/// emoji glyphs only, none of their artwork. Keyword match on
+/// the food name, most specific first (peanut butter before
+/// butter, ice cream before cream, eggplant before egg);
+/// 🍽️ when nothing matches. Shared by search rows and
+/// meal-item tiles so every food row reads the same.
+func foodIconEmoji(forName name: String) -> String {
+    let n = " " + name.lowercased() + " "
+    let rules: [([String], String)] = [
+        (["peanut butter", "almond butter", "nut butter", "cookie butter", "biscoff"], "🥜"),
+        (["ice cream", "gelato", "sorbet", "froyo", "frozen yogurt"], "🍨"),
+        (["eggplant", "aubergine"], "🍆"),
+        (["hamburger", "burger", "cheeseburger"], "🍔"),
+        (["hot dog", "hotdog", "frankfurter"], "🌭"),
+        (["french fries", "fries", "tater tot", "hash brown"], "🍟"),
+        (["pizza"], "🍕"),
+        (["taco"], "🌮"),
+        (["burrito", "quesadilla", "enchilada"], "🌯"),
+        (["tortilla", "wrap", "arepa", "pita", "flatbread", "naan"], "🫓"),
+        (["sushi", "sashimi", "maki", "nigiri"], "🍣"),
+        (["ramen", "noodle", "pho", "udon"], "🍜"),
+        (["spaghetti", "pasta", "penne", "macaroni", "mac and cheese", "lasagna", "fettuccine", "linguine", "ravioli"], "🍝"),
+        (["popcorn"], "🍿"),
+        (["pancake", "waffle"], "🥞"),
+        (["croissant"], "🥐"),
+        (["bagel", "donut", "doughnut"], "🍩"),
+        (["pretzel"], "🥨"),
+        (["bread", "toast", "bun", "roll", "muffin", "biscuit", "scone"], "🍞"),
+        (["cheesecake", "cake", "brownie", "cupcake"], "🍰"),
+        (["cookie", "oreo"], "🍪"),
+        (["chocolate", "cocoa", "nutella"], "🍫"),
+        (["candy", "gummy", "lollipop", "marshmallow"], "🍬"),
+        ([" pie ", "pie,", "apple pie", "pumpkin pie"], "🥧"),
+        (["cereal", "oatmeal", "oats", "granola", "porridge"], "🥣"),
+        (["soup", "stew", "chili", "broth"], "🍲"),
+        (["salad", "lettuce", "spinach", "kale", "arugula"], "🥗"),
+        (["sandwich", "sub ", "hoagie", "panini"], "🥪"),
+        (["bacon"], "🥓"),
+        (["sausage", "salami", "pepperoni", "chorizo"], "🌭"),
+        ([" ham ", "ham,", "pork", "prosciutto"], "🍖"),
+        (["steak", "beef", "ribeye", "sirloin", "brisket", "meatball", "ground beef"], "🥩"),
+        (["chicken", "turkey", "duck", "poultry"], "🍗"),
+        (["shrimp", "prawn"], "🍤"),
+        (["salmon", "tuna", "fish", "cod", "tilapia", "trout", "sardine", "anchovy", "crab", "lobster"], "🐟"),
+        (["egg", "omelette", "omelet", "scrambled"], "🥚"),
+        (["cheese", "mozzarella", "cheddar", "parmesan", "feta", "brie", "gouda"], "🧀"),
+        (["yogurt", "yoghurt", "kefir", "skyr"], "🍦"),
+        (["butter", "margarine", "spread"], "🧈"),
+        (["milk", "cream", "half and half"], "🥛"),
+        (["rice", "quinoa", "couscous", "bulgur", "barley", "farro"], "🍚"),
+        (["potato", "yam", "sweet potato"], "🥔"),
+        (["corn"], "🌽"),
+        (["carrot"], "🥕"),
+        (["broccoli", "cauliflower", "asparagus", "zucchini", "cucumber", "celery", "green bean", "peas", "vegetable", "veggie"], "🥦"),
+        (["tomato"], "🍅"),
+        (["avocado", "guacamole"], "🥑"),
+        (["mushroom"], "🍄"),
+        (["onion", "garlic"], "🧅"),
+        (["pepper", "jalapeno", "jalapeño"], "🫑"),
+        (["strawberry", "strawberries"], "🍓"),
+        (["blueberry", "blueberries", "raspberry", "blackberry", "berry", "berries"], "🫐"),
+        (["apple"], "🍎"),
+        (["banana"], "🍌"),
+        (["orange", "tangerine", "clementine", "grapefruit", "lemon", "lime", "citrus"], "🍊"),
+        (["grape"], "🍇"),
+        (["watermelon", "melon", "cantaloupe"], "🍉"),
+        (["pineapple"], "🍍"),
+        (["mango"], "🥭"),
+        (["peach", "nectarine", "plum", "apricot"], "🍑"),
+        (["pear"], "🍐"),
+        (["cherry", "cherries"], "🍒"),
+        (["kiwi"], "🥝"),
+        (["coconut"], "🥥"),
+        (["peanut", "almond", "walnut", "cashew", "pecan", "pistachio", "hazelnut", "nut", "trail mix"], "🥜"),
+        (["honey", "syrup", "jam", "jelly", "marmalade"], "🍯"),
+        (["coffee", "espresso", "latte", "cappuccino", "mocha", "americano"], "☕"),
+        ([" tea ", "tea,", "matcha", "iced tea"], "🍵"),
+        (["juice", "lemonade", "smoothie"], "🧃"),
+        (["soda", "cola", "coke", "pepsi", "sprite", "fanta", "root beer", "energy drink"], "🥤"),
+        (["beer", "ale", "lager"], "🍺"),
+        (["wine", "champagne"], "🍷"),
+        (["water"], "💧"),
+        (["protein powder", "whey", "protein shake", "protein bar"], "💪"),
+        (["tofu", "tempeh", "edamame", "soy"], "🫘"),
+        (["bean", "lentil", "chickpea", "hummus"], "🫘"),
+        (["olive oil", "oil", "vinegar", "dressing", "sauce", "ketchup", "mayonnaise", "mayo", "mustard", "salsa"], "🧂"),
+        (["fruit"], "🍎"),
+    ]
+    for (keywords, emoji) in rules where keywords.contains(where: { n.contains($0) }) {
+        return emoji
+    }
+    return "🍽️"
+}
+
 /// The food tile used by saved-meal item rows (Patch 92,
 /// D/E): the same large-tile construction as search rows
 /// (Patch 206, F221: tileLarge / radiusS / tileLargeGlyph),
-/// without the star. No emoji thumbnails exist in the native
-/// app — the reference images' emoji are the other app's
-/// artwork, not invented here; flagged.
+/// without the star. Patch 234: the glyph is the food's
+/// category emoji (see `foodIconEmoji`), generic glyphs
+/// only — no reference artwork.
 struct MealItemTile: View {
+    var name: String = ""
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
                 .fill(PlatonColor.bg)
                 .frame(width: PlatonLayout.tileLarge, height: PlatonLayout.tileLarge)
-            Image(systemName: "fork.knife")
-                .font(.system(size: PlatonLayout.tileLargeGlyph))
-                .foregroundStyle(PlatonColor.muted)
+            Text(foodIconEmoji(forName: name))
+                .font(.system(size: 26))
         }
+        .accessibilityHidden(true)
     }
 }
 
@@ -2544,7 +2640,7 @@ struct SavedMealEditorView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: PlatonLayout.gap) {
                 HStack(spacing: PlatonLayout.gap) {
-                    MealItemTile()
+                    MealItemTile(name: item.name)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(item.name)
                             .font(.system(size: PlatonType.body, weight: .semibold))

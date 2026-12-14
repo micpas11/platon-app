@@ -2122,9 +2122,12 @@ private struct SearchResultRow: View {
                 RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
                     .fill(PlatonColor.bg)
                     .frame(width: PlatonLayout.tileLarge, height: PlatonLayout.tileLarge)
-                Image(systemName: "fork.knife")
-                    .font(.system(size: PlatonLayout.tileLargeGlyph))
-                    .foregroundStyle(PlatonColor.muted)
+                // Patch 234: category emoji in the tile
+                // (generic glyphs, no reference artwork);
+                // star badge overlay below unchanged.
+                Text(foodIconEmoji(forName: item.name))
+                    .font(.system(size: 26))
+                    .accessibilityHidden(true)
             }
             .overlay(alignment: .topLeading) {
                 Button(action: onToggleFavorite) {
@@ -2405,7 +2408,7 @@ private struct ItemLogSummaryView: View {
         let item = queued.wrappedValue.item
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: PlatonLayout.gap) {
-                MealItemTile()
+                MealItemTile(name: item.name)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.name)
                         .font(.system(size: PlatonType.body, weight: .semibold))
@@ -2550,7 +2553,7 @@ private struct AddSavedMealView: View {
                     .foregroundStyle(PlatonColor.text)
                 ForEach(savedMeal.snapshotEntries) { item in
                     HStack(spacing: PlatonLayout.gap) {
-                        MealItemTile()
+                        MealItemTile(name: item.name)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(item.name)
                                 .font(.system(size: PlatonType.body, weight: .semibold))
