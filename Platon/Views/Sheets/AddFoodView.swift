@@ -339,6 +339,39 @@ struct AddFoodView: View {
                     // the entry has no genuine favorite key
                     // (Patch 93.4): no star for a key that would
                     // be invented and match nothing.
+                    // Patch 231.1 (user, Dec 14, 2026): just a
+                    // little pencil next to the star, like
+                    // BuiltWithScience — no edit row.
+                    if existingEntry == nil {
+                        Button {
+                        if matchingCustomFood == nil {
+                            overrideDraft = CustomFood(
+                                name: food.name, brand: food.brand,
+                                servingAmount: food.serving, servingUnit: food.servingUnit,
+                                servingWeightGrams: food.servingWeightGrams,
+                                calories: food.calories, protein: food.protein,
+                                carbs: food.carbs ?? 0, fat: food.fat ?? 0,
+                                fiber: food.fiber, sugar: food.sugar, sodium: food.sodium,
+                                barcode: food.barcode,
+                                cholesterol: food.cholesterol, vitaminC: food.vitaminC,
+                                vitaminD: food.vitaminD, vitaminB12: food.vitaminB12,
+                                calcium: food.calcium, iron: food.iron,
+                                magnesium: food.magnesium, potassium: food.potassium,
+                                zinc: food.zinc
+                            )
+                        }
+                        showingCustomFoodEditor = true
+                        } label: {
+                            Image(systemName: "pencil")
+                                .font(.system(size: PlatonLayout.tileLargeGlyph))
+                                .foregroundStyle(PlatonColor.muted)
+                                .frame(width: 36, height: 36)
+                                .background(Circle().fill(PlatonColor.surfaceSecondary))
+                                .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Edit food values")
+                    }
                     if genuineFavoriteKey {
                         Button { isFavorite.toggle() } label: {
                             Image(systemName: "star.fill")
@@ -370,43 +403,6 @@ struct AddFoodView: View {
                 // stay untouched. Fresh adds only: on an entry
                 // edit the values shown are entry totals, not
                 // the food's listed serving.
-                if existingEntry == nil {
-                    Button {
-                        if matchingCustomFood == nil {
-                            overrideDraft = CustomFood(
-                                name: food.name, brand: food.brand,
-                                servingAmount: food.serving, servingUnit: food.servingUnit,
-                                servingWeightGrams: food.servingWeightGrams,
-                                calories: food.calories, protein: food.protein,
-                                carbs: food.carbs ?? 0, fat: food.fat ?? 0,
-                                fiber: food.fiber, sugar: food.sugar, sodium: food.sodium,
-                                barcode: food.barcode,
-                                cholesterol: food.cholesterol, vitaminC: food.vitaminC,
-                                vitaminD: food.vitaminD, vitaminB12: food.vitaminB12,
-                                calcium: food.calcium, iron: food.iron,
-                                magnesium: food.magnesium, potassium: food.potassium,
-                                zinc: food.zinc
-                            )
-                        }
-                        showingCustomFoodEditor = true
-                    } label: {
-                        // Patch 231 (user, Dec 14, 2026): the
-                        // plain text link read as no edit button
-                        // at all. Full-width secondary button
-                        // with a pencil, impossible to miss.
-                        HStack(spacing: PlatonLayout.gapRow) {
-                            Image(systemName: "pencil")
-                            Text("Edit food values")
-                        }
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                        .foregroundStyle(PlatonColor.accent)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, PlatonLayout.cardPadV)
-                        .background(PlatonColor.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
-                    }
-                    .buttonStyle(.plain)
-                }
 
                 // 4-stat grid: 4 columns, gap 8, centred, margin
                 // 22/0/6 (12pt stack gap + 10pt top / 6pt
