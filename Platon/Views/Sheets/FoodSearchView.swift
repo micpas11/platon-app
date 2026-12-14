@@ -2670,6 +2670,15 @@ private struct FoodFormProw: View {
                 Text(unitSuffix)
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
+            } else if keyboardType != .default {
+                // Patch 230 (user, Dec 14, 2026): numeric rows
+                // without a suffix (Calories) reserve the same
+                // slot invisibly, so every field box aligns
+                // with the "g" rows below it.
+                Text("g")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(.clear)
+                    .accessibilityHidden(true)
             }
         }
         .padding(.horizontal, PlatonLayout.cardPadH)
