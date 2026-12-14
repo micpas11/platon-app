@@ -2299,7 +2299,7 @@ private struct BeverageSearchView: View {
     /// One bundled row in resolved form. Identity is the
     /// SQLite rowid (Patch 130.1 — name + brand is not
     /// unique); kind is the catalogue category (Patch 91.1).
-    private static func resolvedBundledDrink(
+    private nonisolated static func resolvedBundledDrink(
         rowid: Int64,
         name: String,
         defaultOz: Double,
