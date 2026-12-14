@@ -1428,7 +1428,14 @@ final class KeyboardOverlapView: UIView {
         // the overlap ramps to zero while the guide's frame
         // stays non-empty; a hardware keyboard or a dismissed
         // keyboard collapses the guide to zero height.
-        let keyboardUp = keyboardLayoutGuide.layoutFrame.height > 0.5
+        // Patch 229 (user screenshot, Dec 14, 2026): the Done
+        // pill showed on the Add sheet before any tap, keyboard
+        // down. The guide's frame is not zero with the keyboard
+        // down — it spans the bottom safe area (home indicator),
+        // so a bare > 0.5 test reads "keyboard up" at rest in a
+        // sheet. Keyboard-up means the guide extends ABOVE the
+        // safe area.
+        let keyboardUp = keyboardLayoutGuide.layoutFrame.height > safeAreaInsets.bottom + 0.5
         guard height != lastReportedHeight || keyboardUp != lastReportedKeyboardUp else { return }
         lastReportedHeight = height
         lastReportedKeyboardUp = keyboardUp
