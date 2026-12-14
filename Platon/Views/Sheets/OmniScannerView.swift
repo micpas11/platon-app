@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import UIKit
 import AVFoundation
 @preconcurrency import Vision
@@ -90,6 +91,10 @@ struct OmniScannerPage: View {
     var onDescribe: (String) -> Void
     /// Patch 224: explicit path pop for Back.
     var onBack: (() -> Void)? = nil
+
+    /// Patch 228: personal overrides of database foods — a
+    /// barcode scan resolves to the user's edited copy first.
+    @Query private var customFoods: [CustomFood]
 
     @State private var mode: OmniScanMode = .barcode
     @State private var phase: OmniScanPhase = .idle
@@ -383,6 +388,31 @@ struct OmniScannerPage: View {
         barcodeNotFound = false
         message = nil
         Task { @MainActor in
+            // Patch 228: the user's edited copy of a database
+            // food wins over the bundled row for its barcode.
+            let wanted = FoodDatabase.normalizedBarcode(code)
+            if let override = customFoods.first(where: {
+                guard let barcode = $0.barcode, !barcode.isEmpty else { return false }
+                return FoodDatabase.normalizedBarcode(barcode) == wanted
+            }) {
+                found = FoodItem(
+                    name: override.name, brand: override.brand,
+                    serving: override.servingAmount, servingUnit: override.servingUnit,
+                    calories: override.calories, protein: override.protein,
+                    carbs: override.carbs, fat: override.fat,
+                    fiber: override.fiber, sugar: override.sugar, sodium: override.sodium,
+                    barcode: override.barcode, source: "Custom food",
+                    servingWeightGrams: override.servingWeightGrams,
+                    cholesterol: override.cholesterol, vitaminC: override.vitaminC,
+                    vitaminD: override.vitaminD, vitaminB12: override.vitaminB12,
+                    calcium: override.calcium, iron: override.iron,
+                    magnesium: override.magnesium, potassium: override.potassium,
+                    zinc: override.zinc
+                )
+                phase = .staging
+                status = "Found your edited version. Confirm to add it."
+                return
+            }
             let bundled = await Task.detached(priority: .userInitiated) {
                 FoodDatabase.lookupBarcode(code)
             }.value

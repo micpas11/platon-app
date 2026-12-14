@@ -1592,7 +1592,12 @@ struct FoodSearchView: View {
             describeResults = orderSearchResults(
                 mergeRankedResults(
                     bundled: bundled,
-                    customs: mergeCustomFoods(customs, into: bundled),
+                    // Patch 228: dedupe own foods among
+                    // themselves only — an edited copy of a
+                    // database food shares its id and must
+                    // REPLACE the bundled row (mergeRankedResults
+                    // drops the bundled twin), not be hidden by it.
+                    customs: mergeCustomFoods(customs, into: []),
                     favorites: favoriteSet, boost: boost, oftenLogged: often,
                     query: text
                 ),
@@ -1999,7 +2004,10 @@ struct FoodSearchView: View {
                         || foldedSearchText($0.name).contains(q)
                         || foldedSearchText($0.brand ?? "").contains(q)
                 }
-            let newCustoms = mergeCustomFoods(customs, into: found)
+            // Patch 228: see Describe merge — own foods dedupe
+            // among themselves; an edited database copy
+            // replaces its bundled twin in mergeRankedResults.
+            let newCustoms = mergeCustomFoods(customs, into: [])
             results = orderSearchResults(
                 mergeRankedResults(
                     bundled: found, customs: newCustoms,
@@ -3275,7 +3283,15 @@ struct CustomFoodPage: View {
         // Patch 227: edit mode updates the record in place —
         // no insert, no entry. Past log entries keep their
         // logged values; only the food definition changes.
+        // Patch 228: editing a DATABASE food passes a draft
+        // record not yet in the context — inserting it here
+        // makes it the user's personal override copy (same
+        // name/barcode), which then wins in search and scan.
+        // The bundled row is never modified.
         if let editing {
+            if editing.modelContext == nil {
+                modelContext.insert(editing)
+            }
             editing.name = trimmedName
             editing.brand = trimmedBrand.isEmpty ? nil : trimmedBrand
             editing.servingAmount = amount
@@ -3596,6 +3612,13 @@ func mergeRankedResults(
     query: String
 ) -> [FoodItem] {
     guard !customs.isEmpty else { return bundled }
+    // Patch 228: a personal edited copy of a database food
+    // carries the same id (barcode, else name|brand) — the
+    // bundled twin drops out so search shows the user's
+    // corrected values, once. The database row itself is
+    // unchanged; deleting the copy would restore it.
+    let customIDs = Set(customs.map(\.id))
+    let bundled = bundled.filter { !customIDs.contains($0.id) }
     let oftenIndex: [String: Int] = Dictionary(
         oftenLogged.enumerated().map { ($0.element, $0.offset) },
         uniquingKeysWith: { first, _ in first }

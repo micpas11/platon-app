@@ -53,6 +53,10 @@ struct AddFoodView: View {
     /// `food` is a let, so the page reads this override.
     @State private var editedFood: FoodItem?
     @State private var showingCustomFoodEditor = false
+    /// Patch 228: draft override for a database/live food
+    /// with no personal copy yet — built on Edit tap from
+    /// the food's values, inserted only if the form saves.
+    @State private var overrideDraft: CustomFood?
 
     @State private var amountText: String = ""
     @State private var selectedUnit: String = ""
@@ -174,11 +178,16 @@ struct AddFoodView: View {
     /// original `food.servingWeightGrams` (per listed serving).
     /// Patch 227: the stored record behind a "Custom food"
     /// item, matched by barcode when present, else exact
-    /// name + brand. Nil for database/live foods.
+    /// name + brand. Patch 228: matched for ANY source — a
+    /// personal override of a database food is found the
+    /// same way, so re-editing updates the copy instead of
+    /// making another. Nil when no copy exists yet.
     private var matchingCustomFood: CustomFood? {
-        guard food.source == "Custom food" else { return nil }
         if let barcode = food.barcode, !barcode.isEmpty,
-           let match = customFoods.first(where: { $0.barcode == barcode }) {
+           let match = customFoods.first(where: {
+               guard let candidate = $0.barcode, !candidate.isEmpty else { return false }
+               return FoodDatabase.normalizedBarcode(candidate) == FoodDatabase.normalizedBarcode(barcode)
+           }) {
             return match
         }
         return customFoods.first {
@@ -350,15 +359,40 @@ struct AddFoodView: View {
                 if food.source == "Custom food" {
                     Text(listedServingText)
                         .font(.system(size: PlatonType.sub)).foregroundStyle(PlatonColor.muted)
-                    // Patch 227: own foods are editable — values,
-                    // serving, and serving weight (1 serving =
-                    // X g, which unlocks gram portions below).
-                    if matchingCustomFood != nil {
-                        Button("Edit food values") { showingCustomFoodEditor = true }
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                            .foregroundStyle(PlatonColor.accent)
-                            .buttonStyle(.plain)
+                }
+                // Patch 227: own foods are editable — values,
+                // serving, and serving weight (1 serving =
+                // X g, which unlocks gram portions below).
+                // Patch 228: database/live foods too — editing
+                // saves a personal copy (same name/barcode)
+                // that replaces the database entry in search
+                // and scan; the database row and past entries
+                // stay untouched. Fresh adds only: on an entry
+                // edit the values shown are entry totals, not
+                // the food's listed serving.
+                if existingEntry == nil {
+                    Button("Edit food values") {
+                        if matchingCustomFood == nil {
+                            overrideDraft = CustomFood(
+                                name: food.name, brand: food.brand,
+                                servingAmount: food.serving, servingUnit: food.servingUnit,
+                                servingWeightGrams: food.servingWeightGrams,
+                                calories: food.calories, protein: food.protein,
+                                carbs: food.carbs ?? 0, fat: food.fat ?? 0,
+                                fiber: food.fiber, sugar: food.sugar, sodium: food.sodium,
+                                barcode: food.barcode,
+                                cholesterol: food.cholesterol, vitaminC: food.vitaminC,
+                                vitaminD: food.vitaminD, vitaminB12: food.vitaminB12,
+                                calcium: food.calcium, iron: food.iron,
+                                magnesium: food.magnesium, potassium: food.potassium,
+                                zinc: food.zinc
+                            )
+                        }
+                        showingCustomFoodEditor = true
                     }
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.accent)
+                    .buttonStyle(.plain)
                 }
 
                 // 4-stat grid: 4 columns, gap 8, centred, margin
@@ -609,7 +643,7 @@ struct AddFoodView: View {
         // so a newly set serving weight immediately offers
         // gram portions.
         .sheet(isPresented: $showingCustomFoodEditor) {
-            if let record = matchingCustomFood {
+            if let record = matchingCustomFood ?? overrideDraft {
                 PlatonSheet {
                     NavigationStack {
                         CustomFoodPage(
