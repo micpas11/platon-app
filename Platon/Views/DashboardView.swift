@@ -15,10 +15,12 @@ struct DashboardView: View {
     @Query(sort: \CheckInRecord.weekStartDate, order: .reverse) private var checkIns: [CheckInRecord]
     @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
 
-    /// Tab selection, owned by MainTabView: the Workout / Nutrition /
-    /// check-in checklist rows switch to their tabs instead of
-    /// being dead rows. Defaults to Dashboard when constructed
-    /// standalone (previews).
+    /// Tab selection, owned by MainTabView: the Workout /
+    /// Nutrition checklist rows switch to their tabs instead of
+    /// being dead rows. (Patch 254: the Weekly check-in row no
+    /// longer switches to Progress — it pushes the check-in
+    /// flow directly, below.) Defaults to Dashboard when
+    /// constructed standalone (previews).
     var tabSelection: Binding<Int> = .constant(2)
 
     /// Pushed destinations inside the Dashboard tab's single
@@ -34,6 +36,10 @@ struct DashboardView: View {
         case settings
         case philosopher
         case cycle
+        /// Patch 254: the Weekly check-in flow, pushed from
+        /// the Dashboard checklist row (was: switch to the
+        /// Progress tab and tap its "Open check-in" card).
+        case weeklyCheckIn
     }
 
     @State private var dashboardPath: [DashboardPage] = []
@@ -405,6 +411,57 @@ struct DashboardView: View {
         guard weekday == profile.checkInWeekday else { return false }
         let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
         return !checkIns.contains { $0.weekStartDate.isSameDay(as: weekStart) }
+    }
+
+    // MARK: - Weekly check-in flow inputs (Patch 254)
+    //
+    // The exact inputs the Progress tab used to pass the flow
+    // when its "Open check-in" card pushed it — same helpers,
+    // same arguments, so the verdict, TDEE card, confidence
+    // pill, and recommendation centre are identical. Only the
+    // entry point moved: Dashboard row → flow, directly.
+
+    /// Weekly medians with week-start dates, oldest first —
+    /// the flow's verdict evidence (was ProgressView's
+    /// `datedWeeklyMedians`, verbatim).
+    private var datedWeeklyMedians: [WeeklyMedian] {
+        guard let profile else { return [] }
+        return Platon.datedWeeklyMedians(
+            weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
+            weekStart: profile.weekStart
+        )
+    }
+
+    /// Blended/picker TDEE estimate for the flow's TDEE card
+    /// (was ProgressView's `estimatedTDEE`, verbatim;
+    /// `cardioCaloriesByDay` above applies the same
+    /// cardio-kind filter `groupCardioCaloriesByDay` does).
+    private var estimatedTDEE: Double? {
+        guard let profile else { return nil }
+        return PlatonTargets.tdee(profile: profile, weightLbs: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
+    }
+
+    /// Whether the TDEE estimate blended measured activity —
+    /// the flow's HIGH/LOW CONF. pill input (was
+    /// `tdeeBreakdown?.usedBlend` on Progress; same
+    /// bmrMifflin / activityFactor / measuredActivityCalories
+    /// / blendedTDEE chain, steps still [:] — HealthKit is
+    /// unentitled in this build).
+    private var tdeeUsedBlend: Bool {
+        guard let profile,
+              let sex = profile.sex,
+              let age = profile.ageYears,
+              let height = profile.heightInches,
+              let weight = calculationWeight else { return false }
+        let bmr = bmrMifflin(sex: sex, ageYears: age, heightInches: height, weightLbs: weight)
+        let measured = measuredActivityCalories(
+            cardioCaloriesByDay: cardioCaloriesByDay,
+            stepsByDay: [:],
+            weightLbs: weight,
+            endDate: Date(),
+            windowDays: 28
+        )
+        return blendedTDEE(bmr: bmr, pickerFactor: activityFactor(profile.activityLevel), measured: measured).usedBlend
     }
 
     /// Daily mesocycle check-in row gating (Patch 253, user
@@ -1066,7 +1123,12 @@ struct DashboardView: View {
                         isDone: false,
                         status: checklistStatus(isDone: false, index: 4),
                         isLast: true
-                    ) { tabSelection.wrappedValue = 4 }
+                    ) {
+                        // Patch 254 (user, Dec 15, 2026): open
+                        // the check-in flow directly — no
+                        // detour through the Progress tab.
+                        dashboardPath.append(.weeklyCheckIn)
+                    }
                 }
             }
         }
@@ -1284,6 +1346,24 @@ struct DashboardView: View {
             PhilosopherStubView()
         case .cycle:
             CycleTrackingView()
+        case .weeklyCheckIn:
+            // Patch 254: the rebuilt three-screen flow
+            // (Patch 119), pushed bare — it applies its own
+            // per-step chrome, exactly as it did from
+            // Progress. Inputs identical to the old Progress
+            // push (see the flow-inputs computed properties
+            // above; `calorieTarget` is the same
+            // `PlatonTargets.calorieCenter` call Progress
+            // inlined as `currentCalorieCenter`).
+            CheckInFlowView(
+                profile: profile,
+                datedWeeklyMedians: datedWeeklyMedians,
+                weighInDates: weighIns.map(\.date),
+                foodEntries: foodEntries,
+                estimatedTDEE: estimatedTDEE,
+                tdeeUsedBlend: tdeeUsedBlend,
+                currentCalorieCenter: calorieTarget
+            )
         }
     }
 }

@@ -47,9 +47,10 @@ struct CheckInFlowView: View {
     var datedWeeklyMedians: [WeeklyMedian]
     var weighInDates: [Date] = []
     var foodEntries: [FoodEntry] = []
-    /// Estimated TDEE from the Progress tab: nil when the profile
-    /// is incomplete — the TDEE card then shows no estimate
-    /// rather than inventing one.
+    /// Estimated TDEE from the presenting tab (Dashboard,
+    /// Patch 254): nil when the profile is incomplete — the
+    /// TDEE card then shows no estimate rather than inventing
+    /// one.
     var estimatedTDEE: Double? = nil
     /// Whether the TDEE estimate blended measured activity
     /// (`usedBlend`): the HIGH CONF. / LOW CONF. pill mapping

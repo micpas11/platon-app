@@ -27,7 +27,6 @@ private enum ProgressPage: Hashable {
     case progressEntryForm(PersistentIdentifier?)
     case microSettings
     case checkIn
-    case checkInFlow
     case stepGoal
     case weightAnalysis
     case nutritionAnalysis
@@ -57,10 +56,12 @@ struct ProgressView: View {
     /// (collapse + reset chart state).
     @State private var returningFromPush = false
     /// The check-in record being edited via its history-row
-    /// pencil (Patch 93.4), if any. Nil for a fresh check-in
-    /// from the due/missed cards. The pencil must pass the
-    /// tapped record: opening a blank page and saving wrote a
-    /// NEW current-week record while the old one stayed.
+    /// pencil (Patch 93.4), if any. (Patch 254: fresh
+    /// check-ins start from the Dashboard row, which pushes
+    /// the flow there — Progress keeps only history editing.)
+    /// The pencil must pass the tapped record: opening a blank
+    /// page and saving wrote a NEW current-week record while
+    /// the old one stayed.
     @State private var editingCheckInRecord: CheckInRecord?
     /// Reports pushed-ness to MainTabView (Patch 93.3): the
     /// floating tab bar hides on any pushed page. Defaults to
@@ -354,28 +355,6 @@ struct ProgressView: View {
         )
     }
 
-    private var checkInDue: Bool {
-        guard let profile else { return false }
-        let weekday = Calendar.current.component(.weekday, from: Date())
-        guard weekday == profile.checkInWeekday else { return false }
-        let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
-        return !checkIns.contains { $0.weekStartDate.isSameDay(as: weekStart) }
-    }
-
-    /// Same missed-check-in definition as the Dashboard row: the
-    /// scheduled weekday has passed this week with no record, so
-    /// the check-in can still be entered late. Assistant-chosen,
-    /// flagged in the report.
-    private var checkInMissed: Bool {
-        guard let profile, !checkInDue else { return false }
-        let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
-        guard !checkIns.contains(where: { $0.weekStartDate.isSameDay(as: weekStart) }) else { return false }
-        let firstWeekday = profile.weekStart == .sunday ? 1 : 2
-        let offset = (profile.checkInWeekday - firstWeekday + 7) % 7
-        guard let checkInDate = Calendar.current.date(byAdding: .day, value: offset, to: weekStart) else { return false }
-        return checkInDate.dayStart < Date().dayStart
-    }
-
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
@@ -452,29 +431,6 @@ struct ProgressView: View {
                                 Text("No goal set yet.")
                                     .font(.system(size: PlatonType.sub))
                                     .foregroundStyle(PlatonColor.muted)
-                            }
-                        }
-                    }
-
-                    if checkInDue {
-                        PlatonCard {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("Weekly check-in due")
-                                    .font(.system(size: PlatonType.title3, weight: .semibold))
-                                Button("Open check-in") { editingCheckInRecord = nil; path.append(.checkInFlow) }
-                                    .platonPrimary()
-                            }
-                        }
-                    } else if checkInMissed {
-                        PlatonCard {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("Weekly check-in missed")
-                                    .font(.system(size: PlatonType.title3, weight: .semibold))
-                                Text("Your check-in day this week has passed. You can still enter this week's check-in late.")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(PlatonColor.muted)
-                                Button("Enter check-in late") { editingCheckInRecord = nil; path.append(.checkInFlow) }
-                                    .platonPrimary()
                             }
                         }
                     }
@@ -698,22 +654,6 @@ struct ProgressView: View {
                 case .checkIn:
                     CheckInPage(profile: profile, datedWeeklyMedians: datedWeeklyMedians, weighInDates: weighIns.map(\.date), estimatedTDEE: estimatedTDEE, editingRecord: editingCheckInRecord)
                         .platonSheetTopChrome(title: "Weekly check-in")
-                case .checkInFlow:
-                    // Patch 119 (P1): the rebuilt three-screen
-                    // flow for FRESH check-ins. The flow applies
-                    // its own per-step chrome (Back returns to
-                    // the summary from later steps), so this
-                    // branch pushes it bare. Editing a recorded
-                    // check-in still uses `.checkIn` above.
-                    CheckInFlowView(
-                        profile: profile,
-                        datedWeeklyMedians: datedWeeklyMedians,
-                        weighInDates: weighIns.map(\.date),
-                        foodEntries: foodEntries,
-                        estimatedTDEE: estimatedTDEE,
-                        tdeeUsedBlend: tdeeBreakdown?.usedBlend ?? false,
-                        currentCalorieCenter: profile.flatMap { PlatonTargets.calorieCenter(profile: $0, weightLbs: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:]) }
-                    )
                 case .stepGoal:
                     StepGoalDetailView(profile: profile)
                         .platonSheetTopChrome(title: "Daily Step Goal")

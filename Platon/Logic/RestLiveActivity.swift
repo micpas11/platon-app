@@ -21,14 +21,13 @@ import Foundation
 /// the activity is absent (disabled, dismissed, or the app was
 /// killed), the in-app bar is unaffected.
 ///
-/// Patch 251 (Dec 15, 2026): the extension target is back
-/// (removed Patch 202; re-added after distinct bundle IDs
-/// under the same bridge cert/profile were phone-confirmed
-/// to coexist), so `isExtensionAvailable` is true and
-/// `start`/`update` issue real ActivityKit requests again.
-/// The flag stays as the single switch: if a future build
-/// must park the extension, flip it and `start`/`update`
-/// fall back to Patch 249's stale-activity clearing.
+/// Patch 251.2 (Dec 15, 2026): the extension is REMOVED
+/// again (user: same issue as Dec 13, "lets remove it for
+/// now") — back to the Patch 202 parked state.
+/// `isExtensionAvailable` is false, so `start`/`update`
+/// fall back to Patch 249's stale-activity clearing and
+/// no activity is ever requested. The 251.1 card code
+/// stays dormant in the tree for a future re-add.
 ///
 /// Patch 251.1: `start`/`update` take the full card state
 /// (workout, elapsed anchor, next exercise/set, thumbnail)
@@ -36,9 +35,10 @@ import Foundation
 /// still the same single source of truth.
 enum RestLiveActivity {
 
-    /// True since Patch 251 re-added the PlatonLiveActivity
-    /// extension. See the type comment above.
-    static let isExtensionAvailable = true
+    /// False since Patch 251.2 removed the
+    /// PlatonLiveActivity extension again. See the type
+    /// comment above.
+    static let isExtensionAvailable = false
 
     /// Start (or restart) the rest activity with the given
     /// card state. Ends any existing rest activity first.

@@ -32,19 +32,18 @@ targets:
       - path: Platon/Models
       - path: Platon/Services
       - path: Platon/Views
-      # Patch 195/251: the rest Live Activity's SHARED
-      # attributes file ONLY, compiled into both the app and
-      # the PlatonLiveActivity extension (listed in both
-      # targets' sources) so the two sides agree on the
-      # activity type with no shared framework. The extension
-      # was removed in Patch 202 and RE-ADDED in Patch 251
-      # (Dec 15, 2026) after distinct bundle IDs under the
-      # same bridge cert/profile were phone-confirmed to
-      # coexist. The widget file itself must NEVER join this
-      # target: its `@main` bundle would collide with
-      # PlatonApp's. The extension target below lists both
-      # Swift files explicitly; the LiveActivity folder is
-      # never scanned as a whole here.
+      # Patch 251.2 (Dec 15, 2026): the Live Activity
+      # extension is REMOVED again (user: same issue as
+      # Dec 13, "lets remove it for now") — back to the
+      # Patch 202 state. The shared attributes file stays
+      # compiled into the app so RestLiveActivity (parked,
+      # isExtensionAvailable = false) and the dormant
+      # 251.1 card code still type-check; the widget file
+      # stays in the tree uncompiled. Its `@main` bundle
+      # must NEVER join this target. Re-adding later =
+      # restore the PlatonLiveActivity target + embed
+      # dependency removed here (see Patch 251) and flip
+      # the flag.
       - path: Platon/LiveActivity/RestActivityAttributes.swift
       # Bundle resources as sources with buildPhase: resources. The
       # target-level `resources:` list was SILENTLY DROPPED by XcodeGen
@@ -170,52 +169,10 @@ targets:
         # verbatim. Project regeneration required.
         INFOPLIST_KEY_NSCameraUsageDescription: "Platón uses the camera to scan food barcodes and take progress photos. Photos and video never leave your device."
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Platón uses your location only to work out sunrise and sunset for the System appearance. Your location stays on this device and is never sent anywhere."
-    # Patch 251 (Dec 15, 2026): re-embed the Live Activity
-    # widget extension (removed Patch 202, re-added now that
-    # distinct bundle IDs under the same bridge cert/profile
-    # are phone-confirmed to coexist, Dec 14). Depending on
-    # an app-extension target embeds it (the .appex lands in
-    # the .app's PlugIns); `embed: true` stated explicitly.
-    # No `schemes:` block (this project has none; CI builds
-    # `-scheme Platon` from the generated project) — the CI
-    # package step gates on the embedded .appex existing.
-    dependencies:
-      - target: PlatonLiveActivity
-        embed: true
+    # Patch 251.2: no extension embed dependency — the
+    # PlatonLiveActivity target is removed (Patch 202
+    # state). See the attributes comment above.
     # No `entitlements:` key on purpose (see header comment).
-
-  # Patch 195/251: the rest-timer Live Activity widget
-  # extension (rest timer ONLY). Deployment target is the
-  # project-wide iOS 17.0 in `options` above — Live
-  # Activities need iOS 16.1+, so no per-target setting is
-  # needed. Sources are the two Swift files ONLY: the
-  # extension Info.plist is consumed via `info.path` below
-  # and is deliberately not a source. The attributes file is
-  # the same path the app target lists above (shared, no
-  # framework); the widget file is extension-only.
-  # Bundle ID is the app's ID plus `.liveactivity` — host-
-  # prefixed, as iOS requires. At bridge sign time the app
-  # keeps com.white7350.bear7841 and the extension takes
-  # com.white7350.bear7841.liveactivity (distinct ID, same
-  # cert/profile); NEVER assign bear7841 itself to the
-  # extension — that duplicate ID is what failed Dec 13.
-  PlatonLiveActivity:
-    type: app-extension
-    platform: iOS
-    sources:
-      - path: Platon/LiveActivity/RestActivityAttributes.swift
-      - path: Platon/LiveActivity/RestLiveActivityWidget.swift
-    info:
-      path: Platon/LiveActivity/Info.plist
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.platon.app.liveactivity
-        PRODUCT_NAME: PlatonLiveActivity
-        MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 1
-        SWIFT_VERSION: "5.0"
-        CODE_SIGN_STYLE: Manual
-        DEVELOPMENT_TEAM: ""
 
   PlatonTests:
     type: bundle.unit-test

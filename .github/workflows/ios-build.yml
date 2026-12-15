@@ -373,21 +373,10 @@ jobs:
           # Patch 206 (W6-9): no nested folder duplicates.
           test ! -e "$APP_DEST/Thumbnails/Thumbnails" || { echo "ERROR: Thumbnails/Thumbnails nesting in .app (68 MB duplicate)" >&2; exit 1; }
           test ! -e "$APP_DEST/Legal/Legal" || { echo "ERROR: Legal/Legal nesting in .app" >&2; exit 1; }
-          # Patch 251 (Dec 15, 2026): the rest-timer Live
-          # Activity extension is back (removed Patch 202).
-          # Gate on the embedded .appex: present in PlugIns,
-          # host-prefixed bundle ID, widgetkit extension
-          # point. A missing appex means the generated
-          # project did not embed the target — fail here
-          # instead of shipping an IPA whose island silently
-          # never appears.
-          APPEX="$APP_DEST/PlugIns/PlatonLiveActivity.appex"
-          test -d "$APPEX" || { echo "ERROR: PlatonLiveActivity.appex missing from .app/PlugIns (extension not embedded)" >&2; ls -R "$APP_DEST/PlugIns" 2>/dev/null || echo "no PlugIns folder"; exit 1; }
-          APPEX_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APPEX/Info.plist" 2>/dev/null || true)"
-          echo "appex bundle ID: $APPEX_ID"
-          test "$APPEX_ID" = "com.platon.app.liveactivity" || { echo "ERROR: appex bundle ID is '$APPEX_ID', expected com.platon.app.liveactivity" >&2; exit 1; }
-          APPEX_POINT="$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$APPEX/Info.plist" 2>/dev/null || true)"
-          test "$APPEX_POINT" = "com.apple.widgetkit-extension" || { echo "ERROR: appex extension point is '$APPEX_POINT'" >&2; exit 1; }
+          # Patch 251.2 (Dec 15, 2026): Live Activity
+          # extension removed again (Patch 202 state) —
+          # no appex gate. NSSupportsLiveActivities
+          # injection + gate above stay (Patch 245).
           ditto -c -k --sequesterRsrc --keepParent Payload platon-app-unsigned.ipa
           ls -la platon-app-unsigned.ipa
 
