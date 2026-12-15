@@ -48,7 +48,11 @@ private enum CheckInCardTier {
 
 struct CheckInFlowView: View {
     var profile: Profile?
-    var datedWeeklyMedians: [WeeklyMedian]
+    /// Raw weigh-ins (Patch 255.1): the verdict reads trailing
+    /// 7-day windows ending on the due day, computed in Logic
+    /// (`checkInTrailingWindows`) — calendar-week medians made
+    /// a Monday check-in read a one-day-old week.
+    var weighIns: [(date: Date, weightLbs: Double)] = []
     var weighInDates: [Date] = []
     var foodEntries: [FoodEntry] = []
     /// Estimated TDEE from the presenting tab (Dashboard,
@@ -68,6 +72,9 @@ struct CheckInFlowView: View {
     /// check-in day was missed across a rollover. Nil falls
     /// back to the current week.
     var recordWeekStart: Date? = nil
+    /// The due DAY (Patch 255.1): the trailing 7-day window
+    /// ends here even when recorded late. Nil = today.
+    var windowEndDate: Date? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -83,31 +90,27 @@ struct CheckInFlowView: View {
     @State private var manualRecorded = false
     @State private var showConfidenceInfo = false
 
-    // MARK: - Window statistics (verdict week, Patch 255 rec 2)
+    // MARK: - Window statistics (trailing 7 days, Patch 255.1)
 
-    /// The summary covers the SAME calendar week the verdict
-    /// reads as its latest week (Patch 255, rec 2): the old
-    /// trailing-7-days window could contradict the guard on
-    /// the same flow (card "5 of 7", verdict "only 2 days").
-    /// With no weighed week yet, the current calendar week.
-    private var summaryWeekStart: Date {
-        if let latestWeek { return latestWeek.weekStart.dayStart }
-        guard let profile else { return Date().dayStart }
-        return Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
+    /// The summary + verdict window: the trailing 7 days
+    /// ending on the due day (Patch 255.1 — Patch 255's
+    /// calendar week left a Monday check-in with one day of
+    /// data). Prior window is the 7 days before that.
+    private var windows: (current: CheckInWindow, prior: CheckInWindow) {
+        checkInTrailingWindows(weighIns: weighIns, endingOn: windowEndDate ?? Date())
     }
 
     private var windowDays: [Date] {
-        (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: summaryWeekStart) }
+        (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: windows.current.start) }
     }
 
     private var summaryWeekLabel: String {
-        "Week of \(summaryWeekStart.formatted(date: .abbreviated, time: .omitted))"
+        let start = windows.current.start.formatted(.dateTime.month(.abbreviated).day())
+        let end = windows.current.end.formatted(.dateTime.month(.abbreviated).day())
+        return "Last 7 days · \(start)–\(end)"
     }
 
-    private var weighInDayCount: Int {
-        let logged = Set(weighInDates.map(\.dayStart))
-        return windowDays.filter { logged.contains($0) }.count
-    }
+    private var weighInDayCount: Int { windows.current.loggedDays }
 
     private var foodTotalsByDay: [Date: Double] {
         var totals: [Date: Double] = [:]
@@ -140,22 +143,11 @@ struct CheckInFlowView: View {
 
     // MARK: - Verdict (shared guards, Patch 206 F155)
 
-    /// The ONE shared guard evaluation (`evaluateCheckIn`):
-    /// adjacent weeks, latest not stale, BOTH weeks ≥3 logged
-    /// days, rate scaled by the weeks' centre separation so a
-    /// partial current week compares like-for-like.
+    /// Trailing-window guard evaluation (Patch 255.1):
+    /// both 7-day windows need 3+ logged days; rate scaled
+    /// by centre separation (`evaluateTrailingCheckIn`).
     private var evaluation: CheckInEvaluation {
-        let weeks = datedWeeklyMedians.map {
-            CheckInWeek(weekStart: $0.weekStart, medianLbs: $0.medianLbs, loggedDays: $0.loggedDays, centreDate: $0.centreDate)
-        }
-        let currentWeekStart = profile.map {
-            Calendar.current.startOfWeek(for: Date(), weekStart: $0.weekStart)
-        } ?? Date().dayStart
-        return evaluateCheckIn(weeks: weeks, currentWeekStart: currentWeekStart, targetRateLbsPerWeek: targetRate)
-    }
-
-    private var latestWeek: WeeklyMedian? {
-        datedWeeklyMedians.last
+        evaluateTrailingCheckIn(current: windows.current, prior: windows.prior, targetRateLbsPerWeek: targetRate)
     }
 
     private var targetRate: Double? {
@@ -195,17 +187,15 @@ struct CheckInFlowView: View {
     private var guardReason: String? {
         switch evaluation.block {
         case .gapWeek:
-            return "The two most recent weighed weeks are not next to each other, so comparing them would not be a one-week rate. Log weigh-ins for the missing week, then check in again."
+            return "The two 7-day windows are not next to each other, so comparing them would not be a one-week rate. Keep weighing in, then check in again."
         case .stale:
-            return "The most recent weighed week is older than last week. Log weigh-ins for a recent week, then check in again."
+            return "Recent weigh-ins are missing. Log weigh-ins over the next few days, then check in again."
         case .latestPartial(let days):
-            return "Only \(days) day\(days == 1 ? "" : "s") with weigh-ins in the most recent week. Log weigh-ins on at least 3 days that week, then check in again."
+            return "Only \(days) day\(days == 1 ? "" : "s") with weigh-ins in the last 7 days. Log weigh-ins on at least 3 days in a 7-day window, then check in again."
         case .priorPartial(let days):
-            return "Only \(days) day\(days == 1 ? "" : "s") with weigh-ins in the previous week, so it can't be compared fairly. Log weigh-ins on at least 3 days each week, then check in again."
+            return "Only \(days) day\(days == 1 ? "" : "s") with weigh-ins in the 7 days before that, so it can't be compared fairly. Log weigh-ins on at least 3 days in each 7-day window, then check in again."
         case .notEnoughWeeks, nil:
-            return datedWeeklyMedians.count < 2
-                ? "Two weeks of weigh-ins are needed for a check-in verdict."
-                : nil
+            return "Two 7-day windows of weigh-ins are needed for a check-in verdict."
         }
     }
 
@@ -219,7 +209,7 @@ struct CheckInFlowView: View {
         case .notEnoughWeeks:
             return "NEED 2 WEEKS OF WEIGH-INS"
         case .gapWeek:
-            return "NEED WEIGH-INS LAST WEEK"
+            return "NEED RECENT WEIGH-INS"
         case .stale:
             return "NEED RECENT WEIGH-INS"
         case nil:
@@ -234,11 +224,11 @@ struct CheckInFlowView: View {
         switch evaluation.block {
         case .latestPartial(let days):
             let needed = max(3 - days, 1)
-            return "Nothing is recorded yet, so this check-in stays due. Weigh in on \(needed) more day\(needed == 1 ? "" : "s") this week, then come back — the recommendation will be ready."
+            return "Nothing is recorded yet, so this check-in stays due. Weigh in on \(needed) more day\(needed == 1 ? "" : "s"), then come back — the recommendation will be ready."
         case .priorPartial:
-            return "Nothing is recorded yet, so this check-in stays due. Keep weighing in this week — once both weeks have 3+ days, come back and the recommendation will be ready."
+            return "Nothing is recorded yet, so this check-in stays due. Keep weighing in — once both 7-day windows have 3+ days, come back and the recommendation will be ready."
         case .gapWeek, .stale, .notEnoughWeeks, nil:
-            return "Nothing is recorded yet, so this check-in stays due. Log weigh-ins on at least 3 days this week and next, then come back."
+            return "Nothing is recorded yet, so this check-in stays due. Log weigh-ins on at least 3 days in each 7-day window, then come back."
         }
     }
 
@@ -247,12 +237,13 @@ struct CheckInFlowView: View {
     /// edit page already computed this; the flow never did).
     /// User-visible wording is "trend", never "median".
     private var evidenceText: String? {
-        guard datedWeeklyMedians.count >= 2, let target = targetRate else { return nil }
-        let prior = datedWeeklyMedians[datedWeeklyMedians.count - 2]
-        let latest = datedWeeklyMedians[datedWeeklyMedians.count - 1]
-        let priorDate = prior.weekStart.formatted(date: .abbreviated, time: .omitted)
-        let latestDate = latest.weekStart.formatted(date: .abbreviated, time: .omitted)
-        var text = "Trend: week of \(priorDate) \(prior.medianLbs.cleanNumber) lb → week of \(latestDate) \(latest.medianLbs.cleanNumber) lb."
+        guard let priorMedian = windows.prior.medianLbs,
+              let currentMedian = windows.current.medianLbs,
+              let target = targetRate else { return nil }
+        func range(_ window: CheckInWindow) -> String {
+            "\(window.start.formatted(.dateTime.month(.abbreviated).day()))–\(window.end.formatted(.dateTime.month(.abbreviated).day()))"
+        }
+        var text = "Trend: prior 7 days (\(range(windows.prior))) \(priorMedian.cleanNumber) lb → last 7 days (\(range(windows.current))) \(currentMedian.cleanNumber) lb."
         if let rate = evaluation.ratePerWeek {
             text += " Rate \(rate >= 0 ? "+" : "")\(rate.cleanNumber) lb/week; target \(target >= 0 ? "+" : "")\(target.cleanNumber) lb/week."
         }
@@ -356,13 +347,13 @@ struct CheckInFlowView: View {
     private var weighInExplainer: (heading: String, text: String) {
         switch weighInTier {
         case .great:
-            return ("GREAT WEIGH-IN FREQUENCY", "Great consistency this week. This gives us the best data to accurately fine-tune your calories.")
+            return ("GREAT WEIGH-IN FREQUENCY", "Great consistency over the last 7 days. This gives us the best data to accurately fine-tune your calories.")
         case .good:
-            return ("GOOD WEIGH-IN FREQUENCY", "Good consistency this week. More weigh-ins would give us even better data to accurately fine-tune your calories.")
+            return ("GOOD WEIGH-IN FREQUENCY", "Good consistency over the last 7 days. More weigh-ins would give us even better data to accurately fine-tune your calories.")
         case .low:
-            return ("FEW WEIGH-INS THIS WEEK", "Only \(weighInDayCount) day\(weighInDayCount == 1 ? "" : "s") with weigh-ins this week. Weigh-ins give us the data to accurately fine-tune your calories — try to log your weight most mornings.")
+            return ("FEW WEIGH-INS", "Only \(weighInDayCount) day\(weighInDayCount == 1 ? "" : "s") with weigh-ins in the last 7 days. Weigh-ins give us the data to accurately fine-tune your calories — try to log your weight most mornings.")
         case .none:
-            return ("NO WEIGH-INS", "No weigh-ins this week.")
+            return ("NO WEIGH-INS", "No weigh-ins in the last 7 days.")
         }
     }
 
@@ -371,19 +362,19 @@ struct CheckInFlowView: View {
         case .great:
             // Patch 255 (rec 4): the 80%-day weighting now
             // exists in the engine, so the sentence renders.
-            return ("GREAT NUTRITION LOGGING", "Great consistency this week. This gives us the best data to accurately fine-tune your calories. Days where you logged less than 80% of your calorie goal carry less weight in the average, since they are usually partial logs.")
+            return ("GREAT NUTRITION LOGGING", "Great consistency over the last 7 days. This gives us the best data to accurately fine-tune your calories. Days where you logged less than 80% of your calorie goal carry less weight in the average, since they are usually partial logs.")
         case .good:
-            return ("GOOD NUTRITION LOGGING", "Good consistency this week. More logged days would give us even better data to accurately fine-tune your calories.")
+            return ("GOOD NUTRITION LOGGING", "Good consistency over the last 7 days. More logged days would give us even better data to accurately fine-tune your calories.")
         case .low:
-            return ("FEW FOOD LOGS THIS WEEK", "Only \(loggedFoodDayCount) day\(loggedFoodDayCount == 1 ? "" : "s") with food logged this week. Food logs give us the data to accurately fine-tune your calories — try to log every meal.")
+            return ("FEW FOOD LOGS", "Only \(loggedFoodDayCount) day\(loggedFoodDayCount == 1 ? "" : "s") with food logged in the last 7 days. Food logs give us the data to accurately fine-tune your calories — try to log every meal.")
         case .none:
-            return ("NO FOOD LOGGED", "No food logged this week.")
+            return ("NO FOOD LOGGED", "No food logged in the last 7 days.")
         }
     }
 
     private var intakeExplainer: (heading: String, text: String) {
         guard let average = averageIntake, let target = currentCalorieCenter else {
-            return ("NO FOOD LOGGED", "No food logged this week. Log your meals and your average intake will appear here.")
+            return ("NO FOOD LOGGED", "No food logged in the last 7 days. Log your meals and your average intake will appear here.")
         }
         let averageInt = cappedInt(average)
         let targetInt = cappedInt(target)
@@ -465,7 +456,7 @@ struct CheckInFlowView: View {
                     .font(.system(size: PlatonType.title, weight: .bold))
                     .tracking(PlatonType.trackingPageTitle)
                     .lineSpacing(-2)
-                Text("Step 1 of 3 · \(summaryWeekLabel). Here's what we're using to inform your nutrition recommendation for this week.")
+                Text("Step 1 of 3 · \(summaryWeekLabel). Here's what we're using to inform your nutrition recommendation.")
                     .font(.system(size: PlatonType.body, weight: .medium))
                     .lineSpacing(16 * 0.35)
                     .foregroundStyle(PlatonColor.muted)
@@ -830,10 +821,7 @@ struct CheckInFlowView: View {
     /// weigh-in days in each compared week and 5+ food-log
     /// days; otherwise "ESTIMATE".
     private var isHighConsistency: Bool {
-        guard datedWeeklyMedians.count >= 2 else { return false }
-        let prior = datedWeeklyMedians[datedWeeklyMedians.count - 2]
-        let latest = datedWeeklyMedians[datedWeeklyMedians.count - 1]
-        return prior.loggedDays >= 5 && latest.loggedDays >= 5 && loggedFoodDayCount >= 5
+        windows.prior.loggedDays >= 5 && windows.current.loggedDays >= 5 && loggedFoodDayCount >= 5
     }
 
     private var confidencePillText: String {
@@ -851,14 +839,14 @@ struct CheckInFlowView: View {
         if isHighConsistency {
             return "Your consistent weigh-ins and food logs give us enough solid data to have high confidence in this adjustment. Keep logging at this pace and we'll continue refining your target as you progress."
         }
-        return "Your weigh-ins and food logs give us useful data for this assessment, but confidence is limited by logging consistency this week. Weigh in and log food on 5+ days a week to raise confidence as we refine your target."
+        return "Your weigh-ins and food logs give us useful data for this assessment, but confidence is limited by logging consistency over the last 7 days. Weigh in and log food on 5+ days in each 7-day window to raise confidence as we refine your target."
     }
 
     private var confidenceInfoText: String {
         if isHighConsistency {
-            return "High confidence comes from consistent weigh-ins (5+ days in each compared week) and food logs (5+ days this week). Keep logging at this pace and we'll keep refining your target."
+            return "High confidence comes from consistent weigh-ins (5+ days in each 7-day window) and food logs (5+ days in the last 7 days). Keep logging at this pace and we'll keep refining your target."
         }
-        return "This recommendation uses two weeks of weigh-ins and your weighted average intake. Confidence rises with consistency: 5+ weigh-in days in each compared week and 5+ food-log days earns the DIALED IN badge."
+        return "This recommendation uses two 7-day windows of weigh-ins and your weighted average intake. Confidence rises with consistency: 5+ weigh-in days in each 7-day window and 5+ food-log days earns the DIALED IN badge."
     }
 
     // MARK: - Recording and applying (user confirms every change)

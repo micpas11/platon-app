@@ -837,6 +837,40 @@ final class CheckInTests: XCTestCase {
         )
     }
 
+    // Patch 255.1: trailing 7-day windows ending on the due
+    // day. Monday Dec 14, 2026 check-in reads Dec 8-14 vs
+    // Dec 1-7 — never the one-day-old calendar week.
+    func testCheckInTrailingWindows() {
+        let cal = Calendar(identifier: .gregorian)
+        func date(_ d: Int) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: d))! }
+        var weighIns: [(date: Date, weightLbs: Double)] = []
+        // Prior window Dec 1-7: median 150. Current Dec 8-14: 149.
+        for d in [1, 3, 5, 7] { weighIns.append((date: date(d), weightLbs: 150)) }
+        for d in [8, 10, 12, 14] { weighIns.append((date: date(d), weightLbs: 149)) }
+        // After the due day: excluded by the anchor.
+        weighIns.append((date: date(15), weightLbs: 120))
+        let windows = checkInTrailingWindows(weighIns: weighIns, endingOn: date(14))
+        XCTAssertEqual(windows.current.start, date(8))
+        XCTAssertEqual(windows.current.end, date(14))
+        XCTAssertEqual(windows.prior.start, date(1))
+        XCTAssertEqual(windows.prior.end, date(7))
+        XCTAssertEqual(windows.current.medianLbs!, 149, accuracy: 0.001)
+        XCTAssertEqual(windows.prior.medianLbs!, 150, accuracy: 0.001)
+        XCTAssertEqual(windows.current.loggedDays, 4)
+        let evaluation = evaluateTrailingCheckIn(current: windows.current, prior: windows.prior, targetRateLbsPerWeek: -1)
+        XCTAssertEqual(evaluation.verdict, .keep)
+        XCTAssertEqual(evaluation.ratePerWeek!, -1, accuracy: 0.2)
+        // Partial current window blocks with its day count.
+        let partial = checkInTrailingWindows(
+            weighIns: weighIns.filter { $0.date < date(12) }, endingOn: date(14))
+        XCTAssertEqual(
+            evaluateTrailingCheckIn(current: partial.current, prior: partial.prior, targetRateLbsPerWeek: -1).block,
+            .latestPartial(days: 2))
+        // Due date: Tue Dec 15, Monday check-in -> Mon Dec 14.
+        XCTAssertEqual(checkInDueDate(today: date(15), checkInWeekday: 2), date(14))
+        XCTAssertEqual(checkInDueDate(today: date(14), checkInWeekday: 2), date(14))
+    }
+
     func testCheckInNotEnoughData() {
         XCTAssertEqual(checkInVerdict(lastWeekMedian: nil, priorWeekMedian: 143.4, targetRateLbsPerWeek: -1.0), .notEnoughData)
         XCTAssertEqual(checkInVerdict(lastWeekMedian: 142.0, priorWeekMedian: nil, targetRateLbsPerWeek: -1.0), .notEnoughData)

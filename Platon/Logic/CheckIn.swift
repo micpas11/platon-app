@@ -266,3 +266,136 @@ public func isCheckInDue(today: Date, checkInWeekday: Int, weekStart: WeekStart,
     let dueWeek = checkInDueWeekStart(today: today, checkInWeekday: checkInWeekday, weekStart: weekStart)
     return !recordedWeekStarts.contains { calendar.isDate($0, inSameDayAs: dueWeek) }
 }
+
+// MARK: - Trailing 7-day windows (Patch 255.1)
+//
+// Patch 255 aligned the summary to the verdict's CALENDAR
+// week — wrong (user, Dec 15, 2026): a Monday check-in then
+// reads a week that is one day old ("2 of 7 days" on Tuesday)
+// and can never have enough data. The check-in window is the
+// trailing 7 days ENDING ON the due day; the comparison is
+// the 7 days before that. A late check-in stays anchored to
+// its due day (not the day it is recorded), so the verdict
+// describes the week that was due and recording late cannot
+// pull newer days into an old check-in. Due gating itself is
+// unchanged (Patch 255, rec 3).
+
+/// One trailing 7-day window: inclusive day range, median of
+/// daily values (nil when unweighed), distinct logged days,
+/// and centre date (mean logged day; nil when unweighed).
+public struct CheckInWindow {
+    public let start: Date
+    public let end: Date
+    public let medianLbs: Double?
+    public let loggedDays: Int
+    public let centreDate: Date?
+
+    public init(start: Date, end: Date, medianLbs: Double?, loggedDays: Int, centreDate: Date?) {
+        self.start = start
+        self.end = end
+        self.medianLbs = medianLbs
+        self.loggedDays = loggedDays
+        self.centreDate = centreDate
+    }
+}
+
+/// Current + prior trailing windows ending on `endingOn`
+/// (the due day): current is endingOn-6...endingOn, prior is
+/// endingOn-13...endingOn-7. Multiple readings on one day are
+/// averaged first (one value per day, same rule as
+/// `datedWeeklyMedians`); readings after `endingOn` never
+/// enter either window (due-day anchor).
+public func checkInTrailingWindows(
+    weighIns: [(date: Date, weightLbs: Double)],
+    endingOn: Date
+) -> (current: CheckInWindow, prior: CheckInWindow) {
+    let calendar = Calendar(identifier: .gregorian)
+    let end = calendar.startOfDay(for: endingOn)
+    func day(_ offset: Int) -> Date {
+        calendar.date(byAdding: .day, value: offset, to: end) ?? end
+    }
+    var readingsByDay: [Date: [Double]] = [:]
+    for weighIn in weighIns {
+        let loggedDay = calendar.startOfDay(for: weighIn.date)
+        guard loggedDay >= day(-13), loggedDay <= end else { continue }
+        readingsByDay[loggedDay, default: []].append(weighIn.weightLbs)
+    }
+    func window(startOffset: Int, endOffset: Int) -> CheckInWindow {
+        let start = day(startOffset)
+        let entries: [(day: Date, value: Double)] = (startOffset...endOffset).compactMap { offset in
+            let loggedDay = day(offset)
+            guard let readings = readingsByDay[loggedDay], !readings.isEmpty else { return nil }
+            return (day: loggedDay, value: readings.reduce(0, +) / Double(readings.count))
+        }
+        let sorted = entries.map(\.value).sorted()
+        let median: Double?
+        if sorted.isEmpty {
+            median = nil
+        } else if sorted.count % 2 == 1 {
+            median = sorted[sorted.count / 2]
+        } else {
+            median = (sorted[sorted.count / 2 - 1] + sorted[sorted.count / 2]) / 2
+        }
+        let centre: Date? = entries.isEmpty ? nil : start.addingTimeInterval(
+            entries.reduce(0.0) {
+                $0 + Double(calendar.dateComponents([.day], from: start, to: $1.day).day ?? 0)
+            } / Double(entries.count) * 86_400
+        )
+        return CheckInWindow(
+            start: start,
+            end: day(endOffset),
+            medianLbs: median,
+            loggedDays: entries.count,
+            centreDate: centre
+        )
+    }
+    return (current: window(startOffset: -6, endOffset: 0), prior: window(startOffset: -13, endOffset: -7))
+}
+
+/// Evaluate the trailing windows: BOTH need at least 3 logged
+/// days (same guard as `evaluateCheckIn`); rate scaled by the
+/// windows' centre separation. Blocks reuse `CheckInBlock`:
+/// current short = .latestPartial, prior short =
+/// .priorPartial, no target = .notEnoughWeeks.
+public func evaluateTrailingCheckIn(
+    current: CheckInWindow,
+    prior: CheckInWindow,
+    targetRateLbsPerWeek: Double?
+) -> CheckInEvaluation {
+    func blocked(_ block: CheckInBlock) -> CheckInEvaluation {
+        CheckInEvaluation(verdict: .notEnoughData, block: block, ratePerWeek: nil, separationDays: nil)
+    }
+    guard let target = targetRateLbsPerWeek else { return blocked(.notEnoughWeeks) }
+    guard current.loggedDays >= 3, let currentMedian = current.medianLbs, let currentCentre = current.centreDate else {
+        return blocked(.latestPartial(days: current.loggedDays))
+    }
+    guard prior.loggedDays >= 3, let priorMedian = prior.medianLbs, let priorCentre = prior.centreDate else {
+        return blocked(.priorPartial(days: prior.loggedDays))
+    }
+    let separation = currentCentre.timeIntervalSince(priorCentre) / 86_400
+    return CheckInEvaluation(
+        verdict: checkInVerdict(
+            lastWeekMedian: currentMedian,
+            priorWeekMedian: priorMedian,
+            targetRateLbsPerWeek: target,
+            separationDays: separation
+        ),
+        block: nil,
+        ratePerWeek: checkInWeeklyRate(
+            lastWeekMedian: currentMedian,
+            priorWeekMedian: priorMedian,
+            separationDays: separation
+        ),
+        separationDays: separation
+    )
+}
+
+/// The due DAY itself: most recent `checkInWeekday` on or
+/// before `today`. The trailing window ends here, even when
+/// the check-in is recorded days later (Patch 255.1).
+public func checkInDueDate(today: Date, checkInWeekday: Int) -> Date {
+    let calendar = Calendar(identifier: .gregorian)
+    let todayStart = calendar.startOfDay(for: today)
+    let daysBack = (calendar.component(.weekday, from: todayStart) - checkInWeekday + 7) % 7
+    return calendar.date(byAdding: .day, value: -daysBack, to: todayStart) ?? todayStart
+}

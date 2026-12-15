@@ -661,7 +661,7 @@ struct ProgressView: View {
                     MicroSettingsPage(selected: selectedMicrosBinding)
                         .platonSheetTopChrome(title: "Micro Consumption")
                 case .checkIn:
-                    CheckInPage(profile: profile, datedWeeklyMedians: datedWeeklyMedians, weighInDates: weighIns.map(\.date), estimatedTDEE: estimatedTDEE, editingRecord: editingCheckInRecord)
+                    CheckInPage(profile: profile, weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) }, weighInDates: weighIns.map(\.date), estimatedTDEE: estimatedTDEE, editingRecord: editingCheckInRecord)
                         .platonSheetTopChrome(title: "Weekly check-in")
                 case .stepGoal:
                     StepGoalDetailView(profile: profile)
@@ -2222,7 +2222,9 @@ private struct MicroSettingsPage: View {
 
 private struct CheckInPage: View {
     var profile: Profile?
-    var datedWeeklyMedians: [WeeklyMedian]
+    /// Raw weigh-ins (Patch 255.1): trailing 7-day windows
+    /// ending today, same engine as the flow.
+    var weighIns: [(date: Date, weightLbs: Double)] = []
     var weighInDates: [Date] = []
     /// Estimated TDEE from the Progress tab (Patch 59, D28):
     /// nil when the profile is incomplete — the total block is
@@ -2250,19 +2252,15 @@ private struct CheckInPage: View {
     /// save path; the verdict is advisory only).
     @State private var suggestedChangeText = ""
 
-    /// Patch 206 (F155): the ONE shared guard evaluation
-    /// (`evaluateCheckIn` in CheckIn.swift) — this page and the
-    /// flow previously duplicated guards, neither checked the
-    /// prior week's completeness, and both treated a partial
-    /// current week's median difference as a 7-day rate.
+    /// Patch 255.1: trailing 7-day windows ending today,
+    /// same evaluation as the check-in flow (calendar weeks
+    /// starved early-week check-ins).
+    private var windows: (current: CheckInWindow, prior: CheckInWindow) {
+        checkInTrailingWindows(weighIns: weighIns, endingOn: Date())
+    }
+
     private var evaluation: CheckInEvaluation {
-        let weeks = datedWeeklyMedians.map {
-            CheckInWeek(weekStart: $0.weekStart, medianLbs: $0.medianLbs, loggedDays: $0.loggedDays, centreDate: $0.centreDate)
-        }
-        let currentWeekStart = profile.map {
-            Calendar.current.startOfWeek(for: Date(), weekStart: $0.weekStart)
-        } ?? Date().dayStart
-        return evaluateCheckIn(weeks: weeks, currentWeekStart: currentWeekStart, targetRateLbsPerWeek: targetRate)
+        evaluateTrailingCheckIn(current: windows.current, prior: windows.prior, targetRateLbsPerWeek: targetRate)
     }
 
     private var hasGapWeek: Bool { evaluation.block == .gapWeek }
@@ -2281,15 +2279,6 @@ private struct CheckInPage: View {
     private var partialIsPriorWeek: Bool {
         if case .priorPartial = evaluation.block { return true }
         return false
-    }
-
-    private var latestWeek: WeeklyMedian? {
-        datedWeeklyMedians.last
-    }
-
-    private var priorWeek: WeeklyMedian? {
-        guard datedWeeklyMedians.count >= 2 else { return nil }
-        return datedWeeklyMedians[datedWeeklyMedians.count - 2]
     }
 
     private var targetRate: Double? {
@@ -2312,13 +2301,16 @@ private struct CheckInPage: View {
     /// it: both compared week ranges with their medians, the
     /// centre-scaled weekly rate, and the target rate.
     private var evidenceText: String? {
-        guard let last = latestWeek, let prior = priorWeek, let target = targetRate else { return nil }
-        let rate = evaluation.ratePerWeek ?? (last.medianLbs - prior.medianLbs)
-        let priorDate = prior.weekStart.formatted(date: .abbreviated, time: .omitted)
-        let lastDate = last.weekStart.formatted(date: .abbreviated, time: .omitted)
+        guard let priorMedian = windows.prior.medianLbs,
+              let currentMedian = windows.current.medianLbs,
+              let target = targetRate else { return nil }
+        let rate = evaluation.ratePerWeek ?? (currentMedian - priorMedian)
+        func range(_ window: CheckInWindow) -> String {
+            "\(window.start.formatted(.dateTime.month(.abbreviated).day()))–\(window.end.formatted(.dateTime.month(.abbreviated).day()))"
+        }
         let displayRate = displayWeight(rate)
         let displayTarget = displayWeight(target)
-        return "Compared: week of \(priorDate) (trend \(displayWeight(prior.medianLbs).cleanNumber) \(weightUnit)) → week of \(lastDate) (trend \(displayWeight(last.medianLbs).cleanNumber) \(weightUnit)). Rate \(displayRate >= 0 ? "+" : "")\(displayRate.cleanNumber) \(weightUnit)/week; target \(displayTarget >= 0 ? "+" : "")\(displayTarget.cleanNumber) \(weightUnit)/week."
+        return "Compared: prior 7 days \(range(windows.prior)) (trend \(displayWeight(priorMedian).cleanNumber) \(weightUnit)) → last 7 days \(range(windows.current)) (trend \(displayWeight(currentMedian).cleanNumber) \(weightUnit)). Rate \(displayRate >= 0 ? "+" : "")\(displayRate.cleanNumber) \(weightUnit)/week; target \(displayTarget >= 0 ? "+" : "")\(displayTarget.cleanNumber) \(weightUnit)/week."
     }
 
     /// The typed suggestion is valid when blank (deliberately no
@@ -2392,19 +2384,19 @@ private struct CheckInPage: View {
                     // stored verdict, not a verdict about the
                     // current week's data.
                     if editingRecord == nil, hasGapWeek {
-                        Text("No weigh-ins last week — rate cannot be computed.")
+                        Text("Not enough weigh-ins in the last 14 days — rate cannot be computed.")
                             .font(.system(size: PlatonType.title3, weight: .semibold))
-                        Text("The two most recent weighed weeks are not next to each other, so comparing them would not be a one-week rate. Log weigh-ins for the missing week, then check in again.")
+                        Text("Log weigh-ins on at least 3 days in each 7-day window, then check in again.")
                             .font(.system(size: PlatonType.body))
                     } else if editingRecord == nil, isStale {
-                        Text("Weigh-ins are too old for a check-in verdict.")
+                        Text("Recent weigh-ins are missing for a check-in verdict.")
                             .font(.system(size: PlatonType.title3, weight: .semibold))
-                        Text("The most recent weighed week is older than last week. Log weigh-ins for a recent week, then check in again.")
+                        Text("Log weigh-ins over the next few days, then check in again.")
                             .font(.system(size: PlatonType.body))
                     } else if editingRecord == nil, isPartial {
-                        Text("Not enough weigh-ins in the most recent week for a verdict.")
+                        Text("Not enough weigh-ins in the last 7 days for a verdict.")
                             .font(.system(size: PlatonType.title3, weight: .semibold))
-                        Text("Only \(partialDays) day\(partialDays == 1 ? "" : "s") with weigh-ins in the \(partialIsPriorWeek ? "previous" : "most recent") week. Log weigh-ins on at least 3 days that week, then check in again.")
+                        Text("Only \(partialDays) day\(partialDays == 1 ? "" : "s") with weigh-ins in the \(partialIsPriorWeek ? "prior 7 days" : "last 7 days"). Log weigh-ins on at least 3 days in each 7-day window, then check in again.")
                             .font(.system(size: PlatonType.body))
                     } else if let displayVerdict = displayVerdictText {
                         // Recommendation card (D28, `.wkc-rec`):

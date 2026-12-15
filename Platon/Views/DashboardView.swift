@@ -432,17 +432,6 @@ struct DashboardView: View {
     // pill, and recommendation centre are identical. Only the
     // entry point moved: Dashboard row → flow, directly.
 
-    /// Weekly medians with week-start dates, oldest first —
-    /// the flow's verdict evidence (was ProgressView's
-    /// `datedWeeklyMedians`, verbatim).
-    private var datedWeeklyMedians: [WeeklyMedian] {
-        guard let profile else { return [] }
-        return Platon.datedWeeklyMedians(
-            weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
-            weekStart: profile.weekStart
-        )
-    }
-
     /// Blended/picker TDEE estimate for the flow's TDEE card
     /// (was ProgressView's `estimatedTDEE`, verbatim;
     /// `cardioCaloriesByDay` above applies the same
@@ -1360,13 +1349,16 @@ struct DashboardView: View {
             // inlined as `currentCalorieCenter`).
             CheckInFlowView(
                 profile: profile,
-                datedWeeklyMedians: datedWeeklyMedians,
+                weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
                 weighInDates: weighIns.map(\.date),
                 foodEntries: foodEntries,
                 estimatedTDEE: estimatedTDEE,
                 tdeeUsedBlend: tdeeUsedBlend,
                 currentCalorieCenter: calorieTarget,
-                recordWeekStart: checkInRecordWeekStart
+                recordWeekStart: checkInRecordWeekStart,
+                // Patch 255.1: trailing window ends on the
+                // due day, even when recorded late.
+                windowEndDate: profile.map { checkInDueDate(today: Date(), checkInWeekday: $0.checkInWeekday) }
             )
         }
     }
