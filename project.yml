@@ -104,6 +104,17 @@ targets:
         # app cannot be used in landscape.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+        # Patch 245 (Dec 14, 2026): declare Live Activities
+        # support here too, not only as the INFOPLIST_KEY
+        # build setting below. Xcode drops build-setting
+        # plist keys from the built Info.plist (proven for
+        # camera/location, Patch 222.1), so the CI package
+        # gate asserting this key failed every run since
+        # Patch 206 added the assert — build green, Package
+        # unsigned IPA red, no IPA artifact. Kept while the
+        # extension is parked (Patch 202) so re-adding it
+        # needs no plist change.
+        NSSupportsLiveActivities: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.platon.app
