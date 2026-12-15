@@ -38,7 +38,13 @@ struct NutritionView: View {
     // Patch 106 (F26): the day-jump calendar popover, opened by
     // tapping the day pager's centre label.
     @State private var showDayJumpCalendar = false
-    @State private var expandedMeals: Set<Meal> = []
+    /// Patch 256: meal expand/collapse is remembered per day for
+    /// the session. Meals start collapsed on first app open
+    /// (empty state); after that the user's toggles stick across
+    /// navigation — returning from Edit food, switching tabs —
+    /// and browsing another day and back restores that day's
+    /// choices. A day never touched starts collapsed.
+    @State private var expandedMealsByDay: [Date: Set<Meal>] = [:]
     @State private var path: [NutritionPage] = []
     /// Reports pushed-ness to MainTabView (Patch 93.3): the
     /// floating tab bar hides on any pushed page. Defaults to
@@ -238,10 +244,13 @@ struct NutritionView: View {
                 showCopyPopover = false
                 popoverAnchor = nil
             }
-            .onAppear {
-                // Collapsed by default whenever the tab is opened.
-                expandedMeals = []
-            }
+            // Patch 256: no onAppear reset. It fired on every
+            // reappear — including popping back from Edit food —
+            // collapsing meals the user had expanded, mid pop
+            // transition (the double-image ghost on return).
+            // Collapsed-first-open comes from the empty initial
+            // state; toggles then persist per day (see
+            // expandedMealsByDay).
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
                 // Patch 100 (M33): the pager day is @State set
                 // once and never reset, so food logged after the
@@ -802,6 +811,23 @@ struct NutritionView: View {
         selectedDate = Calendar.current.startOfDay(for: day)
     }
 
+    /// Patch 256: the viewed day's remembered expansion set.
+    private var expandedMeals: Set<Meal> {
+        expandedMealsByDay[Calendar.current.startOfDay(for: selectedDate)] ?? []
+    }
+
+    private func toggleMeal(_ meal: Meal) {
+        let day = Calendar.current.startOfDay(for: selectedDate)
+        var meals = expandedMealsByDay[day] ?? []
+        if meals.contains(meal) { meals.remove(meal) } else { meals.insert(meal) }
+        expandedMealsByDay[day] = meals
+        // Session memory stays bounded: drop days older than
+        // two weeks behind the viewed day.
+        if let cutoff = Calendar.current.date(byAdding: .day, value: -14, to: day) {
+            expandedMealsByDay = expandedMealsByDay.filter { $0.key >= cutoff }
+        }
+    }
+
     private func mealCard(_ meal: Meal) -> some View {
         let mealEntries = entries(for: meal)
         let isExpanded = expandedMeals.contains(meal)
@@ -823,7 +849,7 @@ struct NutritionView: View {
             // an overlay above it, so every tap on the header toggles except
             // taps on the "+" circle itself, which open search only.
             Button {
-                if isExpanded { expandedMeals.remove(meal) } else { expandedMeals.insert(meal) }
+                toggleMeal(meal)
             } label: {
                 // `.meal-toggle` gap 10px (L705); `.mt`
                 // tracking −0.01em = −0.16pt at 16pt (L708),
