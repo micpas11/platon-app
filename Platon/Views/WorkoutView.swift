@@ -8379,8 +8379,10 @@ private struct ExercisePickerRowView: View {
 /// `primaryMuscles.first` — the display-name gap is the W-46
 /// flag, shared with every other row in this file.
 /// Patch 248: Identifiable source for item-based picker
-/// presentation (ghost-transition fix).
-private struct SupersetSourceSelection: Identifiable {
+/// presentation (ghost-transition fix). Patch 248.1:
+/// Hashable (synthesized from `index`) — required by
+/// `navigationDestination(item:)`.
+private struct SupersetSourceSelection: Identifiable, Hashable {
     let index: Int
     var id: Int { index }
 }
