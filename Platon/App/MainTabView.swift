@@ -70,6 +70,10 @@ struct MainTabView: View {
             // stored values, so the pending request survives
             // restarts. Never prompts from here.
             Task { await WeighInReminderService.reassertFromStoredValues() }
+            // Patch 239: prefetch the drink catalogue off-main
+            // at launch so the first Add Beverage open skips
+            // the 1–2s spinner. Idempotent.
+            DrinkCatalogueCache.warmUp()
         }
         // Patch 80: tapping the weigh-in reminder notification
         // selects the Dashboard tab (tag 2). A cold launch already

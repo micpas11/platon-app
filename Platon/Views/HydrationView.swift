@@ -135,13 +135,31 @@ private struct DrinkCatalogueSnapshot: Sendable {
 /// snapshot is cached for the next open either way. The
 /// SQLite store behind `DrinkCatalog` serializes on its own
 /// lock, so the detached load is safe alongside typed search.
-private actor DrinkCatalogueCache {
+/// Patch 239 (user, Dec 14, 2026): warm the cache at app
+/// launch so the first Add Beverage open is instant instead
+/// of showing the Patch 238 spinner for 1–2s while the
+/// 120k-row load runs. Internal (not private) only so
+/// MainTabView can call `warmUp()`; the snapshot type and
+/// `snapshot()` stay file-private.
+actor DrinkCatalogueCache {
     static let shared = DrinkCatalogueCache()
+
+    /// Fire-and-forget prefetch: starts the same off-main
+    /// load the picker would start, minutes earlier. If the
+    /// picker opens mid-load it awaits the same in-flight
+    /// task (spinner only then); if warm-up already landed,
+    /// the picker is instant. Idempotent — cached/in-flight
+    /// short-circuit in `snapshot()`.
+    nonisolated static func warmUp() {
+        Task.detached(priority: .utility) {
+            _ = await shared.snapshot()
+        }
+    }
 
     private var cached: DrinkCatalogueSnapshot?
     private var inFlight: Task<DrinkCatalogueSnapshot, Never>?
 
-    func snapshot() async -> DrinkCatalogueSnapshot {
+    fileprivate func snapshot() async -> DrinkCatalogueSnapshot {
         if let cached { return cached }
         if let inFlight { return await inFlight.value }
         let task = Task.detached(priority: .userInitiated) {
