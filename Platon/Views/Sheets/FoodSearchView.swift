@@ -132,6 +132,25 @@ enum FoodSearchDestination: Hashable {
     case editSavedMeal(PersistentIdentifier)
 }
 
+extension FoodSearchDestination {
+    /// Patch 242 diagnostic label (no payloads).
+    var scanLogName: String {
+        switch self {
+        case .barcode: return "barcode"
+        case .quickLog: return "quickLog"
+        case .customFood: return "customFood"
+        case .addFood: return "addFood"
+        case .itemLog: return "itemLog"
+        case .addMeal: return "addMeal"
+        case .editSavedMeal: return "editSavedMeal"
+        }
+    }
+}
+
+func scanLogPath(_ path: [FoodSearchDestination]) -> String {
+    "[" + path.map(\.scanLogName).joined(separator: ",") + "]"
+}
+
 /// The stack path after pushing `destination` on top of `path`:
 /// the existing path is kept in order, with the new destination
 /// last. Used for rows, tiles, and toolbar actions that open a
@@ -742,16 +761,26 @@ struct FoodSearchView: View {
     /// `NavigationColumnState.boundPathChange` assertion source;
     /// one user action writes the path at most once.
     private func pushDestination(_ destination: FoodSearchDestination) {
-        guard navPath.last != destination else { return }
+        ScannerNavLog.log("navPath-direct pushDestination dest=\(destination.scanLogName) current=\(scanLogPath(navPath))")
+        guard navPath.last != destination else {
+            ScannerNavLog.log("navPath-direct pushDestination-dropped-duplicate dest=\(destination.scanLogName)")
+            return
+        }
         navPath = foodSearchPathPushing(navPath, destination)
+        ScannerNavLog.log("navPath-direct pushDestination-done path=\(scanLogPath(navPath))")
     }
 
     /// Replaces the current top page with `destination`, with the
     /// same duplicate-top guard as `pushDestination` (a replace
     /// onto an identical top is a no-op).
     private func replaceTop(with destination: FoodSearchDestination) {
-        guard navPath.last != destination else { return }
+        ScannerNavLog.log("navPath-direct replaceTop dest=\(destination.scanLogName) current=\(scanLogPath(navPath))")
+        guard navPath.last != destination else {
+            ScannerNavLog.log("navPath-direct replaceTop-dropped-duplicate dest=\(destination.scanLogName)")
+            return
+        }
         navPath = foodSearchPathReplacingTop(navPath, destination)
+        ScannerNavLog.log("navPath-direct replaceTop-done path=\(scanLogPath(navPath))")
     }
 
     /// Opens the Add Food detail page from a search row. Popping
@@ -935,14 +964,20 @@ struct FoodSearchView: View {
             OmniScannerPage(
                 meal: meal,
                 date: date,
-                onSelect: { openFoodDetailReplacingCurrent($0) },
+                onSelect: {
+                    ScannerNavLog.log("parent-onSelect name=\($0.name) path=\(scanLogPath(navPath))")
+                    openFoodDetailReplacingCurrent($0)
+                },
                 onAddCustom: { prefill in
+                    ScannerNavLog.log("parent-onAddCustom barcode=\(prefill.barcode) path=\(scanLogPath(navPath))")
                     replaceTop(with: .customFood(initialName: prefill.name, openAddFoodAfterSave: false, prefill: prefill))
                 },
                 onDescribe: { text in
+                    ScannerNavLog.log("parent-onDescribe path=\(scanLogPath(navPath))")
                     // Meal mode hands its description to the
                     // inline Describe bar on the root page.
                     navPath = []
+                    ScannerNavLog.log("navPath-direct onDescribe-cleared path=\(scanLogPath(navPath))")
                     if tab == .meals { tab = .food }
                     describeExpanded = true
                     describeText = text
@@ -954,7 +989,9 @@ struct FoodSearchView: View {
                 // still on top) and a later push trapped with
                 // AnyNavigationPath comparisonTypeMismatch.
                 onBack: {
+                    ScannerNavLog.log("parent-onBack path=\(scanLogPath(navPath))")
                     if navPath.last == .barcode { navPath.removeLast() }
+                    ScannerNavLog.log("navPath-direct onBack-done path=\(scanLogPath(navPath))")
                 }
             )
         case .quickLog:
@@ -1070,7 +1107,11 @@ struct FoodSearchView: View {
             // unaffected.
             NavigationStack(path: Binding(
                 get: { navPath },
-                set: { navPath = foodSearchPathAllowingStackWrite(current: navPath, proposed: $0) }
+                set: { proposed in
+                    let allowed = foodSearchPathAllowingStackWrite(current: navPath, proposed: proposed)
+                    ScannerNavLog.log("navPath-binding proposed=\(scanLogPath(proposed)) current=\(scanLogPath(navPath)) result=\(scanLogPath(allowed)) \(allowed == proposed ? "allowed" : "REJECTED")")
+                    navPath = allowed
+                }
             )) {
                 VStack(spacing: PlatonLayout.gap) {
                     // Patch 120 (N-04): the reference order is
