@@ -22,7 +22,10 @@ import PhotosUI
 // replace-top from the scan update and trapped with
 // AnyNavigationPath comparisonTypeMismatch (Dec 13, 2026).
 // Navigation now happens only from a user tap in a settled
-// state. Back keeps Patch 224's explicit navPath pop.
+// state. Patch 243: presented as a full-screen cover, not a
+// NavigationStack push — the pushed destination was dropped
+// on the idle -> checking phase change with no path write
+// (Patch 242 logs), desyncing visual stack from path.
 //
 // On-device only: barcode decode, label OCR (Vision), and
 // speech recognition all run on the phone. Meal mode does
@@ -83,13 +86,13 @@ enum OmniScanPhase: Equatable {
 struct OmniScannerPage: View {
     var meal: Meal
     var date: Date
-    /// Confirmed barcode hit -> Add Food (parent replaces top).
+    /// Confirmed barcode hit -> Add Food (parent pushes after cover dismisses).
     var onSelect: (FoodItem) -> Void
     /// Label result / not-found -> prefilled custom food.
     var onAddCustom: (LabelPrefill) -> Void
-    /// Meal description -> parent pops to search, Describe open.
+    /// Meal description -> parent dismisses cover, Describe open.
     var onDescribe: (String) -> Void
-    /// Patch 224: explicit path pop for Back.
+    /// Patch 243: dismisses the cover.
     var onBack: (() -> Void)? = nil
 
     /// Patch 228: personal overrides of database foods — a
@@ -173,8 +176,6 @@ struct OmniScannerPage: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: "Scan", onBack: onBack, paintsField: false) { EmptyView() }
-        .onAppear { ScannerNavLog.log("scanner-onAppear phase=\(phase) mode=\(mode.rawValue)") }
-        .onDisappear { ScannerNavLog.log("scanner-onDisappear phase=\(phase) mode=\(mode.rawValue)") }
         .onChange(of: galleryItem) { _, item in
             guard let item else { return }
             galleryItem = nil
@@ -196,15 +197,12 @@ struct OmniScannerPage: View {
             torchOn: torchOn,
             captureRequest: captureRequest,
             onCode: { code in
-                ScannerNavLog.log("detection code=\(code) phase=\(phase) mode=\(mode.rawValue) suppressed=\(suppressedCode ?? "none")")
                 // Idle guard: overlapping detections while a
                 // lookup/staging is in flight are dropped.
                 guard mode == .barcode, phase == .idle else {
-                    ScannerNavLog.log("detection-dropped code=\(code) phase=\(phase) mode=\(mode.rawValue)")
                     return
                 }
                 guard code != suppressedCode else {
-                    ScannerNavLog.log("detection-suppressed code=\(code)")
                     return
                 }
                 barcodeText = code
@@ -301,14 +299,12 @@ struct OmniScannerPage: View {
                 // Stage-then-confirm, bundled hits included:
                 // navigation only from this tap, settled state.
                 Button("Add \(found.name)") {
-                    ScannerNavLog.log("onSelect name=\(found.name) phase=\(phase)")
                     onSelect(found)
                 }
                     .platonSecondary()
             }
             if lookupFailed {
                 Button("Retry lookup") {
-                    ScannerNavLog.log("retry-tap code=\(barcodeText) phase=\(phase)")
                     suppressedCode = nil
                     lookUp(code: barcodeText)
                 }
@@ -316,7 +312,6 @@ struct OmniScannerPage: View {
             }
             if barcodeNotFound || lookupFailed {
                 Button("Add as a custom food") {
-                    ScannerNavLog.log("onAddCustom barcode=\(barcodeText) phase=\(phase)")
                     var prefill = LabelPrefill()
                     prefill.barcode = barcodeText.trimmingCharacters(in: .whitespacesAndNewlines)
                     onAddCustom(prefill)
@@ -356,7 +351,6 @@ struct OmniScannerPage: View {
                 .foregroundStyle(PlatonColor.muted)
             if let labelPrefill {
                 Button("Review label values") {
-                    ScannerNavLog.log("onAddCustom label phase=\(phase)")
                     onAddCustom(labelPrefill)
                 }
                     .platonSecondary()
@@ -364,7 +358,6 @@ struct OmniScannerPage: View {
                     .platonSecondary()
             } else if phase == .staging {
                 Button("Add as a custom food") {
-                    ScannerNavLog.log("onAddCustom label-empty phase=\(phase)")
                     onAddCustom(LabelPrefill())
                 }
                     .platonSecondary()
@@ -384,7 +377,6 @@ struct OmniScannerPage: View {
                 DescribeVoiceButton(text: $mealDescription)
             }
             Button("Find matches") {
-                ScannerNavLog.log("onDescribe phase=\(phase) mode=\(mode.rawValue)")
                 onDescribe(mealDescription.trimmingCharacters(in: .whitespacesAndNewlines))
             }
             .platonSecondary()
@@ -396,7 +388,6 @@ struct OmniScannerPage: View {
     // MARK: State transitions
 
     private func resetStaging() {
-        ScannerNavLog.log("resetStaging phase=\(phase) mode=\(mode.rawValue)")
         lookupGeneration += 1
         phase = .idle
         found = nil
@@ -422,7 +413,6 @@ struct OmniScannerPage: View {
         guard !code.isEmpty else { return }
         lookupGeneration += 1
         let generation = lookupGeneration
-        ScannerNavLog.log("lookup-start code=\(code) generation=\(generation) phase=\(phase)")
         phase = .checking
         status = "Checking barcode \(code)…"
         found = nil
@@ -452,7 +442,6 @@ struct OmniScannerPage: View {
                     zinc: override.zinc
                 )
                 phase = .staging
-                ScannerNavLog.log("lookup-result override-hit code=\(code) staging")
                 status = "Found your edited version. Confirm to add it."
                 return
             }
@@ -460,13 +449,11 @@ struct OmniScannerPage: View {
                 FoodDatabase.lookupBarcode(code)
             }.value
             guard generation == lookupGeneration else {
-                ScannerNavLog.log("lookup-superseded code=\(code) generation=\(generation) current=\(lookupGeneration) stage=bundled")
                 return
             }
             if let bundled {
                 found = bundled
                 phase = .staging
-                ScannerNavLog.log("lookup-result bundled-hit code=\(code) name=\(bundled.name) staging")
                 status = "Found in the built-in database. Confirm to add it."
                 return
             }
@@ -493,17 +480,14 @@ struct OmniScannerPage: View {
             // manual lookups (a candidate for the Dec 13
             // "no results" manual lookup).
             guard generation == lookupGeneration else {
-                ScannerNavLog.log("lookup-superseded code=\(code) generation=\(generation) current=\(lookupGeneration) stage=live phase=\(phase)")
                 if phase == .checking { phase = .idle }
                 return
             }
             switch result {
             case .success(let item):
                 found = item
-                ScannerNavLog.log("lookup-result live-hit code=\(code) name=\(item.name) staging")
                 status = "Found live. Confirm to add it."
             case .failure(.notFound):
-                ScannerNavLog.log("lookup-result not-found code=\(code) staging")
                 barcodeNotFound = true
                 message = "No match for this barcode in the built-in or live database."
                 status = "No match found."
@@ -513,7 +497,6 @@ struct OmniScannerPage: View {
                 // food below; camera resumes (phase idle)
                 // with this code suppressed so it does not
                 // instantly re-trigger.
-                ScannerNavLog.log("lookup-failure unavailable code=\(code) phase=idle suppressed")
                 lookupFailed = true
                 suppressedCode = code
                 message = "Live lookup timed out or is unavailable, and there is no match in the built-in database. Retry, type the digits, or add it as a custom food."

@@ -114,7 +114,6 @@ enum FoodSearchFilter: String, CaseIterable {
 /// the enum synthesises `Hashable` and works as a
 /// `navigationDestination(for:)` value type.
 enum FoodSearchDestination: Hashable {
-    case barcode
     case quickLog
     case customFood(initialName: String, openAddFoodAfterSave: Bool, prefill: LabelPrefill?)
     case addFood(FoodItem)
@@ -130,25 +129,6 @@ enum FoodSearchDestination: Hashable {
     /// Patch 92 (E pencil): the shared saved-meal editor,
     /// prefilled with an existing meal, by persistent id.
     case editSavedMeal(PersistentIdentifier)
-}
-
-extension FoodSearchDestination {
-    /// Patch 242 diagnostic label (no payloads).
-    var scanLogName: String {
-        switch self {
-        case .barcode: return "barcode"
-        case .quickLog: return "quickLog"
-        case .customFood: return "customFood"
-        case .addFood: return "addFood"
-        case .itemLog: return "itemLog"
-        case .addMeal: return "addMeal"
-        case .editSavedMeal: return "editSavedMeal"
-        }
-    }
-}
-
-func scanLogPath(_ path: [FoodSearchDestination]) -> String {
-    "[" + path.map(\.scanLogName).joined(separator: ",") + "]"
 }
 
 /// The stack path after pushing `destination` on top of `path`:
@@ -171,26 +151,11 @@ func foodSearchPathReplacingTop(_ path: [FoodSearchDestination], _ destination: 
     return Array(path.dropLast()) + [destination]
 }
 
-/// Patch 241 (user, Dec 14, 2026): the scanner page popped
-/// itself to search the instant a barcode was read — no staged
-/// result, no retry state. Nothing in the scanner navigates on
-/// detection, so the pop came through the stack's own path
-/// write. The scanner may only leave via a user tap (Back /
-/// Add / custom / Describe), and every one of those writes
-/// `navPath` directly, bypassing the stack binding. So a
-/// stack-initiated write that drops `.barcode` from the top is
-/// rejected: the current path stands. Other pages' stack pops
-/// (swipe-back etc.) pass through untouched.
-func foodSearchPathAllowingStackWrite(
-    current: [FoodSearchDestination],
-    proposed: [FoodSearchDestination]
-) -> [FoodSearchDestination] {
-    if current.last == .barcode,
-       proposed.count < current.count,
-       !proposed.contains(.barcode) {
-        return current
-    }
-    return proposed
+/// Patch 243: what the scanner hands back on dismissal.
+enum ScannerHandoff {
+    case select(FoodItem)
+    case addCustom(LabelPrefill)
+    case describe(String)
 }
 
 struct FoodSearchView: View {
@@ -261,6 +226,19 @@ struct FoodSearchView: View {
     /// (PATCH24-MENU): one sheet per flow, detail pages push, never
     /// a second sheet. Empty means the search page itself is showing.
     @State private var navPath: [FoodSearchDestination] = []
+    /// Patch 243: the omni-scanner presents as a full-screen
+    /// cover, NOT a NavigationStack push. Patch 242 logs proved
+    /// the pushed destination view was dropped on the
+    /// idle -> checking phase change with no navPath write and
+    /// no back action — visual pop, path still [.barcode],
+    /// next tap re-presented the scanner (AnyNavigationPath
+    /// destination-identity family, Dec 13, 2026). A cover has
+    /// no destination identity to desync: phase changes inside
+    /// it cannot pop anything. Handoffs stash a pending action
+    /// and run it from the cover's onDismiss, so dismissal and
+    /// the follow-up push never share a transaction.
+    @State private var showingScanner = false
+    @State private var pendingScannerHandoff: ScannerHandoff?
     /// Saved meal awaiting relog confirmation (tap a row to
     /// confirm, instead of logging immediately with no check).
     /// REMOVED in Patch 92 (E): tapping a saved meal now opens
@@ -761,26 +739,20 @@ struct FoodSearchView: View {
     /// `NavigationColumnState.boundPathChange` assertion source;
     /// one user action writes the path at most once.
     private func pushDestination(_ destination: FoodSearchDestination) {
-        ScannerNavLog.log("navPath-direct pushDestination dest=\(destination.scanLogName) current=\(scanLogPath(navPath))")
         guard navPath.last != destination else {
-            ScannerNavLog.log("navPath-direct pushDestination-dropped-duplicate dest=\(destination.scanLogName)")
             return
         }
         navPath = foodSearchPathPushing(navPath, destination)
-        ScannerNavLog.log("navPath-direct pushDestination-done path=\(scanLogPath(navPath))")
     }
 
     /// Replaces the current top page with `destination`, with the
     /// same duplicate-top guard as `pushDestination` (a replace
     /// onto an identical top is a no-op).
     private func replaceTop(with destination: FoodSearchDestination) {
-        ScannerNavLog.log("navPath-direct replaceTop dest=\(destination.scanLogName) current=\(scanLogPath(navPath))")
         guard navPath.last != destination else {
-            ScannerNavLog.log("navPath-direct replaceTop-dropped-duplicate dest=\(destination.scanLogName)")
             return
         }
         navPath = foodSearchPathReplacingTop(navPath, destination)
-        ScannerNavLog.log("navPath-direct replaceTop-done path=\(scanLogPath(navPath))")
     }
 
     /// Opens the Add Food detail page from a search row. Popping
@@ -789,11 +761,23 @@ struct FoodSearchView: View {
         pushDestination(.addFood(item))
     }
 
-    /// Opens the Add Food detail page from a picker page (barcode,
-    /// Describe) by REPLACING that page, so Back from Add Food
-    /// returns to search instead of to the picker.
-    private func openFoodDetailReplacingCurrent(_ item: FoodItem) {
-        replaceTop(with: .addFood(item))
+    /// Patch 243: runs the scanner's stashed handoff after the
+    /// cover finishes dismissing. Add/custom push onto the
+    /// search stack (Back returns to search); Describe opens
+    /// the inline bar on the root page.
+    private func runPendingScannerHandoff() {
+        guard let handoff = pendingScannerHandoff else { return }
+        pendingScannerHandoff = nil
+        switch handoff {
+        case .select(let item):
+            pushDestination(.addFood(item))
+        case .addCustom(let prefill):
+            pushDestination(.customFood(initialName: prefill.name, openAddFoodAfterSave: false, prefill: prefill))
+        case .describe(let text):
+            if tab == .meals { tab = .food }
+            describeExpanded = true
+            describeText = text
+        }
     }
 
     // MARK: - Patch 92 (C): multi-log selection queue
@@ -953,47 +937,12 @@ struct FoodSearchView: View {
         dismiss()
     }
 
-    /// The pushed page for one stack destination. Barcode and
-    /// Describe replace themselves with Add Food (see
-    /// `openFoodDetailReplacingCurrent`); every other destination
-    /// is pushed by the caller.
+    /// The pushed page for one stack destination. The scanner
+    /// is not one of these (Patch 243 cover); its handoffs push
+    /// from `runPendingScannerHandoff`.
     @ViewBuilder
     private func destinationView(for destination: FoodSearchDestination) -> some View {
         switch destination {
-        case .barcode:
-            OmniScannerPage(
-                meal: meal,
-                date: date,
-                onSelect: {
-                    ScannerNavLog.log("parent-onSelect name=\($0.name) path=\(scanLogPath(navPath))")
-                    openFoodDetailReplacingCurrent($0)
-                },
-                onAddCustom: { prefill in
-                    ScannerNavLog.log("parent-onAddCustom barcode=\(prefill.barcode) path=\(scanLogPath(navPath))")
-                    replaceTop(with: .customFood(initialName: prefill.name, openAddFoodAfterSave: false, prefill: prefill))
-                },
-                onDescribe: { text in
-                    ScannerNavLog.log("parent-onDescribe path=\(scanLogPath(navPath))")
-                    // Meal mode hands its description to the
-                    // inline Describe bar on the root page.
-                    navPath = []
-                    ScannerNavLog.log("navPath-direct onDescribe-cleared path=\(scanLogPath(navPath))")
-                    if tab == .meals { tab = .food }
-                    describeExpanded = true
-                    describeText = text
-                },
-                // Patch 224: Back pops the path explicitly.
-                // The chrome's default dismiss() pop desynced
-                // navPath on this page (Dec 13, 2026): the tile
-                // went dead (duplicate-top guard saw .barcode
-                // still on top) and a later push trapped with
-                // AnyNavigationPath comparisonTypeMismatch.
-                onBack: {
-                    ScannerNavLog.log("parent-onBack path=\(scanLogPath(navPath))")
-                    if navPath.last == .barcode { navPath.removeLast() }
-                    ScannerNavLog.log("navPath-direct onBack-done path=\(scanLogPath(navPath))")
-                }
-            )
         case .quickLog:
             QuickLogPage(meal: meal, date: date)
         case .customFood(let initialName, let openAddFoodAfterSave, let prefill):
@@ -1100,19 +1049,7 @@ struct FoodSearchView: View {
 
     var body: some View {
         PlatonSheet {
-            // Patch 241: guarded path binding — stack-initiated
-            // pops of the scanner page are rejected (see
-            // `foodSearchPathAllowingStackWrite`); user-tap
-            // navigation writes `navPath` directly and is
-            // unaffected.
-            NavigationStack(path: Binding(
-                get: { navPath },
-                set: { proposed in
-                    let allowed = foodSearchPathAllowingStackWrite(current: navPath, proposed: proposed)
-                    ScannerNavLog.log("navPath-binding proposed=\(scanLogPath(proposed)) current=\(scanLogPath(navPath)) result=\(scanLogPath(allowed)) \(allowed == proposed ? "allowed" : "REJECTED")")
-                    navPath = allowed
-                }
-            )) {
+            NavigationStack(path: $navPath) {
                 VStack(spacing: PlatonLayout.gap) {
                     // Patch 120 (N-04): the reference order is
                     // search field FIRST, tiles second,
@@ -1374,6 +1311,28 @@ struct FoodSearchView: View {
                     destinationView(for: destination)
                 }
                 .onAppear { runSearch() }
+                // Patch 243: scanner cover (see showingScanner).
+                .fullScreenCover(isPresented: $showingScanner, onDismiss: runPendingScannerHandoff) {
+                    PlatonSheet {
+                        OmniScannerPage(
+                            meal: meal,
+                            date: date,
+                            onSelect: { item in
+                                pendingScannerHandoff = .select(item)
+                                showingScanner = false
+                            },
+                            onAddCustom: { prefill in
+                                pendingScannerHandoff = .addCustom(prefill)
+                                showingScanner = false
+                            },
+                            onDescribe: { text in
+                                pendingScannerHandoff = .describe(text)
+                                showingScanner = false
+                            },
+                            onBack: { showingScanner = false }
+                        )
+                    }
+                }
             }
         }
     }
@@ -1405,7 +1364,7 @@ struct FoodSearchView: View {
             // Patch 225: one Scan tile opens the omni-scanner
             // (Barcode / Label / Meal modes on one camera
             // surface), replacing the Barcode + AI Scan tiles.
-            SearchTile(title: "Scan", systemImage: "barcode.viewfinder") { pushDestination(.barcode) }
+            SearchTile(title: "Scan", systemImage: "barcode.viewfinder") { showingScanner = true }
             SearchTile(title: "Describe", systemImage: "text.bubble", isOn: describeExpanded) {
                 if describeExpanded {
                     collapseDescribe()

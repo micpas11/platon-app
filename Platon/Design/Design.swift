@@ -2,20 +2,6 @@ import SwiftUI
 import SwiftData
 import UIKit
 import CoreLocation
-import os
-
-/// Patch 242 diagnostic: scanner navigation breadcrumbs.
-/// The scan page still pops to search on detection after the
-/// Patch 241 guard (user, Dec 14, 2026), so every detection,
-/// lookup, staging, navPath write, and chrome back action
-/// logs one `PLATON-SCAN` line. Logging only — no behavior
-/// change. Remove once the pop is root-caused.
-enum ScannerNavLog {
-    private static let logger = Logger(subsystem: "com.platon.app", category: "scanner-nav")
-    static func log(_ message: String) {
-        logger.notice("PLATON-SCAN \(message, privacy: .public)")
-    }
-}
 
 // MARK: - Type scale (body 16pt base)
 
@@ -2234,7 +2220,6 @@ private struct PlatonSheetTopChromeModifier<Trailing: View>: ViewModifier {
     func body(content: Content) -> some View {
         VStack(spacing: 0) {
             PlatonSheetTopBar(title: title, onBack: {
-                ScannerNavLog.log("chrome-back title=\(title) customOnBack=\(onBack != nil)")
                 if let onBack { onBack() } else { dismiss() }
             }) { trailing }
             content
