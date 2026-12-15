@@ -6049,9 +6049,13 @@ struct LiveWorkoutView: View {
                                 .frame(minHeight: 44)
                         }
                     }
-                    .padding(.top, 8)
+                    // Patch 249: hug the row — 6pt above, and
+                    // below only the home-indicator inset (the
+                    // old 8 + inset left a blank white expanse
+                    // under the timer row, Dec 15 screenshot).
+                    .padding(.top, 6)
                     .padding(.horizontal, PlatonLayout.margin)
-                    .padding(.bottom, 8 + proxy.safeAreaInsets.bottom)
+                    .padding(.bottom, proxy.safeAreaInsets.bottom)
                     .background(PlatonColor.surfaceSolid)
                     .clipShape(UnevenRoundedRectangle(topLeadingRadius: PlatonLayout.radiusRow, topTrailingRadius: PlatonLayout.radiusRow))
                     .overlay(alignment: .top) {
@@ -6060,6 +6064,14 @@ struct LiveWorkoutView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
+            // Patch 249: the overlay was bounded by the bottom
+            // safe area, so the bar floated 34pt above the
+            // screen edge with workout content peeking out
+            // underneath it (Dec 15 screenshot). Extend dim +
+            // bar to the physical bottom edge; the bar's own
+            // bottom padding (proxy inset above) keeps the
+            // timer row clear of the home indicator.
+            .ignoresSafeArea(.container, edges: .bottom)
         }
     }
 

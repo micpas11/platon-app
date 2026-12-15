@@ -43,7 +43,14 @@ enum RestLiveActivity {
     /// had already ended on completion, so an update there
     /// would no-op with no activity to update).
     static func start(deadline: Date, workoutName: String) {
-        guard isExtensionAvailable else { return }
+        // Patch 249: while the extension is parked, still end
+        // any stale activity a pre-202 build left behind.
+        // The old early return left it counting its own old
+        // deadline in the Dynamic Island, disagreeing with
+        // the in-app bar (Dec 15 screenshot: island 1:11 vs
+        // bar 01:27). The in-app deadline is the single
+        // timer source until the extension returns.
+        guard isExtensionAvailable else { end(); return }
         Task {
             await endExistingActivities()
             do {
@@ -72,7 +79,10 @@ enum RestLiveActivity {
     /// activity exists — the fresh-rest case goes through
     /// `start` instead.
     static func update(deadline: Date, workoutName: String) {
-        guard isExtensionAvailable else { return }
+        // Patch 249: same stale-activity cleanup as `start` —
+        // a ±15 adjust must not leave an old island timer
+        // running at the unadjusted deadline.
+        guard isExtensionAvailable else { end(); return }
         Task {
             for activity in Activity<RestActivityAttributes>.activities {
                 await activity.update(
