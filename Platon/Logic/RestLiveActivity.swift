@@ -21,20 +21,19 @@ import Foundation
 /// activity is absent (disabled, dismissed, or the app was
 /// killed), the in-app bar is unaffected.
 ///
-/// Patch 206 (W6-10): the extension target is parked (Patch
-/// 202, until the paid Developer Program account), so there
-/// is nothing to render an activity. `start`/`update` are
-/// no-ops while `isExtensionAvailable` is false instead of
-/// issuing an ActivityKit request that throws and is
-/// swallowed on every rest period. `end` still runs, to
-/// clear any activity a pre-202 build left behind. When the
-/// extension returns (re-applying Patches 195-195.3), flip
-/// the flag in the same patch.
+/// Patch 251 (Dec 15, 2026): the extension target is back
+/// (removed Patch 202; re-added after distinct bundle IDs
+/// under the same bridge cert/profile were phone-confirmed
+/// to coexist), so `isExtensionAvailable` is true and
+/// `start`/`update` issue real ActivityKit requests again.
+/// The flag stays as the single switch: if a future build
+/// must park the extension, flip it and `start`/`update`
+/// fall back to Patch 249's stale-activity clearing.
 enum RestLiveActivity {
 
-    /// False while the PlatonLiveActivity extension is
-    /// parked (Patch 202). See the type comment above.
-    static let isExtensionAvailable = false
+    /// True since Patch 251 re-added the PlatonLiveActivity
+    /// extension. See the type comment above.
+    static let isExtensionAvailable = true
 
     /// Start (or restart) the rest activity for `deadline`,
     /// labelled with `workoutName`. Ends any existing rest
@@ -43,13 +42,10 @@ enum RestLiveActivity {
     /// had already ended on completion, so an update there
     /// would no-op with no activity to update).
     static func start(deadline: Date, workoutName: String) {
-        // Patch 249: while the extension is parked, still end
-        // any stale activity a pre-202 build left behind.
-        // The old early return left it counting its own old
-        // deadline in the Dynamic Island, disagreeing with
-        // the in-app bar (Dec 15 screenshot: island 1:11 vs
-        // bar 01:27). The in-app deadline is the single
-        // timer source until the extension returns.
+        // Patch 249/251: if the extension is ever parked
+        // again, still end any stale activity instead of
+        // leaving it counting an old deadline in the island
+        // (Dec 15 screenshot: island 1:11 vs bar 01:27).
         guard isExtensionAvailable else { end(); return }
         Task {
             await endExistingActivities()
@@ -79,9 +75,8 @@ enum RestLiveActivity {
     /// activity exists — the fresh-rest case goes through
     /// `start` instead.
     static func update(deadline: Date, workoutName: String) {
-        // Patch 249: same stale-activity cleanup as `start` —
-        // a ±15 adjust must not leave an old island timer
-        // running at the unadjusted deadline.
+        // Patch 249/251: same stale-activity cleanup as
+        // `start` if the extension is ever parked again.
         guard isExtensionAvailable else { end(); return }
         Task {
             for activity in Activity<RestActivityAttributes>.activities {

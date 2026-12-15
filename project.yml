@@ -32,19 +32,19 @@ targets:
       - path: Platon/Models
       - path: Platon/Services
       - path: Platon/Views
-      # Patch 195/202/206: the rest Live Activity's SHARED
-      # attributes file ONLY. The PlatonLiveActivity extension
-      # target was REMOVED in Patch 202 (parked until the paid
-      # Developer Program account) — there is no extension
-      # target in this file. This one file stays compiled into
-      # the app so the dormant app-side code
-      # (Platon/Logic/RestLiveActivity.swift, which no longer
-      # requests activities while parked) keeps building. The
-      # widget file itself must NEVER join this target: its
-      # `@main` bundle would collide with PlatonApp's. When
-      # the extension returns, it must list both Swift files
-      # explicitly; the LiveActivity folder is never scanned
-      # as a whole here.
+      # Patch 195/251: the rest Live Activity's SHARED
+      # attributes file ONLY, compiled into both the app and
+      # the PlatonLiveActivity extension (listed in both
+      # targets' sources) so the two sides agree on the
+      # activity type with no shared framework. The extension
+      # was removed in Patch 202 and RE-ADDED in Patch 251
+      # (Dec 15, 2026) after distinct bundle IDs under the
+      # same bridge cert/profile were phone-confirmed to
+      # coexist. The widget file itself must NEVER join this
+      # target: its `@main` bundle would collide with
+      # PlatonApp's. The extension target below lists both
+      # Swift files explicitly; the LiveActivity folder is
+      # never scanned as a whole here.
       - path: Platon/LiveActivity/RestActivityAttributes.swift
       # Bundle resources as sources with buildPhase: resources. The
       # target-level `resources:` list was SILENTLY DROPPED by XcodeGen
@@ -111,9 +111,9 @@ targets:
         # camera/location, Patch 222.1), so the CI package
         # gate asserting this key failed every run since
         # Patch 206 added the assert — build green, Package
-        # unsigned IPA red, no IPA artifact. Kept while the
-        # extension is parked (Patch 202) so re-adding it
-        # needs no plist change.
+        # unsigned IPA red, no IPA artifact. Patch 251
+        # re-added the extension; this key is what lets the
+        # app request the rest activity.
         NSSupportsLiveActivities: true
     settings:
       base:
@@ -141,15 +141,11 @@ targets:
         # Platon/Info.plist; no behavior change. Project
         # regeneration required for this to take effect.
         INFOPLIST_KEY_UIRequiresFullScreen: YES
-        # Patch 195/202/206: Live Activities declaration (rest
-        # timer only), kept while the extension is parked so
-        # re-adding it needs no plist change; the app does not
-        # request activities in this state. Set here as a
-        # build-setting key — the preferred mechanism in this
-        # project (see Patch 108 above) — so the static
-        # Platon/Info.plist is left untouched for this key.
-        # (The parked extension's own Info.plist carries the
-        # same key for when it returns.)
+        # Patch 195/251: Live Activities declaration (rest
+        # timer only), mirrored as a build-setting key; the
+        # authoritative declaration is NSSupportsLiveActivities
+        # in info.properties above (Patch 245). The extension's
+        # own Info.plist carries the same key.
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
         # Launch screen: a REAL LaunchScreen.storyboard, named here.
         # History: Patch 8 only REMOVED an empty UILaunchStoryboardName
@@ -174,7 +170,52 @@ targets:
         # verbatim. Project regeneration required.
         INFOPLIST_KEY_NSCameraUsageDescription: "Platón uses the camera to scan food barcodes and take progress photos. Photos and video never leave your device."
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Platón uses your location only to work out sunrise and sunset for the System appearance. Your location stays on this device and is never sent anywhere."
+    # Patch 251 (Dec 15, 2026): re-embed the Live Activity
+    # widget extension (removed Patch 202, re-added now that
+    # distinct bundle IDs under the same bridge cert/profile
+    # are phone-confirmed to coexist, Dec 14). Depending on
+    # an app-extension target embeds it (the .appex lands in
+    # the .app's PlugIns); `embed: true` stated explicitly.
+    # No `schemes:` block (this project has none; CI builds
+    # `-scheme Platon` from the generated project) — the CI
+    # package step gates on the embedded .appex existing.
+    dependencies:
+      - target: PlatonLiveActivity
+        embed: true
     # No `entitlements:` key on purpose (see header comment).
+
+  # Patch 195/251: the rest-timer Live Activity widget
+  # extension (rest timer ONLY). Deployment target is the
+  # project-wide iOS 17.0 in `options` above — Live
+  # Activities need iOS 16.1+, so no per-target setting is
+  # needed. Sources are the two Swift files ONLY: the
+  # extension Info.plist is consumed via `info.path` below
+  # and is deliberately not a source. The attributes file is
+  # the same path the app target lists above (shared, no
+  # framework); the widget file is extension-only.
+  # Bundle ID is the app's ID plus `.liveactivity` — host-
+  # prefixed, as iOS requires. At bridge sign time the app
+  # keeps com.white7350.bear7841 and the extension takes
+  # com.white7350.bear7841.liveactivity (distinct ID, same
+  # cert/profile); NEVER assign bear7841 itself to the
+  # extension — that duplicate ID is what failed Dec 13.
+  PlatonLiveActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Platon/LiveActivity/RestActivityAttributes.swift
+      - path: Platon/LiveActivity/RestLiveActivityWidget.swift
+    info:
+      path: Platon/LiveActivity/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.platon.app.liveactivity
+        PRODUCT_NAME: PlatonLiveActivity
+        MARKETING_VERSION: 1.0.0
+        CURRENT_PROJECT_VERSION: 1
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Manual
+        DEVELOPMENT_TEAM: ""
 
   PlatonTests:
     type: bundle.unit-test

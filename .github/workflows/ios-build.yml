@@ -283,9 +283,8 @@ jobs:
           # inject — the platon:// URL scheme (static plist)
           # and NSSupportsLiveActivities (build setting) — so
           # Xcode dropping either fails here instead of
-          # shipping silently. Both are dormant while the Live
-          # Activity extension is parked (Patch 202); the gate
-          # is what makes re-adding it safe.
+          # shipping silently. Patch 251 re-added the Live
+          # Activity extension, so both keys are live again.
           # Patch 221 (run #184, Dec 13, 2026): Xcode DOES drop
           # CFBundleURLTypes from the static plist, exactly
           # like the camera/location keys above — the assert
@@ -374,6 +373,21 @@ jobs:
           # Patch 206 (W6-9): no nested folder duplicates.
           test ! -e "$APP_DEST/Thumbnails/Thumbnails" || { echo "ERROR: Thumbnails/Thumbnails nesting in .app (68 MB duplicate)" >&2; exit 1; }
           test ! -e "$APP_DEST/Legal/Legal" || { echo "ERROR: Legal/Legal nesting in .app" >&2; exit 1; }
+          # Patch 251 (Dec 15, 2026): the rest-timer Live
+          # Activity extension is back (removed Patch 202).
+          # Gate on the embedded .appex: present in PlugIns,
+          # host-prefixed bundle ID, widgetkit extension
+          # point. A missing appex means the generated
+          # project did not embed the target — fail here
+          # instead of shipping an IPA whose island silently
+          # never appears.
+          APPEX="$APP_DEST/PlugIns/PlatonLiveActivity.appex"
+          test -d "$APPEX" || { echo "ERROR: PlatonLiveActivity.appex missing from .app/PlugIns (extension not embedded)" >&2; ls -R "$APP_DEST/PlugIns" 2>/dev/null || echo "no PlugIns folder"; exit 1; }
+          APPEX_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APPEX/Info.plist" 2>/dev/null || true)"
+          echo "appex bundle ID: $APPEX_ID"
+          test "$APPEX_ID" = "com.platon.app.liveactivity" || { echo "ERROR: appex bundle ID is '$APPEX_ID', expected com.platon.app.liveactivity" >&2; exit 1; }
+          APPEX_POINT="$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$APPEX/Info.plist" 2>/dev/null || true)"
+          test "$APPEX_POINT" = "com.apple.widgetkit-extension" || { echo "ERROR: appex extension point is '$APPEX_POINT'" >&2; exit 1; }
           ditto -c -k --sequesterRsrc --keepParent Payload platon-app-unsigned.ipa
           ls -la platon-app-unsigned.ipa
 
