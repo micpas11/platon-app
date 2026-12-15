@@ -2447,10 +2447,10 @@ private struct CheckInPage: View {
                         // belongs to.
                         if editingRecord == nil {
                             VStack(spacing: 0) {
-                                if let prior = priorWeek, let last = latestWeek, let target = targetRate {
-                                    wkcRow(label: "Previous week", value: "\(displayWeight(prior.medianLbs).cleanNumber) \(weightUnit)", isFirst: true)
-                                    wkcRow(label: "Latest week", value: "\(displayWeight(last.medianLbs).cleanNumber) \(weightUnit)")
-                                    let rate = displayWeight(evaluation.ratePerWeek ?? (last.medianLbs - prior.medianLbs))
+                                if let priorMedian = windows.prior.medianLbs, let currentMedian = windows.current.medianLbs, let target = targetRate {
+                                    wkcRow(label: "Prior 7 days", value: "\(displayWeight(priorMedian).cleanNumber) \(weightUnit)", isFirst: true)
+                                    wkcRow(label: "Last 7 days", value: "\(displayWeight(currentMedian).cleanNumber) \(weightUnit)")
+                                    let rate = displayWeight(evaluation.ratePerWeek ?? (currentMedian - priorMedian))
                                     wkcRow(label: "Rate", value: "\(rate >= 0 ? "+" : "")\(rate.cleanNumber) \(weightUnit)/week")
                                     wkcRow(label: "Target rate", value: "\(displayWeight(target) >= 0 ? "+" : "")\(displayWeight(target).cleanNumber) \(weightUnit)/week")
                                 }
