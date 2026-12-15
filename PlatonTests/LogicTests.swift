@@ -712,6 +712,61 @@ final class MesocycleTests: XCTestCase {
         XCTAssertNil(fatigueSuggestion(soreness: 4, sleepPoor: false, inDeloadWeek: false))
         XCTAssertNil(fatigueSuggestion(soreness: 2, sleepPoor: false, inDeloadWeek: true))
     }
+
+    // Patch 253: daily mesocycle check-in day storage.
+    func testMesocycleCheckInDays() {
+        let calendar = Calendar(identifier: .gregorian)
+        let dec15 = calendar.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 9))!
+        let dec16 = calendar.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 8))!
+        XCTAssertEqual(mesocycleCheckInDayKey(for: dec15), "2026-12-15")
+        // Record, idempotent re-record, next day resets.
+        var raw = recordingMesocycleCheckIn(raw: "", on: dec15)
+        XCTAssertEqual(raw, "2026-12-15")
+        raw = recordingMesocycleCheckIn(raw: raw, on: dec15)
+        XCTAssertEqual(raw, "2026-12-15")
+        XCTAssertTrue(mesocycleCheckInRecorded(raw: raw, on: dec15))
+        XCTAssertFalse(mesocycleCheckInRecorded(raw: raw, on: dec16))
+        raw = recordingMesocycleCheckIn(raw: raw, on: dec16)
+        XCTAssertEqual(mesocycleCheckInDates(from: raw).count, 2)
+        // Junk and impossible dates are dropped, never moved.
+        XCTAssertEqual(mesocycleCheckInDayKeys(from: "2026-02-30,garbage,2026-12-15,2026-12-15"), ["2026-12-15"])
+        XCTAssertEqual(mesocycleCheckInDates(from: "").count, 0)
+    }
+
+    func testMesocycleIsActive() {
+        let calendar = Calendar(identifier: .gregorian)
+        let start = calendar.date(from: DateComponents(year: 2026, month: 11, day: 9))!
+        let buildDay = calendar.date(from: DateComponents(year: 2026, month: 11, day: 16))!
+        let prestart = calendar.date(from: DateComponents(year: 2026, month: 11, day: 2))!
+        let afterCycle = calendar.date(from: DateComponents(year: 2027, month: 1, day: 25))!
+        XCTAssertTrue(mesocycleIsActive(enabled: true, startDate: start, today: buildDay, hardWeeks: 5, deloadWeeks: 1, extraDeloadWeeks: 0))
+        XCTAssertFalse(mesocycleIsActive(enabled: false, startDate: start, today: buildDay, hardWeeks: 5, deloadWeeks: 1, extraDeloadWeeks: 0))
+        XCTAssertFalse(mesocycleIsActive(enabled: true, startDate: nil, today: buildDay, hardWeeks: 5, deloadWeeks: 1, extraDeloadWeeks: 0))
+        XCTAssertFalse(mesocycleIsActive(enabled: true, startDate: start, today: prestart, hardWeeks: 5, deloadWeeks: 1, extraDeloadWeeks: 0))
+        XCTAssertFalse(mesocycleIsActive(enabled: true, startDate: start, today: afterCycle, hardWeeks: 5, deloadWeeks: 1, extraDeloadWeeks: 0))
+    }
+
+    func testMesocycleCheckInConditionKeyDayScoped() {
+        let calendar = Calendar(identifier: .gregorian)
+        let dec15 = calendar.date(from: DateComponents(year: 2026, month: 12, day: 15))!
+        let dec16 = calendar.date(from: DateComponents(year: 2026, month: 12, day: 16))!
+        XCTAssertNotEqual(
+            mesocycleCheckInConditionKey(day: dec15, soreness: 5, sleep: "Poor"),
+            mesocycleCheckInConditionKey(day: dec16, soreness: 5, sleep: "Poor"))
+        XCTAssertEqual(
+            mesocycleCheckInConditionKey(day: dec15, soreness: 5, sleep: "Poor"),
+            mesocycleCheckInConditionKey(day: dec15, soreness: 5, sleep: "Poor"))
+    }
+
+    // Patch 253: a check-in day counts toward the streak set.
+    func testTaskCompletedDaysIncludesMesocycleCheckIn() {
+        let calendar = Calendar(identifier: .gregorian)
+        let dec15 = calendar.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 9))!
+        let days = taskCompletedDayStarts(
+            weighInDates: [], sessionDates: [], fullWorkoutActivityDates: [],
+            foodEntries: [], mesocycleCheckInDates: [dec15])
+        XCTAssertEqual(days, [calendar.startOfDay(for: dec15)])
+    }
 }
 
 // MARK: - Check-in

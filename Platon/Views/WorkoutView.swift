@@ -142,32 +142,29 @@ struct WorkoutView: View {
     /// must never write assignments built from one program into
     /// a different program — see its guard.
     @State private var builtForProgramID: PersistentIdentifier?
-    /// Fatigue check-in sheet state (W-29/W-30): the sheet opens
-    /// ONLY from the mesocycle card's check-in button; the
-    /// suggestion/confirm lines render INSIDE the card, directly
-    /// after the button (reference `renderMesoBlock` order).
-    @State private var showFatigueSheet = false
-    /// Suggestion produced by the last saved check-in (evalCheckin
-    /// rule: soreness >= 4 AND sleep Poor, never prestart). Nil =
-    /// no suggestion. `fatigueSuggestionSoreness` /
-    /// `fatigueSuggestionSleep` freeze the inputs the suggestion
-    /// was evaluated with, so the card copy and the
-    /// Apply/Dismiss condition keys do not drift if the sheet
-    /// inputs change after saving (Patch 93.4: only soreness
-    /// was frozen, so Dismiss/Apply keyed the LIVE inputs and
-    /// recorded the wrong condition).
-    @State private var pendingFatigueSuggestion: FatigueSuggestion?
-    @State private var fatigueSuggestionSoreness = 0
-    @State private var fatigueSuggestionSleep = "Good"
-    @State private var fatigueConfirmMessage: String?
-    /// Persisted fatigue inputs (shared with the check-in sheet,
-    /// which reads the same AppStorage keys).
+    /// Fatigue suggestion inputs (Patch 253): the check-in
+    /// itself moved to the Dashboard checklist as a daily row
+    /// (user design Dec 15, 2026); this card is status-only
+    /// plus, when TODAY's recorded check-in produces one, the
+    /// suggestion box with Apply/Dismiss — the pre-workout
+    /// application point is preserved. The suggestion is
+    /// DERIVED from today's recorded check-in on every render,
+    /// never stored: no check-in today means no suggestion, so
+    /// stale soreness/sleep can never fire one.
+    @AppStorage(mesocycleCheckInDaysStorageKey) private var mesocycleCheckInDaysRaw = ""
+    /// Persisted fatigue inputs (written by the check-in
+    /// sheet, which reads the same AppStorage keys).
     @AppStorage("platon.fatigue.soreness") private var fatigueSoreness = 3
     @AppStorage("platon.fatigue.sleep") private var fatigueSleep = "Good"
-    /// UM-21 dismissal/applied-condition suppression, retained
-    /// from the inline check-in (same keys, same meaning).
+    /// Apply/Dismiss suppression, day-scoped (Patch 253):
+    /// `mesocycleCheckInConditionKey` values, so the same
+    /// answers tomorrow are a fresh condition. The applied
+    /// suggestion's raw value is kept for the confirm copy,
+    /// because applying "bring deload forward" flips the
+    /// phase and the re-derived suggestion type with it.
     @AppStorage("platon.fatigue.dismissedCondition") private var fatigueDismissedCondition = ""
     @AppStorage("platon.fatigue.appliedCondition") private var fatigueAppliedCondition = ""
+    @AppStorage("platon.fatigue.appliedSuggestion") private var fatigueAppliedSuggestionRaw = ""
     /// Day whose assignments the tap-to-swap reorder panel (W-08)
     /// swaps with. Set together with `showReorder` from the menu.
     @State private var reorderDay: WeekDayPlan?
@@ -412,16 +409,10 @@ struct WorkoutView: View {
             // Patch 100: the day ⋯ menu is the anchored
             // popover (`dayMenuOverlay`), not a sheet — the
             // `DayMenuSheet` sheet is deleted below.
-            // SHEET (W-29/W-30): the fatigue check-in opens
-            // ONLY from the mesocycle card's button. Save runs
-            // `handleFatigueSave` and closes the sheet; closing
-            // without Save keeps the typed inputs (shared
-            // AppStorage) but produces no suggestion.
-            .sheet(isPresented: $showFatigueSheet) {
-                FatigueCheckInSheet(onSave: {
-                    if let profile { handleFatigueSave(profile: profile) }
-                })
-            }
+            // Patch 253: no fatigue check-in sheet here — the
+            // daily check-in lives on the Dashboard checklist;
+            // this tab only renders today's suggestion (if
+            // any) inside the mesocycle card.
             .sheet(isPresented: $showPrograms, onDismiss: {
                 // Program switches, activations, and deletions
                 // happen inside ProgramsView: rebuild the week
@@ -2533,16 +2524,15 @@ struct WorkoutView: View {
 
     // MARK: - Mesocycle status block (`.card` section, N-07)
 
-    /// The Workout-tab mesocycle block as the reference renders
-    /// it (`renderMesoBlock`, JS L38336–38383): a `.card`
-    /// section — card-head title + phase pill, subline,
-    /// `.meso-dots`, guidance foot, `.meso-checkin-btn` — NOT
-    /// the `.meso-strip`, which belongs to the live workout
-    /// (`mesoStripHtml`, JS L38301) and is still used there.
-    /// The `.meso-suggest` box and the applied-notice `.foot`
-    /// line render inside the card, directly after the
-    /// check-in button (W-30); the check-in inputs live in the
-    /// separate `FatigueCheckInSheet` (W-29).
+    /// The Workout-tab mesocycle block: a `.card` section —
+    /// card-head title + phase pill, subline, `.meso-dots`,
+    /// guidance foot. Status only since Patch 253 (user
+    /// design Dec 15, 2026): the check-in button moved to the
+    /// Dashboard as a daily checklist row. The one exception
+    /// is today's fatigue suggestion box / applied notice,
+    /// which still render inside this card when today's
+    /// recorded check-in produces a suggestion — Apply here,
+    /// before the workout, is the application point.
     /// Tab-block phase uses TODAY, as before.
     private func mesocycleBlock(profile: Profile) -> some View {
         let state = mesoCardState(profile: profile)
@@ -2584,72 +2574,61 @@ struct WorkoutView: View {
                             .lineSpacing(3)
                             .padding(.top, 12)
                     }
-                    // `.meso-checkin-btn` (L1988–1992): full
-                    // width, margin-top 12, 1px line border,
-                    // surface fill, link text, 700/14, padding
-                    // 11, radius 12, min-height 46. The label is
-                    // CONSTANT (reference `renderMesoBlock` always
-                    // renders this exact label; nothing in the
-                    // reference changes it once a check-in exists
-                    // — flagged, see report). The button opens
-                    // the check-in SHEET (`FatigueCheckInSheet`);
-                    // the suggestion/confirm lines render inside
-                    // this card, directly after the button.
-                    // Patch 206 (F166): shared secondary
-                    // geometry (was a bespoke 46pt button).
-                    Button("Check in — soreness, sleep & effort") {
-                        showFatigueSheet = true
-                    }
-                    .platonSecondary()
-                    .padding(.top, 12)
+                    // Patch 253: no check-in button here — the
+                    // daily check-in is a Dashboard checklist
+                    // row. The suggestion box below renders
+                    // ONLY when today's recorded check-in
+                    // produces a suggestion that has not been
+                    // applied or dismissed today; the applied
+                    // notice renders for the rest of that day.
                     // Suggestion box: margin-top 12, amberSoft
                     // bg, amber 50% border; paragraphs 14/600;
                     // Apply/Dismiss in shared primary/secondary
-                    // geometry (Patch 206, F166). Copy is the
-                    // exact `evalCheckin` text.
-                    if let suggestion = pendingFatigueSuggestion {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(fatigueSuggestionText(for: suggestion, soreness: fatigueSuggestionSoreness))
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                .foregroundStyle(PlatonColor.text)
+                    // geometry (Patch 206, F166).
+                    if let suggestion = todaysFatigueSuggestion(profile: profile) {
+                        let conditionKey = mesocycleCheckInConditionKey(day: Date(), soreness: fatigueSoreness, sleep: fatigueSleep)
+                        if fatigueAppliedCondition == conditionKey {
+                            // Applied notice: `<p class="foot">`
+                            // with inline margin-top 12.
+                            Text(appliedFatigueMessage(for: FatigueSuggestion(rawValue: fatigueAppliedSuggestionRaw) ?? suggestion))
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
                                 .lineSpacing(3)
-                            if profile.goal == .loseFat {
-                                Text("Your goal is fat loss — it may also be worth reviewing your calorie target at your next weekly check-in. This is advisory only; your targets have not changed.")
+                                .padding(.top, 12)
+                        } else if fatigueDismissedCondition != conditionKey {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(fatigueSuggestionText(for: suggestion, soreness: fatigueSoreness))
                                     .font(.system(size: PlatonType.sub, weight: .semibold))
                                     .foregroundStyle(PlatonColor.text)
                                     .lineSpacing(3)
-                                    .padding(.top, 8)
-                            }
-                            HStack(spacing: 9) {
-                                Button("Apply") { applyFatigueSuggestion(suggestion, profile: profile) }
-                                    .platonPrimary()
-                                Button("Dismiss") {
-                                    fatigueDismissedCondition = fatigueConditionKey(suggestion: suggestion, soreness: fatigueSuggestionSoreness, sleep: fatigueSuggestionSleep)
-                                    pendingFatigueSuggestion = nil
+                                if profile.goal == .loseFat {
+                                    Text("Your goal is fat loss — it may also be worth reviewing your calorie target at your next weekly check-in. This is advisory only; your targets have not changed.")
+                                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                                        .foregroundStyle(PlatonColor.text)
+                                        .lineSpacing(3)
+                                        .padding(.top, 8)
                                 }
-                                    .platonSecondary()
+                                HStack(spacing: 9) {
+                                    Button("Apply") { applyFatigueSuggestion(suggestion, profile: profile) }
+                                        .platonPrimary()
+                                    Button("Dismiss") {
+                                        fatigueDismissedCondition = conditionKey
+                                    }
+                                        .platonSecondary()
+                                }
+                                .padding(.top, 11)
                             }
-                            .padding(.top, 11)
-                        }
-                        .padding(.vertical, 13)
-                        .padding(.horizontal, 15)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(PlatonColor.amberSoft)
-                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
-                                .stroke(PlatonColor.amber.opacity(0.5), lineWidth: 1)
-                        )
-                        .padding(.top, 12)
-                    } else if let confirm = fatigueConfirmMessage {
-                        // Applied notice: `<p class="foot">` with
-                        // inline margin-top 12 (`.card .foot`:
-                        // faint 14/500, line-height 1.5).
-                        Text(confirm)
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
-                            .lineSpacing(3)
+                            .padding(.vertical, 13)
+                            .padding(.horizontal, 15)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(PlatonColor.amberSoft)
+                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                                    .stroke(PlatonColor.amber.opacity(0.5), lineWidth: 1)
+                            )
                             .padding(.top, 12)
+                        }
                     }
                 }
             }
@@ -2680,11 +2659,16 @@ struct WorkoutView: View {
         }
     }
 
-    /// The suggestion the CURRENT stored inputs produce
-    /// (`evalCheckin` rule via `fatigueSuggestion`, W-31: no
-    /// suggestion prestart). The sheet's Save evaluates this
-    /// and the card renders the frozen result.
-    private func fatigueSuggestionForSave(profile: Profile) -> FatigueSuggestion? {
+    /// The suggestion TODAY's recorded check-in produces
+    /// (Patch 253): nil unless a check-in is recorded today —
+    /// yesterday's answers never fire a stale suggestion, and
+    /// no check-in today means no suggestion. The rule itself
+    /// is unchanged (`fatigueSuggestion`, W-31: no suggestion
+    /// prestart). Derived on every render, never stored, so
+    /// Apply/Dismiss bookkeeping is the day-scoped condition
+    /// key alone.
+    private func todaysFatigueSuggestion(profile: Profile) -> FatigueSuggestion? {
+        guard mesocycleCheckInRecorded(raw: mesocycleCheckInDaysRaw, on: Date()) else { return nil }
         guard let start = profile.mesocycleStartDate else { return nil }
         let calendar = Calendar.current
         let isPrestart = calendar.startOfDay(for: start) > calendar.startOfDay(for: Date())
@@ -2696,44 +2680,17 @@ struct WorkoutView: View {
         return fatigueSuggestion(soreness: fatigueSoreness, sleepPoor: fatigueSleep == "Poor", inDeloadWeek: inDeload, isPrestart: isPrestart)
     }
 
-    /// Runs on the check-in sheet's Save (reference: the sheet
-    /// closes on Save, `mesoConfirm` clears, `evalCheckin` runs,
-    /// and the card re-renders). Visibility as built: the
-    /// suggestion box stays visible inside the card until
-    /// Apply/Dismiss; Dismiss suppresses that exact condition;
-    /// re-saving an applied condition re-shows the confirm line.
-    private func handleFatigueSave(profile: Profile) {
-        fatigueConfirmMessage = nil
-        guard let suggestion = fatigueSuggestionForSave(profile: profile) else {
-            pendingFatigueSuggestion = nil
-            return
-        }
-        let key = fatigueConditionKey(suggestion: suggestion, soreness: fatigueSoreness, sleep: fatigueSleep)
-        fatigueSuggestionSoreness = fatigueSoreness
-        fatigueSuggestionSleep = fatigueSleep
-        if !fatigueDismissedCondition.isEmpty && fatigueDismissedCondition == key {
-            pendingFatigueSuggestion = nil
-        } else if !fatigueAppliedCondition.isEmpty && fatigueAppliedCondition == key {
-            pendingFatigueSuggestion = nil
-            fatigueConfirmMessage = appliedFatigueMessage(for: suggestion)
-        } else {
-            pendingFatigueSuggestion = suggestion
-        }
-    }
-
     /// Applies a suggestion (extend +1 week / bring forward:
     /// reset extension to 0, move start back `hardWeeks*7`
-    /// days). Rules UNCHANGED from the inline check-in; only
-    /// the copy and the dismissal/applied bookkeeping moved.
-    /// The condition key is remembered BEFORE mutating the
-    /// schedule: bringing the deload forward changes the phase
-    /// (and therefore the suggestion), so the pre-mutation key
-    /// is the one that identifies this application (UM-21).
+    /// days). Rules UNCHANGED. The day-scoped condition key
+    /// and the applied suggestion are remembered BEFORE
+    /// mutating the schedule: bringing the deload forward
+    /// changes the phase (and therefore the re-derived
+    /// suggestion type), so the stored pair is what identifies
+    /// this application and its confirm copy (UM-21, Patch 253).
     private func applyFatigueSuggestion(_ suggestion: FatigueSuggestion, profile: Profile) {
-        // Frozen inputs (Patch 93.4): the key must identify the
-        // condition the suggestion was evaluated with, not the
-        // sheet's current live inputs.
-        fatigueAppliedCondition = fatigueConditionKey(suggestion: suggestion, soreness: fatigueSuggestionSoreness, sleep: fatigueSuggestionSleep)
+        fatigueAppliedCondition = mesocycleCheckInConditionKey(day: Date(), soreness: fatigueSoreness, sleep: fatigueSleep)
+        fatigueAppliedSuggestionRaw = suggestion.rawValue
         // Applying clears any stored dismissal for this condition.
         fatigueDismissedCondition = ""
         switch suggestion {
@@ -2745,8 +2702,6 @@ struct WorkoutView: View {
             profile.mesocycleStartDate = Calendar.current.date(
                 byAdding: .day, value: -profile.mesocycleHardWeeks * 7, to: start)
         }
-        fatigueConfirmMessage = appliedFatigueMessage(for: suggestion)
-        pendingFatigueSuggestion = nil
         try? modelContext.save()
     }
 
@@ -3172,8 +3127,10 @@ private struct SwapDaySheet: View {
 /// changes calorie targets — the advisory line only suggests
 /// reviewing them when fatigue is high during a cut.
 /// Fatigue check-in SHEET (W-29/W-30): the reference
-/// `#checkin-sheet` (HTML L5162, `openFatigueCheckin` L38538),
-/// opened ONLY by the mesocycle card's check-in button. Inputs:
+/// `#checkin-sheet` (HTML L5162, `openFatigueCheckin` L38538).
+/// Opened by the Dashboard daily check-in row since Patch 253
+/// (internal, not private, so DashboardView can present it).
+/// Inputs:
 /// soreness toggle buttons 1–5, sleep-hours number field,
 /// sleep-quality toggles, effort toggles — each toggle clears on
 /// re-tap (L38543–38550). Save runs `evalCheckin` (via the
@@ -3186,8 +3143,14 @@ private struct SwapDaySheet: View {
 /// same AppStorage keys the inline view used (soreness default
 /// 3, sleep "Good" — retained continuity, flagged in the report;
 /// the reference opens with nothing selected).
-private struct FatigueCheckInSheet: View {
+struct FatigueCheckInSheet: View {
+    /// Patch 253: the daily check-in starts blank — yesterday's
+    /// answers must not prefill today. When true, the stored
+    /// inputs clear on first appear; closing without Save
+    /// records nothing (the caller records the day on Save).
+    var resetInputsOnAppear: Bool = false
     var onSave: () -> Void
+    @State private var didResetInputs = false
 
     @Environment(\.dismiss) private var dismiss
     /// 0 = none selected (toggle-off). Stored under the same key
@@ -3199,6 +3162,14 @@ private struct FatigueCheckInSheet: View {
     /// "" = none selected. Stored values are the reference
     /// `data-ci` values: "easy" / "ideal" / "max".
     @AppStorage("platon.fatigue.effort") private var effort = ""
+
+    /// Explicit internal init (Patch 253): the private @State /
+    /// @AppStorage properties make the memberwise initializer
+    /// file-private, and DashboardView presents this sheet now.
+    init(resetInputsOnAppear: Bool = false, onSave: @escaping () -> Void) {
+        self.resetInputsOnAppear = resetInputsOnAppear
+        self.onSave = onSave
+    }
 
     var body: some View {
         ScrollView {
@@ -3275,6 +3246,15 @@ private struct FatigueCheckInSheet: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .background(PlatonField())
+        .onAppear {
+            if resetInputsOnAppear, !didResetInputs {
+                didResetInputs = true
+                soreness = 0
+                sleep = ""
+                sleepHrs = ""
+                effort = ""
+            }
+        }
         .safeAreaInset(edge: .bottom) {
             // Sticky footer: padding-top 18, padding-bottom
             // 2, sheet-bg. The Save button is the shared

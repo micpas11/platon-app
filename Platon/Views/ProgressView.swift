@@ -71,6 +71,10 @@ struct ProgressView: View {
     /// comma-joined string (micro names contain no commas), so the
     /// choice survives relaunch. Defaults: Fiber, Sodium, Sugar.
     @AppStorage("progress.selectedMicros") private var selectedMicrosRaw: String = "Fiber,Sodium,Sugar"
+    /// Patch 253: completed daily mesocycle check-in days,
+    /// shared with the Dashboard checklist row so both
+    /// streaks count a check-in day identically.
+    @AppStorage(mesocycleCheckInDaysStorageKey) private var mesocycleCheckInDaysRaw = ""
     @State private var showTDEEPopover = false
     @State private var showStreakPopover = false
     @State private var showAvgCalPopover = false
@@ -137,7 +141,8 @@ struct ProgressView: View {
             sessionDates: sessions.filter { !$0.exercises.isEmpty }.map(\.date),
             fullWorkoutActivityDates: activities.filter { $0.kind == .fullWorkout }.map(\.date),
             foodEntries: foodEntries.map { (date: $0.date, calories: $0.calories) },
-            activityDates: activities.map(\.date)
+            activityDates: activities.map(\.date),
+            mesocycleCheckInDates: mesocycleCheckInDates(from: mesocycleCheckInDaysRaw)
         )
     }
 

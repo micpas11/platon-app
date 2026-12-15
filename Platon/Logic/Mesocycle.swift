@@ -225,3 +225,94 @@ public func mesocycleCommittedStartDate(enabled: Bool, storedStartDate: Date?, d
     guard enabled else { return storedStartDate }
     return mesocycleCalendar.startOfDay(for: draftStartDate)
 }
+
+// MARK: - Daily mesocycle check-in (Patch 253)
+//
+// The fatigue check-in is a DAILY task now (user design Dec 15,
+// 2026): it lives on the Dashboard checklist, completes for the
+// day, and resets the next day, like the Weekly check-in row.
+// Completed days persist as a comma-separated list of Gregorian
+// day keys ("2026-12-15") in AppStorage under
+// `mesocycleCheckInDaysStorageKey` — no SwiftData schema change,
+// and the full history feeds the streak rule. The fatigue
+// suggestion derives ONLY from a check-in recorded today, so
+// yesterday's soreness/sleep can never fire a stale suggestion.
+
+/// AppStorage key holding the comma-separated check-in day keys.
+public let mesocycleCheckInDaysStorageKey = "platon.fatigue.checkInDays"
+
+/// Gregorian day key ("2026-12-15") for `date`.
+public func mesocycleCheckInDayKey(for date: Date) -> String {
+    let parts = mesocycleCalendar.dateComponents([.year, .month, .day], from: date)
+    return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+}
+
+/// The valid day keys in a stored list: deduped, sorted, and
+/// round-trip checked so an impossible date ("2026-02-30",
+/// which the calendar would roll into March) is dropped rather
+/// than silently moved.
+public func mesocycleCheckInDayKeys(from raw: String) -> [String] {
+    var keys: Set<String> = []
+    for piece in raw.split(separator: ",") {
+        let key = piece.trimmingCharacters(in: .whitespaces)
+        let fields = key.split(separator: "-").compactMap { Int($0) }
+        guard fields.count == 3,
+              let date = mesocycleCalendar.date(from: DateComponents(year: fields[0], month: fields[1], day: fields[2])),
+              mesocycleCheckInDayKey(for: date) == key
+        else { continue }
+        keys.insert(key)
+    }
+    return keys.sorted()
+}
+
+/// Completed check-in days as start-of-day dates (streak input).
+public func mesocycleCheckInDates(from raw: String) -> [Date] {
+    mesocycleCheckInDayKeys(from: raw).compactMap { key in
+        let fields = key.split(separator: "-").compactMap { Int($0) }
+        guard fields.count == 3 else { return nil }
+        return mesocycleCalendar.date(from: DateComponents(year: fields[0], month: fields[1], day: fields[2]))
+    }
+}
+
+/// Whether a check-in is recorded on `day`'s calendar day.
+public func mesocycleCheckInRecorded(raw: String, on day: Date) -> Bool {
+    mesocycleCheckInDayKeys(from: raw).contains(mesocycleCheckInDayKey(for: day))
+}
+
+/// The stored list with `day` recorded (idempotent: recording
+/// the same day twice changes nothing — one check-in per day).
+public func recordingMesocycleCheckIn(raw: String, on day: Date) -> String {
+    var keys = Set(mesocycleCheckInDayKeys(from: raw))
+    keys.insert(mesocycleCheckInDayKey(for: day))
+    return keys.sorted().joined(separator: ",")
+}
+
+/// Whether the mesocycle is enabled AND running today: a start
+/// date exists and today falls inside the cycle (build, peak,
+/// or deload). Prestart and post-cycle are not active, so the
+/// daily check-in row does not render for them.
+public func mesocycleIsActive(
+    enabled: Bool,
+    startDate: Date?,
+    today: Date,
+    hardWeeks: Int,
+    deloadWeeks: Int,
+    extraDeloadWeeks: Int
+) -> Bool {
+    guard enabled, let startDate else { return false }
+    return phase(
+        startDate: startDate, today: today, hardWeeks: hardWeeks,
+        deloadWeeks: deloadWeeks, extraDeloadWeeks: extraDeloadWeeks
+    ) != .off
+}
+
+/// Identity of one day's fatigue condition (day + soreness +
+/// sleep), for the Apply/Dismiss suppression keys. Day-scoped so
+/// the same answers tomorrow are a fresh condition, and
+/// suggestion-type-free so applying "bring deload forward" —
+/// which flips the phase, and with it the re-derived suggestion
+/// type — still matches its own applied key instead of
+/// immediately offering "extend deload" on top.
+public func mesocycleCheckInConditionKey(day: Date, soreness: Int, sleep: String) -> String {
+    "\(mesocycleCheckInDayKey(for: day))|\(soreness)|\(sleep)"
+}

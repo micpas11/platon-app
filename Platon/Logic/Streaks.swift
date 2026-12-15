@@ -69,13 +69,15 @@ public func bestStreak(loggedDays: Set<Date>) -> Int {
 /// replacing the uniform active-day rule for the STREAK only;
 /// Patch 100 — user decision Dec 6, 2026, replacing the Patch 79
 /// activity rule): a weigh-in logged, a finished session, any
-/// activity log date, or food totalling more than 0 calories
-/// that day. Any ActivityLog date counts (`activityDates`),
-/// including bike/walk/accessory-only days, which DO count
-/// now; a 0-calorie food day does not count; a weigh-in-only
-/// day does. The Weekly check-in row is weekly, not a daily
-/// task, so check-in records are not counted (proposed +
-/// flagged). The streak itself is still counted by
+/// activity log date, food totalling more than 0 calories
+/// that day, or a completed daily mesocycle check-in
+/// (Patch 253 — a daily checklist row, so it counts like the
+/// other daily rows). Any ActivityLog date counts
+/// (`activityDates`), including bike/walk/accessory-only
+/// days, which DO count now; a 0-calorie food day does not
+/// count; a weigh-in-only day does. The Weekly check-in row
+/// is weekly, not a daily task, so weekly check-in records
+/// are not counted (proposed + flagged). The streak itself is still counted by
 /// `currentStreak` over the set this returns; day bucketing
 /// uses the same Gregorian calendar as `currentStreak`. The
 /// 4-week Consistency metric keeps the uniform rule
@@ -85,13 +87,15 @@ public func taskCompletedDayStarts(
     sessionDates: [Date],
     fullWorkoutActivityDates: [Date],
     foodEntries: [(date: Date, calories: Double)],
-    activityDates: [Date] = []
+    activityDates: [Date] = [],
+    mesocycleCheckInDates: [Date] = []
 ) -> Set<Date> {
     var days: Set<Date> = []
     days.formUnion(weighInDates.map { streakCalendar.startOfDay(for: $0) })
     days.formUnion(sessionDates.map { streakCalendar.startOfDay(for: $0) })
     days.formUnion(fullWorkoutActivityDates.map { streakCalendar.startOfDay(for: $0) })
     days.formUnion(activityDates.map { streakCalendar.startOfDay(for: $0) })
+    days.formUnion(mesocycleCheckInDates.map { streakCalendar.startOfDay(for: $0) })
     var caloriesByDay: [Date: Double] = [:]
     for entry in foodEntries {
         let day = streakCalendar.startOfDay(for: entry.date)

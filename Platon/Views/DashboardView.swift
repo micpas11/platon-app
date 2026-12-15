@@ -80,6 +80,12 @@ struct DashboardView: View {
     @AppStorage("platon.firstRunNeedsProgram") private var firstRunNeedsProgram = false
     @State private var showFirstRunWizard = false
     @State private var showWeighIn = false
+    /// Patch 253: the daily mesocycle check-in sheet, opened
+    /// from its checklist row. Completed days persist as day
+    /// keys (Mesocycle.swift); the row renders only while
+    /// today's check-in is still due.
+    @State private var showMesocycleCheckIn = false
+    @AppStorage(mesocycleCheckInDaysStorageKey) private var mesocycleCheckInDaysRaw = ""
 
     /// Greeting refresh tick (Patch 78, D-13): the reference
     /// re-checks the greeting every 60s (`setInterval`) and on
@@ -261,6 +267,7 @@ struct DashboardView: View {
             "\(activities.count)", "\(foodEntries.count)",
             "\(foodEntries.reduce(0) { $0 + $1.calories })",
             "\(foodEntries.first?.date.timeIntervalSince1970 ?? 0)",
+            mesocycleCheckInDaysRaw,
         ].joined(separator: "|")
         if taskDaysMemo.signature == signature {
             return taskDaysMemo.days
@@ -278,7 +285,12 @@ struct DashboardView: View {
             // the final, defaulted parameter of
             // `taskCompletedDayStarts` (Streaks.swift) — see
             // report if the declaration order differs.
-            activityDates: activities.map(\.date)
+            activityDates: activities.map(\.date),
+            // Patch 253: a completed daily mesocycle check-in
+            // is a daily checklist task, so its day counts
+            // toward the streak and the week strip like the
+            // other daily rows.
+            mesocycleCheckInDates: mesocycleCheckInDates(from: mesocycleCheckInDaysRaw)
         )
         taskDaysMemo.signature = signature
         taskDaysMemo.days = days
@@ -395,6 +407,27 @@ struct DashboardView: View {
         return !checkIns.contains { $0.weekStartDate.isSameDay(as: weekStart) }
     }
 
+    /// Daily mesocycle check-in row gating (Patch 253, user
+    /// design Dec 15, 2026): renders ONLY in today's view,
+    /// only while a mesocycle is enabled and running, and
+    /// only until today's check-in is recorded — then it goes
+    /// away for the day, exactly like the Weekly check-in
+    /// row, and returns tomorrow. One per day; not editable
+    /// from the Dashboard once done (weekly-row behaviour).
+    private var mesocycleCheckInDue: Bool {
+        guard let profile else { return false }
+        guard selectedDay.isSameDay(as: Date()) else { return false }
+        guard mesocycleIsActive(
+            enabled: profile.mesocycleEnabled,
+            startDate: profile.mesocycleStartDate,
+            today: Date(),
+            hardWeeks: profile.mesocycleHardWeeks,
+            deloadWeeks: profile.mesocycleDeloadWeeks,
+            extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)
+        ) else { return false }
+        return !mesocycleCheckInRecorded(raw: mesocycleCheckInDaysRaw, on: Date())
+    }
+
     // Patch 59 (D19, User Decision 2): no "missed" state.
     // The Weekly check-in row renders ONLY on the check-in
     // weekday (`checkInDue` above) when no check-in is recorded
@@ -424,7 +457,12 @@ struct DashboardView: View {
     /// check-in-day-only narrowing keeps this rule — the
     /// denominator is still the rendered-row count.
     private var checklistRowCount: Int {
-        3 + (checkInDue ? 1 : 0)
+        // Patch 253: the daily mesocycle row follows the same
+        // rendered-rows rule as the Weekly row — it only ever
+        // renders undone, so it adds 1 to the denominator and
+        // 0 to `checklistDoneCount` while due, and nothing
+        // once today's check-in is recorded.
+        3 + (mesocycleCheckInDue ? 1 : 0) + (checkInDue ? 1 : 0)
     }
 
     /// Trailing status word for a checklist row — the v.126
@@ -446,7 +484,9 @@ struct DashboardView: View {
     /// index-0 branch.
     private func checklistStatus(isDone: Bool, index: Int) -> ChecklistStatus {
         if isDone { return .done }
-        if index == 3 { return .start }
+        // Index 3 = daily mesocycle check-in, 4 = Weekly
+        // check-in (Patch 253): both carry "Start" while due.
+        if index == 3 || index == 4 { return .start }
         return .none
     }
 
@@ -941,7 +981,9 @@ struct DashboardView: View {
     @ViewBuilder
     private var checklistCard: some View {
         // Checklist: exactly Weight, Workout, Nutrition
-        // (+ Weekly check-in on the check-in day only).
+        // (+ Daily check-in while a mesocycle runs and today's
+        // is unrecorded, Patch 253; + Weekly check-in on the
+        // check-in day only).
         // No Cardio row. Patch 59 (D19, User Decision 2):
         // the check-in row renders ONLY when `checkInDue`
         // (viewing today, today is the check-in weekday, and
@@ -1004,15 +1046,25 @@ struct DashboardView: View {
                     subline: nutritionRowSubline,
                     isDone: nutritionDoneSelectedDay,
                     status: checklistStatus(isDone: nutritionDoneSelectedDay, index: 2),
-                    isLast: !checkInDue
+                    isLast: !mesocycleCheckInDue && !checkInDue
                 ) { tabSelection.wrappedValue = 1 }
+                if mesocycleCheckInDue {
+                    checklistDivider
+                    ChecklistRow(
+                        title: "Daily check-in",
+                        subline: "Soreness, sleep & effort",
+                        isDone: false,
+                        status: checklistStatus(isDone: false, index: 3),
+                        isLast: !checkInDue
+                    ) { showMesocycleCheckIn = true }
+                }
                 if checkInDue {
                     checklistDivider
                     ChecklistRow(
                         title: "Weekly check-in",
                         subline: "Review your week and adjust calories",
                         isDone: false,
-                        status: checklistStatus(isDone: false, index: 3),
+                        status: checklistStatus(isDone: false, index: 4),
                         isLast: true
                     ) { tabSelection.wrappedValue = 4 }
                 }
@@ -1103,6 +1155,19 @@ struct DashboardView: View {
                 )
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
+            }
+            // Patch 253: the daily mesocycle check-in — the
+            // same sheet/questions the Workout card used to
+            // open. Save records today (the row then goes away
+            // until tomorrow); the fatigue suggestion derives
+            // from today's recorded answers on the Workout
+            // tab. Inputs reset on open while today is
+            // unrecorded, so yesterday's answers never prefill
+            // today's check-in.
+            .sheet(isPresented: $showMesocycleCheckIn) {
+                FatigueCheckInSheet(resetInputsOnAppear: true, onSave: {
+                    mesocycleCheckInDaysRaw = recordingMesocycleCheckIn(raw: mesocycleCheckInDaysRaw, on: Date())
+                })
             }
             // Greeting refresh (D-13): 60s tick + foreground
             // re-check, per the reference `setInterval`.
