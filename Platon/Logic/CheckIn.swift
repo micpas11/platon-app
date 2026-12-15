@@ -180,3 +180,89 @@ public func areAdjacentWeeks(_ earlierWeekStart: Date, _ laterWeekStart: Date) -
     let later = calendar.startOfDay(for: laterWeekStart)
     return calendar.dateComponents([.day], from: earlier, to: later).day == 7
 }
+
+// MARK: - Computed step + weighted intake (Patch 255, rec 4)
+//
+// The fixed ±150 step is replaced by a rate-error-derived step
+// (review rec 4/5, user-approved Dec 15, 2026): a 1 lb/week rate
+// error is ~500 kcal/day of energy imbalance (3500 kcal/lb ÷ 7),
+// so step = (targetRate − observedRate) × 500. Losing faster
+// than target (rate below target) yields a positive step
+// (eat more); losing slower yields a negative step. Bounds:
+// magnitude clamped to 50...300 kcal/day — below 50 the change
+// is noise inside the ±0.2 lb/week keep band, above 300 a
+// single week's median noise must not swing the target — then
+// rounded to the nearest 10 like the centre itself. Advisory
+// only: the user confirms every change; nothing auto-applies.
+
+/// Signed kcal/day step for an adjustment verdict, or 0 inside
+/// the keep band. Pure function of the two rates.
+public func checkInComputedStepKcal(ratePerWeek: Double, targetRateLbsPerWeek: Double) -> Int {
+    let error = targetRateLbsPerWeek - ratePerWeek
+    guard abs(error) > 0.2 else { return 0 }
+    let raw = error * 500
+    let clamped = min(max(abs(raw), 50), 300) * (raw < 0 ? -1 : 1)
+    return Int((clamped / 10).rounded()) * 10
+}
+
+/// 80%-day weighted average intake (review rec 4): a logged day
+/// at or above 80% of the lower end of the calorie range
+/// (centre − 50) counts at full weight; a day below that —
+/// almost always a partial log, not a real low day — counts at
+/// weight kcal / (80% threshold), so it still informs the
+/// average without dragging it down as if fully logged. With no
+/// target centre there is no threshold, so the plain mean over
+/// logged days is returned. Nil when nothing was logged.
+public func checkInWeightedIntake(dailyKcal: [Double], calorieCenter: Double?) -> Double? {
+    let logged = dailyKcal.filter { $0 > 0 }
+    guard !logged.isEmpty else { return nil }
+    guard let calorieCenter, calorieCenter > 50 else {
+        return logged.reduce(0, +) / Double(logged.count)
+    }
+    let threshold = 0.8 * (calorieCenter - 50)
+    var weightedSum = 0.0
+    var weightTotal = 0.0
+    for kcal in logged {
+        let weight = min(1, kcal / threshold)
+        weightedSum += kcal * weight
+        weightTotal += weight
+    }
+    guard weightTotal > 0 else { return nil }
+    return weightedSum / weightTotal
+}
+
+// MARK: - Due gating (Patch 255, rec 3)
+//
+// A missed check-in is NOT gated to the check-in weekday: it is
+// due on the check-in day and every day after, until recorded
+// for that week (user-confirmed Dec 15, 2026). The due week is
+// the week containing the most recent check-in weekday on or
+// before today, so missing the day — even across a week
+// rollover — keeps the row until that week's check-in records.
+
+/// Start of the week a currently-due check-in belongs to: the
+/// week containing the most recent `checkInWeekday` (1 = Sunday
+/// ... 7 = Saturday, Calendar convention) on or before `today`.
+public func checkInDueWeekStart(today: Date, checkInWeekday: Int, weekStart: WeekStart) -> Date {
+    let calendar = Calendar(identifier: .gregorian)
+    let todayStart = calendar.startOfDay(for: today)
+    let todayWeekday = calendar.component(.weekday, from: todayStart)
+    let daysBack = (todayWeekday - checkInWeekday + 7) % 7
+    let dueDate = calendar.date(byAdding: .day, value: -daysBack, to: todayStart) ?? todayStart
+    var weekCalendar = calendar
+    weekCalendar.firstWeekday = (weekStart == .sunday) ? 1 : 2
+    let components = weekCalendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: dueDate)
+    return weekCalendar.date(from: components) ?? dueDate
+}
+
+/// Whether the weekly check-in is due: always true on/after the
+/// check-in day until a record exists for the due week. (Before
+/// the first-ever check-in day in a fresh install this still
+/// reads due for the most recent weekday — the flow's
+/// no-verdict state explains the missing data instead of
+/// hiding the row.)
+public func isCheckInDue(today: Date, checkInWeekday: Int, weekStart: WeekStart, recordedWeekStarts: [Date]) -> Bool {
+    let calendar = Calendar(identifier: .gregorian)
+    let dueWeek = checkInDueWeekStart(today: today, checkInWeekday: checkInWeekday, weekStart: weekStart)
+    return !recordedWeekStarts.contains { calendar.isDate($0, inSameDayAs: dueWeek) }
+}

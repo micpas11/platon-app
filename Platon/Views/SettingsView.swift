@@ -2992,6 +2992,11 @@ struct NutritionTargetsDetailView: View {
     /// discarding unsaved edits (this is the only detail sheet that
     /// does not save on change).
     var dirty: Binding<Bool> = .constant(false)
+    /// Patch 255 (rec 6): called after a successful save (or
+    /// override clear) so the weekly check-in flow can record
+    /// the check-in on save instead of on opening the editor.
+    /// Nil from Settings — behaviour there is unchanged.
+    var onSaved: (() -> Void)? = nil
 
     @Environment(\.modelContext) private var modelContext
 
@@ -3789,6 +3794,7 @@ struct NutritionTargetsDetailView: View {
         carbsText = (profile.customCarbsTop ?? 0).cleanNumber
         fatText = (profile.customFatTop ?? 0).cleanNumber
         savedMessage = Self.savedMessageText
+        onSaved?()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 
@@ -3803,6 +3809,7 @@ struct NutritionTargetsDetailView: View {
         fatText = ""
         try? modelContext.save()
         savedMessage = "Override cleared — the recommendation is used again."
+        onSaved?()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 }

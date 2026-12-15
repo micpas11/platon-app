@@ -1,7 +1,8 @@
 import SwiftUI
 import SwiftData
 
-// MARK: - Weekly check-in flow rebuild (Patch 119, P1)
+// MARK: - Weekly check-in flow (Patch 119; Patch 255 all six
+// review recommendations, Dec 15, 2026)
 //
 // The three-screen check-in experience from the Dec 1, 2026 queued
 // spec (files/queued-weekly-checkin-flow-2026-12-01.md): summary
@@ -29,7 +30,10 @@ import SwiftData
 /// the summary, and Back from the summary exits the flow.
 private enum CheckInFlowStep {
     case summary
-    case building
+    /// Patch 255 (rec 5): visual rings recap, replacing the
+    /// fake 0.9s "Building" interstitial — the recommendation
+    /// is computed from the same numbers the rings show.
+    case recap
     case recommendation
 }
 
@@ -59,6 +63,11 @@ struct CheckInFlowView: View {
     /// The live calorie target centre (`PlatonTargets.calorieCenter`,
     /// customs-first): the "current" the recommendation moves from.
     var currentCalorieCenter: Double? = nil
+    /// The week recording keys to (Patch 255, rec 3): the due
+    /// week from Dashboard, which may be last week when the
+    /// check-in day was missed across a rollover. Nil falls
+    /// back to the current week.
+    var recordWeekStart: Date? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -70,16 +79,29 @@ struct CheckInFlowView: View {
     @State private var step: CheckInFlowStep = .summary
     @State private var expandedCards: Set<Int> = []
     @State private var showManualTargets = false
+    /// Patch 255 (rec 6): the manual path records on SAVE, once.
+    @State private var manualRecorded = false
     @State private var showConfidenceInfo = false
 
-    // MARK: - Window statistics (trailing 7 days, Q3 proposal)
+    // MARK: - Window statistics (verdict week, Patch 255 rec 2)
 
-    /// The trailing 7 calendar days ending today, inclusive.
-    /// Proposal (Q3): the summary always covers a full 7 days,
-    /// rather than the partial calendar week to date.
+    /// The summary covers the SAME calendar week the verdict
+    /// reads as its latest week (Patch 255, rec 2): the old
+    /// trailing-7-days window could contradict the guard on
+    /// the same flow (card "5 of 7", verdict "only 2 days").
+    /// With no weighed week yet, the current calendar week.
+    private var summaryWeekStart: Date {
+        if let latestWeek { return latestWeek.weekStart.dayStart }
+        guard let profile else { return Date().dayStart }
+        return Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
+    }
+
     private var windowDays: [Date] {
-        let today = Date().dayStart
-        return (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: -$0, to: today) }
+        (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: summaryWeekStart) }
+    }
+
+    private var summaryWeekLabel: String {
+        "Week of \(summaryWeekStart.formatted(date: .abbreviated, time: .omitted))"
     }
 
     private var weighInDayCount: Int {
@@ -105,14 +127,15 @@ struct CheckInFlowView: View {
 
     private var loggedFoodDayCount: Int { loggedFoodDays.count }
 
-    /// Plain mean over logged days only; nil when nothing was
-    /// logged. No down-weighting: no weighting rule exists in
-    /// the engine (Q3).
+    /// 80%-day weighted average intake (Patch 255, rec 4):
+    /// days below 80% of the range's lower end count at reduced
+    /// weight (`checkInWeightedIntake`), so a partial log does
+    /// not drag the average like a fully logged low day.
     private var averageIntake: Double? {
-        let days = loggedFoodDays
-        guard !days.isEmpty else { return nil }
-        let total = days.reduce(0.0) { $0 + (foodTotalsByDay[$1] ?? 0) }
-        return total / Double(days.count)
+        checkInWeightedIntake(
+            dailyKcal: loggedFoodDays.map { foodTotalsByDay[$0] ?? 0 },
+            calorieCenter: currentCalorieCenter
+        )
     }
 
     // MARK: - Verdict (shared guards, Patch 206 F155)
@@ -149,11 +172,20 @@ struct CheckInFlowView: View {
     /// The stored verdict strings, identical to CheckInPage's, so
     /// history and CSV export read the same wording from both
     /// entry points.
+    /// Computed step (Patch 255, rec 4): rate-error-derived,
+    /// clamped 50...300 kcal/day, replacing fixed ±150
+    /// (`checkInComputedStepKcal`). Signed; 0 when keeping or
+    /// when no rate is computable.
+    private var computedStep: Int {
+        guard let rate = evaluation.ratePerWeek, let target = targetRate else { return 0 }
+        return checkInComputedStepKcal(ratePerWeek: rate, targetRateLbsPerWeek: target)
+    }
+
     private var verdictText: String? {
         switch verdict {
         case .keep: return "Keep calories as they are."
-        case .increaseCalories: return "Increase calories by 150 cal/day."
-        case .decreaseCalories: return "Decrease calories by 150 cal/day."
+        case .increaseCalories: return "Increase calories by \(abs(computedStep)) cal/day."
+        case .decreaseCalories: return "Decrease calories by \(abs(computedStep)) cal/day."
         case .notEnoughData: return nil
         }
     }
@@ -177,22 +209,86 @@ struct CheckInFlowView: View {
         }
     }
 
-    // MARK: - Recommendation (Q1 proposal: standing ±150 step)
+    /// Exact missing input (Patch 255, rec 1): badge naming
+    /// what is needed, e.g. "NEED 1 MORE WEIGH-IN DAY".
+    private var missingInputBadge: String? {
+        switch evaluation.block {
+        case .latestPartial(let days), .priorPartial(let days):
+            let needed = max(3 - days, 1)
+            return "NEED \(needed) MORE WEIGH-IN DAY\(needed == 1 ? "" : "S")"
+        case .notEnoughWeeks:
+            return "NEED 2 WEEKS OF WEIGH-INS"
+        case .gapWeek:
+            return "NEED WEIGH-INS LAST WEEK"
+        case .stale:
+            return "NEED RECENT WEIGH-INS"
+        case nil:
+            return nil
+        }
+    }
+
+    /// Return-when copy (Patch 255, rec 1): nothing is
+    /// recorded, so the check-in stays due until the data
+    /// exists — say exactly when to come back.
+    private var returnWhenText: String {
+        switch evaluation.block {
+        case .latestPartial(let days):
+            let needed = max(3 - days, 1)
+            return "Nothing is recorded yet, so this check-in stays due. Weigh in on \(needed) more day\(needed == 1 ? "" : "s") this week, then come back — the recommendation will be ready."
+        case .priorPartial:
+            return "Nothing is recorded yet, so this check-in stays due. Keep weighing in this week — once both weeks have 3+ days, come back and the recommendation will be ready."
+        case .gapWeek, .stale, .notEnoughWeeks, nil:
+            return "Nothing is recorded yet, so this check-in stays due. Log weigh-ins on at least 3 days this week and next, then come back."
+        }
+    }
+
+    /// Evidence line (Patch 255, rec 2): both compared week
+    /// trends and the rate vs target, shown in the flow (the
+    /// edit page already computed this; the flow never did).
+    /// User-visible wording is "trend", never "median".
+    private var evidenceText: String? {
+        guard datedWeeklyMedians.count >= 2, let target = targetRate else { return nil }
+        let prior = datedWeeklyMedians[datedWeeklyMedians.count - 2]
+        let latest = datedWeeklyMedians[datedWeeklyMedians.count - 1]
+        let priorDate = prior.weekStart.formatted(date: .abbreviated, time: .omitted)
+        let latestDate = latest.weekStart.formatted(date: .abbreviated, time: .omitted)
+        var text = "Trend: week of \(priorDate) \(prior.medianLbs.cleanNumber) lb → week of \(latestDate) \(latest.medianLbs.cleanNumber) lb."
+        if let rate = evaluation.ratePerWeek {
+            text += " Rate \(rate >= 0 ? "+" : "")\(rate.cleanNumber) lb/week; target \(target >= 0 ? "+" : "")\(target.cleanNumber) lb/week."
+        }
+        if let averageIntake {
+            text += " Average intake \(cappedInt(averageIntake)) kcal/day (80%-day weighted)."
+        }
+        return text
+    }
+
+    /// Snapshot frozen into the record at record time (Patch
+    /// 255, rec 6), so history stays auditable.
+    private var evidenceSnapshotText: String {
+        var parts: [String] = []
+        if let evidenceText { parts.append(evidenceText) }
+        parts.append("\(summaryWeekLabel): \(weighInDayCount) weigh-in days, \(loggedFoodDayCount) food-log days.")
+        if let estimatedTDEE { parts.append("Estimated TDEE ~\(estimatedTDEE.macroWholeNumber) kcal.") }
+        if computedStep != 0 { parts.append("Suggested step \(computedStep > 0 ? "+" : "")\(computedStep) cal/day.") }
+        if let guardReason, verdict == .notEnoughData { parts.append(guardReason) }
+        return parts.joined(separator: " ")
+    }
+
+    // MARK: - Recommendation (Patch 255: computed step)
 
     private func roundToTen(_ value: Double) -> Int {
         Int((value / 10).rounded()) * 10
     }
 
-    /// The proposed new centre: the current centre moved by the
-    /// standing ±150 kcal advisory step (Q1), rounded to the
-    /// nearest 10 like `calorieTargetCenter`. Nil when there is
-    /// no verdict or no current centre to move from.
+    /// The proposed new centre: the current centre moved by
+    /// the computed advisory step (Patch 255, rec 4), rounded
+    /// to the nearest 10 like `calorieTargetCenter`. Nil when
+    /// there is no verdict or no current centre to move from.
     private var newCentre: Int? {
         guard let current = currentCalorieCenter else { return nil }
         switch verdict {
         case .keep: return roundToTen(current)
-        case .increaseCalories: return roundToTen(current + 150)
-        case .decreaseCalories: return roundToTen(current - 150)
+        case .increaseCalories, .decreaseCalories: return roundToTen(current + Double(computedStep))
         case .notEnoughData: return nil
         }
     }
@@ -202,9 +298,9 @@ struct CheckInFlowView: View {
     }
 
     /// The actually applied delta (new centre minus current
-    /// centre): ±150 when the current centre is already a
-    /// multiple of 10, slightly less/more when rounding binds
-    /// on a custom centre.
+    /// centre): the computed step when the current centre is
+    /// already a multiple of 10, slightly less/more when
+    /// rounding binds on a custom centre.
     private var appliedDelta: Int {
         guard let current = currentCentreInt, let target = newCentre else { return 0 }
         return target - current
@@ -273,11 +369,9 @@ struct CheckInFlowView: View {
     private var foodLogExplainer: (heading: String, text: String) {
         switch foodLogTier {
         case .great:
-            // Q3: the spec's final sentence ("Days where you
-            // logged less than 80% of your calorie goal carry
-            // less weight…") is NOT rendered — no such weighting
-            // exists in the engine. Flagged for veto in Q3.
-            return ("GREAT NUTRITION LOGGING", "Great consistency this week. This gives us the best data to accurately fine-tune your calories.")
+            // Patch 255 (rec 4): the 80%-day weighting now
+            // exists in the engine, so the sentence renders.
+            return ("GREAT NUTRITION LOGGING", "Great consistency this week. This gives us the best data to accurately fine-tune your calories. Days where you logged less than 80% of your calorie goal carry less weight in the average, since they are usually partial logs.")
         case .good:
             return ("GOOD NUTRITION LOGGING", "Good consistency this week. More logged days would give us even better data to accurately fine-tune your calories.")
         case .low:
@@ -289,7 +383,7 @@ struct CheckInFlowView: View {
 
     private var intakeExplainer: (heading: String, text: String) {
         guard let average = averageIntake, let target = currentCalorieCenter else {
-            return ("NO FOOD LOGGED", "No food logged in the last 7 days. Log your meals and your average intake will appear here.")
+            return ("NO FOOD LOGGED", "No food logged this week. Log your meals and your average intake will appear here.")
         }
         let averageInt = cappedInt(average)
         let targetInt = cappedInt(target)
@@ -332,8 +426,8 @@ struct CheckInFlowView: View {
             switch step {
             case .summary:
                 summaryStep
-            case .building:
-                buildingStep
+            case .recap:
+                recapStep
             case .recommendation:
                 recommendationStep
             }
@@ -341,7 +435,7 @@ struct CheckInFlowView: View {
         .sheet(isPresented: $showManualTargets, onDismiss: { dismiss() }) {
             if let profile {
                 NavigationStack {
-                    CheckInManualTargetsSheet(profile: profile)
+                    CheckInManualTargetsSheet(profile: profile, onSaved: { recordManualSaveOnce() })
                 }
             }
         }
@@ -371,7 +465,7 @@ struct CheckInFlowView: View {
                     .font(.system(size: PlatonType.title, weight: .bold))
                     .tracking(PlatonType.trackingPageTitle)
                     .lineSpacing(-2)
-                Text("Here's what we're using to inform your nutrition recommendation for this week.")
+                Text("Step 1 of 3 · \(summaryWeekLabel). Here's what we're using to inform your nutrition recommendation for this week.")
                     .font(.system(size: PlatonType.body, weight: .medium))
                     .lineSpacing(16 * 0.35)
                     .foregroundStyle(PlatonColor.muted)
@@ -417,7 +511,7 @@ struct CheckInFlowView: View {
                     explainerText: tdeeExplainer.text
                 )
 
-                Button("Continue") { step = .building }
+                Button("Continue") { step = .recap }
                     .platonPrimary()
                     .padding(.top, 6)
                 Button("Review Food Logs") { openFoodLogs() }
@@ -446,39 +540,68 @@ struct CheckInFlowView: View {
         NotificationCenter.default.post(name: .platonOpenNutritionTab, object: nil)
     }
 
-    // MARK: - Screen 2: interstitial (Q8 proposal)
+    // MARK: - Screen 2: visual recap (Patch 255, rec 5)
 
-    /// No invented particle system: a standard progress control
-    /// in the accent color. The recommendation is already
-    /// computed (all inputs are computed properties); the step
-    /// holds for a 0.9s minimum dwell so the screen never
-    /// flashes past, then auto-advances. Back returns to the
-    /// summary.
-    private var buildingStep: some View {
-        VStack(spacing: 16) {
-            Spacer()
-            SwiftUI.ProgressView()
-                .controlSize(.large)
-                .tint(PlatonColor.accent)
-            Text("Building Your Recommendation")
-                .font(.system(size: PlatonType.title3, weight: .bold))
-                .multilineTextAlignment(.center)
-            Text("Based on your app data and progress so far")
-                .font(.system(size: PlatonType.body, weight: .medium))
-                .foregroundStyle(PlatonColor.muted)
-                .multilineTextAlignment(.center)
-            Spacer()
+    /// Rings recap replacing the fake 0.9s interstitial: the
+    /// same numbers the recommendation is computed from,
+    /// shown before the result. Continue is the user's tap —
+    /// nothing auto-advances, nothing is recorded here.
+    private var recapStep: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                Text("Your week at a glance")
+                    .font(.system(size: PlatonType.title, weight: .bold))
+                    .tracking(PlatonType.trackingPageTitle)
+                    .lineSpacing(-2)
+                Text("Step 2 of 3 · \(summaryWeekLabel)")
+                    .font(.system(size: PlatonType.body, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                PlatonCard {
+                    HStack(spacing: PlatonLayout.gap) {
+                        CheckInRing(label: "Weigh-ins", value: "\(weighInDayCount)/7", fraction: Double(weighInDayCount) / 7)
+                        CheckInRing(label: "Food logs", value: "\(loggedFoodDayCount)/7", fraction: Double(loggedFoodDayCount) / 7)
+                        CheckInRing(
+                            label: "Intake",
+                            value: averageIntake.map { "\(cappedInt($0))" } ?? "—",
+                            fraction: intakeFraction
+                        )
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                if let evidenceText {
+                    PlatonCard {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("TREND EVIDENCE")
+                                .platonEyebrow()
+                            Text(evidenceText)
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .lineSpacing(14 * 0.5)
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                if let missingInputBadge {
+                    PlatonChip(text: missingInputBadge, color: PlatonColor.amber)
+                }
+            }
+            .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(PlatonLayout.margin)
-        .padding(.bottom, PlatonLayout.bottomClearance)
+        .safeAreaInset(edge: .bottom) {
+            Button("See recommendation") { step = .recommendation }
+                .platonPrimary()
+                .padding(.horizontal, PlatonLayout.margin)
+                .padding(.bottom, 12)
+        }
         .platonSheetTopChrome(title: "Weekly check-in", onBack: { step = .summary }) { EmptyView() }
-        .task {
-            try? await Task.sleep(nanoseconds: 900_000_000)
-            guard step == .building else { return }
-            step = .recommendation
-        }
-        .accessibilityLabel("Building your recommendation")
+    }
+
+    /// Intake ring fill: weighted average against the current
+    /// centre, capped at full. 0 with no logs or no target.
+    private var intakeFraction: Double {
+        guard let averageIntake, let currentCalorieCenter, currentCalorieCenter > 0 else { return 0 }
+        return min(averageIntake / currentCalorieCenter, 1)
     }
 
     // MARK: - Screen 3: recommendation
@@ -490,13 +613,21 @@ struct CheckInFlowView: View {
                     .font(.system(size: PlatonType.title, weight: .bold))
                     .tracking(PlatonType.trackingPageTitle)
                     .lineSpacing(-2)
-                Text("Based on your overall nutrition and weight data trends.")
+                Text("Step 3 of 3 · Based on your overall nutrition and weight data trends.")
                     .font(.system(size: PlatonType.body, weight: .medium))
                     .lineSpacing(16 * 0.35)
                     .foregroundStyle(PlatonColor.muted)
 
                 recommendationCard
-
+            }
+            .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        // Patch 255 (rec 1/5): actions pin to the bottom
+        // instead of floating mid-screen on the half-empty
+        // no-verdict page (Dec 15 screenshot).
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: PlatonLayout.gap) {
                 switch recommendationState {
                 case .adjustment:
                     Button("Accept New Target") { acceptRecommendation() }
@@ -510,9 +641,12 @@ struct CheckInFlowView: View {
                         .platonPrimary()
                         .disabled(profile == nil)
                 case .noVerdict, .noTarget:
-                    Button("Record check-in") { recordAndDismiss(appliedChange: nil) }
+                    // Patch 255 (rec 1): no "Record check-in"
+                    // here — recording a no-verdict burned the
+                    // week. Not now exits unrecorded; the row
+                    // stays due until the data exists.
+                    Button("Not now") { dismiss() }
                         .platonPrimary()
-                        .disabled(profile == nil)
                 }
                 Button("Adjust Target Manually") { adjustManually() }
                     .font(.system(size: PlatonType.body, weight: .semibold))
@@ -520,8 +654,8 @@ struct CheckInFlowView: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .disabled(profile == nil)
             }
-            .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
+            .padding(.horizontal, PlatonLayout.margin)
+            .padding(.bottom, 12)
         }
         .platonSheetTopChrome(title: "Weekly check-in", onBack: { step = .summary }) { EmptyView() }
     }
@@ -561,6 +695,12 @@ struct CheckInFlowView: View {
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .lineSpacing(14 * 0.5)
                         .foregroundStyle(PlatonColor.muted)
+                    if let evidenceText {
+                        Text(evidenceText)
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .lineSpacing(14 * 0.5)
+                            .foregroundStyle(PlatonColor.text)
+                    }
                     HStack(spacing: 6) {
                         PlatonChip(text: confidencePillText, color: confidencePillColor)
                         Button {
@@ -586,10 +726,17 @@ struct CheckInFlowView: View {
                     Text("No Recommendation Yet")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
+                    if let missingInputBadge {
+                        PlatonChip(text: missingInputBadge, color: PlatonColor.amber)
+                    }
                     Text(guardReason ?? "Two weeks of weigh-ins are needed for a check-in verdict.")
                         .font(.system(size: PlatonType.body, weight: .medium))
                         .lineSpacing(16 * 0.35)
-                    Text("Saving records this check-in as “No verdict yet” — advisory only, nothing changes automatically.")
+                    Text("\(summaryWeekLabel): \(weighInDayCount) of 7 weigh-in days · \(loggedFoodDayCount) of 7 food-log days\(averageIntake.map { " · average intake \(cappedInt($0)) kcal/day" } ?? "").")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .lineSpacing(14 * 0.5)
+                        .foregroundStyle(PlatonColor.text)
+                    Text(returnWhenText)
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .lineSpacing(14 * 0.5)
                         .foregroundStyle(PlatonColor.muted)
@@ -600,7 +747,7 @@ struct CheckInFlowView: View {
                     Text("Your calorie target can't be calculated yet — complete your profile and log your weight, then check in again.")
                         .font(.system(size: PlatonType.body, weight: .medium))
                         .lineSpacing(16 * 0.35)
-                    Text("Saving records this check-in — advisory only, nothing changes automatically.")
+                    Text("Nothing is recorded yet — advisory only, nothing changes automatically. Complete your profile, then come back; this check-in stays due.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .lineSpacing(14 * 0.5)
                         .foregroundStyle(PlatonColor.muted)
@@ -676,32 +823,42 @@ struct CheckInFlowView: View {
         }
     }
 
-    /// Q9 proposal: "DIALED IN" only when the TDEE estimate was
-    /// blended with logged activity; otherwise the pill reads
-    /// "ESTIMATE" so the card never overclaims confidence.
+    /// Patch 255: confidence keys off data consistency (both
+    /// compared weeks' weigh-in days + this week's food-log
+    /// days), not only the TDEE blend — the old pill claimed
+    /// consistency it never measured. "DIALED IN" needs 5+
+    /// weigh-in days in each compared week and 5+ food-log
+    /// days; otherwise "ESTIMATE".
+    private var isHighConsistency: Bool {
+        guard datedWeeklyMedians.count >= 2 else { return false }
+        let prior = datedWeeklyMedians[datedWeeklyMedians.count - 2]
+        let latest = datedWeeklyMedians[datedWeeklyMedians.count - 1]
+        return prior.loggedDays >= 5 && latest.loggedDays >= 5 && loggedFoodDayCount >= 5
+    }
+
     private var confidencePillText: String {
-        tdeeUsedBlend && estimatedTDEE != nil ? "DIALED IN" : "ESTIMATE"
+        isHighConsistency ? "DIALED IN" : "ESTIMATE"
     }
 
     private var confidencePillColor: Color {
-        tdeeUsedBlend && estimatedTDEE != nil ? PlatonColor.volt : PlatonColor.amber
+        isHighConsistency ? PlatonColor.volt : PlatonColor.amber
     }
 
     // Patch 151 (F79): the non-blended branch must match the
     // ESTIMATE pill and the info dialog — it must not claim
     // high confidence when the TDEE estimate was not blended.
     private var confidenceBoxText: String {
-        if tdeeUsedBlend && estimatedTDEE != nil {
+        if isHighConsistency {
             return "Your consistent weigh-ins and food logs give us enough solid data to have high confidence in this adjustment. Keep logging at this pace and we'll continue refining your target as you progress."
         }
-        return "Your weigh-ins and food logs give us useful data for this assessment, but confidence is limited: the TDEE estimate uses your profile activity level only, since no recent logged activity was available to blend in. Log cardio activity and keep logging at this pace to raise confidence as we refine your target."
+        return "Your weigh-ins and food logs give us useful data for this assessment, but confidence is limited by logging consistency this week. Weigh in and log food on 5+ days a week to raise confidence as we refine your target."
     }
 
     private var confidenceInfoText: String {
-        if tdeeUsedBlend && estimatedTDEE != nil {
-            return "High confidence comes from consistent weigh-ins and food logs over the last two weeks, plus a TDEE estimate blended with your logged activity. Keep logging at this pace and we'll keep refining your target."
+        if isHighConsistency {
+            return "High confidence comes from consistent weigh-ins (5+ days in each compared week) and food logs (5+ days this week). Keep logging at this pace and we'll keep refining your target."
         }
-        return "This recommendation uses two weeks of weigh-ins and a TDEE estimate from your profile activity level only, since no recent logged activity was available to blend in. Log cardio activity and consistent food logs to raise confidence."
+        return "This recommendation uses two weeks of weigh-ins and your weighted average intake. Confidence rises with consistency: 5+ weigh-in days in each compared week and 5+ food-log days earns the DIALED IN badge."
     }
 
     // MARK: - Recording and applying (user confirms every change)
@@ -715,22 +872,27 @@ struct CheckInFlowView: View {
         dismiss()
     }
 
-    private func recordCheckIn(appliedChange: Int?, accepted: Bool = false) {
+    private func recordCheckIn(appliedChange: Int?, accepted: Bool = false, manual: Bool = false) {
         guard let profile else { return }
-        let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
+        // Patch 255 (rec 3): record against the DUE week, so a
+        // late check-in clears the row it came from.
+        let weekStart = recordWeekStart ?? Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
         // Patch 206 (F193): an accepted recommendation is marked
         // in the stored verdict so history can truthfully read
         // "applied" instead of "not applied automatically".
         let storedVerdict = (verdictText ?? "No verdict yet")
             + (accepted ? " Accepted — target updated." : "")
+            + (manual ? " Manual target saved." : "")
         if let existing = storedCheckIns.first(where: { $0.weekStartDate.isSameDay(as: weekStart) }) {
             existing.verdict = storedVerdict
             existing.appliedCalorieChange = appliedChange
+            existing.evidenceSnapshot = evidenceSnapshotText
         } else {
             modelContext.insert(CheckInRecord(
                 weekStartDate: weekStart,
                 verdict: storedVerdict,
-                appliedCalorieChange: appliedChange
+                appliedCalorieChange: appliedChange,
+                evidenceSnapshot: evidenceSnapshotText
             ))
         }
         try? modelContext.save()
@@ -753,16 +915,52 @@ struct CheckInFlowView: View {
         dismiss()
     }
 
-    /// Q6 proposal: records the check-in (the user did check
-    /// in; the manual edit is follow-through), then opens the
-    /// EXISTING Nutrition targets editor in a sheet. Closing
-    /// the sheet exits the flow — the check-in is already
-    /// recorded, so returning to Screen 3 would show a stale
-    /// recommendation.
+    /// Patch 255 (rec 6): opening the manual editor records
+    /// NOTHING — abandoning it must not consume the week. The
+    /// check-in records when the editor actually saves
+    /// (`recordManualSaveOnce`, via the editor's onSaved).
+    /// Closing the sheet exits the flow.
     private func adjustManually() {
         guard profile != nil else { return }
-        recordCheckIn(appliedChange: nil)
         showManualTargets = true
+    }
+
+    private func recordManualSaveOnce() {
+        guard !manualRecorded else { return }
+        manualRecorded = true
+        recordCheckIn(appliedChange: nil, manual: true)
+    }
+}
+
+// MARK: - Recap ring (Screen 2, Patch 255)
+
+/// One recap ring: track + accent arc, value centred, label
+/// below. Fraction clamped 0...1 by the caller contract.
+private struct CheckInRing: View {
+    var label: String
+    var value: String
+    var fraction: Double
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ZStack {
+                Circle()
+                    .stroke(PlatonColor.line, lineWidth: 8)
+                Circle()
+                    .trim(from: 0, to: min(max(fraction, 0), 1))
+                    .stroke(PlatonColor.accent, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Text(value)
+                    .font(.system(size: PlatonType.sub, weight: .bold))
+                    .monospacedDigit()
+            }
+            .frame(width: 84, height: 84)
+            Text(label)
+                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                .foregroundStyle(PlatonColor.muted)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(label): \(value)")
     }
 }
 
@@ -850,6 +1048,7 @@ private struct CheckInSummaryCard: View {
 /// FoodSearchView destinations).
 private struct CheckInManualTargetsSheet: View {
     var profile: Profile
+    var onSaved: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var dirty = false
@@ -858,7 +1057,7 @@ private struct CheckInManualTargetsSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                NutritionTargetsDetailView(profile: profile, dirty: $dirty)
+                NutritionTargetsDetailView(profile: profile, dirty: $dirty, onSaved: onSaved)
                     .padding(PlatonLayout.margin)
                     .padding(.bottom, PlatonLayout.bottomClearance)
             }

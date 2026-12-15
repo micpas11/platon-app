@@ -793,6 +793,50 @@ final class CheckInTests: XCTestCase {
         XCTAssertEqual(checkInVerdict(lastWeekMedian: 140.0, priorWeekMedian: 141.2, targetRateLbsPerWeek: -1.0), .keep)
     }
 
+    // Patch 255 (rec 4): computed step = (target - rate) x 500,
+    // clamped 50...300, rounded to 10; 0 inside the keep band.
+    func testCheckInComputedStep() {
+        XCTAssertEqual(checkInComputedStepKcal(ratePerWeek: -1.4, targetRateLbsPerWeek: -1.0), 200)
+        XCTAssertEqual(checkInComputedStepKcal(ratePerWeek: -0.4, targetRateLbsPerWeek: -1.0), -300)
+        XCTAssertEqual(checkInComputedStepKcal(ratePerWeek: -1.1, targetRateLbsPerWeek: -1.0), 0)
+        XCTAssertEqual(checkInComputedStepKcal(ratePerWeek: -3.0, targetRateLbsPerWeek: -1.0), 300)
+        XCTAssertEqual(checkInComputedStepKcal(ratePerWeek: 0.5, targetRateLbsPerWeek: 0.25), -130)
+    }
+
+    // Patch 255 (rec 4): days below 80% of the range lower end
+    // (centre 1800 -> threshold 1400) count at reduced weight.
+    func testCheckInWeightedIntake() {
+        XCTAssertNil(checkInWeightedIntake(dailyKcal: [], calorieCenter: 1800))
+        XCTAssertEqual(checkInWeightedIntake(dailyKcal: [1800, 1800], calorieCenter: 1800)!, 1800, accuracy: 0.001)
+        // 700 kcal day weighs 0.5: (1800 + 350) / 1.5 = 1433.33,
+        // above the plain mean 1250.
+        XCTAssertEqual(checkInWeightedIntake(dailyKcal: [1800, 700], calorieCenter: 1800)!, 1433.333, accuracy: 0.01)
+        XCTAssertEqual(checkInWeightedIntake(dailyKcal: [1800, 700], calorieCenter: nil)!, 1250, accuracy: 0.001)
+    }
+
+    // Patch 255 (rec 3): due on/after check-in day until
+    // recorded for that week, across a week rollover.
+    func testCheckInDueGating() {
+        let cal = Calendar(identifier: .gregorian)
+        func date(_ y: Int, _ m: Int, _ d: Int) -> Date {
+            cal.date(from: DateComponents(year: y, month: m, day: d))!
+        }
+        // Check-in Sunday (1), week starts Monday. Sun Dec 13
+        // 2026 due; Mon Dec 14 still due (missed, rollover);
+        // recorded for week of Mon Dec 7 clears it; next due
+        // Sun Dec 20.
+        XCTAssertTrue(isCheckInDue(today: date(2026, 12, 13), checkInWeekday: 1, weekStart: .monday, recordedWeekStarts: []))
+        XCTAssertTrue(isCheckInDue(today: date(2026, 12, 14), checkInWeekday: 1, weekStart: .monday, recordedWeekStarts: []))
+        XCTAssertTrue(isCheckInDue(today: date(2026, 12, 19), checkInWeekday: 1, weekStart: .monday, recordedWeekStarts: []))
+        XCTAssertFalse(isCheckInDue(today: date(2026, 12, 14), checkInWeekday: 1, weekStart: .monday, recordedWeekStarts: [date(2026, 12, 7)]))
+        XCTAssertFalse(isCheckInDue(today: date(2026, 12, 19), checkInWeekday: 1, weekStart: .monday, recordedWeekStarts: [date(2026, 12, 7)]))
+        XCTAssertTrue(isCheckInDue(today: date(2026, 12, 20), checkInWeekday: 1, weekStart: .monday, recordedWeekStarts: [date(2026, 12, 7)]))
+        XCTAssertEqual(
+            checkInDueWeekStart(today: date(2026, 12, 14), checkInWeekday: 1, weekStart: .monday),
+            date(2026, 12, 7)
+        )
+    }
+
     func testCheckInNotEnoughData() {
         XCTAssertEqual(checkInVerdict(lastWeekMedian: nil, priorWeekMedian: 143.4, targetRateLbsPerWeek: -1.0), .notEnoughData)
         XCTAssertEqual(checkInVerdict(lastWeekMedian: 142.0, priorWeekMedian: nil, targetRateLbsPerWeek: -1.0), .notEnoughData)

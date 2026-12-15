@@ -395,22 +395,33 @@ struct DashboardView: View {
         return byDay
     }
 
-    /// Check-in-row gating (Patch 78, D-12): the reference renders
-    /// the row ONLY in today's view (`ciInfo = isToday ?
-    /// ciRowInfo() : null`) and only when today is the check-in
-    /// weekday. Selecting another day never shows it. The decided
-    /// override (hidden until check-in day, hidden again once
-    /// done) still governs the done behaviour; the completion
-    /// keying (week-start) is unchanged — the reference keys to
-    /// the check-in day itself, a pre-existing difference left
-    /// alone (flagged).
+    /// Check-in-row gating (Patch 255, rec 3, user-confirmed
+    /// Dec 15, 2026): a missed check-in is NOT gated to the
+    /// check-in weekday — the row is due on the check-in day
+    /// and every day after, until recorded for that week
+    /// (`isCheckInDue`, Logic/CheckIn.swift; the due week is
+    /// the week containing the most recent check-in weekday,
+    /// so a miss across a week rollover stays due). Still
+    /// today's view only: selecting another day never shows it.
     private var checkInDue: Bool {
         guard let profile else { return false }
         guard selectedDay.isSameDay(as: Date()) else { return false }
-        let weekday = Calendar.current.component(.weekday, from: Date())
-        guard weekday == profile.checkInWeekday else { return false }
-        let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
-        return !checkIns.contains { $0.weekStartDate.isSameDay(as: weekStart) }
+        return isCheckInDue(
+            today: Date(),
+            checkInWeekday: profile.checkInWeekday,
+            weekStart: profile.weekStart,
+            recordedWeekStarts: checkIns.map(\.weekStartDate)
+        )
+    }
+
+    /// The week a check-in recorded from the row belongs to
+    /// (Patch 255): the due week, which may be last week when
+    /// the check-in day was missed across a rollover. Passed
+    /// to the flow so recording keys to the due week and the
+    /// row clears.
+    private var checkInRecordWeekStart: Date? {
+        guard let profile else { return nil }
+        return checkInDueWeekStart(today: Date(), checkInWeekday: profile.checkInWeekday, weekStart: profile.weekStart)
     }
 
     // MARK: - Weekly check-in flow inputs (Patch 254)
@@ -485,12 +496,9 @@ struct DashboardView: View {
         return !mesocycleCheckInRecorded(raw: mesocycleCheckInDaysRaw, on: Date())
     }
 
-    // Patch 59 (D19, User Decision 2): no "missed" state.
-    // The Weekly check-in row renders ONLY on the check-in
-    // weekday (`checkInDue` above) when no check-in is recorded
-    // that week, and hides again afterwards — including after
-    // the check-in day passes unrecorded. The old
-    // `checkInMissed` branch (row shown late) is deleted.
+    // Patch 255 (rec 3) supersedes Patch 59/D19: a missed
+    // check-in stays due on/after the check-in day until
+    // recorded for that week (`checkInDue` above).
 
     /// Completed count for the checklist card header ("N of M
     /// done"): the three always-rendered rows' existing done
@@ -1039,15 +1047,10 @@ struct DashboardView: View {
     private var checklistCard: some View {
         // Checklist: exactly Weight, Workout, Nutrition
         // (+ Daily check-in while a mesocycle runs and today's
-        // is unrecorded, Patch 253; + Weekly check-in on the
-        // check-in day only).
-        // No Cardio row. Patch 59 (D19, User Decision 2):
-        // the check-in row renders ONLY when `checkInDue`
-        // (viewing today, today is the check-in weekday, and
-        // no check-in is recorded that week — Patch 78, D-12);
-        // it hides again after the check-in day passes and
-        // once a check-in is recorded. The old due/missed
-        // gating is narrowed to check-in-day-only. The header denominator is
+        // is unrecorded, Patch 253; + Weekly check-in when due,
+        // Patch 255: on/after the check-in day until recorded
+        // for that week — a miss is never gated away).
+        // No Cardio row. The header denominator is
         // still the rendered-row count (Patch 48), so it
         // reads 3 when the check-in row is not rendered.
         PlatonCard {
@@ -1362,7 +1365,8 @@ struct DashboardView: View {
                 foodEntries: foodEntries,
                 estimatedTDEE: estimatedTDEE,
                 tdeeUsedBlend: tdeeUsedBlend,
-                currentCalorieCenter: calorieTarget
+                currentCalorieCenter: calorieTarget,
+                recordWeekStart: checkInRecordWeekStart
             )
         }
     }

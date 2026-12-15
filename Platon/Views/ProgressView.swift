@@ -580,6 +580,15 @@ struct ProgressView: View {
                                             Text(record.verdict)
                                                 .font(.system(size: PlatonType.sub, weight: .medium))
                                                 .foregroundStyle(PlatonColor.muted)
+                                            // Patch 255 (rec 6): evidence
+                                            // snapshot frozen at record
+                                            // time; pre-255 records have
+                                            // none and show verdict only.
+                                            if let snapshot = record.evidenceSnapshot {
+                                                Text(snapshot)
+                                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                                    .foregroundStyle(PlatonColor.muted)
+                                            }
                                             if let change = record.appliedCalorieChange {
                                                 // Patch 206 (F193): an accepted
                                                 // recommendation (marked in the
@@ -2349,10 +2358,16 @@ private struct CheckInPage: View {
     private var verdict: CheckInVerdict { evaluation.verdict }
 
     private var verdictText: String? {
+        // Patch 255 (rec 4): computed step, same engine as
+        // the flow — no fixed 150 anywhere.
+        let step: Int = {
+            guard let rate = evaluation.ratePerWeek, let target = targetRate else { return 0 }
+            return abs(checkInComputedStepKcal(ratePerWeek: rate, targetRateLbsPerWeek: target))
+        }()
         switch verdict {
         case .keep: return "Keep calories as they are."
-        case .increaseCalories: return "Increase calories by 150 cal/day."
-        case .decreaseCalories: return "Decrease calories by 150 cal/day."
+        case .increaseCalories: return "Increase calories by \(step) cal/day."
+        case .decreaseCalories: return "Decrease calories by \(step) cal/day."
         case .notEnoughData: return nil
         }
     }
@@ -2407,7 +2422,16 @@ private struct CheckInPage: View {
                                 .tracking(PlatonType.trackingValue)
                                 .lineSpacing(22 * 0.2)
                                 .padding(.top, 4)
-                            if editingRecord == nil, let evidenceText {
+                            if let snapshot = editingRecord?.evidenceSnapshot {
+                                // Patch 255 (rec 6): the frozen
+                                // snapshot, not recomputed
+                                // evidence, for a recorded week.
+                                Text(snapshot)
+                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .lineSpacing(14 * 0.55)
+                                    .foregroundStyle(PlatonColor.muted)
+                                    .padding(.top, 8)
+                            } else if editingRecord == nil, let evidenceText {
                                 Text(evidenceText)
                                     .font(.system(size: PlatonType.sub, weight: .medium))
                                     .lineSpacing(14 * 0.55)
@@ -2521,11 +2545,13 @@ private struct CheckInPage: View {
                             if let existing = storedCheckIns.first(where: { $0.weekStartDate.isSameDay(as: weekStart) }) {
                                 existing.verdict = verdictText ?? "No verdict yet"
                                 existing.appliedCalorieChange = change
+                                existing.evidenceSnapshot = evidenceText
                             } else {
                                 modelContext.insert(CheckInRecord(
                                     weekStartDate: weekStart,
                                     verdict: verdictText ?? "No verdict yet",
-                                    appliedCalorieChange: change
+                                    appliedCalorieChange: change,
+                                    evidenceSnapshot: evidenceText
                                 ))
                             }
                         }

@@ -1029,11 +1029,20 @@ final class CheckInRecord {
     var weekStartDate: Date
     var verdict: String
     var appliedCalorieChange: Int?
+    /// Evidence snapshot frozen at record time (Patch 255, rec
+    /// 6): the compared week trends, rate vs target, weighted
+    /// intake, and suggested step as shown in the flow, so a
+    /// past check-in can be audited without recomputing from
+    /// today's data. Optional so records stored before Patch
+    /// 255 migrate without a custom migration plan; nil means
+    /// no snapshot was captured.
+    var evidenceSnapshot: String?
 
-    init(weekStartDate: Date, verdict: String, appliedCalorieChange: Int? = nil) {
+    init(weekStartDate: Date, verdict: String, appliedCalorieChange: Int? = nil, evidenceSnapshot: String? = nil) {
         self.weekStartDate = weekStartDate
         self.verdict = verdict
         self.appliedCalorieChange = appliedCalorieChange
+        self.evidenceSnapshot = evidenceSnapshot
     }
 }
 
