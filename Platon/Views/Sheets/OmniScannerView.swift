@@ -16,13 +16,17 @@ import PhotosUI
 //
 // Crash fix class: an explicit phase machine
 // (idle -> checking/capturing -> staging) with an idle guard
-// dropping overlapping detection callbacks, and
-// stage-then-confirm for EVERY result — including bundled
-// barcode hits, which used to auto-navigate via a deferred
-// replace-top from the scan update and trapped with
-// AnyNavigationPath comparisonTypeMismatch (Dec 13, 2026).
-// Navigation now happens only from a user tap in a settled
-// state. Patch 243: presented as a full-screen cover, not a
+// dropping overlapping detection callbacks. Patch 244: a
+// found barcode hands off immediately (cover dismiss -> Add
+// Food, the Patch 243 mechanism); only failure states stage
+// on this page for Retry / custom / Scan again. The old
+// stage-then-confirm for found barcodes dated from when
+// bundled hits auto-navigated via a deferred replace-top
+// from the scan update and trapped with
+// AnyNavigationPath comparisonTypeMismatch (Dec 13, 2026) —
+// the cover handoff no longer shares a transaction with the
+// follow-up push, so the confirm step is unnecessary.
+// Patch 243: presented as a full-screen cover, not a
 // NavigationStack push — the pushed destination was dropped
 // on the idle -> checking phase change with no path write
 // (Patch 242 logs), desyncing visual stack from path.
@@ -73,9 +77,10 @@ enum OmniScanMode: String, CaseIterable, Hashable {
 }
 
 /// The scanner's phase machine. Detection and capture
-/// callbacks are honored only in `.idle`; every result lands
-/// in `.staging` for confirmation. Nothing auto-logs and
-/// nothing navigates from a callback.
+/// callbacks are honored only in `.idle`. A found barcode
+/// hands off immediately (Patch 244); `.staging` is for
+/// label/meal results and barcode failure states. Nothing
+/// auto-logs.
 enum OmniScanPhase: Equatable {
     case idle
     case checking
@@ -86,7 +91,7 @@ enum OmniScanPhase: Equatable {
 struct OmniScannerPage: View {
     var meal: Meal
     var date: Date
-    /// Confirmed barcode hit -> Add Food (parent pushes after cover dismisses).
+    /// Found barcode -> Add Food (parent pushes after cover dismisses).
     var onSelect: (FoodItem) -> Void
     /// Label result / not-found -> prefilled custom food.
     var onAddCustom: (LabelPrefill) -> Void
@@ -108,9 +113,9 @@ struct OmniScannerPage: View {
     @State private var captureRequest = 0
     @State private var galleryItem: PhotosPickerItem?
 
-    // Barcode staging.
+    // Barcode lookup state. A found food is not stored: it
+    // hands off immediately (Patch 244).
     @State private var barcodeText = ""
-    @State private var found: FoodItem?
     @State private var barcodeNotFound = false
     /// Patch 240: live lookup timed out / unavailable — a
     /// distinct retry state, never a frozen checking phase.
@@ -295,14 +300,9 @@ struct OmniScannerPage: View {
 
     private var barcodeBody: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            if let found {
-                // Stage-then-confirm, bundled hits included:
-                // navigation only from this tap, settled state.
-                Button("Add \(found.name)") {
-                    onSelect(found)
-                }
-                    .platonSecondary()
-            }
+            // Patch 244: no staged Add/Scan-again confirm for
+            // a found barcode — it hands off immediately.
+            // The buttons below are failure states only.
             if lookupFailed {
                 Button("Retry lookup") {
                     suppressedCode = nil
@@ -390,7 +390,6 @@ struct OmniScannerPage: View {
     private func resetStaging() {
         lookupGeneration += 1
         phase = .idle
-        found = nil
         barcodeNotFound = false
         lookupFailed = false
         suppressedCode = nil
@@ -405,9 +404,24 @@ struct OmniScannerPage: View {
         lookUp(code: barcodeText)
     }
 
-    /// Barcode fallback chain: built-in database, then live
-    /// Open Food Facts, then manual/custom paths already on
-    /// screen. Every outcome stages; none navigates.
+    /// Patch 244: a found barcode goes straight to Add Food
+    /// — no staged confirm. The parent stashes the handoff,
+    /// dismisses the cover, and pushes Add Food on dismiss
+    /// (Patch 243), so this never navigates mid-transaction.
+    /// Phase stays `.checking` (camera paused, no Scan-again
+    /// flash) while the cover dismisses. The generation bump
+    /// makes the handoff one-shot.
+    private func selectFound(_ item: FoodItem, generation: Int) {
+        guard generation == lookupGeneration, mode == .barcode else { return }
+        lookupGeneration += 1
+        status = "Found \(item.name)."
+        onSelect(item)
+    }
+
+    /// Barcode fallback chain: edited copy, built-in
+    /// database, then live Open Food Facts. Found hands off
+    /// immediately; not-found / lookup-failed stage their
+    /// Retry / custom / digits paths on this page.
     private func lookUp(code rawCode: String) {
         let code = rawCode.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !code.isEmpty else { return }
@@ -415,11 +429,11 @@ struct OmniScannerPage: View {
         let generation = lookupGeneration
         phase = .checking
         status = "Checking barcode \(code)…"
-        found = nil
         barcodeNotFound = false
         lookupFailed = false
         message = nil
         Task { @MainActor in
+            guard generation == lookupGeneration else { return }
             // Patch 228: the user's edited copy of a database
             // food wins over the bundled row for its barcode.
             let wanted = FoodDatabase.normalizedBarcode(code)
@@ -427,7 +441,7 @@ struct OmniScannerPage: View {
                 guard let barcode = $0.barcode, !barcode.isEmpty else { return false }
                 return FoodDatabase.normalizedBarcode(barcode) == wanted
             }) {
-                found = FoodItem(
+                selectFound(FoodItem(
                     name: override.name, brand: override.brand,
                     serving: override.servingAmount, servingUnit: override.servingUnit,
                     calories: override.calories, protein: override.protein,
@@ -440,9 +454,7 @@ struct OmniScannerPage: View {
                     calcium: override.calcium, iron: override.iron,
                     magnesium: override.magnesium, potassium: override.potassium,
                     zinc: override.zinc
-                )
-                phase = .staging
-                status = "Found your edited version. Confirm to add it."
+                ), generation: generation)
                 return
             }
             let bundled = await Task.detached(priority: .userInitiated) {
@@ -452,9 +464,7 @@ struct OmniScannerPage: View {
                 return
             }
             if let bundled {
-                found = bundled
-                phase = .staging
-                status = "Found in the built-in database. Confirm to add it."
+                selectFound(bundled, generation: generation)
                 return
             }
             // Patch 240: hard deadline race — checking ALWAYS
@@ -485,8 +495,8 @@ struct OmniScannerPage: View {
             }
             switch result {
             case .success(let item):
-                found = item
-                status = "Found live. Confirm to add it."
+                selectFound(item, generation: generation)
+                return
             case .failure(.notFound):
                 barcodeNotFound = true
                 message = "No match for this barcode in the built-in or live database."
