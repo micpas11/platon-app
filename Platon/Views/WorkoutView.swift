@@ -1247,9 +1247,19 @@ struct WorkoutView: View {
         guard let srcGroup = groups.first(where: { $0.contains(sourceIndex) }),
               let dstGroup = groups.first(where: { $0.contains(partnerIndex) }),
               srcGroup != dstGroup else { return }
-        let srcStart = srcGroup.min() ?? sourceIndex
-        var merged: [ProgramExercise] = srcGroup.map { exercises[$0] } + dstGroup.map { exercises[$0] }
-        for i in merged.indices { merged[i].isSupersetWithNext = i < merged.count - 1 }
+        // Patch 248: group forms at the FIRST member's
+        // position, members in original order — grouping
+        // from a later exercise no longer jumps the group
+        // to that exercise or reshuffles the list.
+        let srcStart = min(srcGroup.min() ?? sourceIndex, dstGroup.min() ?? partnerIndex)
+        var merged: [ProgramExercise] = (srcGroup + dstGroup).sorted().map { exercises[$0] }
+        // Patch 248: rounds = max member sets; pad every
+        // member to the round count so header and table agree.
+        let rounds = merged.map(\.sets).max() ?? 0
+        for i in merged.indices {
+            merged[i].isSupersetWithNext = i < merged.count - 1
+            merged[i].sets = rounds
+        }
         let removed = Set(srcGroup + dstGroup)
         var result: [ProgramExercise] = []
         var inserted = false
@@ -4348,7 +4358,7 @@ struct LiveWorkoutView: View {
     @State private var swapExerciseIndex: Int?
     /// Index of the exercise being grouped by the superset
     /// picker sheet (W-22). Nil = sheet closed.
-    @State private var supersetSourceIndex: Int?
+    @State private var supersetSource: SupersetSourceSelection?
     /// Patch 183: the saved in-progress snapshot (JSON string;
     /// "" = none), shared with the Workout tab's resume bar.
     /// Written by `persistInProgressState` as the user edits.
@@ -4696,12 +4706,6 @@ struct LiveWorkoutView: View {
         )
     }
 
-    private var supersetBinding: Binding<Bool> {
-        Binding(
-            get: { supersetSourceIndex != nil },
-            set: { if !$0 { supersetSourceIndex = nil } }
-        )
-    }
 
     private var detailBinding: Binding<Bool> {
         Binding(
@@ -4833,8 +4837,14 @@ struct LiveWorkoutView: View {
                     .presentationDragIndicator(.visible)
                 }
             }
-            .navigationDestination(isPresented: supersetBinding) {
-                supersetDestination
+            // Patch 248: item-based destination — content is
+            // captured from the item, so clearing state on
+            // pick cannot empty the page mid-pop (ghost).
+            .navigationDestination(item: $supersetSource) { source in
+                SupersetPickerSheet(sourceIndex: source.index, exercises: exercises) { partnerIndex in
+                    groupSuperset(source: source.index, partner: partnerIndex)
+                    supersetSource = nil
+                }
             }
             // W-31: the exercise name opens the form guide
             // (`.live-exname`), as a pushed detail page.
@@ -5163,12 +5173,20 @@ struct LiveWorkoutView: View {
         guard let srcGroup = groups.first(where: { $0.contains(sourceIndex) }),
               let dstGroup = groups.first(where: { $0.contains(partnerIndex) }),
               srcGroup != dstGroup else { return }
-        let srcStart = srcGroup.min() ?? sourceIndex
-        var merged: [LoggedExercise] = srcGroup.map { exercises[$0] } + dstGroup.map { exercises[$0] }
-        for i in merged.indices { merged[i].isSupersetWithNext = i < merged.count - 1 }
+        // Patch 248: earliest member position, original
+        // member order (see groupPlanSuperset).
+        let srcStart = min(srcGroup.min() ?? sourceIndex, dstGroup.min() ?? partnerIndex)
+        var merged: [LoggedExercise] = (srcGroup + dstGroup).sorted().map { exercises[$0] }
+        // Patch 248: pad members with blank planned sets to
+        // the round count (max member sets).
+        let rounds = merged.map { $0.sets.count }.max() ?? 0
+        for i in merged.indices {
+            merged[i].isSupersetWithNext = i < merged.count - 1
+            while merged[i].sets.count < rounds { merged[i].sets.append(LoggedSet()) }
+        }
         // Uncollapse the merged group (reference clears
         // `collapsed` on every merge branch).
-        collapsedGroupIDs.remove(exercises[srcGroup[0]].id)
+        collapsedGroupIDs.remove(exercises[min(srcGroup[0], dstGroup[0])].id)
         let removed = Set(srcGroup + dstGroup)
         var result: [LoggedExercise] = []
         var inserted = false
@@ -5234,15 +5252,6 @@ struct LiveWorkoutView: View {
         }
     }
 
-    @ViewBuilder
-    private var supersetDestination: some View {
-        if let sourceIndex = supersetSourceIndex {
-            SupersetPickerSheet(sourceIndex: sourceIndex, exercises: exercises) { partnerIndex in
-                groupSuperset(source: sourceIndex, partner: partnerIndex)
-                supersetSourceIndex = nil
-            }
-        }
-    }
 
     @ViewBuilder
     private var detailDestination: some View {
@@ -7451,7 +7460,7 @@ struct LiveWorkoutView: View {
                 if isInSupersetGroup(index) {
                     removeFromSuperset(at: index)
                 } else {
-                    supersetSourceIndex = index
+                    supersetSource = SupersetSourceSelection(index: index)
                 }
             }
             PlatonMenuRow(title: "Remove exercise", isDanger: true) {
@@ -8201,6 +8210,13 @@ private struct ExercisePickerRowView: View {
 /// sheet closes. The muscle string is the granular
 /// `primaryMuscles.first` — the display-name gap is the W-46
 /// flag, shared with every other row in this file.
+/// Patch 248: Identifiable source for item-based picker
+/// presentation (ghost-transition fix).
+private struct SupersetSourceSelection: Identifiable {
+    let index: Int
+    var id: Int { index }
+}
+
 private struct SupersetPickerSheet: View {
     var sourceIndex: Int
     var exercises: [LoggedExercise]

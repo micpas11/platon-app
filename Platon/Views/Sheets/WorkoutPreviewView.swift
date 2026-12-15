@@ -69,14 +69,14 @@ struct WorkoutPreviewView: View {
     /// re-derived every evaluation).
     @State private var swapPlanIndex: Int?
     @State private var editPlanIndex: Int?
-    @State private var supersetSourcePlanIndex: Int?
+    @State private var supersetSourcePlan: PreviewSupersetSource?
     @State private var removePlanIndex: Int?
     /// Patch 99.10: kebab-menu destinations for session
     /// rows, mirroring the plan destinations above.
     @State private var menuSessionIndex: Int?
     @State private var swapSessionIndex: Int?
     @State private var editSessionIndex: Int?
-    @State private var supersetSourceSessionIndex: Int?
+    @State private var supersetSourceSession: PreviewSupersetSource?
     @State private var removeSessionIndex: Int?
     /// Patch 99.8: the kebab menu's open row. The 99.6
     /// SwiftUI `Menu` never presented on-device; 99.8 used
@@ -105,16 +105,8 @@ struct WorkoutPreviewView: View {
         Binding(get: { editPlanIndex != nil }, set: { if !$0 { editPlanIndex = nil } })
     }
 
-    private var supersetPlanBinding: Binding<Bool> {
-        Binding(get: { supersetSourcePlanIndex != nil }, set: { if !$0 { supersetSourcePlanIndex = nil } })
-    }
-
     private var editSessionBinding: Binding<Bool> {
         Binding(get: { editSessionIndex != nil }, set: { if !$0 { editSessionIndex = nil } })
-    }
-
-    private var supersetSessionBinding: Binding<Bool> {
-        Binding(get: { supersetSourceSessionIndex != nil }, set: { if !$0 { supersetSourceSessionIndex = nil } })
     }
 
     // MARK: - Derived data
@@ -502,14 +494,15 @@ struct WorkoutPreviewView: View {
                 .presentationDetents([.fraction(0.8)])
             }
         }
-        .sheet(isPresented: supersetPlanBinding) {
-            if let sourceIndex = supersetSourcePlanIndex,
-               plan.exercises.indices.contains(sourceIndex) {
-                PlanSupersetPickerSheet(sourceIndex: sourceIndex, exercises: plan.exercises) { partnerIndex in
-                    onGroupPlanSuperset?(sourceIndex, partnerIndex)
-                    supersetSourcePlanIndex = nil
+        // Patch 248: item-based sheet — content captured
+        // from the item cannot empty mid-dismiss (ghost).
+        .sheet(item: $supersetSourcePlan) { source in
+            if plan.exercises.indices.contains(source.index) {
+                PlanSupersetPickerSheet(sourceIndex: source.index, exercises: plan.exercises) { partnerIndex in
+                    onGroupPlanSuperset?(source.index, partnerIndex)
+                    supersetSourcePlan = nil
                 } onCancel: {
-                    supersetSourcePlanIndex = nil
+                    supersetSourcePlan = nil
                 }
                 .presentationDetents([.fraction(0.8)])
                 .presentationDragIndicator(.visible)
@@ -539,14 +532,13 @@ struct WorkoutPreviewView: View {
                 .presentationDetents([.fraction(0.8)])
             }
         }
-        .sheet(isPresented: supersetSessionBinding) {
-            if let sourceIndex = supersetSourceSessionIndex,
-               let session, session.exercises.indices.contains(sourceIndex) {
-                SessionSupersetPickerSheet(sourceIndex: sourceIndex, exercises: session.exercises) { partnerIndex in
-                    onGroupSessionSuperset?(sourceIndex, partnerIndex)
-                    supersetSourceSessionIndex = nil
+        .sheet(item: $supersetSourceSession) { source in
+            if let session, session.exercises.indices.contains(source.index) {
+                SessionSupersetPickerSheet(sourceIndex: source.index, exercises: session.exercises) { partnerIndex in
+                    onGroupSessionSuperset?(source.index, partnerIndex)
+                    supersetSourceSession = nil
                 } onCancel: {
-                    supersetSourceSessionIndex = nil
+                    supersetSourceSession = nil
                 }
                 .presentationDetents([.fraction(0.8)])
                 .presentationDragIndicator(.visible)
@@ -748,7 +740,7 @@ struct WorkoutPreviewView: View {
         PlatonCard(density: .row, verticalPadding: 0, horizontalPadding: 0) {
             VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                 ForEach(group.indices, id: \.self) { index in
-                    exerciseRow(group[index], isGroupFirst: index == 0, groupSets: group[0].sets)
+                    exerciseRow(group[index], isGroupFirst: index == 0, groupSets: group.map(\.sets).max() ?? 0) // Patch 248: rounds = max member sets
                 }
             }
         }
@@ -952,7 +944,7 @@ struct WorkoutPreviewView: View {
             } else {
                 PlatonMenuRow(title: "Superset with...") {
                     menuPlanIndex = nil
-                    supersetSourcePlanIndex = index
+                    supersetSourcePlan = PreviewSupersetSource(index: index)
                 }
             }
         }
@@ -989,7 +981,7 @@ struct WorkoutPreviewView: View {
             } else {
                 PlatonMenuRow(title: "Superset with...") {
                     menuSessionIndex = nil
-                    supersetSourceSessionIndex = sessionIndex
+                    supersetSourceSession = PreviewSupersetSource(index: sessionIndex)
                 }
             }
         }
@@ -1338,6 +1330,13 @@ private struct EditSessionSetsSheet: View {
 /// the merge handles them. Tapping a row groups the two
 /// (the parent's merge reorders non-adjacent groups, as the
 /// reference splice does) and closes the sheet.
+/// Patch 248: Identifiable source for item-based picker
+/// presentation (ghost-transition fix).
+private struct PreviewSupersetSource: Identifiable {
+    let index: Int
+    var id: Int { index }
+}
+
 private struct PlanSupersetPickerSheet: View {
     var sourceIndex: Int
     var exercises: [ProgramExercise]
