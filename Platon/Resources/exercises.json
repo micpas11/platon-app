@@ -4,13 +4,13 @@
   "name": "Barbell Bench Press (flat)",
   "group": "CHEST",
   "primaryMuscles": [
-   "pectoralis major (sternal/mid)"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Barbell, flat bench, rack",
+  "equipment": "Barbell, Flat bench, Squat rack",
   "instructions": [
    "Eyes under bar, feet flat, shoulder blades back/down, slight upper-back arch.",
    "Grip slightly wider than shoulders, wrists over forearms.",
@@ -28,15 +28,14 @@
   "name": "Incline Barbell Bench Press",
   "group": "CHEST",
   "primaryMuscles": [
-   "pec major",
-   "clavicular (upper) head"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "triceps",
-   "sternal pecs"
+   "pec major"
   ],
-  "equipment": "Barbell, incline bench ~30°, rack",
+  "equipment": "Barbell, Incline bench, Squat rack",
   "instructions": [
    "Bench ~30°, feet flat, shoulder blades retracted.",
    "Grip slightly wider than shoulders.",
@@ -54,14 +53,13 @@
   "name": "Decline Barbell Bench Press",
   "group": "CHEST",
   "primaryMuscles": [
-   "pec major",
-   "sternal/lower fibres"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Barbell, decline bench with supports, rack",
+  "equipment": "Barbell, Decline bench, Squat rack",
   "instructions": [
    "Bench declined 15–30°, shins/feet secured, shoulder blades back.",
    "Grip slightly wider than shoulders.",
@@ -79,13 +77,13 @@
   "name": "Dumbbell Bench Press",
   "group": "CHEST",
   "primaryMuscles": [
-   "pec major (mid)"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Dumbbells, flat bench",
+  "equipment": "Dumbbell, Flat bench",
   "instructions": [
    "Dumbbells on thighs, kick up as you lie back, feet flat, shoulder blades together.",
    "Start over chest, wrists over elbows.",
@@ -103,14 +101,13 @@
   "name": "Incline Dumbbell Bench Press",
   "group": "CHEST",
   "primaryMuscles": [
-   "pec major",
-   "clavicular head"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Dumbbells, incline bench 30–45°",
+  "equipment": "Dumbbell, Incline bench",
   "instructions": [
    "Bench 30–45°, kick dumbbells up, feet flat, chest up.",
    "Start over shoulders, wrists over elbows.",
@@ -128,13 +125,13 @@
   "name": "Dumbbell Fly (flat bench)",
   "group": "CHEST",
   "primaryMuscles": [
-   "pec major (mid)"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
-   "biceps (stabilising)"
+   "biceps"
   ],
-  "equipment": "Light dumbbells, flat bench",
+  "equipment": "Dumbbell, Flat bench",
   "instructions": [
    "Dumbbells over chest, palms facing, shoulder blades down/back.",
    "Keep fixed slight elbow bend throughout.",
@@ -152,14 +149,13 @@
   "name": "Incline Dumbbell Fly",
   "group": "CHEST",
   "primaryMuscles": [
-   "pec major",
-   "clavicular head"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "biceps"
   ],
-  "equipment": "Light dumbbells, incline bench 15–30°",
+  "equipment": "Dumbbell, Incline bench",
   "instructions": [
    "Bench 15–30°, dumbbells over chest, palms facing, soft elbow bend.",
    "Keep elbow angle fixed.",
@@ -177,13 +173,12 @@
   "name": "Cable Crossover (high-to-low)",
   "group": "CHEST",
   "primaryMuscles": [
-   "pec major",
-   "lower/sternal fibres"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid"
   ],
-  "equipment": "Dual cable station, D-handles",
+  "equipment": "Cable machine",
   "instructions": [
    "Pulleys top, staggered stance, slight forward lean, slight elbow bend.",
    "Start arms out at shoulder height.",
@@ -201,12 +196,12 @@
   "name": "Standing Cable Chest Fly (mid-height)",
   "group": "CHEST",
   "primaryMuscles": [
-   "pec major (mid/sternal)"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid"
   ],
-  "equipment": "Dual cable station, D-handles",
+  "equipment": "Cable machine",
   "instructions": [
    "Pulleys chest/shoulder height, staggered stance, cables taut behind you.",
    "Arms out at chest height, slight elbow bend, shoulders down/back.",
@@ -231,7 +226,7 @@
    "triceps",
    "core"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Hands slightly wider than shoulders, fingers slightly out, straight line, glutes/core braced.",
    "Lower, elbows ~45°.",
@@ -249,13 +244,13 @@
   "name": "Chest Dip (parallel bars)",
   "group": "CHEST",
   "primaryMuscles": [
-   "pec major (lower/sternal)"
+   "pec major"
   ],
   "secondaryMuscles": [
    "triceps",
    "anterior deltoid"
   ],
-  "equipment": "Parallel bars/dip station; dip belt optional",
+  "equipment": "Dip station",
   "instructions": [
    "Press to straight arms, shoulders down, ankles crossed.",
    "Lean torso forward ~30°, keep lean.",
@@ -279,7 +274,7 @@
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Seated chest-press machine",
+  "equipment": "Chest press machine",
   "instructions": [
    "Handles at mid-chest, back flat, feet flat, shoulders down/back.",
    "Wrists straight.",
@@ -297,13 +292,13 @@
   "name": "Smith Machine Bench Press",
   "group": "CHEST",
   "primaryMuscles": [
-   "pec major (mid)"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Smith machine, flat bench",
+  "equipment": "Smith machine, Flat bench",
   "instructions": [
    "Bench centred so bar meets mid/lower chest, feet flat, shoulder blades back/down.",
    "Grip slightly wider than shoulders, rotate to unhook.",
@@ -326,7 +321,7 @@
   "secondaryMuscles": [
    "anterior deltoid"
   ],
-  "equipment": "Pec deck/butterfly machine",
+  "equipment": "Pec deck machine",
   "instructions": [
    "Seat so handles/pads at mid-chest, back on pad, shoulders down/back.",
    "Forearms on pads, elbows slightly bent at shoulder height.",
@@ -344,14 +339,14 @@
   "name": "Dumbbell Pullover",
   "group": "CHEST",
   "primaryMuscles": [
-   "pec major (upper fibres, chest-biased execution)"
+   "pec major"
   ],
   "secondaryMuscles": [
    "lats",
-   "triceps long head",
+   "triceps",
    "serratus"
   ],
-  "equipment": "Single dumbbell, flat bench",
+  "equipment": "Dumbbell, Flat bench",
   "instructions": [
    "Lie on bench, feet flat, dumbbell vertical cupped under top plate, arms extended over chest, slight elbow bend.",
    "Lower behind head only until upper arms level with head.",
@@ -376,11 +371,11 @@
   "secondaryMuscles": [
    "lats",
    "traps",
-   "quads",
+   "quadriceps",
    "forearms",
    "core"
   ],
-  "equipment": "Barbell, plates, flat floor",
+  "equipment": "Barbell, Weight plate",
   "instructions": [
    "Bar over mid-foot, feet hip-width, shins ~1 inch from bar.",
    "Hinge, grip just outside shins.",
@@ -400,7 +395,8 @@
   "group": "BACK",
   "primaryMuscles": [
    "spinal erectors",
-   "upper back/traps"
+   "upper back",
+   "traps"
   ],
   "secondaryMuscles": [
    "glutes",
@@ -408,7 +404,7 @@
    "lats",
    "grip"
   ],
-  "equipment": "Power rack with pins, barbell, plates",
+  "equipment": "Barbell, Squat rack, Weight plate",
   "instructions": [
    "Pins just below knee, bar over mid-foot.",
    "Hinge, grip, flat back, brace.",
@@ -432,11 +428,11 @@
   "secondaryMuscles": [
    "biceps",
    "brachialis",
-   "rear delts",
+   "posterior deltoid",
    "core",
    "forearms"
   ],
-  "equipment": "Pull-up bar; belt/band optional",
+  "equipment": "Pull-up bar",
   "instructions": [
    "Overhand grip, arms extended, shoulders down/back, core braced.",
    "Depress scapulae, drive elbows down.",
@@ -461,10 +457,10 @@
    "upper back",
    "brachialis",
    "forearms",
-   "rear delts",
+   "posterior deltoid",
    "core"
   ],
-  "equipment": "Pull-up bar; belt/band optional",
+  "equipment": "Pull-up bar",
   "instructions": [
    "Underhand grip shoulder width, arms straight, shoulders set, core tight.",
    "Scapulae down, elbows down and close.",
@@ -486,12 +482,12 @@
   ],
   "secondaryMuscles": [
    "biceps",
-   "rear delts",
-   "mid/lower traps",
+   "posterior deltoid",
+   "traps",
    "rhomboids",
-   "teres major"
+   "upper back"
   ],
-  "equipment": "Lat pulldown machine, wide bar",
+  "equipment": "Lat pulldown machine",
   "instructions": [
    "Thigh pad snug, wide grip, slight lean back, chest up.",
    "Shoulders down, elbows down/back.",
@@ -514,11 +510,11 @@
   "secondaryMuscles": [
    "biceps",
    "brachialis",
-   "mid traps",
+   "traps",
    "rhomboids",
-   "rear delts"
+   "posterior deltoid"
   ],
-  "equipment": "Lat pulldown machine, V-bar/narrow bar",
+  "equipment": "Lat pulldown machine",
   "instructions": [
    "Thigh pad snug, close neutral grip, tall posture, slight lean.",
    "Shoulders down, elbows to hips.",
@@ -538,15 +534,16 @@
   "primaryMuscles": [
    "lats",
    "rhomboids",
-   "mid traps"
+   "traps"
   ],
   "secondaryMuscles": [
    "biceps",
-   "rear delts",
-   "erectors",
-   "glutes/hamstrings"
+   "posterior deltoid",
+   "spinal erectors",
+   "glutes",
+   "hamstrings"
   ],
-  "equipment": "Barbell, plates",
+  "equipment": "Barbell, Weight plate",
   "instructions": [
    "Feet hip-width, grip just outside knees, hinge to ~45°, knees soft, brace.",
    "Arms hang straight.",
@@ -565,15 +562,16 @@
   "group": "BACK",
   "primaryMuscles": [
    "lats",
-   "upper/mid back"
+   "upper back"
   ],
   "secondaryMuscles": [
    "biceps",
-   "rear delts",
-   "erectors",
-   "glutes/hamstrings"
+   "posterior deltoid",
+   "spinal erectors",
+   "glutes",
+   "hamstrings"
   ],
-  "equipment": "Barbell, full-size plates, flat floor",
+  "equipment": "Barbell, Weight plate",
   "instructions": [
    "Bar on floor over mid-foot, grip slightly wider than shoulders, torso near-parallel, flat back.",
    "Set shoulders, brace.",
@@ -592,15 +590,17 @@
   "group": "BACK",
   "primaryMuscles": [
    "lats",
-   "rhomboids/mid traps"
+   "rhomboids",
+   "traps"
   ],
   "secondaryMuscles": [
    "biceps",
-   "rear delts",
-   "erectors",
-   "core/obliques"
+   "posterior deltoid",
+   "spinal erectors",
+   "core",
+   "obliques"
   ],
-  "equipment": "Dumbbell, bench for support",
+  "equipment": "Dumbbell, Flat bench",
   "instructions": [
    "Hand on bench, torso near-parallel, flat back, dumbbell under shoulder.",
    "Scapula down/back.",
@@ -619,15 +619,16 @@
   "group": "BACK",
   "primaryMuscles": [
    "lats",
-   "mid traps/rhomboids"
+   "traps",
+   "rhomboids"
   ],
   "secondaryMuscles": [
    "biceps",
-   "rear delts",
-   "teres major",
-   "erectors"
+   "posterior deltoid",
+   "upper back",
+   "spinal erectors"
   ],
-  "equipment": "T-bar machine or landmine + handle, plates",
+  "equipment": "Landmine, Weight plate",
   "instructions": [
    "Straddle bar, feet shoulder-width, hinge, flat back, brace.",
    "Arms hang straight.",
@@ -647,14 +648,14 @@
   "primaryMuscles": [
    "lats",
    "rhomboids",
-   "mid traps"
+   "traps"
   ],
   "secondaryMuscles": [
    "biceps",
-   "rear delts",
+   "posterior deltoid",
    "brachialis"
   ],
-  "equipment": "Chest-supported row machine",
+  "equipment": "Row machine",
   "instructions": [
    "Handles at lower-chest height, chest on pad, feet planted, shoulders down.",
    "Scapulae spread for full stretch.",
@@ -674,15 +675,15 @@
   "primaryMuscles": [
    "lats",
    "rhomboids",
-   "mid traps"
+   "traps"
   ],
   "secondaryMuscles": [
    "biceps",
-   "rear delts",
+   "posterior deltoid",
    "core",
    "forearms"
   ],
-  "equipment": "Bar in rack/Smith or straps/rings",
+  "equipment": "Smith machine, Squat rack",
   "instructions": [
    "Bar ~waist height, grip just outside shoulders, straight head-to-heels line, brace.",
    "Shoulders down/back.",
@@ -701,14 +702,14 @@
   "group": "BACK",
   "primaryMuscles": [
    "lats",
-   "teres major"
+   "upper back"
   ],
   "secondaryMuscles": [
-   "rear delts",
-   "triceps long head",
+   "posterior deltoid",
+   "triceps",
    "core"
   ],
-  "equipment": "Cable machine, high pulley, straight bar or rope",
+  "equipment": "Cable machine",
   "instructions": [
    "High pulley, shoulder-width grip, step back, soft knees, slight hinge, fixed slight elbow bend.",
    "Shoulders down.",
@@ -726,14 +727,14 @@
   "name": "Barbell Shrug",
   "group": "BACK",
   "primaryMuscles": [
-   "upper trapezius"
+   "traps"
   ],
   "secondaryMuscles": [
-   "levator scapulae",
+   "traps",
    "rhomboids",
    "grip"
   ],
-  "equipment": "Barbell, plates; straps optional",
+  "equipment": "Barbell, Weight plate",
   "instructions": [
    "Feet shoulder-width, grip slightly wider than shoulders, arms straight, chest up.",
    "Elevate shoulders straight up.",
@@ -751,14 +752,14 @@
   "name": "Dumbbell Shrug",
   "group": "BACK",
   "primaryMuscles": [
-   "upper trapezius"
+   "traps"
   ],
   "secondaryMuscles": [
-   "levator scapulae",
+   "traps",
    "rhomboids",
    "grip"
   ],
-  "equipment": "Dumbbells; straps optional",
+  "equipment": "Dumbbell",
   "instructions": [
    "Feet hip-to-shoulder width, dumbbells at sides, palms in, arms straight.",
    "Elevate shoulders straight up.",
@@ -783,7 +784,7 @@
    "hamstrings",
    "core"
   ],
-  "equipment": "45° back-extension bench; plate/dumbbell optional",
+  "equipment": "Back extension bench",
   "instructions": [
    "Pad below hip crease, ankles secured, straight line, arms crossed.",
    "Brace, hinge forward under control.",
@@ -802,15 +803,17 @@
   "group": "BACK",
   "primaryMuscles": [
    "lats",
-   "rhomboids/mid traps"
+   "rhomboids",
+   "traps"
   ],
   "secondaryMuscles": [
    "biceps",
-   "rear delts",
-   "core/obliques",
-   "erectors"
+   "posterior deltoid",
+   "core",
+   "obliques",
+   "spinal erectors"
   ],
-  "equipment": "Cable machine, D-handle, low pulley",
+  "equipment": "Cable machine",
   "instructions": [
    "Low pulley, split stance, free hand on front thigh, arm extended, hips square.",
    "Scapula reaches forward for stretch.",
@@ -828,14 +831,15 @@
   "name": "Standing Overhead Barbell Press",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "anterior/lateral deltoids"
+   "anterior deltoid",
+   "lateral deltoid"
   ],
   "secondaryMuscles": [
    "triceps",
-   "upper traps",
+   "traps",
    "core"
   ],
-  "equipment": "Barbell, plates, rack",
+  "equipment": "Barbell, Squat rack, Weight plate",
   "instructions": [
    "Bar at upper-chest height, feet hip-width, bar on front delts, grip just outside shoulders, glutes squeezed, ribs down.",
    "Brace, chin slightly back.",
@@ -853,14 +857,15 @@
   "name": "Seated Dumbbell Shoulder Press",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "anterior/lateral deltoids"
+   "anterior deltoid",
+   "lateral deltoid"
   ],
   "secondaryMuscles": [
    "triceps",
-   "upper traps",
-   "upper chest"
+   "traps",
+   "pec major"
   ],
-  "equipment": "Dumbbells, upright bench",
+  "equipment": "Dumbbell, Upright bench",
   "instructions": [
    "Back on pad, feet flat, dumbbells at shoulders, palms forward.",
    "Brace, scapulae down/back.",
@@ -878,13 +883,14 @@
   "name": "Arnold Press (dumbbell)",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "anterior/lateral deltoids"
+   "anterior deltoid",
+   "lateral deltoid"
   ],
   "secondaryMuscles": [
    "triceps",
-   "upper traps"
+   "traps"
   ],
-  "equipment": "Dumbbells, upright bench (or standing)",
+  "equipment": "Dumbbell, Upright bench",
   "instructions": [
    "Dumbbells at chin height, palms facing you, elbows in front, core braced.",
    "Press up, elbows forward until forehead level — don't rotate early.",
@@ -902,16 +908,17 @@
   "name": "Push Press (barbell)",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "anterior/lateral deltoids",
+   "anterior deltoid",
+   "lateral deltoid",
    "triceps"
   ],
   "secondaryMuscles": [
-   "quads",
+   "quadriceps",
    "glutes",
    "core",
-   "upper traps"
+   "traps"
   ],
-  "equipment": "Barbell, plates, rack",
+  "equipment": "Barbell, Squat rack, Weight plate",
   "instructions": [
    "Bar at collarbone, grip just outside shoulders, elbows slightly in front, feet hip-width.",
    "Dip straight down a few inches, torso upright, heels flat.",
@@ -929,14 +936,15 @@
   "name": "Dumbbell Lateral Raise",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "lateral deltoids"
+   "lateral deltoid"
   ],
   "secondaryMuscles": [
-   "anterior/posterior delts",
-   "upper traps",
-   "supraspinatus"
+   "anterior deltoid",
+   "posterior deltoid",
+   "traps",
+   "rotator cuff"
   ],
-  "equipment": "Dumbbells",
+  "equipment": "Dumbbell",
   "instructions": [
    "Dumbbells at sides, knees soft, shoulders down, slight forward lean, soft elbows.",
    "Raise out to sides, slightly in front (scapular plane), leading with elbows.",
@@ -953,13 +961,14 @@
   "name": "Cable Lateral Raise (single-arm)",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "lateral deltoids"
+   "lateral deltoid"
   ],
   "secondaryMuscles": [
-   "anterior/posterior delts",
-   "upper traps"
+   "anterior deltoid",
+   "posterior deltoid",
+   "traps"
   ],
-  "equipment": "Cable machine, D-handle or cuff, low pulley",
+  "equipment": "Cable machine",
   "instructions": [
    "Low pulley, stand sideways, far hand on handle, cable across body, slight elbow bend.",
    "Step out for bottom tension, shoulders down.",
@@ -977,15 +986,15 @@
   "name": "Dumbbell Front Raise",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "anterior deltoids"
+   "anterior deltoid"
   ],
   "secondaryMuscles": [
-   "lateral delts",
-   "upper chest",
+   "lateral deltoid",
+   "pec major",
    "serratus",
-   "upper traps"
+   "traps"
   ],
-  "equipment": "Dumbbells",
+  "equipment": "Dumbbell",
   "instructions": [
    "Feet hip-width, dumbbells in front of thighs, palms to body, knees soft.",
    "Raise forward with slight elbow bend.",
@@ -1002,14 +1011,14 @@
   "name": "Face Pull (cable, rope)",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "posterior deltoids",
-   "mid/lower traps"
+   "posterior deltoid",
+   "traps"
   ],
   "secondaryMuscles": [
-   "rotator cuff (external rotators)",
+   "rotator cuff",
    "rhomboids"
   ],
-  "equipment": "Cable machine, rope attachment, eye-height pulley",
+  "equipment": "Cable machine",
   "instructions": [
    "Pulley eye/face height, rope, staggered stance, palms facing, thumbs back/up.",
    "Pull toward face, elbows leading.",
@@ -1027,14 +1036,14 @@
   "name": "Reverse Pec Deck Fly (machine)",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "posterior deltoids"
+   "posterior deltoid"
   ],
   "secondaryMuscles": [
-   "mid traps",
+   "traps",
    "rhomboids",
-   "infraspinatus/teres minor"
+   "rotator cuff"
   ],
-  "equipment": "Pec-deck/reverse-fly machine",
+  "equipment": "Pec deck machine",
   "instructions": [
    "Handles at shoulder height, arms forward, chest on pad, slight elbow bend.",
    "Open arms out/back in wide arc, same elbow bend.",
@@ -1052,14 +1061,14 @@
   "name": "Bent-Over Dumbbell Reverse Fly",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "posterior deltoids"
+   "posterior deltoid"
   ],
   "secondaryMuscles": [
-   "mid traps",
+   "traps",
    "rhomboids",
-   "infraspinatus"
+   "rotator cuff"
   ],
-  "equipment": "Dumbbells",
+  "equipment": "Dumbbell",
   "instructions": [
    "Feet shoulder-width, neutral grip, hinge until torso near-parallel, knees soft, spine neutral.",
    "Dumbbells hang, slight elbow bend.",
@@ -1077,15 +1086,15 @@
   "name": "Upright Row (EZ-bar/barbell)",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "lateral deltoids",
-   "upper traps"
+   "lateral deltoid",
+   "traps"
   ],
   "secondaryMuscles": [
-   "anterior delts",
+   "anterior deltoid",
    "biceps",
    "forearms"
   ],
-  "equipment": "EZ-bar or barbell, plates",
+  "equipment": "EZ bar, Barbell, Weight plate",
   "instructions": [
    "Feet hip-to-shoulder width, shoulder-width overhand grip on angled sections, chest up, brace.",
    "Pull bar close to body, elbows up/out.",
@@ -1102,14 +1111,15 @@
   "name": "Machine Shoulder Press",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "anterior/lateral deltoids"
+   "anterior deltoid",
+   "lateral deltoid"
   ],
   "secondaryMuscles": [
    "triceps",
-   "upper traps",
-   "upper chest"
+   "traps",
+   "pec major"
   ],
-  "equipment": "Seated shoulder-press machine",
+  "equipment": "Shoulder press machine",
   "instructions": [
    "Seat so handles start at shoulder height, back flat, feet flat, elbows under handles.",
    "Press up to near-full extension, no shrug.",
@@ -1126,15 +1136,16 @@
   "name": "Landmine Press (single-arm)",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "anterior deltoids"
+   "anterior deltoid"
   ],
   "secondaryMuscles": [
-   "lateral delts",
+   "lateral deltoid",
    "triceps",
-   "upper chest",
-   "core/obliques"
+   "pec major",
+   "core",
+   "obliques"
   ],
-  "equipment": "Barbell, landmine attachment (or corner), plates",
+  "equipment": "Landmine, Barbell, Weight plate",
   "instructions": [
    "Bar secured in landmine, face away, opposite foot forward, loaded end at shoulder, neutral grip, elbow tucked.",
    "Press up/forward along arc to near-straight arm.",
@@ -1152,14 +1163,15 @@
   "name": "Z-Press (barbell, seated on floor)",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "anterior/lateral deltoids"
+   "anterior deltoid",
+   "lateral deltoid"
   ],
   "secondaryMuscles": [
    "triceps",
-   "upper chest",
+   "pec major",
    "core"
   ],
-  "equipment": "Barbell, plates, rack with safeties",
+  "equipment": "Barbell, Squat rack, Weight plate",
   "instructions": [
    "Sit on floor, legs straight and slightly spread, bar at shoulder height, grip slightly wider than shoulders, torso tall.",
    "Unrack onto front delts, chest up, no leaning back.",
@@ -1177,13 +1189,13 @@
   "name": "Cable Reverse Fly (standing)",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "posterior deltoids"
+   "posterior deltoid"
   ],
   "secondaryMuscles": [
-   "mid traps",
+   "traps",
    "rhomboids"
   ],
-  "equipment": "Dual-cable machine, two single handles",
+  "equipment": "Cable machine",
   "instructions": [
    "Pulleys shoulder/chest height, left handle in right hand and vice versa (cables crossed), arms forward, slight elbow bend, knees soft.",
    "Sweep arms out/back in wide arc to shoulder line, same elbow bend.",
@@ -1200,14 +1212,14 @@
   "name": "Barbell Curl",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis",
    "brachioradialis",
-   "anterior delts"
+   "anterior deltoid"
   ],
-  "equipment": "Straight barbell, plates",
+  "equipment": "Barbell, Weight plate",
   "instructions": [
    "Feet hip-width, underhand grip just outside shoulders, elbows close.",
    "Curl by bending elbows, upper arms still.",
@@ -1225,14 +1237,14 @@
   "name": "EZ-Bar Curl",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis",
    "brachioradialis",
    "forearms"
   ],
-  "equipment": "EZ-curl bar, plates",
+  "equipment": "EZ bar, Weight plate",
   "instructions": [
    "Feet shoulder-width, underhand grip on angled sections, arms extended.",
    "Curl, upper arms still.",
@@ -1250,14 +1262,14 @@
   "name": "Dumbbell Curl",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis",
    "brachioradialis",
-   "anterior delts"
+   "anterior deltoid"
   ],
-  "equipment": "Dumbbells",
+  "equipment": "Dumbbell",
   "instructions": [
    "Feet hip-width, palms forward (or neutral, supinating as you curl), elbows close.",
    "Curl one or both, upper arms still.",
@@ -1275,14 +1287,14 @@
   "name": "Incline Dumbbell Curl",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii (long-head emphasis)"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis",
    "forearms",
-   "anterior delts"
+   "anterior deltoid"
   ],
-  "equipment": "Incline bench 30–45°, dumbbells",
+  "equipment": "Dumbbell, Incline bench",
   "instructions": [
    "Bench 30–45°, back flat, arms hanging slightly behind torso, elbows fixed.",
    "Curl without elbows moving forward.",
@@ -1307,7 +1319,7 @@
    "biceps",
    "forearms"
   ],
-  "equipment": "Dumbbells",
+  "equipment": "Dumbbell",
   "instructions": [
    "Feet shoulder-width, neutral grip, elbows close.",
    "Curl, palms facing throughout.",
@@ -1325,13 +1337,14 @@
   "name": "Preacher Curl (EZ-bar)",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis",
-   "brachioradialis/forearms"
+   "brachioradialis",
+   "forearms"
   ],
-  "equipment": "Preacher bench, EZ-bar, plates",
+  "equipment": "EZ bar, Preacher bench, Weight plate",
   "instructions": [
    "Armpits near pad top, chest on pad, feet flat, upper arms flat, shoulder-width underhand grip.",
    "Start arms almost straight, tension kept.",
@@ -1349,13 +1362,13 @@
   "name": "Concentration Curl (dumbbell)",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii (short-head emphasis)"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis",
    "forearms"
   ],
-  "equipment": "Dumbbell, flat bench",
+  "equipment": "Dumbbell, Flat bench",
   "instructions": [
    "Seated, feet wide/flat, elbow braced inside same-side thigh, arm straight.",
    "Curl, upper arm/elbow pinned to thigh.",
@@ -1373,13 +1386,13 @@
   "name": "Cable Curl (straight bar)",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis",
    "brachioradialis"
   ],
-  "equipment": "Cable machine, low pulley, straight bar",
+  "equipment": "Cable machine",
   "instructions": [
    "Low pulley, shoulder-width underhand grip, step back for taut cable, elbows at sides.",
    "Curl, upper arms still.",
@@ -1404,7 +1417,7 @@
    "biceps",
    "forearms"
   ],
-  "equipment": "Cable machine, low pulley, rope",
+  "equipment": "Cable machine",
   "instructions": [
    "Low pulley, rope, neutral grip, elbows close, arms extended.",
    "Curl, palms facing, elbows fixed.",
@@ -1422,13 +1435,13 @@
   "name": "Spider Curl (dumbbell/EZ-bar)",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii (short-head emphasis)"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis",
    "forearms"
   ],
-  "equipment": "Incline bench ~45°, dumbbells or EZ-bar",
+  "equipment": "EZ bar, Dumbbell, Incline bench",
   "instructions": [
    "Bench ~45°, chest/stomach on pad, feet planted, arms hanging straight down, supinated grip, elbows fixed.",
    "Curl, upper arms vertical and still.",
@@ -1446,13 +1459,13 @@
   "name": "Bayesian Curl (cable)",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii (long-head, stretched position)"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis",
    "forearms"
   ],
-  "equipment": "Cable machine, low pulley, D-handle; one arm at a time",
+  "equipment": "Cable machine",
   "instructions": [
    "Low pulley, face away, staggered stance, arm behind torso, biceps stretched, palm up, elbow fixed.",
    "Curl toward front of shoulder, upper arm behind torso.",
@@ -1475,9 +1488,9 @@
   ],
   "secondaryMuscles": [
    "biceps",
-   "forearm extensors"
+   "forearms"
   ],
-  "equipment": "EZ-curl bar, plates",
+  "equipment": "EZ bar, Weight plate",
   "instructions": [
    "Feet shoulder-width, overhand grip shoulder width, arms extended, wrists straight.",
    "Curl, palms down, upper arms still.",
@@ -1495,13 +1508,13 @@
   "name": "Close-Grip Barbell Bench Press",
   "group": "TRICEPS",
   "primaryMuscles": [
-   "triceps (all heads, lateral/medial emphasis)"
+   "triceps"
   ],
   "secondaryMuscles": [
-   "pecs",
-   "anterior delts"
+   "pec major",
+   "anterior deltoid"
   ],
-  "equipment": "Barbell, flat bench, rack",
+  "equipment": "Barbell, Flat bench, Squat rack",
   "instructions": [
    "As bench press, hands at about shoulder-width (not touching), shoulder blades back.",
    "Unrack over shoulders.",
@@ -1519,12 +1532,12 @@
   "name": "Rope Pushdown",
   "group": "TRICEPS",
   "primaryMuscles": [
-   "triceps (lateral/medial)"
+   "triceps"
   ],
   "secondaryMuscles": [
-   "anconeus"
+   "triceps"
   ],
-  "equipment": "Cable, high pulley, rope",
+  "equipment": "Cable machine",
   "instructions": [
    "Rope high pulley, elbows tucked, slight forward lean.",
    "Forearms up, elbows ~90°.",
@@ -1542,12 +1555,12 @@
   "name": "Straight-Bar Pushdown",
   "group": "TRICEPS",
   "primaryMuscles": [
-   "triceps (lateral/medial)"
+   "triceps"
   ],
   "secondaryMuscles": [
-   "anconeus"
+   "triceps"
   ],
-  "equipment": "Cable, high pulley, straight bar",
+  "equipment": "Cable machine",
   "instructions": [
    "Overhand grip just outside shoulders, elbows pinned, chest tall.",
    "Bar at chest height.",
@@ -1565,13 +1578,13 @@
   "name": "Overhead Rope Triceps Extension",
   "group": "TRICEPS",
   "primaryMuscles": [
-   "triceps long head"
+   "triceps"
   ],
   "secondaryMuscles": [
-   "lateral/medial heads",
+   "triceps",
    "core"
   ],
-  "equipment": "Cable, rope, low pulley (or high pulley, back to stack)",
+  "equipment": "Cable machine",
   "instructions": [
    "Rope low pulley, face away, split stance, rope overhead, elbows by ears, upper arms still.",
    "Elbows bent, rope behind head, triceps stretched.",
@@ -1589,13 +1602,13 @@
   "name": "Single-Arm Dumbbell Overhead Extension",
   "group": "TRICEPS",
   "primaryMuscles": [
-   "triceps long head"
+   "triceps"
   ],
   "secondaryMuscles": [
-   "lateral/medial heads",
-   "delt/core stabilisers"
+   "triceps",
+   "shoulders"
   ],
-  "equipment": "Single dumbbell; bench optional",
+  "equipment": "Dumbbell",
   "instructions": [
    "Dumbbell overhead, arm extended, elbow by ear, free hand ready to support.",
    "Upper arm vertical and still.",
@@ -1613,13 +1626,13 @@
   "name": "Skull Crusher / Lying EZ-Bar Triceps Extension",
   "group": "TRICEPS",
   "primaryMuscles": [
-   "triceps (all heads, long-head emphasis behind head)"
+   "triceps"
   ],
   "secondaryMuscles": [
-   "anconeus",
-   "anterior delt"
+   "triceps",
+   "anterior deltoid"
   ],
-  "equipment": "EZ-bar (or barbell), flat bench",
+  "equipment": "EZ bar, Barbell, Flat bench",
   "instructions": [
    "Feet flat, EZ-bar inner handles, arms extended over shoulders, upper arms tilted slightly back.",
    "Upper arms still, pointing up.",
@@ -1637,13 +1650,13 @@
   "name": "Dumbbell Kickback",
   "group": "TRICEPS",
   "primaryMuscles": [
-   "triceps (lateral head, contracted position)"
+   "triceps"
   ],
   "secondaryMuscles": [
-   "posterior delt",
+   "posterior deltoid",
    "core"
   ],
-  "equipment": "Dumbbell, flat bench",
+  "equipment": "Dumbbell, Flat bench",
   "instructions": [
    "Hand/knee on bench, torso ~parallel, upper arm pinned level, elbow ~90°.",
    "Upper arm still and level.",
@@ -1664,10 +1677,10 @@
    "triceps"
   ],
   "secondaryMuscles": [
-   "anterior delt",
-   "lower pecs"
+   "anterior deltoid",
+   "pec major"
   ],
-  "equipment": "Flat bench/chair; second bench/plate optional",
+  "equipment": "Flat bench",
   "instructions": [
    "Hands just outside hip-width on bench edge, fingers forward, legs extended, hips off bench.",
    "Elbows tucked, pointing back.",
@@ -1685,13 +1698,13 @@
   "name": "Cable Kickback (single-arm)",
   "group": "TRICEPS",
   "primaryMuscles": [
-   "triceps (long/lateral, fully shortened)"
+   "triceps"
   ],
   "secondaryMuscles": [
-   "posterior delt",
+   "posterior deltoid",
    "core"
   ],
-  "equipment": "Cable, low pulley, D-handle or rope; one arm at a time",
+  "equipment": "Cable machine",
   "instructions": [
    "Face away, hinge ~45°, upper arm pinned slightly behind torso, elbow ~90°, staggered stance.",
    "Upper arm still.",
@@ -1712,11 +1725,11 @@
    "triceps"
   ],
   "secondaryMuscles": [
-   "pecs",
-   "anterior delt",
+   "pec major",
+   "anterior deltoid",
    "core"
   ],
-  "equipment": "None",
+  "equipment": "Bodyweight",
   "instructions": [
    "Plank, hands under chest, thumbs/index fingers touching (diamond), straight line, brace.",
    "Lower, elbows tucked pointing back.",
@@ -1734,13 +1747,13 @@
   "name": "JM Press (barbell)",
   "group": "TRICEPS",
   "primaryMuscles": [
-   "triceps (all heads)"
+   "triceps"
   ],
   "secondaryMuscles": [
-   "pecs",
-   "anterior delts"
+   "pec major",
+   "anterior deltoid"
   ],
-  "equipment": "Barbell (or EZ-bar), flat bench, rack",
+  "equipment": "EZ bar, Barbell, Flat bench, Squat rack",
   "instructions": [
    "As bench press, shoulder-width grip, unrack over chest, elbows tucked.",
    "Lower by bending elbows, forearms angling back, bar toward chin/neck (not forehead/chest).",
@@ -1758,12 +1771,12 @@
   "name": "Machine Triceps Extension",
   "group": "TRICEPS",
   "primaryMuscles": [
-   "triceps (all heads)"
+   "triceps"
   ],
   "secondaryMuscles": [
-   "anconeus"
+   "triceps"
   ],
-  "equipment": "Seated triceps-extension machine (designs vary — follow machine instructions)",
+  "equipment": "Arm machine",
   "instructions": [
    "Feet flat, elbows on arm pads, sit tall, back on pad.",
    "Elbows pointing forward.",
@@ -1782,16 +1795,16 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "adductors",
-   "erectors",
+   "spinal erectors",
    "core",
    "calves"
   ],
-  "equipment": "Barbell, plates, rack with safeties",
+  "equipment": "Barbell, Squat rack, Weight plate",
   "instructions": [
    "Bar mid-chest height, safeties set, grip evenly just outside shoulders.",
    "Bar on upper-back shelf, brace, unrack, 2–3 small steps back, feet shoulder-width, toes slightly out.",
@@ -1811,7 +1824,7 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "upper back",
@@ -1819,7 +1832,7 @@
    "hamstrings",
    "adductors"
   ],
-  "equipment": "Barbell, plates, rack with safeties",
+  "equipment": "Barbell, Squat rack, Weight plate",
   "instructions": [
    "Bar mid-chest height, clean or crossed-arm grip, elbows high.",
    "Bar on front delts, elbows near parallel to floor, unrack, step back.",
@@ -1838,14 +1851,14 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "core",
    "upper back"
   ],
-  "equipment": "One dumbbell or kettlebell",
+  "equipment": "Dumbbell, Kettlebell",
   "instructions": [
    "Dumbbell vertical by one end (or kettlebell by horns) tight to chest, elbows down, feet slightly wider than shoulders, toes out.",
    "Brace, sit between hips.",
@@ -1870,7 +1883,7 @@
    "hamstrings",
    "adductors"
   ],
-  "equipment": "Hack squat machine, plates",
+  "equipment": "Hack squat machine, Weight plate",
   "instructions": [
    "Shoulders under pads, back flat, feet shoulder-width, toes slightly out.",
    "Straighten legs, release safeties, brace.",
@@ -1890,7 +1903,7 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
@@ -1898,7 +1911,7 @@
    "core",
    "calves"
   ],
-  "equipment": "Two dumbbells, bench/box knee height",
+  "equipment": "Dumbbell, Flat bench, Box",
   "instructions": [
    "Face away from bench, dumbbells at sides.",
    "Rear foot on bench, weight on front leg, hips square.",
@@ -1918,7 +1931,7 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
@@ -1926,7 +1939,7 @@
    "calves",
    "core"
   ],
-  "equipment": "Two dumbbells, clear floor space",
+  "equipment": "Dumbbell",
   "instructions": [
    "Stand tall, dumbbells at sides, brace.",
    "Long step forward/slightly out (not tightrope), whole foot planted.",
@@ -1945,7 +1958,7 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
@@ -1953,7 +1966,7 @@
    "calves",
    "core"
   ],
-  "equipment": "Two dumbbells, sturdy box ~knee height",
+  "equipment": "Dumbbell, Box",
   "instructions": [
    "Face box, dumbbells at sides, whole foot fits without reaching.",
    "Whole foot on box, chest up, slight lean.",
@@ -1972,14 +1985,14 @@
   "name": "Sissy Squat (bodyweight)",
   "group": "QUADRICEPS",
   "primaryMuscles": [
-   "quadriceps (esp. rectus femoris)"
+   "quadriceps"
   ],
   "secondaryMuscles": [
    "core",
    "calves",
    "hip flexors"
   ],
-  "equipment": "None; sturdy support for balance; sissy bench optional",
+  "equipment": "Bodyweight",
   "instructions": [
    "Feet hip-width, hold support, rise onto balls of feet, heels raised throughout.",
    "Lean torso back, bend knees forward over toes, hips/torso/thighs one straight line — don't sit back.",
@@ -1998,16 +2011,15 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "hip flexors",
    "core",
-   "calves",
-   "ankle stabilisers"
+   "calves"
   ],
-  "equipment": "None; chair/box/support for progressions",
+  "equipment": "Bodyweight",
   "instructions": [
    "Stand on one leg, other leg extended forward, arms forward, heel planted.",
    "Brace, sit back/down on standing leg, free leg off floor.",
@@ -2027,14 +2039,14 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "adductors",
    "core"
   ],
-  "equipment": "Belt squat machine (or dip belt + pin + platforms), plates",
+  "equipment": "Hack squat machine, Weight plate",
   "instructions": [
    "Belt snug at hip crease (not waist), feet shoulder-width, toes out, hands lightly on frame.",
    "Stand tall, brace, chest up.",
@@ -2053,14 +2065,14 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "adductors",
    "calves"
   ],
-  "equipment": "45° leg press, plates",
+  "equipment": "Leg press machine, Weight plate",
   "instructions": [
    "Back/hips flat on seat, feet shoulder-width mid-platform (standard placement), toes slightly out, safeties set.",
    "Push up, release safeties, brace, hips glued to seat.",
@@ -2083,9 +2095,9 @@
   ],
   "secondaryMuscles": [
    "calves",
-   "glutes (minor)"
+   "glutes"
   ],
-  "equipment": "Lying leg curl machine",
+  "equipment": "Leg curl machine",
   "instructions": [
    "Knees just off bench edge, pad on lower calves above heels, hips pressed down, hold handles.",
    "Pivot aligned with knees, flex feet (toes to shins).",
@@ -2110,7 +2122,7 @@
    "calves",
    "core"
   ],
-  "equipment": "Standing leg curl machine",
+  "equipment": "Leg curl machine",
   "instructions": [
    "Knee aligned with pivot, pad above heel, thigh on support, hold handles, standing leg slightly bent.",
    "Brace, hips square, torso still, thigh on pad.",
@@ -2135,9 +2147,9 @@
    "glutes",
    "calves",
    "core",
-   "erectors"
+   "spinal erectors"
   ],
-  "equipment": "Kneeling pad; partner/anchor for ankles (or Nordic bench)",
+  "equipment": "Flat bench",
   "instructions": [
    "Kneel on pad, ankles anchored, hips over knees, torso tall, arms crossed.",
    "Squeeze glutes, brace, straight line knees-to-head, don't sit back.",
@@ -2156,14 +2168,14 @@
   "group": "HAMSTRINGS",
   "primaryMuscles": [
    "hamstrings",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
-   "erectors",
+   "spinal erectors",
    "calves",
    "core"
   ],
-  "equipment": "Glute-ham developer (GHD)",
+  "equipment": "Glute-ham developer",
   "instructions": [
    "Footplate so knees just behind pad, feet secured, toes on footplate, torso upright at top, hips extended, knees ~90°, arms crossed.",
    "Brace, straighten knees slowly, lower torso forward, straight line, flat back.",
@@ -2182,15 +2194,15 @@
   "group": "HAMSTRINGS",
   "primaryMuscles": [
    "hamstrings",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
-   "erectors",
+   "spinal erectors",
    "core",
    "upper back",
    "grip"
   ],
-  "equipment": "Barbell, plates",
+  "equipment": "Barbell, Weight plate",
   "instructions": [
    "Feet hip-width, bar over mid-foot, grip just outside legs, knees nearly straight with constant slight bend.",
    "Brace, flat back, hips straight back, bar slides down close to legs.",
@@ -2208,15 +2220,15 @@
   "name": "Cable Pull-Through",
   "group": "HAMSTRINGS",
   "primaryMuscles": [
-   "gluteus maximus",
+   "glutes",
    "hamstrings"
   ],
   "secondaryMuscles": [
-   "erectors",
+   "spinal erectors",
    "core",
    "adductors"
   ],
-  "equipment": "Cable machine, rope, lowest setting",
+  "equipment": "Cable machine",
   "instructions": [
    "Rope lowest setting, face away, grip rope between legs, walk forward for tension, feet wider than shoulders, arms long/fixed.",
    "Brace, flat back, soft knees, hinge hips back, rope travels between legs.",
@@ -2235,16 +2247,16 @@
   "group": "HAMSTRINGS",
   "primaryMuscles": [
    "hamstrings",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
-   "erectors",
+   "spinal erectors",
    "core",
    "lats",
    "shoulders",
    "grip"
   ],
-  "equipment": "One kettlebell, clear floor space",
+  "equipment": "Kettlebell",
   "instructions": [
    "Bell ~1 foot in front, feet shoulder-width, hinge back, tilt bell, both hands, shoulders packed, flat back.",
    "Hike bell back between legs, hips back, knees soft, shins near-vertical.",
@@ -2264,15 +2276,15 @@
   "group": "HAMSTRINGS",
   "primaryMuscles": [
    "hamstrings",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
-   "erectors",
+   "spinal erectors",
    "core",
    "upper back",
    "grip"
   ],
-  "equipment": "Two dumbbells",
+  "equipment": "Dumbbell",
   "instructions": [
    "Feet hip-width, dumbbells in front of thighs, knees nearly straight with constant slight bend.",
    "Brace, flat back, hips straight back, dumbbells slide down close to legs.",
@@ -2290,14 +2302,15 @@
   "name": "Barbell Hip Thrust",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus maximus/medius"
+   "glutes",
+   "gluteus medius"
   ],
   "secondaryMuscles": [
    "hamstrings",
-   "quads",
+   "quadriceps",
    "core"
   ],
-  "equipment": "Barbell, plates, bar pad, flat bench",
+  "equipment": "Barbell, Flat bench, Weight plate",
   "instructions": [
    "Sit on floor, upper back on bench (edge below shoulder blades), padded bar at hip crease, feet flat, knees bent.",
    "Brace, chin slightly tucked, ribs down.",
@@ -2315,14 +2328,15 @@
   "name": "Glute Bridge (barbell/bodyweight)",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus maximus/medius"
+   "glutes",
+   "gluteus medius"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "core",
-   "erectors (minor)"
+   "spinal erectors"
   ],
-  "equipment": "Mat; barbell + pad + plates if loaded, else bodyweight",
+  "equipment": "Barbell, Mat, Weight plate",
   "instructions": [
    "Lie on back, knees bent, feet flat hip-width, heels ~hand's length from glutes; padded bar at hip crease if loaded.",
    "Flatten lower back (slight posterior tilt), brace, dig heels in.",
@@ -2340,15 +2354,16 @@
   "name": "Single-Leg Hip Thrust",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus maximus/medius (working side)"
+   "glutes",
+   "gluteus medius"
   ],
   "secondaryMuscles": [
    "hamstrings",
-   "quads",
+   "quadriceps",
    "core",
-   "hip stabilisers"
+   "gluteus medius"
   ],
-  "equipment": "Flat bench; dumbbell/barbell/plate if loaded, else bodyweight",
+  "equipment": "Barbell, Dumbbell, Flat bench, Weight plate",
   "instructions": [
    "Upper back on bench, one foot flat, other leg lifted knee to chest (or extended), hips level, load on working hip.",
    "Brace, chin tucked, ribs down, hips square — free side not dropping/rotating.",
@@ -2366,14 +2381,14 @@
   "name": "Cable Glute Kickback",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "gluteus medius",
    "core"
   ],
-  "equipment": "Cable machine, ankle strap, lowest position",
+  "equipment": "Cable machine",
   "instructions": [
    "Strap on low cable around one ankle, face machine, hold frame lightly, tall, hips square, brace, working knee slightly bent.",
    "Hips square, torso still, drive leg back/up, extending hip, no swinging.",
@@ -2391,18 +2406,18 @@
   "name": "Sumo Deadlift (barbell)",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus maximus",
-   "quads",
+   "glutes",
+   "quadriceps",
    "hamstrings"
   ],
   "secondaryMuscles": [
    "adductors",
-   "erectors",
+   "spinal erectors",
    "core",
    "upper back",
    "grip"
   ],
-  "equipment": "Barbell, plates",
+  "equipment": "Barbell, Weight plate",
   "instructions": [
    "Feet very wide (1.5–2× shoulder width), toes out 30–45°, bar over mid-foot, shins close, hands inside knees.",
    "Hips down, knees out over toes, chest up, brace, pull slack without jerking.",
@@ -2420,15 +2435,16 @@
   "name": "Curtsy Lunge (dumbbell)",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus maximus/medius"
+   "glutes",
+   "gluteus medius"
   ],
   "secondaryMuscles": [
-   "quads",
+   "quadriceps",
    "hamstrings",
    "adductors",
    "core"
   ],
-  "equipment": "Two dumbbells",
+  "equipment": "Dumbbell",
   "instructions": [
    "Stand tall, feet hip-width, dumbbells at sides, brace, hips forward.",
    "Step one leg diagonally back/across, hips facing forward, no twisting.",
@@ -2446,14 +2462,14 @@
   "name": "Frog Pump (bodyweight)",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "gluteus medius",
-   "core (minor)"
+   "core"
   ],
-  "equipment": "None; mat",
+  "equipment": "Bodyweight",
   "instructions": [
    "Lie on back, soles together, knees flared (diamond/frog), feet close to glutes, arms at sides.",
    "Brace, press through outer edges of feet.",
@@ -2471,14 +2487,15 @@
   "name": "Machine Hip Thrust",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus maximus/medius"
+   "glutes",
+   "gluteus medius"
   ],
   "secondaryMuscles": [
    "hamstrings",
-   "quads",
+   "quadriceps",
    "core"
   ],
-  "equipment": "Hip thrust machine (plate-loaded/selectorised, back pad, hip belt/pad)",
+  "equipment": "Hip thrust machine, Weight plate",
   "instructions": [
    "Upper back on pad (~base of shoulder blades), feet flat hip-width, belt/pad low across hip crease (not stomach), chin tucked, ribs down.",
    "Push to top to release safeties, brace.",
@@ -2497,15 +2514,15 @@
   "name": "Lateral Band Walk (resistance band)",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus medius/minimus"
+   "gluteus medius"
   ],
   "secondaryMuscles": [
-   "gluteus maximus",
-   "quads",
+   "glutes",
+   "quadriceps",
    "hamstrings",
    "core"
   ],
-  "equipment": "Loop/mini resistance band",
+  "equipment": "Mini band, Resistance band",
   "instructions": [
    "Band above knees (or ankles for harder), feet hip-width, knees slightly bent in quarter-squat, chest up, brace.",
    "Knees slightly out, constant band tension — never slack.",
@@ -2523,13 +2540,12 @@
   "name": "Standing Calf Raise (machine)",
   "group": "CALVES",
   "primaryMuscles": [
-   "gastrocnemius"
+   "calves"
   ],
   "secondaryMuscles": [
-   "soleus",
-   "peroneals/tibialis posterior"
+   "calves"
   ],
-  "equipment": "Standing calf raise machine",
+  "equipment": "Calf raise machine",
   "instructions": [
    "Balls of feet on platform edge, heels off, shoulder pads snug, knees straight not locked.",
    "Lower heels for deep stretch.",
@@ -2547,13 +2563,12 @@
   "name": "Seated Calf Raise (machine)",
   "group": "CALVES",
   "primaryMuscles": [
-   "soleus"
+   "calves"
   ],
   "secondaryMuscles": [
-   "gastrocnemius",
-   "ankle stabilisers"
+   "calves"
   ],
-  "equipment": "Seated calf raise machine",
+  "equipment": "Calf raise machine",
   "instructions": [
    "Balls of feet on platform, heels off, thigh pad snug above knees, knees ~90°.",
    "Release safety, lower heels for stretch.",
@@ -2571,13 +2586,12 @@
   "name": "Leg Press Calf Raise (machine)",
   "group": "CALVES",
   "primaryMuscles": [
-   "gastrocnemius"
+   "calves"
   ],
   "secondaryMuscles": [
-   "soleus",
-   "peroneals"
+   "calves"
   ],
-  "equipment": "Leg press machine (45° or horizontal)",
+  "equipment": "Leg press machine",
   "instructions": [
    "Balls of feet hip-width on bottom edge of footplate, heels off, legs extended knees slightly bent, safeties set.",
    "Lower heels for full stretch.",
@@ -2595,13 +2609,12 @@
   "name": "Donkey Calf Raise (machine)",
   "group": "CALVES",
   "primaryMuscles": [
-   "gastrocnemius"
+   "calves"
   ],
   "secondaryMuscles": [
-   "soleus",
-   "ankle stabilisers"
+   "calves"
   ],
-  "equipment": "Donkey calf raise machine",
+  "equipment": "Calf raise machine",
   "instructions": [
    "Hinge forward, hips/lower back under pad, forearms on supports, balls of feet on platform, knees straight not locked.",
    "Lower heels for full stretch.",
@@ -2619,14 +2632,13 @@
   "name": "Single-Leg Dumbbell Calf Raise",
   "group": "CALVES",
   "primaryMuscles": [
-   "gastrocnemius"
+   "calves"
   ],
   "secondaryMuscles": [
-   "soleus",
-   "ankle stabilisers",
-   "gluteus medius (balance)"
+   "calves",
+   "gluteus medius"
   ],
-  "equipment": "One dumbbell, raised platform/step or plate, wall/rack for balance",
+  "equipment": "Dumbbell, Squat rack, Weight plate",
   "instructions": [
    "Ball of working foot on platform edge, heel off, dumbbell same-side hand, free hand on support, other foot behind ankle.",
    "Lower heel for full stretch.",
@@ -2644,13 +2656,12 @@
   "name": "Smith Machine Calf Raise",
   "group": "CALVES",
   "primaryMuscles": [
-   "gastrocnemius"
+   "calves"
   ],
   "secondaryMuscles": [
-   "soleus",
-   "ankle stabilisers"
+   "calves"
   ],
-  "equipment": "Smith machine, calf block/step or plate, bar pad optional",
+  "equipment": "Smith machine, Weight plate",
   "instructions": [
    "Bar across upper back/traps, balls of feet on block edge, heels off, feet hip-width, knees straight not locked.",
    "Unrack, lower heels for full stretch.",
@@ -2674,7 +2685,7 @@
    "obliques",
    "transverse abdominis"
   ],
-  "equipment": "Cable machine, high pulley, rope, kneeling pad",
+  "equipment": "Cable machine",
   "instructions": [
    "Kneel facing machine, rope at sides of head, hips over knees, brace.",
    "Curl ribcage toward pelvis, flexing spine.",
@@ -2698,7 +2709,7 @@
    "obliques",
    "transverse abdominis"
   ],
-  "equipment": "Seated ab crunch machine",
+  "equipment": "Ab machine",
   "instructions": [
    "Seat so pivot near mid-torso, lower back on pad, feet secured, light grip.",
    "Brace, curl ribcage toward pelvis.",
@@ -2721,7 +2732,8 @@
   ],
   "secondaryMuscles": [
    "obliques",
-   "grip/forearms"
+   "grip",
+   "forearms"
   ],
   "equipment": "Pull-up bar",
   "instructions": [
@@ -2747,10 +2759,11 @@
   "secondaryMuscles": [
    "obliques",
    "glutes",
-   "quads",
-   "serratus/shoulders"
+   "quadriceps",
+   "serratus",
+   "shoulders"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Forearms on floor, elbows under shoulders, legs extended on toes.",
    "Brace, squeeze glutes, straight head-to-heels line.",
@@ -2773,9 +2786,9 @@
   "secondaryMuscles": [
    "transverse abdominis",
    "gluteus medius",
-   "shoulder stabilisers"
+   "rotator cuff"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Side-lying, forearm flat, elbow under shoulder, legs straight/stacked or staggered.",
    "Press through forearm/feet, lift hips.",
@@ -2799,9 +2812,10 @@
    "rectus abdominis",
    "transverse abdominis",
    "glutes",
-   "shoulders/lats"
+   "shoulders",
+   "lats"
   ],
-  "equipment": "Cable machine, high pulley, D-handle or rope",
+  "equipment": "Cable machine",
   "instructions": [
    "Pulley high, side-on, feet shoulder-width, both hands on handle above near shoulder, arms nearly straight.",
    "Brace, pull diagonally down across body to opposite hip/knee.",
@@ -2824,9 +2838,9 @@
   "secondaryMuscles": [
    "rectus abdominis",
    "hip flexors",
-   "erector spinae"
+   "spinal erectors"
   ],
-  "equipment": "Medicine ball or dumbbell, mat",
+  "equipment": "Dumbbell, Medicine ball, Mat",
   "instructions": [
    "Knees bent, torso back ~45°, long straight back, ball/dumbbell at chest.",
    "Brace, rotate torso to one side, weight beside hip.",
@@ -2851,7 +2865,7 @@
    "transverse abdominis",
    "hip flexors"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Fingertips behind ears, legs lifted knees bent, lower back pressed down, shoulders lifted.",
    "One knee to chest, other leg extended without touching floor.",
@@ -2876,7 +2890,7 @@
    "hip flexors",
    "transverse abdominis"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Knees ~90°, shins parallel to floor, arms by sides, lower back pressed down.",
    "Curl pelvis toward ribs, hips off floor.",
@@ -2901,7 +2915,7 @@
    "obliques",
    "hip flexors"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Arms straight up, knees over hips at 90°, lower back pressed down.",
    "Brace, back flat.",
@@ -2916,18 +2930,18 @@
  },
  {
   "id": "pallof-press-cable-band",
-  "name": "Pallof Press (cable/band)",
+  "name": "Palloff Press (cable/band)",
   "group": "ABS / CORE",
   "primaryMuscles": [
    "transverse abdominis",
-   "obliques (anti-rotation)"
+   "obliques"
   ],
   "secondaryMuscles": [
    "rectus abdominis",
    "glutes",
    "shoulders"
   ],
-  "equipment": "Cable machine chest height + D-handle, or band anchored chest height",
+  "equipment": "Cable machine, Resistance band",
   "instructions": [
    "Cable/band chest height, side-on, feet hip-width, handle at sternum, brace, glutes squeezed.",
    "Press handle straight out to full extension.",
@@ -2954,7 +2968,7 @@
    "hip flexors",
    "shoulders"
   ],
-  "equipment": "Ab wheel, mat/knee pad",
+  "equipment": "Ab wheel, Mat",
   "instructions": [
    "Kneel, wheel under shoulders, arms straight, pelvis slightly tucked, ribs down, back flat.",
    "Roll forward slowly, hips travelling with shoulders, arms straight.",
@@ -2977,9 +2991,9 @@
   "secondaryMuscles": [
    "obliques",
    "hip flexors",
-   "quads"
+   "quadriceps"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Lie flat, legs straight, arms overhead, lower back pressed toward floor.",
    "Lift torso + straight legs together.",
@@ -3002,10 +3016,10 @@
   ],
   "secondaryMuscles": [
    "obliques",
-   "quads",
+   "quadriceps",
    "transverse abdominis"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Legs straight together, hands at sides or under hips, lower back pressed down, heels just off floor.",
    "Brace, raise both straight legs to vertical.",
@@ -3023,12 +3037,12 @@
   "name": "Weighted Neck Flexion (plate, lying)",
   "group": "NECK",
   "primaryMuscles": [
-   "neck flexors (sternocleidomastoid, scalenes, longus colli/capitis)"
+   "neck flexors"
   ],
   "secondaryMuscles": [
-   "upper traps (stabiliser)"
+   "traps"
   ],
-  "equipment": "Flat bench, light plate, folded towel",
+  "equipment": "Flat bench, Towel, Weight plate",
   "instructions": [
    "Supine, head/neck/upper traps off bench end, towel + light plate on forehead, both hands, elbows tucked.",
    "Start head slightly below bench level, neck extended.",
@@ -3046,12 +3060,12 @@
   "name": "Weighted Neck Extension (plate, lying)",
   "group": "NECK",
   "primaryMuscles": [
-   "neck extensors (splenius, semispinalis capitis, upper traps)"
+   "neck extensors"
   ],
   "secondaryMuscles": [
-   "deep cervical stabilisers"
+   "neck flexors"
   ],
-  "equipment": "Flat bench, light plate, folded towel",
+  "equipment": "Flat bench, Towel, Weight plate",
   "instructions": [
    "Prone, head/neck/upper chest off end, feet wide, towel + light plate on back of head, both hands.",
    "Start head lowered, chin to chest.",
@@ -3069,12 +3083,12 @@
   "name": "Lateral Neck Flexion (plate/dumbbell)",
   "group": "NECK",
   "primaryMuscles": [
-   "lateral neck flexors (sternocleidomastoid, scalenes, levator scapulae)"
+   "neck flexors"
   ],
   "secondaryMuscles": [
-   "upper traps"
+   "traps"
   ],
-  "equipment": "Flat bench, light plate or dumbbell, towel (or standing/sitting with plate)",
+  "equipment": "Dumbbell, Flat bench, Towel, Weight plate",
   "instructions": [
    "Side-lying, head off end, body straight, light plate on upper side of head, top hand holding.",
    "Lower ear slowly toward lower shoulder to mild stretch.",
@@ -3092,12 +3106,12 @@
   "name": "Barbell Wrist Curl (palms up)",
   "group": "FOREARMS",
   "primaryMuscles": [
-   "wrist/finger flexors"
+   "forearms"
   ],
   "secondaryMuscles": [
-   "brachioradialis (stabiliser)"
+   "brachioradialis"
   ],
-  "equipment": "Barbell (or EZ-bar), flat bench or thighs",
+  "equipment": "EZ bar, Barbell, Flat bench",
   "instructions": [
    "Kneel at bench (or forearms on thighs), palms-up grip shoulder-width, forearms flat, wrists just past edge.",
    "Let bar drop by extending wrists, bar in fingers, grip not fully relaxed.",
@@ -3114,12 +3128,12 @@
   "name": "Reverse Barbell Wrist Curl (palms down)",
   "group": "FOREARMS",
   "primaryMuscles": [
-   "wrist/finger extensors"
+   "forearms"
   ],
   "secondaryMuscles": [
    "brachioradialis"
   ],
-  "equipment": "Barbell, flat bench or thighs",
+  "equipment": "Barbell, Flat bench",
   "instructions": [
    "Overhand grip shoulder-width, forearms flat, wrists just past edge.",
    "Let bar drop by flexing wrists down for stretch.",
@@ -3136,14 +3150,13 @@
   "name": "Wrist Roller",
   "group": "FOREARMS",
   "primaryMuscles": [
-   "wrist flexors/extensors",
-   "finger flexors"
+   "forearms"
   ],
   "secondaryMuscles": [
    "brachioradialis",
-   "anterior delts (isometric)"
+   "anterior deltoid"
   ],
-  "equipment": "Wrist roller (dowel + cord + plate), weight plate",
+  "equipment": "Weight plate",
   "instructions": [
    "Cord unwound, weight on floor, overhand grip, arms in front ~shoulder height, elbows slightly bent.",
    "Roll forward with alternating wrists to wind cord, raising weight to bar.",
@@ -3160,14 +3173,13 @@
   "name": "Plate Pinch Hold",
   "group": "FOREARMS",
   "primaryMuscles": [
-   "finger/thumb flexors",
-   "forearm flexors (pinch grip)"
+   "forearms"
   ],
   "secondaryMuscles": [
-   "hand intrinsics",
-   "core/posture"
+   "forearms",
+   "core"
   ],
-  "equipment": "One or two smooth-sided plates (no handles)",
+  "equipment": "Weight plate",
   "instructions": [
    "Two same-size plates smooth sides out on floor; hinge/deadlift safely to pick up, pinching thumb one side, fingers other.",
    "Squeeze hard, stand tall, shoulders back, brace.",
@@ -3184,17 +3196,19 @@
   "name": "Farmer's Carry (dumbbell/kettlebell)",
   "group": "FOREARMS",
   "primaryMuscles": [
-   "forearm flexors/grip",
-   "upper traps"
+   "forearms",
+   "grip",
+   "traps"
   ],
   "secondaryMuscles": [
-   "core/obliques",
+   "core",
+   "obliques",
    "glutes",
-   "quads",
+   "quadriceps",
    "calves",
    "shoulders"
   ],
-  "equipment": "Pair of heavy dumbbells, kettlebells, or farmer's-walk handles",
+  "equipment": "Dumbbell, Kettlebell",
   "instructions": [
    "Stand between weights, feet hip-width, hinge flat back, centre grips, stand like a deadlift.",
    "Shoulders down/back, brace, stand tall before stepping off.",
@@ -3212,15 +3226,12 @@
   "name": "Seated Leg Curls",
   "group": "HAMSTRINGS",
   "primaryMuscles": [
-   "hamstrings",
-   "biceps femoris",
-   "semitendinosus",
-   "semimembranosus"
+   "hamstrings"
   ],
   "secondaryMuscles": [
    "calves"
   ],
-  "equipment": "Seated leg-curl machine",
+  "equipment": "Leg curl machine",
   "instructions": [
    "Sit with backrest set so knees line up directly beside the machine's pivot point, knees just past the edge of the seat; foot pad just above the back of the heels, legs slightly bent.",
    "Grab side handles, pull up by engaging lats; brace core.",
@@ -3244,7 +3255,7 @@
    "glutes",
    "hamstrings"
   ],
-  "equipment": "45° plate-loaded leg press",
+  "equipment": "Leg press machine, Weight plate",
   "instructions": [
    "Backrest lowest setting (or 1–2 notches up); foot-plate start position so you only extend slightly to release weight; safety pins to catch sled at bottom. Feet shoulder-width, toes out ~15°, relatively low on footplate.",
    "Unlock safeties, extend legs to release weight, brace core, deep breath in.",
@@ -3262,16 +3273,16 @@
   "name": "Seated Cable Row (mid/upper back focused)",
   "group": "BACK",
   "primaryMuscles": [
-   "mid/upper back",
+   "upper back",
    "rhomboids",
-   "middle/lower trapezius",
-   "rear deltoids"
+   "traps",
+   "posterior deltoid"
   ],
   "secondaryMuscles": [
    "lats",
    "biceps"
   ],
-  "equipment": "Cable machine, wide bar",
+  "equipment": "Cable machine",
   "instructions": [
    "Wide bar (e.g. lat-pulldown bar) on low cable; feet firmly on foot platform, knees slightly bent; pronated grip just wider than shoulder-width.",
    "Sit tall, straight back, chest up, shoulders relaxed, arms fully extended.",
@@ -3292,7 +3303,7 @@
    "quadriceps"
   ],
   "secondaryMuscles": [],
-  "equipment": "Seated leg-extension machine",
+  "equipment": "Leg extension machine",
   "instructions": [
    "Backrest so knees align with machine pivot, knees bent ~90°; shin pad just above ankles (not high on shin).",
    "Grip side handles, brace core, pull yourself firmly into seat.",
@@ -3310,14 +3321,10 @@
   "name": "Hip Adduction Machine",
   "group": "LEGS",
   "primaryMuscles": [
-   "hip adductors",
-   "adductor magnus",
-   "longus/brevis",
-   "gracilis",
-   "pectineus"
+   "adductors"
   ],
   "secondaryMuscles": [],
-  "equipment": "Seated hip adduction/abduction machine",
+  "equipment": "Hip abduction/adduction machine",
   "instructions": [
    "Select weight, lever to close knee pads together; back against support, feet on footrests, knees outside pads.",
    "Lever pads open until light inner-thigh stretch, no pain.",
@@ -3335,13 +3342,11 @@
   "name": "Hip Abduction Machine",
   "group": "LEGS",
   "primaryMuscles": [
-   "hip abductors",
-   "gluteus medius/minimus",
-   "tensor fasciae latae",
-   "upper gluteus maximus"
+   "gluteus medius",
+   "glutes"
   ],
   "secondaryMuscles": [],
-  "equipment": "Seated hip adduction/abduction machine",
+  "equipment": "Hip abduction/adduction machine",
   "instructions": [
    "Back against back pad, knees against supports, feet on footrests; select weight; legs start together.",
    "Grip side handles, sit tall, braced core.",
@@ -3364,7 +3369,7 @@
   "secondaryMuscles": [
    "hip flexors"
   ],
-  "equipment": "Captain's chair station",
+  "equipment": "Captain's chair",
   "instructions": [
    "Step onto captain's chair, forearms on arm pads, grip handles, back flat against backrest, legs hanging straight down without touching floor.",
    "Shoulders down away from ears, brace core; slight pelvic tilt so lower back stays pressed into pad.",
@@ -3382,14 +3387,13 @@
   "name": "Incline Chest Press Machine",
   "group": "CHEST",
   "primaryMuscles": [
-   "pec major",
-   "clavicular (upper) head"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Selectorized incline press machine; some clubs plate-loaded Magnum incline press (ROLLOUT)",
+  "equipment": "Chest press machine, Weight plate",
   "instructions": [
    "Seat so handles start at upper-chest height, back flat, feet flat.",
    "Grip handles, wrists straight.",
@@ -3406,13 +3410,14 @@
   "name": "Machine Lateral Raise",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "lateral deltoids"
+   "lateral deltoid"
   ],
   "secondaryMuscles": [
-   "anterior/posterior delts",
-   "upper traps"
+   "anterior deltoid",
+   "posterior deltoid",
+   "traps"
   ],
-  "equipment": "Seated lateral-raise machine, pads at elbows",
+  "equipment": "Shoulder press machine",
   "instructions": [
    "Seat so pivot aligns with shoulder joints, elbows/forearms on pads, grip handles lightly.",
    "Raise arms out to shoulder height, leading with elbows.",
@@ -3429,13 +3434,13 @@
   "name": "Machine Bicep Curl",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis",
    "forearms"
   ],
-  "equipment": "Seated arm-curl machine, elbow pads",
+  "equipment": "Arm machine",
   "instructions": [
    "Seat so elbows sit on pad with armpits near pad top, grip handles underhand.",
    "Curl by bending elbows only, upper arms glued to pad.",
@@ -3452,13 +3457,13 @@
   "name": "Machine Preacher Curl",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis",
    "forearms"
   ],
-  "equipment": "Preacher-curl machine, angled arm pad",
+  "equipment": "Arm machine",
   "instructions": [
    "Armpits near pad top, upper arms flat, grip handles underhand.",
    "Start arms almost straight, tension kept.",
@@ -3476,12 +3481,12 @@
   "group": "TRICEPS",
   "primaryMuscles": [
    "triceps",
-   "lower pecs"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid"
   ],
-  "equipment": "Seated dip machine, handles at sides",
+  "equipment": "Dip machine",
   "instructions": [
    "Seat adjusted so handles sit beside hips, grip handles, shoulders down.",
    "Press down to straight arms, elbows tucked pointing back.",
@@ -3503,10 +3508,10 @@
   ],
   "secondaryMuscles": [
    "biceps",
-   "rear delts",
+   "posterior deltoid",
    "core"
   ],
-  "equipment": "Assisted pull-up/dip machine, knee pad, weight stack offsets bodyweight",
+  "equipment": "Assisted pull-up/dip machine, Dip machine",
   "instructions": [
    "Select assistance weight (more weight = easier), kneel/step onto pad, overhand grip just outside shoulders, shoulders down.",
    "Depress scapulae, drive elbows down.",
@@ -3524,12 +3529,12 @@
   "group": "TRICEPS",
   "primaryMuscles": [
    "triceps",
-   "lower pecs"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid"
   ],
-  "equipment": "Assisted pull-up/dip machine, knee pad",
+  "equipment": "Assisted pull-up/dip machine, Dip machine",
   "instructions": [
    "Select assistance, kneel on pad, hands on handles, shoulders down, slight forward lean.",
    "Lower until upper arms ~parallel, elbows tucked.",
@@ -3547,13 +3552,13 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "adductors"
   ],
-  "equipment": "Seated leg-press machine (upright, selectorized)",
+  "equipment": "Leg press machine",
   "instructions": [
    "Back/hips flat on seat, feet shoulder-width mid-platform, toes slightly out.",
    "Release weight, brace, hips glued to seat.",
@@ -3570,14 +3575,14 @@
   "name": "Machine Glute Kickback",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "gluteus medius",
    "core"
   ],
-  "equipment": "Standing glute-kickback machine, chest pad, foot plate",
+  "equipment": "Hip abduction/adduction machine, Weight plate",
   "instructions": [
    "Chest on pad, hands on handles, working foot on plate, hips square, standing leg slightly bent.",
    "Drive plate back/up by extending hip, knee nearly straight.",
@@ -3601,7 +3606,7 @@
    "glutes",
    "hamstrings"
   ],
-  "equipment": "Selectorized back-extension machine (seated, chest pad)",
+  "equipment": "Back extension bench",
   "instructions": [
    "Seat/pad adjusted so pivot sits at hip crease, feet planted, arms crossed or on handles.",
    "Hinge forward under control, spine neutral.",
@@ -3624,7 +3629,7 @@
    "transverse abdominis",
    "rectus abdominis"
   ],
-  "equipment": "Seated rotary-torso machine, knee pads, chest pad",
+  "equipment": "Ab machine",
   "instructions": [
    "Seat height so chest pad sits at sternum, knees braced, grip handles, hips square.",
    "Brace, rotate torso to one side through full comfortable range.",
@@ -3642,13 +3647,13 @@
   "name": "Plate-Loaded Supine Bench Press",
   "group": "CHEST",
   "primaryMuscles": [
-   "pectoralis major"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Plate-loaded supine bench-press machine (Magnum)",
+  "equipment": "Chest press machine, Flat bench, Weight plate",
   "instructions": [
    "Lie flat, eyes under handles, feet flat, shoulder blades back/down, grip handles.",
    "Unrack by pressing up slightly.",
@@ -3666,14 +3671,13 @@
   "name": "Plate-Loaded Incline Press",
   "group": "CHEST",
   "primaryMuscles": [
-   "pec major",
-   "clavicular head"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Plate-loaded incline-press machine (Magnum)",
+  "equipment": "Chest press machine, Weight plate",
   "instructions": [
    "As #29 but reclined; handles start at upper chest.",
    "Press up/forward, squeeze upper chest.",
@@ -3691,7 +3695,7 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
@@ -3716,14 +3720,13 @@
   "name": "Smith Machine Incline Bench Press",
   "group": "CHEST",
   "primaryMuscles": [
-   "pec major",
-   "clavicular head"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Smith machine, incline bench ~30°",
+  "equipment": "Smith machine, Incline bench",
   "instructions": [
    "Bench ~30°, centred so bar meets upper chest, feet flat, shoulder blades back.",
    "Rotate to unhook, bar over upper chest.",
@@ -3740,13 +3743,14 @@
   "name": "Smith Machine Shoulder Press",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "anterior/lateral deltoids"
+   "anterior deltoid",
+   "lateral deltoid"
   ],
   "secondaryMuscles": [
    "triceps",
-   "upper traps"
+   "traps"
   ],
-  "equipment": "Smith machine, upright bench",
+  "equipment": "Smith machine, Upright bench",
   "instructions": [
    "Bench upright, bar at upper-chest height, grip just outside shoulders, feet flat, ribs down.",
    "Rotate to unhook.",
@@ -3766,12 +3770,12 @@
   "primaryMuscles": [
    "lats",
    "rhomboids",
-   "mid traps"
+   "traps"
   ],
   "secondaryMuscles": [
    "biceps",
-   "rear delts",
-   "erectors"
+   "posterior deltoid",
+   "spinal erectors"
   ],
   "equipment": "Smith machine",
   "instructions": [
@@ -3791,14 +3795,15 @@
   "name": "Smith Machine Hip Thrust",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus maximus/medius"
+   "glutes",
+   "gluteus medius"
   ],
   "secondaryMuscles": [
    "hamstrings",
-   "quads",
+   "quadriceps",
    "core"
   ],
-  "equipment": "Smith machine, flat bench, bar pad",
+  "equipment": "Smith machine, Flat bench",
   "instructions": [
    "Upper back on bench, padded bar at hip crease, feet flat, knees bent.",
    "Brace, chin tucked, ribs down.",
@@ -3817,7 +3822,7 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
@@ -3842,13 +3847,13 @@
   "name": "Single-Arm Cable Curl (D-handle)",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis",
    "forearms"
   ],
-  "equipment": "Cable machine, low pulley, D-handle; one arm at a time",
+  "equipment": "Cable machine",
   "instructions": [
    "Low pulley, D-handle, step back for taut cable, elbow at side.",
    "Curl by bending elbow only, supinate fully.",
@@ -3866,13 +3871,13 @@
   "name": "Cable Hip Abduction",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus medius/minimus"
+   "gluteus medius"
   ],
   "secondaryMuscles": [
-   "gluteus maximus",
+   "glutes",
    "core"
   ],
-  "equipment": "Cable machine, ankle strap, lowest position, standing side-on",
+  "equipment": "Cable machine",
   "instructions": [
    "Strap on low cable around ankle farthest from machine, stand side-on, hold frame lightly, tall, hips level.",
    "Sweep leg out to the side, knee straight, foot flexed.",
@@ -3895,9 +3900,10 @@
   "secondaryMuscles": [
    "rectus abdominis",
    "glutes",
-   "shoulders/lats"
+   "shoulders",
+   "lats"
   ],
-  "equipment": "Cable machine, low pulley, D-handle/rope",
+  "equipment": "Cable machine",
   "instructions": [
    "Pulley low, side-on, feet shoulder-width, both hands on handle below near hip, arms nearly straight.",
    "Brace, pull diagonally up across body to opposite shoulder.",
@@ -3915,13 +3921,13 @@
   "name": "Fixed-Barbell Curl (straight fixed bar)",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis",
    "brachioradialis"
   ],
-  "equipment": "Pre-loaded fixed straight barbell (20–110 lb reported)",
+  "equipment": "Barbell",
   "instructions": [
    "Feet hip-width, underhand grip just outside shoulders, elbows close.",
    "Curl by bending elbows, upper arms still.",
@@ -3941,10 +3947,10 @@
    "obliques"
   ],
   "secondaryMuscles": [
-   "quadratus lumborum",
+   "obliques",
    "transverse abdominis"
   ],
-  "equipment": "One dumbbell",
+  "equipment": "Dumbbell",
   "instructions": [
    "Stand tall, feet hip-width, dumbbell in one hand, other hand behind head or on hip.",
    "Brace, bend sideways toward the dumbbell, hips still.",
@@ -3964,7 +3970,7 @@
   "primaryMuscles": [
    "quadriceps",
    "glutes",
-   "calves (incline)"
+   "calves"
   ],
   "secondaryMuscles": [
    "hamstrings",
@@ -4019,10 +4025,11 @@
   ],
   "secondaryMuscles": [
    "calves",
-   "chest/arms (moving handles)",
+   "pec major",
+   "biceps",
    "core"
   ],
-  "equipment": "Elliptical machine",
+  "equipment": "Cardio machine",
   "instructions": [
    "Step on, start pedalling slowly, set resistance/incline low.",
    "Upright posture, shoulders back, core engaged.",
@@ -4047,7 +4054,7 @@
    "hamstrings",
    "core"
   ],
-  "equipment": "Upright exercise bike",
+  "equipment": "Exercise bike",
   "instructions": [
    "Seat height so knee is slightly bent at bottom of stroke, feet centred on pedals.",
    "Pedal smoothly, resistance moderate.",
@@ -4071,7 +4078,7 @@
   "secondaryMuscles": [
    "hamstrings"
   ],
-  "equipment": "Recumbent bike, backrest",
+  "equipment": "Exercise bike",
   "instructions": [
    "Seat slid so knees slightly bent at farthest pedal position, back flat on rest.",
    "Pedal smoothly at steady cadence.",
@@ -4095,7 +4102,7 @@
    "hamstrings",
    "core"
   ],
-  "equipment": "Matrix indoor cycle (spin bike)",
+  "equipment": "Exercise bike",
   "instructions": [
    "Seat at hip height standing beside bike, handlebars level with seat, feet secured.",
    "Pedal with resistance dialled to keep cadence controlled.",
@@ -4120,7 +4127,7 @@
    "hamstrings",
    "core"
   ],
-  "equipment": "Stepmill (revolving staircase)",
+  "equipment": "Cardio machine",
   "instructions": [
    "Step on at low speed, hands lightly on rails.",
    "Step fully onto each step, whole foot.",
@@ -4143,10 +4150,10 @@
   ],
   "secondaryMuscles": [
    "calves",
-   "arms (moving handles)",
+   "biceps",
    "core"
   ],
-  "equipment": "Recumbent stepper (seated stepping machine)",
+  "equipment": "Cardio machine",
   "instructions": [
    "Seat adjusted so knees slightly bent at full extension, back on rest.",
    "Step smoothly, alternating legs, moderate resistance.",
@@ -4170,7 +4177,7 @@
    "calves",
    "core"
   ],
-  "equipment": "Arc Trainer (Cybex-style)",
+  "equipment": "Cardio machine",
   "instructions": [
    "Step on, set incline/resistance low, stride naturally.",
    "Long smooth stride, heel-to-toe foot roll.",
@@ -4198,7 +4205,7 @@
    "core",
    "calves"
   ],
-  "equipment": "Indoor rower (Concept2-style)",
+  "equipment": "Rowing machine",
   "instructions": [
    "Foot straps snug, shins vertical at the catch, back flat, arms extended.",
    "Drive with legs first.",
@@ -4217,13 +4224,13 @@
   "primaryMuscles": [
    "anterior deltoid",
    "triceps",
-   "chest",
+   "pec major",
    "upper back"
   ],
   "secondaryMuscles": [
    "core"
   ],
-  "equipment": "Upper body ergometer (arm cycle)",
+  "equipment": "Cardio machine",
   "instructions": [
    "Seat height so cranks sit at shoulder/chest height, grip handles.",
    "Crank smoothly at steady cadence.",
@@ -4242,16 +4249,16 @@
   "primaryMuscles": [
    "quadriceps",
    "glutes",
-   "chest",
-   "back",
-   "arms"
+   "pec major",
+   "upper back",
+   "biceps"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "calves",
    "core"
   ],
-  "equipment": "Fan/air bike with moving handles",
+  "equipment": "Exercise bike",
   "instructions": [
    "Seat so knees slightly bent at bottom, feet secured.",
    "Pedal and push/pull handles together.",
@@ -4278,7 +4285,7 @@
    "glutes",
    "calves"
   ],
-  "equipment": "SkiErg (standing ski machine)",
+  "equipment": "Cardio machine",
   "instructions": [
    "Stand centred, grip handles overhead, feet hip-width.",
    "Hinge slightly, pull handles down past hips, elbows driving down.",
@@ -4303,7 +4310,7 @@
    "hamstrings",
    "core"
   ],
-  "equipment": "Step platform with handles (circuit station)",
+  "equipment": "Box",
   "instructions": [
    "Face the platform, whole foot on top.",
    "Step up with one foot, drive through heel, bring other foot up.",
@@ -4322,14 +4329,14 @@
   "primaryMuscles": [
    "lats",
    "rhomboids",
-   "mid traps"
+   "traps"
   ],
   "secondaryMuscles": [
    "biceps",
-   "rear delts",
+   "posterior deltoid",
    "core"
   ],
-  "equipment": "TRX suspension trainer",
+  "equipment": "Suspension trainer",
   "instructions": [
    "Straps mid-length, lean back, arms extended, straight head-to-heels line, brace.",
    "Pull chest to handles, elbows down/back.",
@@ -4346,14 +4353,14 @@
   "name": "TRX Push-Up",
   "group": "FUNCTIONAL",
   "primaryMuscles": [
-   "pectoralis major"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "triceps",
    "core"
   ],
-  "equipment": "TRX suspension trainer, straps near floor",
+  "equipment": "Suspension trainer",
   "instructions": [
    "Feet in loops, plank, hands under shoulders, straight line.",
    "Lower chest, elbows ~45°.",
@@ -4370,13 +4377,13 @@
   "group": "FUNCTIONAL",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "core"
   ],
-  "equipment": "TRX suspension trainer",
+  "equipment": "Suspension trainer",
   "instructions": [
    "Face anchor, hold handles, arms extended, feet shoulder-width.",
    "Sit back/down, thighs at least parallel, chest up.",
@@ -4401,7 +4408,7 @@
    "glutes",
    "shoulders"
   ],
-  "equipment": "TRX suspension trainer, feet in loops",
+  "equipment": "Suspension trainer",
   "instructions": [
    "Forearms on floor, elbows under shoulders, feet in loops, straight line.",
    "Brace, squeeze glutes, pelvis slightly tucked.",
@@ -4423,11 +4430,11 @@
    "core"
   ],
   "secondaryMuscles": [
-   "arms",
+   "biceps",
    "glutes",
-   "legs (athletic stance)"
+   "quadriceps"
   ],
-  "equipment": "Battle ropes anchored to rig",
+  "equipment": "Battle ropes",
   "instructions": [
    "Athletic stance, knees soft, one rope end per hand, slight hinge, brace.",
    "Alternate arms up/down in a steady rhythm, ropes rippling.",
@@ -4453,7 +4460,7 @@
    "quadriceps",
    "triceps"
   ],
-  "equipment": "Medicine/slam ball",
+  "equipment": "Medicine ball",
   "instructions": [
    "Feet shoulder-width, ball overhead, arms extended, brace.",
    "Hinge/squat slightly, slam ball down hard in front of feet.",
@@ -4471,14 +4478,14 @@
   "group": "FUNCTIONAL",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus",
+   "glutes",
    "calves"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "core"
   ],
-  "equipment": "Plyometric box (PF360)",
+  "equipment": "Box",
   "instructions": [
    "Face box, feet hip-width, athletic stance.",
    "Swing arms, hinge slightly, jump explosively.",
@@ -4495,8 +4502,8 @@
   "name": "Resistance Band Pull-Apart",
   "group": "FUNCTIONAL",
   "primaryMuscles": [
-   "rear deltoids",
-   "mid traps",
+   "posterior deltoid",
+   "traps",
    "rhomboids"
   ],
   "secondaryMuscles": [
@@ -4520,7 +4527,7 @@
   "group": "FUNCTIONAL",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus",
+   "glutes",
    "calves"
   ],
   "secondaryMuscles": [
@@ -4528,7 +4535,7 @@
    "core",
    "shoulders"
   ],
-  "equipment": "Weighted sled on turf",
+  "equipment": "Sled",
   "instructions": [
    "Load sled, grip low or high handles, lean ~45°, brace.",
    "Drive knees, push through whole foot, short powerful steps.",
@@ -4554,7 +4561,7 @@
    "core",
    "coordination"
   ],
-  "equipment": "Agility ladder on turf/floor",
+  "equipment": "Bodyweight",
   "instructions": [
    "Ladder flat on floor, start behind first rung.",
    "Step one foot per square, quick light feet, knees up.",
@@ -4571,13 +4578,13 @@
   "name": "Ab Coaster",
   "group": "ABS / CORE",
   "primaryMuscles": [
-   "rectus abdominis (lower)"
+   "rectus abdominis"
   ],
   "secondaryMuscles": [
    "hip flexors",
    "obliques"
   ],
-  "equipment": "Ab Coaster machine",
+  "equipment": "Ab machine",
   "instructions": [
    "Kneel on sled, hands on handles, arms extended, brace.",
    "Draw knees up toward chest, curling pelvis.",
@@ -4600,7 +4607,7 @@
    "obliques",
    "transverse abdominis"
   ],
-  "equipment": "Stability/exercise ball",
+  "equipment": "Stability ball",
   "instructions": [
    "Sit on ball, walk feet out until lower back rests on ball, knees ~90°, hands behind ears lightly.",
    "Curl ribcage toward pelvis.",
@@ -4624,7 +4631,7 @@
    "transverse abdominis",
    "shoulders"
   ],
-  "equipment": "Stability/exercise ball",
+  "equipment": "Stability ball",
   "instructions": [
    "Plank, shins on ball, hands under shoulders, straight line.",
    "Draw knees toward chest, rolling ball forward, hips lift slightly.",
@@ -4647,7 +4654,7 @@
    "circulation",
    "flexibility"
   ],
-  "equipment": "Foam roller, mat",
+  "equipment": "Foam roller, Mat",
   "instructions": [
    "Place roller under the target muscle, bodyweight on it, hands/feet for support.",
    "Roll slowly over the muscle, pausing on tender spots 20–30 seconds.",
@@ -4665,14 +4672,14 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "core",
    "upper back"
   ],
-  "equipment": "Landmine attachment + barbell",
+  "equipment": "Landmine, Barbell",
   "instructions": [
    "Bar in landmine, hold free end at chest with both hands, feet shoulder-width.",
    "Sit back/down, thighs at least parallel.",
@@ -4690,13 +4697,13 @@
   "primaryMuscles": [
    "lats",
    "rhomboids",
-   "mid traps"
+   "traps"
   ],
   "secondaryMuscles": [
    "biceps",
-   "rear delts"
+   "posterior deltoid"
   ],
-  "equipment": "Landmine attachment + barbell",
+  "equipment": "Landmine, Barbell",
   "instructions": [
    "Straddle bar, hinge to ~45°, flat back, grip free end.",
    "Pull to lower ribs, elbows back.",
@@ -4714,13 +4721,13 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "core"
   ],
-  "equipment": "Landmine attachment + barbell",
+  "equipment": "Landmine, Barbell",
   "instructions": [
    "Hold bar end at chest, feet hip-width.",
    "Step back into a lunge, front thigh ~parallel, back knee hovering.",
@@ -4769,7 +4776,7 @@
    "spinal erectors",
    "lats"
   ],
-  "equipment": "Dumbbells",
+  "equipment": "Dumbbell",
   "instructions": [
    "Stand tall holding dumbbells in front of the thighs, palms facing you, knees soft.",
    "Hinge at the hips, pushing them back, dumbbells sliding down the front of the thighs.",
@@ -4786,13 +4793,13 @@
   "name": "Low Incline Dumbbell Press",
   "group": "CHEST",
   "primaryMuscles": [
-   "clavicular head"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Dumbbells, low-incline bench (15-30 degrees)",
+  "equipment": "Dumbbell, Incline bench",
   "instructions": [
    "Set the bench to a low incline and sit back, dumbbells at chest height, palms forward.",
    "Press both dumbbells up and slightly together, elbows tracking under the wrists.",
@@ -4809,13 +4816,13 @@
   "name": "Decline Dumbbell Press",
   "group": "CHEST",
   "primaryMuscles": [
-   "pec major (lower/sternal)"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Dumbbells, decline bench",
+  "equipment": "Dumbbell, Decline bench",
   "instructions": [
    "Secure feet under the pads and lie back, dumbbells at lower-chest height, palms forward.",
    "Press the dumbbells up and slightly together over the lower chest.",
@@ -4832,13 +4839,13 @@
   "name": "Low Incline Barbell Press",
   "group": "CHEST",
   "primaryMuscles": [
-   "clavicular head"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Barbell, low-incline bench (15-30 degrees), rack",
+  "equipment": "Barbell, Incline bench, Squat rack",
   "instructions": [
    "Set the bench to a low incline, eyes under the bar, feet flat, shoulder blades back and down.",
    "Grip slightly wider than shoulders, wrists over forearms.",
@@ -4856,13 +4863,13 @@
   "name": "Low Incline Smith Machine Press",
   "group": "CHEST",
   "primaryMuscles": [
-   "clavicular head"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Smith machine, low-incline bench (15-30 degrees)",
+  "equipment": "Smith machine, Incline bench",
   "instructions": [
    "Set the bench to a low incline under the bar, feet flat, shoulder blades back and down.",
    "Grip slightly wider than shoulders and unrack the bar over the upper chest.",
@@ -4879,13 +4886,13 @@
   "name": "Close-Grip Smith Machine Press",
   "group": "TRICEPS",
   "primaryMuscles": [
-   "triceps (all heads, lateral/medial emphasis)"
+   "triceps"
   ],
   "secondaryMuscles": [
-   "pecs",
-   "anterior delts"
+   "pec major",
+   "anterior deltoid"
   ],
-  "equipment": "Smith machine, flat bench",
+  "equipment": "Smith machine, Flat bench",
   "instructions": [
    "Lie back with feet flat, hands close together on the bar, about shoulder width or slightly inside.",
    "Unrack and hold the bar over the chest with wrists straight.",
@@ -4902,13 +4909,13 @@
   "name": "Decline Machine Chest Press",
   "group": "CHEST",
   "primaryMuscles": [
-   "pec major (lower/sternal)"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Decline chest-press machine",
+  "equipment": "Chest press machine",
   "instructions": [
    "Adjust the seat so the handles sit at lower-chest height, back flat, feet braced.",
    "Grip the handles with wrists straight and shoulders down and back.",
@@ -4931,7 +4938,7 @@
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Dual-cable machine, flat bench, D-handles",
+  "equipment": "Cable machine, Flat bench",
   "instructions": [
    "Place a flat bench between the low pulleys and sit with D-handles at chest height.",
    "Sit tall, feet flat, shoulder blades back and down.",
@@ -4954,7 +4961,7 @@
    "triceps",
    "anterior deltoid"
   ],
-  "equipment": "Dumbbells, flat bench",
+  "equipment": "Dumbbell, Flat bench",
   "instructions": [
    "Lie back holding the dumbbells pressed together over the chest, palms facing each other.",
    "Keep the dumbbells touching through the whole rep.",
@@ -4977,7 +4984,7 @@
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Dumbbells, flat bench",
+  "equipment": "Dumbbell, Flat bench",
   "instructions": [
    "Lie back with dumbbells at chest height, palms facing each other.",
    "Press up and slightly together, wrists straight, elbows tracking under the wrists.",
@@ -5000,7 +5007,7 @@
    "triceps",
    "anterior deltoid"
   ],
-  "equipment": "Dumbbells, mat or floor",
+  "equipment": "Dumbbell, Mat",
   "instructions": [
    "Lie on the floor with knees bent, dumbbells at chest height, palms forward.",
    "Press the dumbbells up over the chest, wrists over elbows.",
@@ -5017,13 +5024,13 @@
   "name": "Low to High Cable Fly",
   "group": "CHEST",
   "primaryMuscles": [
-   "clavicular head"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "biceps"
   ],
-  "equipment": "Dual-cable machine, low pulleys, D-handles",
+  "equipment": "Cable machine",
   "instructions": [
    "Stand between the low pulleys with a handle in each hand, slight forward lean, soft knees.",
    "Start with arms wide and low, palms up, slight bend in the elbows.",
@@ -5045,7 +5052,7 @@
   "secondaryMuscles": [
    "anterior deltoid"
   ],
-  "equipment": "Dual-cable machine, bench, D-handles",
+  "equipment": "Cable machine, Flat bench",
   "instructions": [
    "Sit on a bench between the pulleys with handles at mid-chest height, feet flat.",
    "Sit tall with shoulder blades back and down, arms wide, elbows softly bent.",
@@ -5062,14 +5069,14 @@
   "name": "Bent Over Dumbbell Face Pulls",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "posterior deltoids",
-   "mid/lower traps"
+   "posterior deltoid",
+   "traps"
   ],
   "secondaryMuscles": [
    "biceps",
    "rhomboids"
   ],
-  "equipment": "Dumbbells, bench for support",
+  "equipment": "Dumbbell, Flat bench",
   "instructions": [
    "Hinge forward with a flat back, one hand braced on a bench, dumbbell hanging below the shoulder.",
    "Pull the dumbbell toward the face, elbow leading wide, turning the thumb back and up.",
@@ -5091,7 +5098,7 @@
   "secondaryMuscles": [
    "anterior deltoid"
   ],
-  "equipment": "Resistance band anchored behind at low or mid height",
+  "equipment": "Resistance band",
   "instructions": [
    "Stand facing away from the anchor, band handles in hand, palms up, arms wide and low.",
    "Step forward until the band is taut, slight forward lean, soft knees.",
@@ -5108,12 +5115,12 @@
   "name": "Standing Underhand Dumbbell Fly",
   "group": "CHEST",
   "primaryMuscles": [
-   "clavicular head"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid"
   ],
-  "equipment": "Dumbbells",
+  "equipment": "Dumbbell",
   "instructions": [
    "Stand tall with dumbbells at the sides, palms facing forward and up, elbows softly bent.",
    "Raise the dumbbells in a wide arc to shoulder height, palms up through the whole rep.",
@@ -5131,13 +5138,13 @@
   "group": "SHOULDERS",
   "primaryMuscles": [
    "anterior deltoid",
-   "lateral deltoids"
+   "lateral deltoid"
   ],
   "secondaryMuscles": [
    "triceps",
-   "upper traps"
+   "traps"
   ],
-  "equipment": "Dumbbells",
+  "equipment": "Dumbbell",
   "instructions": [
    "Stand with feet hip-width, dumbbells at shoulder height, palms forward, core braced.",
    "Press both dumbbells overhead until the arms are straight, without leaning back.",
@@ -5158,9 +5165,9 @@
   ],
   "secondaryMuscles": [
    "triceps",
-   "lateral deltoids"
+   "lateral deltoid"
   ],
-  "equipment": "Dumbbells, upright bench",
+  "equipment": "Dumbbell, Upright bench",
   "instructions": [
    "Sit with back supported, dumbbells at shoulder height, palms facing each other.",
    "Press overhead until the arms are straight, keeping the palms facing in.",
@@ -5181,9 +5188,9 @@
   ],
   "secondaryMuscles": [
    "triceps",
-   "lateral deltoids"
+   "lateral deltoid"
   ],
-  "equipment": "Resistance band under feet",
+  "equipment": "Resistance band",
   "instructions": [
    "Stand on the band with feet hip-width, holding the handles at shoulder height, palms forward.",
    "Brace the core and press both handles overhead until the arms are straight.",
@@ -5206,7 +5213,7 @@
    "triceps",
    "core"
   ],
-  "equipment": "Barbell, landmine attachment (or corner), plates",
+  "equipment": "Landmine, Barbell, Weight plate",
   "instructions": [
    "Kneel on one knee with the landmine bar held at the shoulder on the same side as the back knee.",
    "Brace the core and keep the ribs down.",
@@ -5224,14 +5231,14 @@
   "name": "LU Raises",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "lateral deltoids",
-   "upper traps"
+   "lateral deltoid",
+   "traps"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
-   "posterior delt"
+   "posterior deltoid"
   ],
-  "equipment": "Dumbbells or plates",
+  "equipment": "Dumbbell, Weight plate",
   "instructions": [
    "Stand tall holding light dumbbells at the sides, palms facing the thighs.",
    "Raise both arms in a wide arc out to the sides and overhead, palms facing up at the top.",
@@ -5248,13 +5255,13 @@
   "name": "Lean In Lateral Raise",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "lateral deltoids"
+   "lateral deltoid"
   ],
   "secondaryMuscles": [
-   "upper traps",
+   "traps",
    "anterior deltoid"
   ],
-  "equipment": "Dumbbell, rack or post for support (or cable)",
+  "equipment": "Cable machine, Dumbbell, Squat rack",
   "instructions": [
    "Hold a support with one hand and lean away from it, dumbbell in the outside hand.",
    "Let the working arm hang straight down, slight bend in the elbow.",
@@ -5272,12 +5279,12 @@
   "name": "Lying Incline Lateral Raise",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "lateral deltoids"
+   "lateral deltoid"
   ],
   "secondaryMuscles": [
-   "upper traps"
+   "traps"
   ],
-  "equipment": "Dumbbells, incline bench",
+  "equipment": "Dumbbell, Incline bench",
   "instructions": [
    "Lie on one side on an incline bench, dumbbell in the top hand, arm hanging down.",
    "Brace the core and keep the torso still.",
@@ -5295,12 +5302,12 @@
   "name": "Banded Lateral Raises",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "lateral deltoids"
+   "lateral deltoid"
   ],
   "secondaryMuscles": [
-   "upper traps"
+   "traps"
   ],
-  "equipment": "Resistance band under feet",
+  "equipment": "Resistance band",
   "instructions": [
    "Stand on the band with feet hip-width, holding the band at the sides, palms down.",
    "Keep a slight bend in the elbows and the chest tall.",
@@ -5317,13 +5324,13 @@
   "name": "Banded Standing Reverse Flyes",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "posterior deltoids"
+   "posterior deltoid"
   ],
   "secondaryMuscles": [
-   "mid traps",
+   "traps",
    "rhomboids"
   ],
-  "equipment": "Resistance band anchored at chest height",
+  "equipment": "Resistance band",
   "instructions": [
    "Stand facing the anchor holding the band with arms straight ahead, palms down.",
    "Step back until the band is taut, feet hip-width, soft knees.",
@@ -5340,13 +5347,13 @@
   "name": "Wall Slides",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "mid/lower traps"
+   "traps"
   ],
   "secondaryMuscles": [
    "serratus",
-   "posterior delt"
+   "posterior deltoid"
   ],
-  "equipment": "None (wall)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Stand with back, head, and hips against a wall, arms up in a goalpost shape, backs of hands on the wall.",
    "Keep the lower back, head, and elbows in contact with the wall.",
@@ -5363,14 +5370,14 @@
   "name": "Banded Face Pulls",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "posterior deltoids",
-   "mid/lower traps"
+   "posterior deltoid",
+   "traps"
   ],
   "secondaryMuscles": [
    "biceps",
    "rhomboids"
   ],
-  "equipment": "Resistance band anchored at eye height",
+  "equipment": "Resistance band",
   "instructions": [
    "Stand facing the anchor holding the band with both hands, arms straight ahead.",
    "Step back until the band is taut, feet hip-width.",
@@ -5392,10 +5399,10 @@
   ],
   "secondaryMuscles": [
    "core",
-   "upper traps",
+   "traps",
    "triceps"
   ],
-  "equipment": "None (wall)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Face the wall and walk the feet up it, walking the hands toward the wall until the chest faces the wall.",
    "Stack the wrists under the shoulders, fingers spread, arms straight.",
@@ -5417,9 +5424,9 @@
   ],
   "secondaryMuscles": [
    "biceps",
-   "posterior delt"
+   "posterior deltoid"
   ],
-  "equipment": "Cable machine, low pulley, D-handle or bar",
+  "equipment": "Cable machine",
   "instructions": [
    "Sit with knees slightly bent, holding the handle with arms straight, back tall.",
    "Drive the elbow down and back to the hip, pulling the handle to the lower ribs.",
@@ -5437,13 +5444,13 @@
   "group": "BACK",
   "primaryMuscles": [
    "rhomboids",
-   "mid traps"
+   "traps"
   ],
   "secondaryMuscles": [
    "lats",
-   "posterior delt"
+   "posterior deltoid"
   ],
-  "equipment": "Dumbbells, incline bench (chest-supported)",
+  "equipment": "Dumbbell, Incline bench",
   "instructions": [
    "Lie chest-down on an incline bench, dumbbells hanging below the shoulders.",
    "Pull the dumbbells up with elbows flared wide, aiming for the upper ribs.",
@@ -5460,13 +5467,13 @@
   "name": "Chest Supported Dumbbell Rear Delt Row",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "posterior deltoids"
+   "posterior deltoid"
   ],
   "secondaryMuscles": [
-   "mid traps",
+   "traps",
    "rhomboids"
   ],
-  "equipment": "Dumbbells, incline bench (chest-supported)",
+  "equipment": "Dumbbell, Incline bench",
   "instructions": [
    "Lie chest-down on an incline bench, dumbbells hanging below the shoulders.",
    "Row the dumbbells up and out with elbows wide, finishing with the hands level with the shoulders.",
@@ -5489,7 +5496,7 @@
    "biceps",
    "rhomboids"
   ],
-  "equipment": "Dumbbells, incline bench (chest-supported)",
+  "equipment": "Dumbbell, Incline bench",
   "instructions": [
    "Lie chest-down on an incline bench, dumbbells hanging below the shoulders.",
    "Drive the elbows down and back toward the hips, pulling the dumbbells to the lower ribs.",
@@ -5506,13 +5513,13 @@
   "name": "Rear Delt Cable Row",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "posterior deltoids"
+   "posterior deltoid"
   ],
   "secondaryMuscles": [
-   "mid traps",
+   "traps",
    "rhomboids"
   ],
-  "equipment": "Cable machine, low pulley, rope or D-handles",
+  "equipment": "Cable machine",
   "instructions": [
    "Stand facing the low pulley holding the rope or handles, arms straight ahead.",
    "Step back until the cable is taut, feet hip-width, slight hinge.",
@@ -5534,9 +5541,9 @@
   ],
   "secondaryMuscles": [
    "biceps",
-   "posterior delt"
+   "posterior deltoid"
   ],
-  "equipment": "Barbell, plates",
+  "equipment": "Barbell, Weight plate",
   "instructions": [
    "Hinge to about 45 degrees with a flat back, knees soft, grip just outside the knees.",
    "Drive the elbows down and back to the hips, pulling the bar to the lower ribs.",
@@ -5554,13 +5561,13 @@
   "group": "BACK",
   "primaryMuscles": [
    "rhomboids",
-   "mid traps"
+   "traps"
   ],
   "secondaryMuscles": [
    "lats",
-   "posterior delt"
+   "posterior deltoid"
   ],
-  "equipment": "Barbell, plates",
+  "equipment": "Barbell, Weight plate",
   "instructions": [
    "Hinge to about 45 degrees with a flat back, knees soft, grip just outside the knees.",
    "Row with elbows flared wide, pulling the bar toward the upper chest or sternum.",
@@ -5583,7 +5590,7 @@
    "biceps",
    "core"
   ],
-  "equipment": "Cable machine, low pulley, D-handle",
+  "equipment": "Cable machine",
   "instructions": [
    "Kneel on one knee facing the low pulley, holding the handle with the arm straight.",
    "Sit tall with the core braced and the pelvis level.",
@@ -5602,13 +5609,14 @@
   "group": "BACK",
   "primaryMuscles": [
    "lats",
-   "rhomboids/mid traps"
+   "rhomboids",
+   "traps"
   ],
   "secondaryMuscles": [
    "biceps",
    "core"
   ],
-  "equipment": "Dumbbell, bench for support",
+  "equipment": "Dumbbell, Flat bench",
   "instructions": [
    "Stand beside a bench with one hand on it and both feet on the floor, torso near-parallel, flat back.",
    "Hold the dumbbell under the shoulder with the arm straight.",
@@ -5631,9 +5639,9 @@
   ],
   "secondaryMuscles": [
    "biceps",
-   "posterior delt"
+   "posterior deltoid"
   ],
-  "equipment": "Barbell, landmine attachment (or corner), plates",
+  "equipment": "Landmine, Barbell, Weight plate",
   "instructions": [
    "Stand perpendicular to a landmine bar with the loaded end beside the outside foot.",
    "Hinge forward with a flat back and grip the thick end of the bar with the outside hand.",
@@ -5656,9 +5664,9 @@
   ],
   "secondaryMuscles": [
    "biceps",
-   "posterior delt"
+   "posterior deltoid"
   ],
-  "equipment": "Resistance band under feet",
+  "equipment": "Resistance band",
   "instructions": [
    "Stand on the band with feet hip-width, hinge to about 45 degrees with a flat back.",
    "Hold the band with both hands, arms straight below the shoulders.",
@@ -5682,7 +5690,7 @@
    "biceps",
    "core"
   ],
-  "equipment": "Resistance band anchored low, kneeling pad",
+  "equipment": "Resistance band",
   "instructions": [
    "Kneel facing the anchor holding the band with one hand, arm straight ahead.",
    "Sit tall with the core braced and the pelvis level.",
@@ -5700,13 +5708,13 @@
   "name": "Banded Kneeling Rear Delt Row",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "posterior deltoids"
+   "posterior deltoid"
   ],
   "secondaryMuscles": [
-   "mid traps",
+   "traps",
    "rhomboids"
   ],
-  "equipment": "Resistance band anchored low, kneeling pad",
+  "equipment": "Resistance band",
   "instructions": [
    "Kneel facing the anchor holding the band with both hands, arms straight ahead.",
    "Sit tall with the core braced.",
@@ -5728,9 +5736,9 @@
   ],
   "secondaryMuscles": [
    "biceps",
-   "posterior delt"
+   "posterior deltoid"
   ],
-  "equipment": "Cable machine, high pulley, D-handle",
+  "equipment": "Cable machine",
   "instructions": [
    "Kneel facing the high pulley holding a D-handle with one hand, arm straight overhead.",
    "Sit tall with the core braced and the pelvis level.",
@@ -5754,7 +5762,7 @@
    "biceps",
    "core"
   ],
-  "equipment": "Resistance band anchored overhead",
+  "equipment": "Resistance band",
   "instructions": [
    "Kneel or stand under the anchor holding the band with one hand, arm straight overhead.",
    "Brace the core and keep the torso square.",
@@ -5775,10 +5783,10 @@
    "lats"
   ],
   "secondaryMuscles": [
-   "posterior delt",
+   "posterior deltoid",
    "triceps"
   ],
-  "equipment": "Resistance band anchored overhead",
+  "equipment": "Resistance band",
   "instructions": [
    "Stand facing the anchor holding the band with both hands, arms straight overhead.",
    "Step back until the band is taut, slight hinge, core braced.",
@@ -5799,9 +5807,9 @@
    "biceps"
   ],
   "secondaryMuscles": [
-   "posterior delt"
+   "posterior deltoid"
   ],
-  "equipment": "Lat pulldown machine, close-grip underhand bar",
+  "equipment": "Lat pulldown machine",
   "instructions": [
    "Sit with thighs braced, holding the close-grip bar underhand, arms straight overhead.",
    "Sit tall with the chest up and the shoulder blades down.",
@@ -5819,7 +5827,8 @@
   "name": "Dead Hang",
   "group": "FOREARMS",
   "primaryMuscles": [
-   "forearm flexors/grip"
+   "forearms",
+   "grip"
   ],
   "secondaryMuscles": [
    "lats",
@@ -5842,14 +5851,14 @@
   "name": "High Pulls",
   "group": "BACK",
   "primaryMuscles": [
-   "upper traps",
+   "traps",
    "lats"
   ],
   "secondaryMuscles": [
-   "posterior delt",
+   "posterior deltoid",
    "biceps"
   ],
-  "equipment": "Barbell, plates",
+  "equipment": "Barbell, Weight plate",
   "instructions": [
    "Stand with feet hip-width, bar at mid-thigh, overhand grip just outside the shoulders.",
    "Hinge slightly, then drive explosively through the hips and shrug, pulling the bar up the torso.",
@@ -5871,9 +5880,9 @@
   ],
   "secondaryMuscles": [
    "biceps",
-   "posterior delt"
+   "posterior deltoid"
   ],
-  "equipment": "Pull-up bar; belt/band optional",
+  "equipment": "Pull-up bar",
   "instructions": [
    "Grip the bar overhand, hands just outside the shoulders, arms straight.",
    "Pull explosively, driving the elbows down, until the chest touches the bar.",
@@ -5896,7 +5905,7 @@
    "biceps",
    "upper back"
   ],
-  "equipment": "Pull-up bar, box or step for the start",
+  "equipment": "Pull-up bar, Box",
   "instructions": [
    "Step or jump to the top position with the chin over the bar, overhand grip.",
    "Brace the core and keep the body still.",
@@ -5913,7 +5922,7 @@
   "name": "Scapular Pull-ups",
   "group": "BACK",
   "primaryMuscles": [
-   "mid/lower traps"
+   "traps"
   ],
   "secondaryMuscles": [
    "lats",
@@ -5967,7 +5976,7 @@
    "biceps",
    "upper back"
   ],
-  "equipment": "Pull-up bar, resistance band",
+  "equipment": "Pull-up bar, Resistance band",
   "instructions": [
    "Loop the band over the bar and place a knee or foot in it, overhand grip, arms straight.",
    "Pull the chest to the bar, elbows driving down.",
@@ -5990,7 +5999,7 @@
   "secondaryMuscles": [
    "upper back"
   ],
-  "equipment": "Assisted pull-up/dip machine, knee pad",
+  "equipment": "Assisted pull-up/dip machine, Dip machine",
   "instructions": [
    "Set the assistance, kneel on the pad, and grip the handles underhand, shoulder-width apart.",
    "Hang with arms straight and the core braced.",
@@ -6012,9 +6021,9 @@
   "secondaryMuscles": [
    "rectus abdominis",
    "hip flexors",
-   "posterior delt"
+   "posterior deltoid"
   ],
-  "equipment": "Pull-up bar or rings",
+  "equipment": "Pull-up bar",
   "instructions": [
    "Hang from the bar with an overhand grip, arms straight.",
    "Brace the core and pull the shoulder blades down.",
@@ -6032,12 +6041,12 @@
   "name": "Single Arm Overhead Rope Extensions",
   "group": "TRICEPS",
   "primaryMuscles": [
-   "triceps long head"
+   "triceps"
   ],
   "secondaryMuscles": [
    "anterior deltoid"
   ],
-  "equipment": "Cable machine, low pulley, rope",
+  "equipment": "Cable machine",
   "instructions": [
    "Stand facing away from the low pulley holding one end of the rope overhead with one hand.",
    "Step forward until the cable is taut, elbow pointing up and close to the head.",
@@ -6055,12 +6064,12 @@
   "name": "Dumbbell Overhead Tricep Extensions",
   "group": "TRICEPS",
   "primaryMuscles": [
-   "triceps long head"
+   "triceps"
   ],
   "secondaryMuscles": [
    "anterior deltoid"
   ],
-  "equipment": "Dumbbells",
+  "equipment": "Dumbbell",
   "instructions": [
    "Stand or sit holding a dumbbell in each hand overhead, arms straight, palms facing each other.",
    "Keep the elbows close to the head and pointing forward.",
@@ -6077,12 +6086,12 @@
   "name": "Incline Dumbbell Overhead Extensions",
   "group": "TRICEPS",
   "primaryMuscles": [
-   "triceps long head"
+   "triceps"
   ],
   "secondaryMuscles": [
    "anterior deltoid"
   ],
-  "equipment": "Dumbbells, incline bench",
+  "equipment": "Dumbbell, Incline bench",
   "instructions": [
    "Lie back on an incline bench holding a dumbbell in each hand overhead, palms facing each other.",
    "Keep the elbows close to the head.",
@@ -6104,7 +6113,7 @@
   "secondaryMuscles": [
    "anterior deltoid"
   ],
-  "equipment": "Dual-cable machine, high pulleys, D-handles",
+  "equipment": "Cable machine",
   "instructions": [
    "Stand between the high pulleys holding the left handle in the right hand and the right handle in the left hand.",
    "Step forward until the cables are taut, arms crossed in front of the chest, elbows at the sides.",
@@ -6126,7 +6135,7 @@
   "secondaryMuscles": [
    "anterior deltoid"
   ],
-  "equipment": "Resistance band anchored overhead",
+  "equipment": "Resistance band",
   "instructions": [
    "Stand facing the anchor holding the band with both hands, elbows at the sides.",
    "Step back until the band is taut, core braced.",
@@ -6143,12 +6152,12 @@
   "name": "Banded Single Arm Overhead Extensions",
   "group": "TRICEPS",
   "primaryMuscles": [
-   "triceps long head"
+   "triceps"
   ],
   "secondaryMuscles": [
    "anterior deltoid"
   ],
-  "equipment": "Resistance band anchored low",
+  "equipment": "Resistance band",
   "instructions": [
    "Stand facing away from the low anchor holding the band overhead with one hand.",
    "Step forward until the band is taut, elbow pointing up and close to the head.",
@@ -6166,12 +6175,12 @@
   "name": "Dumbbell Preacher Curl",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis"
   ],
-  "equipment": "Dumbbells, preacher bench",
+  "equipment": "Dumbbell, Preacher bench",
   "instructions": [
    "Sit at the preacher bench with the upper arm flat on the pad, dumbbell in hand, palm up.",
    "Keep the shoulder and upper arm pinned to the pad.",
@@ -6189,12 +6198,12 @@
   "name": "Preacher Curl (barbell)",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis"
   ],
-  "equipment": "Barbell, preacher bench",
+  "equipment": "Barbell, Preacher bench",
   "instructions": [
    "Sit at the preacher bench with the upper arms flat on the pad, barbell held underhand.",
    "Keep the shoulders and upper arms pinned to the pad.",
@@ -6212,12 +6221,12 @@
   "group": "BICEPS",
   "primaryMuscles": [
    "brachioradialis",
-   "biceps brachii"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis"
   ],
-  "equipment": "Dumbbells, incline bench",
+  "equipment": "Dumbbell, Incline bench",
   "instructions": [
    "Kneel or stand with the chest braced against an incline bench, dumbbells hanging, palms facing each other.",
    "Keep the upper arms still and the torso braced on the bench.",
@@ -6239,9 +6248,9 @@
   ],
   "secondaryMuscles": [
    "biceps",
-   "forearm extensors"
+   "forearms"
   ],
-  "equipment": "Dumbbells",
+  "equipment": "Dumbbell",
   "instructions": [
    "Stand with feet hip-width, dumbbells held overhand, palms down, elbows close.",
    "Curl by bending the elbows, upper arms still.",
@@ -6263,9 +6272,9 @@
   ],
   "secondaryMuscles": [
    "biceps",
-   "forearm extensors"
+   "forearms"
   ],
-  "equipment": "Cable machine, low pulley, straight bar",
+  "equipment": "Cable machine",
   "instructions": [
    "Stand facing the low pulley holding a straight bar overhand, palms down, elbows at the sides.",
    "Step back until the cable is taut.",
@@ -6282,12 +6291,12 @@
   "name": "Banded Bicep Curls",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis"
   ],
-  "equipment": "Resistance band under feet",
+  "equipment": "Resistance band",
   "instructions": [
    "Stand on the band with feet hip-width, holding the band underhand, palms up, elbows at the sides.",
    "Curl by bending the elbows, upper arms still.",
@@ -6304,12 +6313,12 @@
   "name": "Wrist Extension (dumbbell)",
   "group": "FOREARMS",
   "primaryMuscles": [
-   "wrist/finger extensors"
+   "forearms"
   ],
   "secondaryMuscles": [
    "forearms"
   ],
-  "equipment": "Dumbbell, flat bench or thighs",
+  "equipment": "Dumbbell, Flat bench",
   "instructions": [
    "Sit with the forearm flat on a bench or thigh, wrist just past the edge, dumbbell in hand, palm down.",
    "Let the hand drop toward the floor with control.",
@@ -6327,12 +6336,12 @@
   "name": "Wrist Extensions (cables)",
   "group": "FOREARMS",
   "primaryMuscles": [
-   "wrist/finger extensors"
+   "forearms"
   ],
   "secondaryMuscles": [
    "forearms"
   ],
-  "equipment": "Cable machine, low pulley, straight bar",
+  "equipment": "Cable machine",
   "instructions": [
    "Sit or kneel with the forearms braced on a bench, holding the bar overhand, palms down, wrists past the edge.",
    "Let the hands drop with control.",
@@ -6349,12 +6358,12 @@
   "name": "Wrist Curls (dumbbell)",
   "group": "FOREARMS",
   "primaryMuscles": [
-   "wrist/finger flexors"
+   "forearms"
   ],
   "secondaryMuscles": [
    "forearms"
   ],
-  "equipment": "Dumbbell, flat bench or thighs",
+  "equipment": "Dumbbell, Flat bench",
   "instructions": [
    "Sit with the forearm flat on a bench or thigh, wrist just past the edge, dumbbell in hand, palm up.",
    "Let the hand drop toward the floor with control.",
@@ -6372,12 +6381,12 @@
   "name": "Wrist Curls (cable)",
   "group": "FOREARMS",
   "primaryMuscles": [
-   "wrist/finger flexors"
+   "forearms"
   ],
   "secondaryMuscles": [
    "forearms"
   ],
-  "equipment": "Cable machine, low pulley, straight bar",
+  "equipment": "Cable machine",
   "instructions": [
    "Sit or kneel with the forearms braced on a bench, holding the bar underhand, palms up, wrists past the edge.",
    "Let the hands drop with control.",
@@ -6394,12 +6403,12 @@
   "name": "Lying Dumbbell Curls",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis"
   ],
-  "equipment": "Dumbbells, flat bench",
+  "equipment": "Dumbbell, Flat bench",
   "instructions": [
    "Lie back on a flat bench holding dumbbells with arms straight up, palms forward.",
    "Keep the upper arms vertical and still.",
@@ -6416,14 +6425,14 @@
   "name": "Cable Shrugs",
   "group": "BACK",
   "primaryMuscles": [
-   "upper trapezius"
+   "traps"
   ],
   "secondaryMuscles": [
-   "levator scapulae",
+   "traps",
    "rhomboids",
    "grip"
   ],
-  "equipment": "Cable machine, low pulley, straight bar or D-handles",
+  "equipment": "Cable machine",
   "instructions": [
    "Stand facing the low pulley holding the bar or handles, arms straight, core braced.",
    "Shrug the shoulders straight up toward the ears.",
@@ -6441,13 +6450,13 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "core"
   ],
-  "equipment": "Barbell, plates, rack",
+  "equipment": "Barbell, Squat rack, Weight plate",
   "instructions": [
    "Start with the lightest stage you can control: bodyweight squat, then goblet squat, then the barbell back squat.",
    "At each stage, squat to full depth with the chest up, knees tracking over the toes, and heels down.",
@@ -6472,11 +6481,11 @@
   "secondaryMuscles": [
    "lats",
    "traps",
-   "quads",
+   "quadriceps",
    "forearms",
    "core"
   ],
-  "equipment": "Barbell, plates, rack or blocks",
+  "equipment": "Barbell, Squat rack, Weight plate",
   "instructions": [
    "Start with the lightest stage you can control: hip-hinge drill, then Romanian deadlift, then deadlift from blocks, then from the floor.",
    "At each stage, hinge with a flat back, the bar close, and the hips driving the movement.",
@@ -6494,13 +6503,14 @@
   "name": "Barbell Hip Thrust Progression",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus maximus/medius"
+   "glutes",
+   "gluteus medius"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "core"
   ],
-  "equipment": "Barbell, plates, bar pad, flat bench",
+  "equipment": "Barbell, Flat bench, Weight plate",
   "instructions": [
    "Start with the lightest stage you can control: bodyweight glute bridge, then barbell glute bridge, then the barbell hip thrust.",
    "At each stage, drive through the heels to full hip lockout, ribs down, glutes squeezed.",
@@ -6519,13 +6529,13 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "core"
   ],
-  "equipment": "Dumbbells or barbell, low platform or step",
+  "equipment": "Barbell, Dumbbell",
   "instructions": [
    "Stand on a low platform with dumbbells at the sides or a bar on the back.",
    "Step one foot back into a lunge, lowering until both knees are near 90 degrees.",
@@ -6543,13 +6553,13 @@
   "name": "Bulgarian Split Squat (glute focused)",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "quadriceps",
    "hamstrings"
   ],
-  "equipment": "Dumbbells, bench for the rear foot",
+  "equipment": "Dumbbell, Flat bench",
   "instructions": [
    "Stand a step in front of a bench, rear foot resting on it, dumbbells at the sides.",
    "Lean the torso slightly forward and sit the hips back and down.",
@@ -6570,10 +6580,10 @@
    "quadriceps"
   ],
   "secondaryMuscles": [
-   "gluteus maximus",
+   "glutes",
    "hamstrings"
   ],
-  "equipment": "Dumbbells, bench for the rear foot",
+  "equipment": "Dumbbell, Flat bench",
   "instructions": [
    "Stand close in front of a bench, rear foot resting on it, dumbbells at the sides.",
    "Stay tall and drop straight down, front knee tracking forward over the toes.",
@@ -6594,10 +6604,10 @@
    "quadriceps"
   ],
   "secondaryMuscles": [
-   "gluteus maximus",
+   "glutes",
    "hamstrings"
   ],
-  "equipment": "Dumbbells",
+  "equipment": "Dumbbell",
   "instructions": [
    "Stand tall holding dumbbells at the sides, core braced.",
    "Step forward into a lunge, dropping straight down with the torso upright.",
@@ -6615,12 +6625,12 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings"
   ],
-  "equipment": "Dumbbells or barbell; bodyweight optional",
+  "equipment": "Barbell, Dumbbell",
   "instructions": [
    "Stand tall holding dumbbells at the sides or a bar on the back.",
    "Step one foot back into a lunge, lowering until both knees are near 90 degrees.",
@@ -6641,9 +6651,9 @@
    "quadriceps"
   ],
   "secondaryMuscles": [
-   "gluteus maximus"
+   "glutes"
   ],
-  "equipment": "Dumbbells, heel wedge or plate",
+  "equipment": "Dumbbell, Weight plate",
   "instructions": [
    "Stand in a split stance with the front heel on a wedge or plate, dumbbells at the sides.",
    "Stay tall and drop straight down, front knee tracking forward over the toes.",
@@ -6664,10 +6674,10 @@
    "quadriceps"
   ],
   "secondaryMuscles": [
-   "gluteus maximus",
+   "glutes",
    "core"
   ],
-  "equipment": "Dumbbell or kettlebell, heel wedge or plate",
+  "equipment": "Dumbbell, Kettlebell, Weight plate",
   "instructions": [
    "Hold a dumbbell or kettlebell at the chest, heels on a wedge or plate, feet hip-width.",
    "Squat down with the chest up, knees tracking over the toes.",
@@ -6684,13 +6694,13 @@
   "name": "Banded Split Squat (glute focused)",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "quadriceps",
    "hamstrings"
   ],
-  "equipment": "Resistance band under the front foot",
+  "equipment": "Resistance band",
   "instructions": [
    "Stand in a long split stance with the band under the front foot, holding it at hip height.",
    "Lean the torso slightly forward and sit the hips back and down.",
@@ -6711,9 +6721,9 @@
    "quadriceps"
   ],
   "secondaryMuscles": [
-   "gluteus maximus"
+   "glutes"
   ],
-  "equipment": "Resistance band under the front foot",
+  "equipment": "Resistance band",
   "instructions": [
    "Stand in a short split stance with the band under the front foot, holding it at shoulder height.",
    "Stay tall and drop straight down, front knee tracking forward over the toes.",
@@ -6732,13 +6742,13 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "core",
    "hamstrings"
   ],
-  "equipment": "Resistance band, dumbbell or kettlebell",
+  "equipment": "Dumbbell, Kettlebell, Resistance band",
   "instructions": [
    "Hold a dumbbell or kettlebell at the chest with a band looped around the knees or under the feet.",
    "Push the knees slightly out against the band and brace the core.",
@@ -6756,12 +6766,12 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings"
   ],
-  "equipment": "Leg press machine, plates",
+  "equipment": "Leg press machine, Weight plate",
   "instructions": [
    "Sit with one foot centered on the platform, the other foot resting off to the side.",
    "Release the safeties and lower with control until the working knee is near 90 degrees.",
@@ -6779,13 +6789,13 @@
   "name": "Glute Focused Leg Press",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "quadriceps",
    "hamstrings"
   ],
-  "equipment": "Leg press machine, plates",
+  "equipment": "Leg press machine, Weight plate",
   "instructions": [
    "Sit with feet high and wide on the platform, toes slightly out.",
    "Release the safeties and lower with control until the knees are near 90 degrees.",
@@ -6803,13 +6813,13 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "core"
   ],
-  "equipment": "Barbell, plates, rack, bar pad optional",
+  "equipment": "Barbell, Squat rack, Weight plate",
   "instructions": [
    "Hold the bar in the crooks of the elbows at chest height, arms wrapped around it, core braced.",
    "Squat down with the chest up, knees tracking over the toes.",
@@ -6829,10 +6839,10 @@
    "quadriceps"
   ],
   "secondaryMuscles": [
-   "gluteus maximus",
+   "glutes",
    "hamstrings"
   ],
-  "equipment": "Pendulum squat machine, plates",
+  "equipment": "Hack squat machine, Weight plate",
   "instructions": [
    "Set the shoulders under the pads and the feet on the platform, hip-width.",
    "Release the safeties and lower with control until the thighs are at least parallel.",
@@ -6850,12 +6860,12 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings"
   ],
-  "equipment": "Barbell, plates, rack, box",
+  "equipment": "Barbell, Squat rack, Box, Weight plate",
   "instructions": [
    "Set the bar on the upper back and stand in front of a box set so the thighs reach parallel at the sit.",
    "Brace and sit the hips back to the box with control, keeping the chest up.",
@@ -6873,13 +6883,13 @@
   "group": "QUADRICEPS",
   "primaryMuscles": [
    "quadriceps",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "core"
   ],
-  "equipment": "None (sliders or towel on a smooth floor)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Stand tall with one foot on a slider, core braced.",
    "Slide the foot back into a lunge, lowering until both knees are near 90 degrees.",
@@ -6900,10 +6910,10 @@
    "quadriceps"
   ],
   "secondaryMuscles": [
-   "gluteus maximus",
+   "glutes",
    "core"
   ],
-  "equipment": "None (rack or wall for support)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Stand beside a rack or wall, holding it lightly with one hand for balance.",
    "Lift one foot and lower on the standing leg, knee tracking over the toes.",
@@ -6927,7 +6937,7 @@
   "secondaryMuscles": [
    "hip flexors"
   ],
-  "equipment": "None",
+  "equipment": "Bodyweight",
   "instructions": [
    "Stand with feet about shoulder-width, toes slightly out.",
    "Squat all the way down, resting with hips near the heels, heels flat on the floor.",
@@ -6946,13 +6956,13 @@
   "group": "HAMSTRINGS",
   "primaryMuscles": [
    "hamstrings",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "core",
    "spinal erectors"
   ],
-  "equipment": "Dumbbell or dumbbells, barbell optional",
+  "equipment": "Dumbbell",
   "instructions": [
    "Stand on one leg holding a dumbbell in the opposite hand, knee soft, core braced.",
    "Hinge at the hips, sending the free leg straight back as the dumbbell lowers toward the floor.",
@@ -6975,7 +6985,7 @@
   "secondaryMuscles": [
    "calves"
   ],
-  "equipment": "Dumbbell, flat bench",
+  "equipment": "Dumbbell, Flat bench",
   "instructions": [
    "Lie face down on a flat bench with a dumbbell held upright between the feet, knees just past the bench edge.",
    "Hold the bench for stability and keep the hips pressed into the pad.",
@@ -6995,10 +7005,10 @@
    "hamstrings"
   ],
   "secondaryMuscles": [
-   "gluteus maximus",
+   "glutes",
    "core"
   ],
-  "equipment": "Stability ball, mat",
+  "equipment": "Stability ball, Mat",
   "instructions": [
    "Lie on the back with heels on a stability ball, arms at the sides.",
    "Lift the hips so the body forms a straight line from shoulders to heels.",
@@ -7018,10 +7028,10 @@
    "hamstrings"
   ],
   "secondaryMuscles": [
-   "gluteus maximus",
+   "glutes",
    "core"
   ],
-  "equipment": "None (sliders or towel on a smooth floor), mat",
+  "equipment": "Bodyweight",
   "instructions": [
    "Lie on the back with heels on sliders, arms at the sides.",
    "Lift the hips so the body forms a straight line from shoulders to heels.",
@@ -7043,7 +7053,7 @@
   "secondaryMuscles": [
    "calves"
   ],
-  "equipment": "Resistance band anchored low",
+  "equipment": "Resistance band",
   "instructions": [
    "Lie face down with a band looped around one ankle, anchored behind and low.",
    "Hold the floor for stability and keep the hips pressed down.",
@@ -7065,9 +7075,9 @@
    "spinal erectors"
   ],
   "secondaryMuscles": [
-   "gluteus maximus"
+   "glutes"
   ],
-  "equipment": "Barbell, plates, rack",
+  "equipment": "Barbell, Squat rack, Weight plate",
   "instructions": [
    "Set the bar on the upper back as for a squat, feet hip-width, knees soft.",
    "Brace the core and hinge at the hips, sending them back with a flat back.",
@@ -7084,13 +7094,13 @@
   "name": "Bench Reverse Hyperextensions",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus maximus",
+   "glutes",
    "hamstrings"
   ],
   "secondaryMuscles": [
    "spinal erectors"
   ],
-  "equipment": "Flat bench, mat",
+  "equipment": "Flat bench, Mat",
   "instructions": [
    "Lie face down on a flat bench with the hips at the edge and the legs hanging straight down.",
    "Hold the bench for stability and brace the core.",
@@ -7107,13 +7117,13 @@
   "name": "Hyperextensions (glute focused)",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "spinal erectors"
   ],
-  "equipment": "45° back-extension bench; plate or dumbbell optional",
+  "equipment": "Back extension bench",
   "instructions": [
    "Set the pad just below the hips, feet braced, arms crossed over the chest.",
    "Round the upper back slightly and tuck the chin to bias the glutes.",
@@ -7137,11 +7147,11 @@
   "secondaryMuscles": [
    "lats",
    "traps",
-   "quads",
+   "quadriceps",
    "forearms",
    "core"
   ],
-  "equipment": "Trap bar, plates",
+  "equipment": "Trap bar, Weight plate",
   "instructions": [
    "Stand inside the trap bar with feet hip-width, hands on the handles.",
    "Sit the hips down, chest up, back flat, arms straight.",
@@ -7165,11 +7175,11 @@
   "secondaryMuscles": [
    "lats",
    "traps",
-   "quads",
+   "quadriceps",
    "forearms",
    "core"
   ],
-  "equipment": "Barbell, plates, resistance bands",
+  "equipment": "Barbell, Resistance band, Weight plate",
   "instructions": [
    "Loop bands over the bar and anchor them under the feet or to the platform.",
    "Set up as for a deadlift: feet hip-width, chest up, back flat, arms straight.",
@@ -7186,12 +7196,12 @@
   "name": "Banded Hip Abductions",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus medius/minimus"
+   "gluteus medius"
   ],
   "secondaryMuscles": [
-   "tensor fasciae latae"
+   "gluteus medius"
   ],
-  "equipment": "Resistance band around the knees or ankles",
+  "equipment": "Resistance band",
   "instructions": [
    "Stand with the band around the knees or ankles, feet hip-width, soft knees.",
    "Brace the core and keep the pelvis level.",
@@ -7209,13 +7219,13 @@
   "name": "Banded Donkey Kicks",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "hamstrings",
    "core"
   ],
-  "equipment": "Resistance band, mat",
+  "equipment": "Resistance band, Mat",
   "instructions": [
    "Start on hands and knees with the band looped around one foot and anchored to the other.",
    "Brace the core and keep the lower back flat.",
@@ -7233,13 +7243,13 @@
   "name": "Glute-Focused Step Downs",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
    "quadriceps",
    "hamstrings"
   ],
-  "equipment": "Box or step, dumbbells optional",
+  "equipment": "Box",
   "instructions": [
    "Stand on a box with one foot, the other foot hovering off the edge.",
    "Sit the hips back and lean the torso slightly forward as the free foot lowers toward the floor.",
@@ -7257,13 +7267,13 @@
   "name": "Side Lying Hip Raise",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus medius/minimus"
+   "gluteus medius"
   ],
   "secondaryMuscles": [
-   "tensor fasciae latae",
+   "gluteus medius",
    "obliques"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Lie on one side with legs straight, head resting on the lower arm.",
    "Brace the core and keep the pelvis stacked.",
@@ -7281,12 +7291,12 @@
   "name": "Side Lying Leg Raise",
   "group": "GLUTES",
   "primaryMuscles": [
-   "gluteus medius/minimus"
+   "gluteus medius"
   ],
   "secondaryMuscles": [
-   "tensor fasciae latae"
+   "gluteus medius"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Lie on one side with legs straight and stacked, head resting on the lower arm.",
    "Brace the core and keep the pelvis stacked and still.",
@@ -7304,13 +7314,13 @@
   "name": "Prone Arm Circles",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "posterior deltoids"
+   "posterior deltoid"
   ],
   "secondaryMuscles": [
-   "mid traps",
+   "traps",
    "rhomboids"
   ],
-  "equipment": "None (mat optional); light dumbbells optional",
+  "equipment": "Bodyweight",
   "instructions": [
    "Lie face down with arms extended out to the sides, palms down, forehead resting on the mat.",
    "Lift the arms slightly off the floor, keeping the neck neutral.",
@@ -7327,12 +7337,12 @@
   "name": "Standing Weighted Calf Raises (barbell or dumbbell)",
   "group": "CALVES",
   "primaryMuscles": [
-   "gastrocnemius"
+   "calves"
   ],
   "secondaryMuscles": [
-   "soleus"
+   "calves"
   ],
-  "equipment": "Barbell or dumbbells, raised platform or step",
+  "equipment": "Barbell, Dumbbell",
   "instructions": [
    "Stand with the balls of the feet on a platform edge, heels off, holding a barbell on the back or dumbbells at the sides.",
    "Hold a rack or wall lightly for balance if needed.",
@@ -7350,12 +7360,12 @@
   "name": "Toes-Elevated Smith Machine Calf Raises",
   "group": "CALVES",
   "primaryMuscles": [
-   "gastrocnemius"
+   "calves"
   ],
   "secondaryMuscles": [
-   "soleus"
+   "calves"
   ],
-  "equipment": "Smith machine, wedge or plate under the toes",
+  "equipment": "Smith machine, Weight plate",
   "instructions": [
    "Stand under the Smith bar with a wedge or plate under the toes, heels lower than the toes.",
    "Set the bar on the upper back and unrack it, feet hip-width.",
@@ -7376,9 +7386,9 @@
    "calves"
   ],
   "secondaryMuscles": [
-   "ankle stabilisers"
+   "calves"
   ],
-  "equipment": "None (wall for balance); weight plate optional",
+  "equipment": "Bodyweight",
   "instructions": [
    "Stand with the back against a wall, feet a step forward, heels on the floor.",
    "Keeping the heels down, lift the toes and forefoot as high as possible toward the shins.",
@@ -7401,7 +7411,7 @@
    "obliques",
    "hip flexors"
   ],
-  "equipment": "Plate or dumbbell, mat",
+  "equipment": "Dumbbell, Mat, Weight plate",
   "instructions": [
    "Lie on the back with knees bent, feet flat, holding a plate or dumbbell at the chest.",
    "Curl the ribcage toward the pelvis, lifting the shoulder blades off the floor.",
@@ -7424,7 +7434,7 @@
    "hip flexors",
    "obliques"
   ],
-  "equipment": "Decline bench, plate or dumbbell",
+  "equipment": "Dumbbell, Decline bench, Weight plate",
   "instructions": [
    "Secure the feet and lie back on a decline bench holding a plate or dumbbell at the chest.",
    "Curl the ribcage toward the pelvis and sit all the way up.",
@@ -7448,7 +7458,7 @@
    "glutes",
    "quadriceps"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Start in a forearm plank with elbows under the shoulders.",
    "Pull the elbows toward the toes and the toes toward the elbows without moving them, tensing the whole body.",
@@ -7466,13 +7476,13 @@
   "group": "ABS / CORE",
   "primaryMuscles": [
    "transverse abdominis",
-   "gluteus maximus"
+   "glutes"
   ],
   "secondaryMuscles": [
-   "erectors",
+   "spinal erectors",
    "obliques"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Start on hands and knees with the back flat and the core braced.",
    "Extend the opposite arm and leg straight out, reaching long in both directions.",
@@ -7493,10 +7503,10 @@
    "— (recovery/mobility, not a strength exercise)"
   ],
   "secondaryMuscles": [
-   "erectors",
+   "spinal erectors",
    "core"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Start on hands and knees with the back flat and the core lightly braced.",
    "On an inhale, drop the belly toward the floor, lift the chest and tailbone, and look slightly forward.",
@@ -7519,7 +7529,7 @@
    "hip flexors",
    "core"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Step into a deep lunge with the front knee over the ankle and the back leg straight.",
    "Place both hands on the floor inside the front foot.",
@@ -7543,7 +7553,7 @@
    "shoulders",
    "quadriceps"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Start in a high plank with hands under the shoulders and the body in one line.",
    "Drive one knee toward the chest without letting the hips rise.",
@@ -7560,13 +7570,13 @@
   "name": "Bodyweight Bicycle Kicks",
   "group": "ABS / CORE",
   "primaryMuscles": [
-   "rectus abdominis (lower)",
+   "rectus abdominis",
    "hip flexors"
   ],
   "secondaryMuscles": [
    "obliques"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Lie on the back with hands under the hips or at the sides, legs straight.",
    "Lift the legs slightly and press the lower back into the floor.",
@@ -7589,7 +7599,7 @@
   "secondaryMuscles": [
    "hip flexors"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Lie on the back and press the lower back into the floor.",
    "Lift the arms overhead and the legs off the floor, forming a shallow banana shape.",
@@ -7612,7 +7622,7 @@
   "secondaryMuscles": [
    "quadriceps"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Sit on the floor with legs straight, hands beside the hips, torso tall.",
    "Brace the core and press the hands into the floor.",
@@ -7629,13 +7639,13 @@
   "name": "Bodyweight Butterfly Kicks",
   "group": "ABS / CORE",
   "primaryMuscles": [
-   "rectus abdominis (lower)",
+   "rectus abdominis",
    "hip flexors"
   ],
   "secondaryMuscles": [
    "obliques"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Lie on the back with hands under the hips, legs straight and slightly lifted.",
    "Press the lower back into the floor.",
@@ -7658,7 +7668,7 @@
   "secondaryMuscles": [
    "hip flexors"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Lie on the back with arms out to the sides, legs straight up toward the ceiling.",
    "Press the lower back into the floor.",
@@ -7747,13 +7757,13 @@
   "name": "Ab Mat Reverse Crunches",
   "group": "ABS / CORE",
   "primaryMuscles": [
-   "rectus abdominis (lower)",
+   "rectus abdominis",
    "hip flexors"
   ],
   "secondaryMuscles": [
    "obliques"
   ],
-  "equipment": "Ab mat",
+  "equipment": "Ab mat, Mat",
   "instructions": [
    "Lie on the back with the hips on the ab mat, knees bent, hands at the sides.",
    "Curl the knees toward the chest, lifting the hips off the mat by curling the pelvis.",
@@ -7776,7 +7786,7 @@
    "obliques",
    "hip flexors"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Lie on the back with knees bent, feet flat, hands behind the head without pulling on the neck.",
    "Curl the ribcage toward the pelvis, lifting the shoulder blades off the floor.",
@@ -7798,7 +7808,7 @@
   "secondaryMuscles": [
    "obliques"
   ],
-  "equipment": "Ab mat",
+  "equipment": "Ab mat, Mat",
   "instructions": [
    "Sit with the ab mat under the lower back, knees bent, feet flat, hands behind the head.",
    "Lie back over the mat to a full stretch.",
@@ -7820,9 +7830,9 @@
   ],
   "secondaryMuscles": [
    "shoulders",
-   "pecs"
+   "pec major"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Start in a forearm plank with elbows under the shoulders and the body in one line.",
    "Press up onto one hand, then the other, finishing in a high plank without rotating the hips.",
@@ -7845,7 +7855,7 @@
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Bench, box, or bar, sturdy and waist or chest height",
+  "equipment": "Flat bench, Box",
   "instructions": [
    "Place the hands on a sturdy raised surface, shoulder-width apart, body in one line.",
    "Lower the chest to the surface with control, elbows about 45 degrees from the torso.",
@@ -7861,13 +7871,13 @@
   "name": "Decline Push-Ups",
   "group": "CHEST",
   "primaryMuscles": [
-   "clavicular head"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Bench or box for the feet",
+  "equipment": "Flat bench, Box",
   "instructions": [
    "Place the feet on a bench or box and the hands on the floor, shoulder-width apart, body in one line.",
    "Lower the chest to the floor with control, elbows about 45 degrees from the torso.",
@@ -7889,7 +7899,7 @@
    "triceps",
    "anterior deltoid"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Start in a high plank with the hands close together under the chest, body in one line.",
    "Lower the chest toward the hands with the elbows tucked close to the torso.",
@@ -7909,9 +7919,9 @@
   ],
   "secondaryMuscles": [
    "triceps",
-   "upper traps"
+   "traps"
   ],
-  "equipment": "None (mat optional); box for the feet optional",
+  "equipment": "Bodyweight",
   "instructions": [
    "Start in a pike position with the hips high, hands shoulder-width apart, head between the arms.",
    "Bend the elbows and lower the top of the head toward the floor between the hands.",
@@ -7932,7 +7942,7 @@
   "secondaryMuscles": [
    "obliques"
   ],
-  "equipment": "Cable machine, high pulley, rope, kneeling pad",
+  "equipment": "Cable machine",
   "instructions": [
    "Kneel with your back to the machine, rope held at the sides of the head, hips over the knees.",
    "Brace the core and keep the hips still.",
@@ -7955,7 +7965,7 @@
   "secondaryMuscles": [
    "obliques"
   ],
-  "equipment": "Cable machine, high pulley, rope",
+  "equipment": "Cable machine",
   "instructions": [
    "Stand with your back to the machine, rope held at the sides of the head, feet hip-width.",
    "Brace the core and keep the hips still.",
@@ -7979,7 +7989,7 @@
    "obliques",
    "lats"
   ],
-  "equipment": "Lat pulldown machine, bar or rope",
+  "equipment": "Lat pulldown machine",
   "instructions": [
    "Kneel with your back to the lat pulldown machine, holding the bar or rope at the shoulders.",
    "Brace the core and keep the hips still over the knees.",
@@ -8003,7 +8013,7 @@
    "obliques",
    "lats"
   ],
-  "equipment": "Lat pulldown machine, bar or rope",
+  "equipment": "Lat pulldown machine",
   "instructions": [
    "Kneel facing the lat pulldown machine, holding the bar or rope at the shoulders.",
    "Brace the core and keep the hips still over the knees.",
@@ -8027,7 +8037,7 @@
    "obliques",
    "lats"
   ],
-  "equipment": "Lat pulldown machine, bar",
+  "equipment": "Lat pulldown machine",
   "instructions": [
    "Kneel on the floor facing the lat pulldown machine with no thigh brace, holding the bar at the shoulders.",
    "Brace the core hard; without a brace the core must hold the position alone.",
@@ -8051,7 +8061,7 @@
    "obliques",
    "lats"
   ],
-  "equipment": "Lat pulldown machine with knee pad, bar",
+  "equipment": "Lat pulldown machine",
   "instructions": [
    "Kneel on the machine with the thighs braced under the knee pad, holding the bar at the shoulders.",
    "Brace the core and keep the hips still.",
@@ -8069,14 +8079,14 @@
   "name": "Wide Grip Barbell Upright Row",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "lateral deltoids",
-   "upper traps"
+   "lateral deltoid",
+   "traps"
   ],
   "secondaryMuscles": [
    "biceps",
    "anterior deltoid"
   ],
-  "equipment": "Barbell, plates",
+  "equipment": "Barbell, Weight plate",
   "instructions": [
    "Stand with feet hip-width, holding a barbell with a wide overhand grip, arms straight.",
    "Pull the bar up along the torso, elbows leading high and wide.",
@@ -8099,7 +8109,7 @@
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Barbell, flat bench, rack",
+  "equipment": "Barbell, Flat bench, Squat rack",
   "instructions": [
    "Set up as for a bench press: eyes under the bar, feet flat, shoulder blades back and down.",
    "Unrack and lower the bar with control to the chest.",
@@ -8116,12 +8126,12 @@
   "name": "Incline Barbell Skullcrushers",
   "group": "TRICEPS",
   "primaryMuscles": [
-   "triceps long head"
+   "triceps"
   ],
   "secondaryMuscles": [
    "anterior deltoid"
   ],
-  "equipment": "Barbell or EZ-bar, incline bench",
+  "equipment": "EZ bar, Barbell, Incline bench",
   "instructions": [
    "Lie back on an incline bench holding the bar overhead with arms straight, palms down.",
    "Keep the upper arms still and angled slightly back.",
@@ -8138,13 +8148,13 @@
   "name": "Dumbbell Single Arm Rear Delt Row",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "posterior deltoids"
+   "posterior deltoid"
   ],
   "secondaryMuscles": [
-   "mid traps",
+   "traps",
    "rhomboids"
   ],
-  "equipment": "Dumbbell, bench for support",
+  "equipment": "Dumbbell, Flat bench",
   "instructions": [
    "Place one hand on a bench, torso near-parallel, flat back, dumbbell hanging below the shoulder.",
    "Row the dumbbell up and out with the elbow wide, finishing with the hand level with the shoulder.",
@@ -8162,13 +8172,13 @@
   "name": "Low Incline Cable Press",
   "group": "CHEST",
   "primaryMuscles": [
-   "clavicular head"
+   "pec major"
   ],
   "secondaryMuscles": [
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Dual-cable machine, low pulleys, D-handles, low-incline bench",
+  "equipment": "Cable machine, Incline bench",
   "instructions": [
    "Set a low-incline bench between the low pulleys and sit back with a handle in each hand at chest height.",
    "Sit tall with the shoulder blades back and down, feet flat.",
@@ -8191,7 +8201,7 @@
    "biceps",
    "core"
   ],
-  "equipment": "Lat pulldown machine, bar",
+  "equipment": "Lat pulldown machine",
   "instructions": [
    "Kneel on the floor facing the lat pulldown machine, holding the bar overhand, arms straight overhead.",
    "Sit tall with the chest up and the core braced; no thigh brace holds you down.",
@@ -8215,7 +8225,7 @@
    "triceps",
    "core"
   ],
-  "equipment": "Barbell in a rack or dumbbells, light load",
+  "equipment": "Barbell, Dumbbell, Squat rack",
   "instructions": [
    "Set a light barbell at forehead height in the rack, or hold light dumbbells at shoulder height.",
    "Press to the hold position, arms bent with the bar just above the forehead, elbows slightly forward.",
@@ -8239,7 +8249,7 @@
    "triceps",
    "core"
   ],
-  "equipment": "None (mat optional)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Start in a high plank with hands under the shoulders and the body in one line.",
    "Lower halfway down, elbows about 90 degrees, and stop.",
@@ -8284,7 +8294,7 @@
    "biceps",
    "upper back"
   ],
-  "equipment": "Lat pulldown machine, bar",
+  "equipment": "Lat pulldown machine",
   "instructions": [
    "Sit with thighs braced, holding the bar overhand, arms straight overhead.",
    "Pull the bar to the upper chest and hold.",
@@ -8302,12 +8312,12 @@
   "name": "Preacher Curl Isometric",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis"
   ],
-  "equipment": "Preacher bench, barbell or dumbbell",
+  "equipment": "Barbell, Dumbbell, Preacher bench",
   "instructions": [
    "Sit at the preacher bench with the upper arm flat on the pad, holding the weight with the elbow bent halfway.",
    "Keep the shoulder and upper arm pinned to the pad.",
@@ -8325,12 +8335,12 @@
   "name": "Lateral Raise Wall Push Isometric",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "lateral deltoids"
+   "lateral deltoid"
   ],
   "secondaryMuscles": [
-   "upper traps"
+   "traps"
   ],
-  "equipment": "None (wall)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Stand sideways to a wall with the outside arm straight down, back of the hand against the wall.",
    "Press the back of the hand outward into the wall as if raising the arm, without moving it.",
@@ -8348,12 +8358,12 @@
   "name": "Cable Curl Isometric",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis"
   ],
-  "equipment": "Cable machine, low pulley, straight bar",
+  "equipment": "Cable machine",
   "instructions": [
    "Stand facing the low pulley holding a straight bar underhand, elbows at the sides.",
    "Curl to the halfway position and hold, upper arms still.",
@@ -8377,7 +8387,7 @@
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "None (wall)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Stand facing a wall with hands on it at shoulder height, arms bent, leaning in.",
    "Keep the body in one straight line from head to heels.",
@@ -8401,7 +8411,7 @@
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Barbell, flat bench, rack, light load",
+  "equipment": "Barbell, Flat bench, Squat rack",
   "instructions": [
    "Set a light barbell in the rack and lie back with eyes under the bar, feet flat.",
    "Unrack and lower to the hold position just off the chest.",
@@ -8419,12 +8429,12 @@
   "name": "Overhead Extensions Isometric",
   "group": "TRICEPS",
   "primaryMuscles": [
-   "triceps long head"
+   "triceps"
   ],
   "secondaryMuscles": [
    "anterior deltoid"
   ],
-  "equipment": "Cable machine, rope, or dumbbell",
+  "equipment": "Cable machine, Dumbbell",
   "instructions": [
    "Stand or sit holding the rope or a dumbbell overhead with the elbows bent halfway.",
    "Keep the elbows close to the head and pointing forward.",
@@ -8442,12 +8452,12 @@
   "name": "Light Lateral Raise Isometric",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "lateral deltoids"
+   "lateral deltoid"
   ],
   "secondaryMuscles": [
-   "upper traps"
+   "traps"
   ],
-  "equipment": "Light dumbbells",
+  "equipment": "Dumbbell",
   "instructions": [
    "Stand tall holding light dumbbells at the sides, palms down.",
    "Raise both arms out to shoulder height and hold.",
@@ -8470,7 +8480,7 @@
   "secondaryMuscles": [
    "hip flexors"
   ],
-  "equipment": "None (chair or wall for balance)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Sit tall in a chair with feet flat, or stand holding a wall for balance.",
    "Extend one leg straight out in front and hold it there.",
@@ -8488,12 +8498,12 @@
   "name": "Towel Curl Isometric",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis"
   ],
-  "equipment": "Towel",
+  "equipment": "Bodyweight, Towel",
   "instructions": [
    "Loop a towel under one foot and hold the ends with the same-side hand, elbow at the side.",
    "Curl to the halfway position, the foot pressing down to resist the pull.",
@@ -8511,12 +8521,12 @@
   "name": "Towel Lateral Raise Isometric",
   "group": "SHOULDERS",
   "primaryMuscles": [
-   "lateral deltoids"
+   "lateral deltoid"
   ],
   "secondaryMuscles": [
-   "upper traps"
+   "traps"
   ],
-  "equipment": "Towel",
+  "equipment": "Bodyweight, Towel",
   "instructions": [
    "Hold a towel with both hands, arms out to the sides at shoulder height, towel pulled taut.",
    "Press outward against the towel with both hands as if pulling it apart.",
@@ -8540,7 +8550,7 @@
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Barbell, flat bench, rack with safeties, heavy load",
+  "equipment": "Barbell, Flat bench, Squat rack",
   "instructions": [
    "Set the safeties just below the hold position and load a heavy barbell.",
    "Lie back with eyes under the bar, feet flat, shoulder blades back and down.",
@@ -8558,12 +8568,12 @@
   "name": "Dumbbell Curl Isometric",
   "group": "BICEPS",
   "primaryMuscles": [
-   "biceps brachii"
+   "biceps"
   ],
   "secondaryMuscles": [
    "brachialis"
   ],
-  "equipment": "Dumbbells",
+  "equipment": "Dumbbell",
   "instructions": [
    "Stand with feet hip-width, dumbbells in hand, palms up, elbows at the sides.",
    "Curl to the halfway position and hold, upper arms still.",
@@ -8587,7 +8597,7 @@
    "anterior deltoid",
    "triceps"
   ],
-  "equipment": "Seated chest-press machine, heavy load",
+  "equipment": "Chest press machine",
   "instructions": [
    "Adjust the seat so the handles sit at mid-chest height, back flat, feet braced.",
    "Press the handles partway out and hold.",
@@ -8634,7 +8644,7 @@
   "secondaryMuscles": [
    "anterior deltoid"
   ],
-  "equipment": "None (wall or counter)",
+  "equipment": "Bodyweight",
   "instructions": [
    "Stand facing a wall or counter with hands on it, elbows bent, leaning in.",
    "Keep the body in one straight line from head to heels.",
@@ -8658,7 +8668,7 @@
    "triceps",
    "core"
   ],
-  "equipment": "Towel",
+  "equipment": "Bodyweight, Towel",
   "instructions": [
    "Hold a towel overhead with both hands, arms straight, towel pulled taut.",
    "Press up against the towel as if pulling it apart overhead.",
@@ -8681,7 +8691,7 @@
   "secondaryMuscles": [
    "anterior deltoid"
   ],
-  "equipment": "Cable machine, rope or straight bar",
+  "equipment": "Cable machine",
   "instructions": [
    "Stand facing the cable holding the rope or bar, elbows at the sides.",
    "Press down to the halfway position and hold, elbows pinned to the torso.",
@@ -8699,12 +8709,12 @@
   "name": "Towel Overhead Extensions Isometric",
   "group": "TRICEPS",
   "primaryMuscles": [
-   "triceps long head"
+   "triceps"
   ],
   "secondaryMuscles": [
    "anterior deltoid"
   ],
-  "equipment": "Towel",
+  "equipment": "Bodyweight, Towel",
   "instructions": [
    "Hold a towel overhead with both hands, elbows bent, towel pulled taut behind the head.",
    "Pull the ends of the towel apart gently to load the triceps stretch.",
@@ -8712,6 +8722,532 @@
    "Squeeze the triceps and breathe steadily.",
    "Return with control to finish.",
    "Tip: the elbows stay close to the head; the towel provides the resistance."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "cable-external-rotation",
+  "name": "Cable External Rotation (shoulder)",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "rotator cuff"
+  ],
+  "secondaryMuscles": [
+   "posterior deltoid"
+  ],
+  "equipment": "Cable machine",
+  "instructions": [
+   "Set the pulley at elbow height and stand side-on, handle in the far hand.",
+   "Pin your elbow to your side, bent 90°, with a small towel between elbow and ribs if it helps.",
+   "Rotate your forearm outward like opening a gate, keeping the elbow still.",
+   "Pause at the end, then return slowly under control.",
+   "Tip: light weight, strict form — this is cuff work, not a strength lift. Stop if you feel pinching."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "cable-internal-rotation",
+  "name": "Cable Internal Rotation (shoulder)",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "rotator cuff"
+  ],
+  "secondaryMuscles": [
+   "pec major",
+   "anterior deltoid"
+  ],
+  "equipment": "Cable machine",
+  "instructions": [
+   "Set the pulley at elbow height and stand side-on, handle in the near hand.",
+   "Pin your elbow to your side, bent 90°, forearm pointing out.",
+   "Rotate your forearm inward across your stomach, elbow staying put.",
+   "Pause, then return slowly to the start.",
+   "Tip: keep the load light and the motion smooth; no shrugging or leaning."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "toes-to-bar",
+  "name": "Toes-to-Bar",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis",
+   "hip flexors"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "forearms",
+   "grip"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Hang from the bar with an overhand grip, shoulders active.",
+   "Press down on the bar and lean back slightly to start the swing under control.",
+   "Lift your legs and touch your toes to the bar, curling your pelvis up at the top.",
+   "Lower slowly to a dead hang without swinging wildly.",
+   "Tip: bend the knees if straight legs are too much — control beats height."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "hanging-knee-raise",
+  "name": "Hanging Knee Raise",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis",
+   "hip flexors"
+  ],
+  "secondaryMuscles": [
+   "obliques",
+   "forearms",
+   "grip"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Hang from the bar, shoulders pulled down away from your ears.",
+   "Curl your pelvis up and raise your knees toward your chest.",
+   "Pause at the top with your lower back rounded.",
+   "Lower slowly until your legs are straight, without swinging.",
+   "Tip: think 'curl the belt buckle up', not just lifting the thighs."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "suitcase-carry",
+  "name": "Suitcase Carry",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "obliques",
+   "grip"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "traps",
+   "forearms"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Pick up one heavy dumbbell or kettlebell and stand tall, ribs down.",
+   "Walk slowly in a straight line, resisting the urge to lean away from the weight.",
+   "Keep your shoulders level and your free arm relaxed.",
+   "Set the weight down, switch sides, and match the distance.",
+   "Tip: if you are leaning, it is too heavy — posture is the exercise."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "copenhagen-plank",
+  "name": "Copenhagen Plank",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "adductors"
+  ],
+  "secondaryMuscles": [
+   "obliques",
+   "gluteus medius"
+  ],
+  "equipment": "Flat bench",
+  "instructions": [
+   "Lie on your side with your top leg resting on a bench, bottom leg underneath.",
+   "Prop up on your forearm and lift your hips until your body is one straight line.",
+   "Hold, squeezing the top inner thigh into the bench.",
+   "Lower with control and switch sides.",
+   "Tip: bend the top knee on the bench to make it easier; straight leg is the hard version."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "mini-band-lateral-walk",
+  "name": "Mini-Band Lateral Walk",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "gluteus medius"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "quadriceps"
+  ],
+  "equipment": "Mini band",
+  "instructions": [
+   "Place a mini band just above your knees and sit into a quarter squat.",
+   "Step sideways, leading with the outside foot, toes pointing forward.",
+   "Bring the trailing foot in without letting the band pull your knees together.",
+   "Walk one direction, then back the other way.",
+   "Tip: stay low and keep tension on the band the whole set."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "mini-band-clamshell",
+  "name": "Mini-Band Clamshell",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "gluteus medius"
+  ],
+  "secondaryMuscles": [
+   "glutes"
+  ],
+  "equipment": "Mini band",
+  "instructions": [
+   "Lie on your side, knees bent, mini band above your knees, head supported.",
+   "Keep your feet together and open your top knee like a clamshell.",
+   "Pause at the top without rolling your hips backward.",
+   "Lower slowly and repeat, then switch sides.",
+   "Tip: small, strict movement — if your pelvis rolls, you have gone too far."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "seal-row",
+  "name": "Seal Row (bench-supported)",
+  "group": "BACK",
+  "primaryMuscles": [
+   "upper back",
+   "rhomboids"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "biceps",
+   "posterior deltoid"
+  ],
+  "equipment": "Barbell, Flat bench",
+  "instructions": [
+   "Lie face down on a high flat bench so the bar can hang below you.",
+   "Grip the bar just outside shoulder width, arms straight.",
+   "Row the bar up to the underside of the bench, squeezing your shoulder blades.",
+   "Lower slowly to straight arms without letting your chest leave the bench.",
+   "Tip: no leg drive, no swinging — the bench removes all cheating."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "drag-curl",
+  "name": "Drag Curl (barbell)",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps"
+  ],
+  "secondaryMuscles": [
+   "brachialis",
+   "forearms"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Hold a barbell with an underhand grip, arms straight, bar against your thighs.",
+   "Drag the bar up your body, driving your elbows back as it rises.",
+   "Stop when the bar reaches your lower ribs and your elbows are behind you.",
+   "Lower slowly, keeping the bar in contact with your body.",
+   "Tip: think 'elbows back', not 'hands up' — that is what makes it a drag curl."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "zottman-curl",
+  "name": "Zottman Curl (dumbbell)",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps",
+   "brachioradialis"
+  ],
+  "secondaryMuscles": [
+   "forearms",
+   "brachialis"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Hold dumbbells at your sides, palms facing forward.",
+   "Curl up normally, keeping your elbows pinned.",
+   "At the top, rotate your palms to face down.",
+   "Lower slowly with palms down, then rotate back at the bottom.",
+   "Tip: the slow palm-down lowering is the point — do not rush it."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "jump-rope",
+  "name": "Jump Rope",
+  "group": "CARDIO",
+  "primaryMuscles": [
+   "calves"
+  ],
+  "secondaryMuscles": [
+   "quadriceps",
+   "shoulders",
+   "core"
+  ],
+  "equipment": "Jump rope",
+  "instructions": [
+   "Hold the handles at hip height, elbows close to your body.",
+   "Turn the rope with your wrists, not your arms.",
+   "Bounce lightly on the balls of your feet, just high enough to clear the rope.",
+   "Land soft and quiet, knees slightly bent.",
+   "Tip: if you keep tripping, slow down and jump without the rope to find the rhythm."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "burpee",
+  "name": "Burpee",
+  "group": "CARDIO",
+  "primaryMuscles": [
+   "quadriceps",
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "core",
+   "shoulders"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "From standing, hinge down and place your hands on the floor.",
+   "Jump or step your feet back into a plank.",
+   "Do a push-up (optional), then jump your feet back to your hands.",
+   "Stand and jump, reaching overhead.",
+   "Tip: step back instead of jumping to scale it down; keep your core braced in the plank."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "y-raise",
+  "name": "Y Raise (dumbbell)",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "traps",
+   "posterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "rotator cuff",
+   "rhomboids"
+  ],
+  "equipment": "Dumbbell, Incline bench",
+  "instructions": [
+   "Lie face down on an incline bench, light dumbbells hanging below you.",
+   "Raise your arms up and out into a Y shape, thumbs pointing up.",
+   "Squeeze your shoulder blades down and together at the top.",
+   "Lower slowly to the hang.",
+   "Tip: very light weight — if you shrug, it is too heavy."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "t-raise",
+  "name": "T Raise (dumbbell)",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "posterior deltoid",
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "rotator cuff"
+  ],
+  "equipment": "Dumbbell, Incline bench",
+  "instructions": [
+   "Lie face down on an incline bench, light dumbbells hanging below you.",
+   "Raise your arms straight out to the sides into a T, thumbs up.",
+   "Pinch your shoulder blades together at the top.",
+   "Lower slowly under control.",
+   "Tip: lead with your elbows and keep your neck relaxed."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "cuban-press",
+  "name": "Cuban Press (dumbbell)",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "rotator cuff",
+   "posterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "traps",
+   "lateral deltoid"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Hold light dumbbells in front of your thighs, palms facing you.",
+   "Pull the dumbbells up to chest height, elbows high and wide.",
+   "Rotate your forearms up until the dumbbells are beside your head, elbows at 90°.",
+   "Press overhead, then reverse every step slowly.",
+   "Tip: this is a shoulder-health drill — light weight, perfect positions."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "serratus-punch",
+  "name": "Serratus Punch (cable)",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "serratus"
+  ],
+  "secondaryMuscles": [
+   "pec major",
+   "anterior deltoid",
+   "core"
+  ],
+  "equipment": "Cable machine",
+  "instructions": [
+   "Set a cable at chest height, stand side-on, handle in the near hand at your chest.",
+   "Punch the handle straight forward until your arm is fully extended.",
+   "Reach the last few inches by rounding your shoulder blade around your ribs.",
+   "Return slowly to your chest without rotating your torso.",
+   "Tip: the extra reach at the end is the exercise — protract, don't just press."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "turkish-get-up",
+  "name": "Turkish Get-Up (kettlebell)",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "core",
+   "shoulders"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "quadriceps",
+   "obliques"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Lie on your back holding a kettlebell over one shoulder, same-side knee bent.",
+   "Roll onto your opposite elbow, then up onto that hand, eyes on the bell.",
+   "Lift your hips, sweep the straight leg under you into a kneeling lunge.",
+   "Stand up tall, bell still locked out overhead.",
+   "Reverse every step slowly back to the floor. Tip: master it with a shoe balanced on your fist before adding weight."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bear-crawl",
+  "name": "Bear Crawl",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "core",
+   "shoulders"
+  ],
+  "secondaryMuscles": [
+   "quadriceps",
+   "hip flexors",
+   "serratus"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Start on hands and knees, then lift your knees an inch off the floor.",
+   "Crawl forward moving opposite hand and foot together.",
+   "Keep your hips low and your back flat, like a table.",
+   "Crawl forward a set distance, then backward to the start.",
+   "Tip: slow and quiet — if your hips sway side to side, shorten your steps."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "flutter-kicks",
+  "name": "Flutter Kicks",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis",
+   "hip flexors"
+  ],
+  "secondaryMuscles": [
+   "obliques",
+   "quadriceps"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Lie on your back, hands under your glutes, lower back pressed into the floor.",
+   "Lift both legs a few inches and alternate small up-and-down kicks.",
+   "Keep your legs straight and your breathing steady.",
+   "Stop the set if your lower back arches off the floor.",
+   "Tip: smaller, slower kicks with a flat back beat big fast ones."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-reverse-wrist-curl",
+  "name": "Reverse Wrist Curl (dumbbell)",
+  "group": "FOREARMS",
+  "primaryMuscles": [
+   "forearms"
+  ],
+  "secondaryMuscles": [
+   "brachioradialis"
+  ],
+  "equipment": "Dumbbell, Flat bench",
+  "instructions": [
+   "Rest your forearms on a bench, wrists just past the edge, palms facing down.",
+   "Let the dumbbells roll down until your wrists are fully flexed.",
+   "Curl your knuckles up toward the ceiling as high as you can.",
+   "Lower slowly to the stretch.",
+   "Tip: light weight and a full pause at the top — forearms respond to control."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "deficit-deadlift",
+  "name": "Deficit Deadlift (barbell)",
+  "group": "HAMSTRINGS",
+  "primaryMuscles": [
+   "hamstrings",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "spinal erectors",
+   "lats",
+   "grip"
+  ],
+  "equipment": "Barbell, Weight plate",
+  "instructions": [
+   "Stand on a low plate or platform, barbell over your mid-foot.",
+   "Hinge and grip the bar, chest up, lats tight, hips back.",
+   "Push the floor away and stand tall, bar dragging up your legs.",
+   "Lower under control to the floor, resetting each rep.",
+   "Tip: the deficit adds range — use less weight than your normal deadlift and keep a flat back."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,

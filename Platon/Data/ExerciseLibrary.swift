@@ -45,11 +45,125 @@ public struct ExerciseEntry: Codable, Identifiable, Hashable {
     }
 }
 
+extension ExerciseEntry {
+    /// Patch 250: canonical equipment tags. `equipment` is a
+    /// comma-joined list drawn only from
+    /// `ExerciseLibrary.canonicalEquipment` (55 tags, down from
+    /// 246 free-text strings) so equipment profile / swap logic
+    /// can match on exact tags instead of keyword-guessing.
+    public var equipmentTagList: [String] {
+        equipment.split(separator: ",").map {
+            $0.trimmingCharacters(in: .whitespaces)
+        }.filter { !$0.isEmpty }
+    }
+}
+
 /// Access to the bundled exercise library (`exercises.json`).
 ///
 /// Note: the XcodeGen project must include `Platon/Resources` as a
 /// resource bundle so `Bundle.main` can find `exercises.json` at runtime.
 public enum ExerciseLibrary {
+
+    /// Patch 250 canonical vocabularies (audit Dec 15, 2026):
+    /// every bundled entry's equipment tags and muscle names
+    /// come from these fixed lists — 55 equipment tags (was 246
+    /// free-text strings) and 35 muscle names (was 150). New
+    /// library entries must use these spellings; the unit test
+    /// enforces it against the bundled JSON.
+    public static let canonicalEquipment: Set<String> = [
+        "Ab machine",
+        "Ab mat",
+        "Ab wheel",
+        "Arm machine",
+        "Assisted pull-up/dip machine",
+        "Back extension bench",
+        "Barbell",
+        "Battle ropes",
+        "Bodyweight",
+        "Box",
+        "Cable machine",
+        "Calf raise machine",
+        "Captain's chair",
+        "Cardio machine",
+        "Chest press machine",
+        "Decline bench",
+        "Dip machine",
+        "Dip station",
+        "Dumbbell",
+        "EZ bar",
+        "Exercise bike",
+        "Flat bench",
+        "Foam roller",
+        "Glute-ham developer",
+        "Hack squat machine",
+        "Hip abduction/adduction machine",
+        "Hip thrust machine",
+        "Incline bench",
+        "Jump rope",
+        "Kettlebell",
+        "Landmine",
+        "Lat pulldown machine",
+        "Leg curl machine",
+        "Leg extension machine",
+        "Leg press machine",
+        "Mat",
+        "Medicine ball",
+        "Mini band",
+        "Pec deck machine",
+        "Preacher bench",
+        "Pull-up bar",
+        "Resistance band",
+        "Row machine",
+        "Rowing machine",
+        "Shoulder press machine",
+        "Sled",
+        "Smith machine",
+        "Squat rack",
+        "Stability ball",
+        "Suspension trainer",
+        "Towel",
+        "Trap bar",
+        "Treadmill",
+        "Upright bench",
+        "Weight plate",
+    ]
+    public static let canonicalMuscles: Set<String> = [
+        "adductors",
+        "anterior deltoid",
+        "biceps",
+        "brachialis",
+        "brachioradialis",
+        "calves",
+        "circulation",
+        "coordination",
+        "core",
+        "flexibility",
+        "forearms",
+        "glutes",
+        "gluteus medius",
+        "grip",
+        "hamstrings",
+        "hip flexors",
+        "lateral deltoid",
+        "lats",
+        "neck extensors",
+        "neck flexors",
+        "obliques",
+        "pec major",
+        "posterior deltoid",
+        "quadriceps",
+        "rectus abdominis",
+        "rhomboids",
+        "rotator cuff",
+        "serratus",
+        "shoulders",
+        "spinal erectors",
+        "transverse abdominis",
+        "traps",
+        "triceps",
+        "upper back",
+        "— (recovery/mobility, not a strength exercise)",
+    ]
 
     private static let cachedEntries: [ExerciseEntry] = {
         guard let url = Bundle.main.url(forResource: "exercises", withExtension: "json"),
@@ -81,7 +195,7 @@ public enum ExerciseLibrary {
     /// Case-insensitive search over name, equipment, and primary /
     /// secondary muscles. An empty query returns everything,
     /// alphabetical by name. No result cap: the library is small
-    /// (359 entries, measured Dec 13, 2026) and a cap silently hid exercises with no
+    /// (381 entries, Patch 250) and a cap silently hid exercises with no
     /// indication that the list was incomplete.
     public static func search(_ query: String) -> [ExerciseEntry] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)

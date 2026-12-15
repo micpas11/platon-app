@@ -1234,4 +1234,27 @@ final class CombinedEndToEndTests: XCTestCase {
         // typed-weight error state still fires (F195).
         XCTAssertEqual(sanitizeWeighInText("146,2"), "146,2")
     }
+
+    /// Patch 250: bundled library uses only canonical equipment
+    /// tags / muscle names, ids and names unique, Palloff
+    /// spelling settled.
+    func testCanonicalExerciseVocabulary() {
+        let entries = ExerciseLibrary.loadAll()
+        XCTAssertEqual(entries.count, 381)
+        XCTAssertEqual(Set(entries.map(\.id)).count, entries.count)
+        XCTAssertEqual(Set(entries.map(\.name)).count, entries.count)
+        for entry in entries {
+            for tag in entry.equipmentTagList {
+                XCTAssertTrue(ExerciseLibrary.canonicalEquipment.contains(tag),
+                              "\(entry.id): \(tag)")
+            }
+            for muscle in entry.primaryMuscles + entry.secondaryMuscles {
+                XCTAssertTrue(ExerciseLibrary.canonicalMuscles.contains(muscle),
+                              "\(entry.id): \(muscle)")
+            }
+            XCTAssertFalse(entry.instructions.isEmpty, entry.id)
+        }
+        XCTAssertTrue(entries.contains { $0.name.hasPrefix("Palloff Press") })
+        XCTAssertFalse(entries.contains { $0.name.hasPrefix("Pallof Press") })
+    }
 }

@@ -9901,19 +9901,19 @@ private func muscleBucketLabels(for entry: ExerciseEntry) -> [String] {
             continue
         }
         switch muscle {
-        case "pectoralis major", "clavicular head", "chest", "clavicular", "lower pecs", "lower/sternal fibres", "sternal/lower fibres":
+        case "pec major", "serratus", "pectoralis major", "clavicular head", "chest", "clavicular", "lower pecs", "lower/sternal fibres", "sternal/lower fibres":
             add("Chest")
-        case "lateral deltoids", "posterior deltoids", "anterior deltoid", "anterior/lateral deltoids", "anterior deltoids", "rear deltoids", "shoulders":
+        case "lateral deltoid", "posterior deltoid", "rotator cuff", "lateral deltoids", "posterior deltoids", "anterior deltoid", "anterior/lateral deltoids", "anterior deltoids", "rear deltoids", "shoulders":
             add("Shoulders")
         case "biceps brachii", "brachioradialis", "brachialis", "biceps":
             add("Biceps")
         case "triceps", "triceps long head":
             add("Triceps")
-        case "wrist/finger flexors", "wrist/finger extensors", "forearm flexors/grip", "finger flexors", "finger/thumb flexors", "forearm flexors", "wrist flexors/extensors":
+        case "forearms", "grip", "wrist/finger flexors", "wrist/finger extensors", "forearm flexors/grip", "finger flexors", "finger/thumb flexors", "forearm flexors", "wrist flexors/extensors":
             add("Forearms")
         case "lats", "rhomboids", "spinal erectors", "upper back", "mid/upper back", "teres major", "upper/mid back", "back":
             add("Back")
-        case "gluteus maximus", "glutes", "gluteus maximus/medius", "gluteus medius/minimus", "upper gluteus maximus":
+        case "glutes", "gluteus medius", "gluteus maximus", "gluteus maximus/medius", "gluteus medius/minimus", "upper gluteus maximus":
             add("Glutes")
         case "quadriceps", "quads":
             add("Quadriceps")
@@ -9921,13 +9921,13 @@ private func muscleBucketLabels(for entry: ExerciseEntry) -> [String] {
             add("Hamstrings")
         case "calves", "gastrocnemius", "soleus":
             add("Calves")
-        case "obliques", "transverse abdominis", "core":
+        case "obliques", "transverse abdominis", "core", "hip flexors":
             add("Core")
         case "rectus abdominis":
             add("Abs")
-        case "mid traps", "mid/lower traps", "upper traps", "upper trapezius", "middle/lower trapezius":
+        case "traps", "mid traps", "mid/lower traps", "upper traps", "upper trapezius", "middle/lower trapezius":
             add("Traps")
-        case "hip adductors", "adductor magnus", "pectineus":
+        case "adductors", "hip adductors", "adductor magnus", "pectineus":
             add("Adductors")
         case "neck flexors", "neck extensors", "lateral neck flexors":
             add("Neck")
