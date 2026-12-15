@@ -10,7 +10,7 @@ import SwiftData
 /// source could determine it (Patch 115 harvest: 413,400 of 500,000
 /// bundled rows carry it); `nil` means the source listed no serving
 /// weight, never a guess.
-public struct FoodItem: Codable, Identifiable, Hashable {
+public struct FoodItem: Codable, Identifiable, Hashable, Sendable {
     public var id: String
     public var name: String
     public var brand: String?
@@ -550,10 +550,59 @@ public enum FoodDatabase {
     }
 
     private static func lookupBarcodeLocked(db: OpaquePointer, code: String) -> FoodItem? {
-        let wanted = normalizedBarcode(code)
-        guard !wanted.isEmpty else { return nil }
-        let rows = sqliteQuery(db, sql: "SELECT \(foodColumns) FROM foods WHERE barcode_norm = ? ORDER BY rowid LIMIT 1", bind: { sqliteBindText($0, 1, wanted) }, map: { foodItem(from: $0) })
-        return rows.first
+        // Patch 240: an 8-digit UPC-E scan (e.g. 04992903 from
+        // the Dec 14, 2026 device console) is the zero-suppressed
+        // form of a 12-digit UPC-A; the bundled rows carry the
+        // long form, so try the expansion when the literal code
+        // misses. EAN-8 codes are tried literally first and only
+        // expand when they parse as UPC-E (number system 0/1).
+        for candidate in barcodeLookupVariants(code) {
+            let wanted = normalizedBarcode(candidate)
+            guard !wanted.isEmpty else { continue }
+            let rows = sqliteQuery(db, sql: "SELECT \(foodColumns) FROM foods WHERE barcode_norm = ? ORDER BY rowid LIMIT 1", bind: { sqliteBindText($0, 1, wanted) }, map: { foodItem(from: $0) })
+            if let row = rows.first { return row }
+        }
+        return nil
+    }
+
+    /// The code as scanned, plus its UPC-E expansion when it
+    /// is an 8-digit UPC-E (number system 0 or 1, six compressed
+    /// digits, check digit). Pure, unit-testable.
+    public static func barcodeLookupVariants(_ code: String) -> [String] {
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let expanded = expandedUPCE(trimmed), expanded != trimmed else {
+            return [trimmed]
+        }
+        return [trimmed, expanded]
+    }
+
+    /// UPC-E (8 digits) expanded to UPC-A (12 digits), or nil
+    /// when the input is not UPC-E shaped. Zero-suppression
+    /// rules keyed on the sixth compressed digit.
+    public static func expandedUPCE(_ code: String) -> String? {
+        let digits = Array(code)
+        guard digits.count == 8, digits.allSatisfy(\.isNumber),
+              digits[0] == "0" || digits[0] == "1" else { return nil }
+        let ns = digits[0]
+        let d = Array(digits[1...6])
+        let check = digits[7]
+        let manufacturer: [Character]
+        let product: [Character]
+        switch d[5] {
+        case "0", "1", "2":
+            manufacturer = [d[0], d[1], d[5], "0", "0"]
+            product = ["0", "0", d[2], d[3], d[4]]
+        case "3":
+            manufacturer = [d[0], d[1], d[2], "0", "0"]
+            product = ["0", "0", "0", d[3], d[4]]
+        case "4":
+            manufacturer = [d[0], d[1], d[2], d[3], "0"]
+            product = ["0", "0", "0", "0", d[4]]
+        default:
+            manufacturer = [d[0], d[1], d[2], d[3], d[4]]
+            product = ["0", "0", "0", "0", d[5]]
+        }
+        return String([ns] + manufacturer + product + [check])
     }
 
     /// A barcode in comparable form: surrounding whitespace

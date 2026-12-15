@@ -23,7 +23,7 @@ import Foundation
 /// If the data-layer sibling types it differently, this construction
 /// site is the one place to adjust.
 enum OpenFoodFactsService {
-    enum LookupError: Error {
+    enum LookupError: Error, Sendable {
         case unavailable
         case notFound
     }
@@ -32,15 +32,22 @@ enum OpenFoodFactsService {
     /// User-Agent identifying the app, as Open Food Facts requires.
     /// No contact URL is claimed: none is published for this app.
     private static let userAgent = "Platon/1.0"
-    /// Dedicated session with a bounded request timeout: the
-    /// shared session's 60s default left barcode lookups hanging
-    /// on a slow lookup for a full minute. 15s is assistant-chosen
-    /// (flagged): the product endpoint routinely answers in a few
-    /// seconds when healthy, and a stalled lookup must never hold
-    /// the barcode page hostage.
+    /// Dedicated session with bounded timeouts. Patch 240
+    /// (Dec 14, 2026): the device console showed a barcode
+    /// lookup to world.openfoodfacts.org timing out with
+    /// NSURLError -1001 while the scanner sat frozen in its
+    /// checking phase — the old 15s request timeout with no
+    /// resource cap held the page hostage. 8s request / 10s
+    /// resource: a healthy product endpoint answers in a few
+    /// seconds, and a stalled lookup must resolve to the
+    /// retry state fast. The scanner additionally races a
+    /// hard deadline, so checking always resolves even if
+    /// the session itself wedges.
     private static let session: URLSession = {
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForRequest = 8
+        config.timeoutIntervalForResource = 10
+        config.waitsForConnectivity = false
         return URLSession(configuration: config)
     }()
 

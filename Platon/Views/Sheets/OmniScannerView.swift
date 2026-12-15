@@ -109,6 +109,14 @@ struct OmniScannerPage: View {
     @State private var barcodeText = ""
     @State private var found: FoodItem?
     @State private var barcodeNotFound = false
+    /// Patch 240: live lookup timed out / unavailable — a
+    /// distinct retry state, never a frozen checking phase.
+    @State private var lookupFailed = false
+    /// The code whose lookup just failed; camera re-detection
+    /// of the same code is suppressed until Scan again /
+    /// Retry / a different code, so resuming the camera does
+    /// not instantly re-freeze on the same barcode.
+    @State private var suppressedCode: String?
     @State private var lookupGeneration = 0
 
     // Label / meal staging.
@@ -189,6 +197,7 @@ struct OmniScannerPage: View {
                 // Idle guard: overlapping detections while a
                 // lookup/staging is in flight are dropped.
                 guard mode == .barcode, phase == .idle else { return }
+                guard code != suppressedCode else { return }
                 barcodeText = code
                 lookUp(code: code)
             },
@@ -285,7 +294,14 @@ struct OmniScannerPage: View {
                 Button("Add \(found.name)") { onSelect(found) }
                     .platonSecondary()
             }
-            if barcodeNotFound {
+            if lookupFailed {
+                Button("Retry lookup") {
+                    suppressedCode = nil
+                    lookUp(code: barcodeText)
+                }
+                .platonSecondary()
+            }
+            if barcodeNotFound || lookupFailed {
                 Button("Add as a custom food") {
                     var prefill = LabelPrefill()
                     prefill.barcode = barcodeText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -363,6 +379,8 @@ struct OmniScannerPage: View {
         phase = .idle
         found = nil
         barcodeNotFound = false
+        lookupFailed = false
+        suppressedCode = nil
         labelPrefill = nil
         stagedPhoto = nil
         message = nil
@@ -386,6 +404,7 @@ struct OmniScannerPage: View {
         status = "Checking barcode \(code)…"
         found = nil
         barcodeNotFound = false
+        lookupFailed = false
         message = nil
         Task { @MainActor in
             // Patch 228: the user's edited copy of a database
@@ -423,7 +442,23 @@ struct OmniScannerPage: View {
                 status = "Found in the built-in database. Confirm to add it."
                 return
             }
-            let result = await OpenFoodFactsService.lookupBarcode(code)
+            // Patch 240: hard deadline race — checking ALWAYS
+            // resolves within ~9s, even if the session wedges
+            // past its own timeouts (device console Dec 14,
+            // 2026: OFF lookup NSURLError -1001, app frozen in
+            // checking). Losing the race cancels the request.
+            let result = await withTaskGroup(
+                of: Result<FoodItem, OpenFoodFactsService.LookupError>.self
+            ) { group in
+                group.addTask { await OpenFoodFactsService.lookupBarcode(code) }
+                group.addTask {
+                    try? await Task.sleep(for: .seconds(9))
+                    return .failure(.unavailable)
+                }
+                let first = await group.next() ?? .failure(.unavailable)
+                group.cancelAll()
+                return first
+            }
             // A superseded lookup must still release the phase
             // machine — the old code returned here without
             // clearing its looking-up flag, wedging later
@@ -442,9 +477,17 @@ struct OmniScannerPage: View {
                 message = "No match for this barcode in the built-in or live database."
                 status = "No match found."
             case .failure(.unavailable):
-                barcodeNotFound = true
-                message = "Live lookup unavailable — showing the built-in database only. No match in the built-in database for this barcode."
-                status = "Live lookup unavailable."
+                // Patch 240: timeout/unavailable is its own
+                // state — Retry, manual digits, and custom
+                // food below; camera resumes (phase idle)
+                // with this code suppressed so it does not
+                // instantly re-trigger.
+                lookupFailed = true
+                suppressedCode = code
+                message = "Live lookup timed out or is unavailable, and there is no match in the built-in database. Retry, type the digits, or add it as a custom food."
+                status = "Lookup didn't finish."
+                phase = .idle
+                return
             }
             phase = .staging
         }
