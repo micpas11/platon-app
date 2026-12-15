@@ -727,13 +727,16 @@ struct AddFoodView: View {
                 saveButton
                     .padding(.horizontal, PlatonLayout.margin)
                     .offset(y: -(keyboardLift + 12))
-                    .transition(.opacity)
-                    // Patch 252: lift animation scoped to the floating
-                    // button(s) — container-level animation (Patch 104.3/105)
-                    // cross-faded scroll content while the keyboard settled,
-                    // ghosting/duplicating rows and the in-flow button
-                    // (user videos Dec 15, 2026; same root as Patch 129).
-                    .animation(PlatonMotion.keyboard, value: keyboardLift)
+                    // Patch 257: no opacity transition and no
+                    // SwiftUI lift animation. The guide-driven lift
+                    // already moves with the keyboard's own layout
+                    // animation; re-animating each reported step
+                    // (Patch 252's scoped animation) plus the fade
+                    // turned the transient over-report (clamped in
+                    // KeyboardOverlapView above) into a visible
+                    // float-down ghost over the rows. The button
+                    // now tracks the guide directly and pins 12pt
+                    // above the keyboard.
             }
         }
         .onAppear {
@@ -1481,7 +1484,19 @@ final class KeyboardOverlapView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let height = measureView.frame.height
+        // Patch 257: clamp the reported overlap to the keyboard
+        // guide's own height. On keyboard show the measure view
+        // transiently reports far more than the keyboard covers
+        // (user video Dec 15, 2026: floating Save button inserted
+        // ~613pt up, then floated down to the real ~326pt lift
+        // over the Nutrition facts rows — the surviving ghost
+        // after Patches 252/256). The overlap can never exceed
+        // the keyboard's height, so the guide height is a hard
+        // cap; in flows where the container shrinks to the
+        // keyboard's top edge the real overlap is below the cap
+        // and passes through unchanged.
+        let guideHeight = keyboardLayoutGuide.layoutFrame.height
+        let height = keyboardIsUp ? min(measureView.frame.height, guideHeight) : measureView.frame.height
         // Patch 237: keyboard-up comes from show/hide
         // notifications only (see `keyboardIsUp`). The guide
         // frame tests of Patches 104.3/229 both read "up"
