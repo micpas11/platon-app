@@ -3688,8 +3688,9 @@ func orderSearchResults(_ items: [FoodItem], query: String, favoriteKeys: Set<St
 /// Interleaves the user's own foods (Patch 214 pool: customs,
 /// cached live, log history) into the bundled ranked order by
 /// the same promotion keys the engine uses (Patch 206, F154):
-/// exact-name pin first (Patch 215 — folded name exactly the
-/// query, either list), then favorites, log-count boost,
+/// strong before fuzzy, then favorites (Patch 258 — a
+/// starred strong match leads ahead of the exact-name pin;
+/// exact still leads among non-favorites), log-count boost,
 /// often-logged order; ties keep bundled rows ahead of own
 /// foods and each list's own order (the bundled order among
 /// bundled rows is therefore unchanged, since the engine
@@ -3704,7 +3705,17 @@ func mergeRankedResults(
     oftenLogged: [String],
     query: String
 ) -> [FoodItem] {
-    guard !customs.isEmpty else { return bundled }
+    // Patch 258: identical rows (same foodKey, e.g. the
+    // duplicated Zero Sugar Greek Yogurt in the Dec 15
+    // screenshot) show once, first occurrence kept.
+    func deduped(_ items: [FoodItem]) -> [FoodItem] {
+        var kept: [FoodItem] = []
+        for item in items where !kept.contains(where: { foodKeysAreEquivalent($0.foodKey, item.foodKey) }) {
+            kept.append(item)
+        }
+        return kept
+    }
+    guard !customs.isEmpty else { return deduped(bundled) }
     // Patch 228: a personal edited copy of a database food
     // carries the same id (barcode, else name|brand) — the
     // bundled twin drops out so search shows the user's
@@ -3718,24 +3729,44 @@ func mergeRankedResults(
     )
     let foldedQuery = foldedSearchText(query)
     let queryTokens = descriptionTokens(query)
-    func rank(_ item: FoodItem, origin: Int) -> (Int, Int, Int, Int, Int, Int) {
+    struct Rank {
+        let weak: Int
+        let favorite: Bool
+        let exact: Int
+        let boost: Int
+        let often: Int
+        let origin: Int
+    }
+    func rank(_ item: FoodItem, origin: Int) -> Rank {
         let key = item.foodKey
         let exact = !foldedQuery.isEmpty && foldedSearchText(item.name) == foldedQuery ? 0 : 1
         // Patch 217: strong matches (every query token in
         // name+brand) rank above fuzzy partials, even
-        // favorited ones — mirroring the engine sort, so a
-        // favorited fuzzy bundled row cannot jump above a
-        // strong own food in the interleave either.
+        // favorited ones.
         let haystack = foldedSearchText(item.name + " " + (item.brand ?? ""))
         let weak = !queryTokens.isEmpty && !queryTokens.allSatisfy { haystack.contains($0) } ? 1 : 0
-        let favorite = favorites.contains { foodKeysAreEquivalent($0, key) } ? 0 : 1
+        let favorite = favorites.contains { foodKeysAreEquivalent($0, key) }
         let boostCount = boost[key] ?? boost[legacyCustomName(of: key) ?? ""] ?? 0
         let often = oftenIndex[key] ?? Int.max
-        return (exact, weak, favorite, -boostCount, often, origin)
+        return Rank(weak: weak, favorite: favorite, exact: exact,
+                    boost: boostCount, often: often, origin: origin)
     }
     let tagged = bundled.enumerated().map { (item: $0.element, rank: rank($0.element, origin: $0.offset)) }
         + customs.enumerated().map { (item: $0.element, rank: rank($0.element, origin: bundled.count + $0.offset)) }
-    return Array(tagged.sorted { $0.rank < $1.rank }.prefix(100).map(\.item))
+    let sorted = tagged.sorted { a, b in
+        if a.rank.weak != b.rank.weak { return a.rank.weak < b.rank.weak }
+        // Patch 258: starred strong match ahead of exact pin.
+        if a.rank.favorite != b.rank.favorite { return a.rank.favorite }
+        if a.rank.favorite && b.rank.favorite {
+            if a.rank.boost != b.rank.boost { return a.rank.boost > b.rank.boost }
+            if a.rank.often != b.rank.often { return a.rank.often < b.rank.often }
+        }
+        if a.rank.exact != b.rank.exact { return a.rank.exact < b.rank.exact }
+        if a.rank.boost != b.rank.boost { return a.rank.boost > b.rank.boost }
+        if a.rank.often != b.rank.often { return a.rank.often < b.rank.often }
+        return a.rank.origin < b.rank.origin
+    }
+    return Array(deduped(sorted.map(\.item)).prefix(100))
 }
 
 /// Memo box for the browse lists (Patch 206, F185). A class in

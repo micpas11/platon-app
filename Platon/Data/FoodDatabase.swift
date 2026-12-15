@@ -813,16 +813,24 @@ public enum FoodDatabase {
             // the fetch. Flagged: the candidate set is bounded
             // where it was exhaustive.
             let ordered = matched.sorted { a, b in
-                // Patch 215: exact-name pin, same rule as typed
-                // search — folded name exactly the query leads.
-                let aExact = a.searchName == folded
-                let bExact = b.searchName == folded
-                if aExact != bExact { return aExact }
                 let aKey = foodKeyForRow(barcode: a.barcode, source: a.source, name: a.name)
                 let bKey = foodKeyForRow(barcode: b.barcode, source: b.source, name: b.name)
                 let aFav = isFavoriteKey(aKey, favorites: favorites, normalizedFavoriteBarcodes: normalizedFavorites)
                 let bFav = isFavoriteKey(bKey, favorites: favorites, normalizedFavoriteBarcodes: normalizedFavorites)
+                // Patch 258: starred first (all rows here are
+                // strong token matches), exact pin after.
                 if aFav != bFav { return aFav }
+                if aFav && bFav {
+                    let aB = canonicalBoostMap[aKey] ?? 0
+                    let bB = canonicalBoostMap[bKey] ?? 0
+                    if aB != bB { return aB > bB }
+                    let aO = oftenIndex[aKey] ?? oftenIndex[a.name] ?? Int.max
+                    let bO = oftenIndex[bKey] ?? oftenIndex[b.name] ?? Int.max
+                    if aO != bO { return aO < bO }
+                }
+                let aExact = a.searchName == folded
+                let bExact = b.searchName == folded
+                if aExact != bExact { return aExact }
                 // Patch 117 boost: log-count map, highest first,
                 // after favorites, before the generic tier.
                 let aBoost = canonicalBoostMap[aKey] ?? 0
@@ -1643,15 +1651,20 @@ extension FoodDatabase {
         // boost, often-logged, tier, within-tier key. The view
         // layer must not re-sort this order (F71 — see
         // `orderSearchResults`). Patch 215 (user, Dec 13, 2026):
-        // a tier-0 row — folded name exactly the query — pins
-        // above favorites/boost. Typing a food's full name is
+        // a tier-0 row — folded name exactly the query — pinned
+        // above favorites/boost until Patch 258 (starred
+        // strong matches lead; exact leads non-favorites).
+        // Typing a food's full name is
         // unambiguous intent; everything below the pin keeps
         // the Dec 11 order (his foods first, then match tier),
         // so generic repeat searches still lead with his usual.
         let ordered = gathered.sorted {
-            let aExact = $0.tier == 0
-            let bExact = $1.tier == 0
-            if aExact != bExact { return aExact }
+            // Patch 258 (user screenshot, Dec 15, 2026): a
+            // starred strong match leads ahead of the
+            // exact-name pin — searching "chobani" put three
+            // exact-name rows above his starred Zero Sugar
+            // Greek Yogurt. Exact pin still leads among
+            // non-favorites (below).
             // Patch 217 (user screenshot, Dec 13, 2026): strong
             // matches (tiers 0–3, every query token present)
             // always rank above fuzzy partials (tier 4), even
@@ -1669,6 +1682,20 @@ extension FoodDatabase {
             let aFav = isFavoriteKey(aKey, favorites: favorites, normalizedFavoriteBarcodes: normalizedFavorites)
             let bFav = isFavoriteKey(bKey, favorites: favorites, normalizedFavoriteBarcodes: normalizedFavorites)
             if aFav != bFav { return aFav }
+            let aBoostEarly = canonicalBoostMap[aKey] ?? 0
+            let bBoostEarly = canonicalBoostMap[bKey] ?? 0
+            let aOftenEarly = oftenIndex[aKey] ?? oftenIndex[$0.row.name] ?? Int.max
+            let bOftenEarly = oftenIndex[bKey] ?? oftenIndex[$1.row.name] ?? Int.max
+            if aFav && bFav {
+                // Among favorites: most-logged next.
+                if aBoostEarly != bBoostEarly { return aBoostEarly > bBoostEarly }
+                if aOftenEarly != bOftenEarly { return aOftenEarly < bOftenEarly }
+            }
+            // Exact-name pin (Patch 215), now after favorites:
+            // leads among non-favorites.
+            let aExact = $0.tier == 0
+            let bExact = $1.tier == 0
+            if aExact != bExact { return aExact }
             // Patch 117 boost: log-count map, highest first,
             // after favorites, before often-logged order. A
             // missing key counts as zero, so callers that

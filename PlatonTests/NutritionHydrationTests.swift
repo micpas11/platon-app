@@ -253,6 +253,39 @@ final class NutritionHydrationTests: XCTestCase {
         XCTAssertEqual(ordered.map { $0.brand ?? "" }, ["Bayview Farms", "Generic"])
     }
 
+    // MARK: - Patch 258 starred-first ranking
+
+    func testMergeRankedStarredStrongBeatsExactPin() {
+        // Dec 15 screenshot: "chobani" — starred Zero Sugar
+        // (strong: token in brand) must lead exact-name rows.
+        let exact = nhFoodItem(name: "Chobani", brand: "Coffee yogurt")
+        let starred = nhFoodItem(name: "Zero sugar Greek yogurt, vanilla", brand: "Chobani", barcode: "111")
+        let ordered = mergeRankedResults(
+            bundled: [exact, starred], customs: [nhFoodItem(name: "Chobani snack", brand: "Chobani")],
+            favorites: [starred.foodKey], boost: [:], oftenLogged: [], query: "chobani")
+        XCTAssertEqual(ordered.first?.name, "Zero sugar Greek yogurt, vanilla")
+        // Exact pin still leads among non-favorites.
+        XCTAssertEqual(ordered[1].name, "Chobani")
+    }
+
+    func testMergeRankedFuzzyFavoriteStaysBelowStrong() {
+        let strong = nhFoodItem(name: "Turkey Bacon", brand: "Butterball")
+        let fuzzyFav = nhFoodItem(name: "Cookie Butter", brand: "Biscoff", barcode: "222")
+        let ordered = mergeRankedResults(
+            bundled: [fuzzyFav, strong], customs: [nhFoodItem(name: "Turkey snack", brand: "Butterball")],
+            favorites: [fuzzyFav.foodKey], boost: [:], oftenLogged: [], query: "butterball turkey bacon")
+        XCTAssertEqual(ordered.first?.name, "Turkey Bacon")
+    }
+
+    func testMergeRankedDedupesSameFoodKey() {
+        let a = nhFoodItem(name: "Zero sugar Greek yogurt, vanilla", brand: "Chobani", barcode: "111")
+        let dup = nhFoodItem(name: "Zero sugar Greek yogurt, vanilla", brand: "Chobani", barcode: "111")
+        let ordered = mergeRankedResults(
+            bundled: [a, dup], customs: [], favorites: [a.foodKey],
+            boost: [:], oftenLogged: [], query: "chobani")
+        XCTAssertEqual(ordered.count, 1)
+    }
+
     // MARK: - Live-result dedupe (M-18)
 
     func testDedupeLiveResultsByBarcode() {
