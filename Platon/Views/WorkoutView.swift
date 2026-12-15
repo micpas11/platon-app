@@ -4698,8 +4698,14 @@ struct LiveWorkoutView: View {
         )
     }
 
-    var body: some View {
-        NavigationStack {
+    // Patch 246.3: the live-workout modifier chain is split
+    // into three staged builders (base / destinations /
+    // overlays), each type-checked as its own expression.
+    // As one chain on the ScrollView it outgrew the
+    // compiler's type-check budget twice (246.2 at the
+    // confirm dialogs, then 4897 at the rest-bar overlay).
+    // Modifier order is unchanged, so behavior is identical.
+    private var liveBase: some View {
             ScrollView {
                 liveWorkoutContent
             }
@@ -4790,6 +4796,10 @@ struct LiveWorkoutView: View {
             // showWrapUp below (UH-7), not by an onDisappear
             // chain; leaving Quick Optimizations dismisses the
             // workout.
+    }
+
+    private var liveDestinations: some View {
+        liveBase
             .navigationDestination(isPresented: $showAddExercise) {
                 addExerciseDestination
             }
@@ -4868,6 +4878,10 @@ struct LiveWorkoutView: View {
             // controls stay tappable above the dialog. No
             // behavior change is intended and no new state or
             // gestures are added.
+    }
+
+    private var liveOverlays: some View {
+        liveDestinations
             .overlay(alignment: .top) { restBannerOverlay }
             // Patch 175: the keyboard's overlap with this page
             // and whether the keyboard is up, reported by the
@@ -4901,6 +4915,11 @@ struct LiveWorkoutView: View {
             // mutually exclusive in practice (one user action
             // raises one), matching the single-alert behavior.
             .overlay { liveConfirmDialogs }
+    }
+
+    var body: some View {
+        NavigationStack {
+            liveOverlays
         }
         .onDisappear {
             // Cover dismissal ONLY: this modifier sits on the
