@@ -72,6 +72,60 @@ public func overloadSuggestion(
     }
 }
 
+/// Patch 246: progression suggestion combining the rep-range
+/// rule (`overloadSuggestion`) with last session's
+/// post-workout feedback. Suggestion only — the caller shows
+/// it as a tappable indicator; nothing auto-applies.
+///
+/// - Too easy: step up even inside the range (weight +
+///   increment, reps reset to range top; bodyweight/other
+///   +2 reps, capped at range top + 2).
+/// - Too hard: step down even inside the range (weight −
+///   increment floored at 0, reps at range bottom;
+///   bodyweight/other −2 reps, floored at range bottom).
+///   Never suggests below a weight already earned above the
+///   range — above-range reps keep the plain rule.
+/// - Just right / no feedback: the plain rep-range rule.
+/// - Deload week: never suggests an increase; a too-hard
+///   step-down still applies.
+public func progressionSuggestion(
+    feedback: ExerciseFeedback?,
+    previousReps: Int,
+    repRange: ClosedRange<Int>,
+    kind: EquipmentKind,
+    weight: Double,
+    isDeloadWeek: Bool
+) -> (weight: Double, reps: Int)? {
+    let increment: Double
+    switch kind {
+    case .machine, .barbell: increment = 5
+    case .dumbbell: increment = 2.5
+    case .bodyweight, .other: increment = 0
+    }
+    switch feedback {
+    case .tooEasy where !isDeloadWeek:
+        if increment > 0 {
+            return (weight: weight + increment, reps: repRange.upperBound)
+        }
+        return (weight: weight, reps: min(previousReps + 2, repRange.upperBound + 2))
+    case .tooHard where previousReps <= repRange.upperBound:
+        if increment > 0 {
+            let stepped = max(0, weight - increment)
+            return stepped == weight && previousReps == repRange.lowerBound
+                ? nil
+                : (weight: stepped, reps: repRange.lowerBound)
+        }
+        let reps = max(repRange.lowerBound, previousReps - 2)
+        return reps == previousReps ? nil : (weight: weight, reps: reps)
+    default:
+        guard let base = overloadSuggestion(
+            previousReps: previousReps, repRange: repRange, kind: kind, weight: weight
+        ) else { return nil }
+        if isDeloadWeek, base.weight > weight { return nil }
+        return base
+    }
+}
+
 /// Equipment kind inferred from an exercise's free-text equipment
 /// string, for the overload increment. Keyword matching: "smith"
 /// counts as a machine (fixed bar path, plate increments). EZ-curl

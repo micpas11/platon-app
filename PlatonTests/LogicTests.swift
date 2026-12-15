@@ -611,6 +611,24 @@ final class OverloadTests: XCTestCase {
         XCTAssertNil(overloadSuggestion(previousReps: 10, repRange: 8...12, kind: .bodyweight, weight: 0))
     }
 
+    // Patch 246: feedback-driven progression.
+    func testProgressionFeedback() {
+        // Too easy inside range steps up.
+        let up = progressionSuggestion(feedback: .tooEasy, previousReps: 10, repRange: 8...12, kind: .machine, weight: 100, isDeloadWeek: false)
+        XCTAssertEqual(up?.weight, 105)
+        XCTAssertEqual(up?.reps, 12)
+        // Deload never steps up.
+        XCTAssertNil(progressionSuggestion(feedback: .tooEasy, previousReps: 10, repRange: 8...12, kind: .machine, weight: 100, isDeloadWeek: true))
+        // Too hard inside range steps down to range bottom.
+        let down = progressionSuggestion(feedback: .tooHard, previousReps: 10, repRange: 8...12, kind: .dumbbell, weight: 50, isDeloadWeek: false)
+        XCTAssertEqual(down?.weight, 47.5)
+        XCTAssertEqual(down?.reps, 8)
+        // Just right inside range: no suggestion.
+        XCTAssertNil(progressionSuggestion(feedback: .justRight, previousReps: 10, repRange: 8...12, kind: .machine, weight: 100, isDeloadWeek: false))
+        // Bodyweight too easy: +2 reps.
+        XCTAssertEqual(progressionSuggestion(feedback: .tooEasy, previousReps: 10, repRange: 8...12, kind: .bodyweight, weight: 0, isDeloadWeek: false)?.reps, 12)
+    }
+
     // Scripted session: 50x10 warmup + 110x10 + 110x9 + 90x12 drop
     // + 60x10 deload. Volume = 1100 + 990 + 1080 = 3170 (warmup and
     // deload excluded). Best set by Epley 1RM: 110x10 = 146.67, vs
@@ -1200,5 +1218,20 @@ final class CombinedEndToEndTests: XCTestCase {
         let blend = blendedTDEE(bmr: 1694.26, pickerFactor: 1.55, measured: measured)
         XCTAssertEqual(blend.tdee, 2310.19, accuracy: 1)
         XCTAssertTrue(blend.usedBlend)
+    }
+
+    /// Patch 247: weigh-in entry locks to one decimal digit.
+    func testSanitizeWeighInText() {
+        XCTAssertEqual(sanitizeWeighInText("146.214"), "146.2")
+        XCTAssertEqual(sanitizeWeighInText("146.2"), "146.2")
+        XCTAssertEqual(sanitizeWeighInText("146"), "146")
+        XCTAssertEqual(sanitizeWeighInText("146."), "146.")
+        XCTAssertEqual(sanitizeWeighInText(".5"), "0.5")
+        XCTAssertEqual(sanitizeWeighInText("."), "0.")
+        XCTAssertEqual(sanitizeWeighInText("1.2.3"), "1.2")
+        XCTAssertEqual(sanitizeWeighInText(""), "")
+        // Invalid characters pass through so the existing
+        // typed-weight error state still fires (F195).
+        XCTAssertEqual(sanitizeWeighInText("146,2"), "146,2")
     }
 }

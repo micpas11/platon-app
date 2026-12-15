@@ -114,6 +114,24 @@ struct LoggedSet: Codable, Identifiable, Equatable {
     }
 }
 
+/// Patch 246: post-workout feedback for one exercise, given
+/// on the Victory Lap wrap-up. Drives next session's
+/// progression suggestion (see `progressionSuggestion` in
+/// Overload.swift). Generic difficulty labels only.
+enum ExerciseFeedback: String, Codable, CaseIterable {
+    case tooEasy
+    case justRight
+    case tooHard
+
+    var label: String {
+        switch self {
+        case .tooEasy: return "Too easy"
+        case .justRight: return "Just right"
+        case .tooHard: return "Too hard"
+        }
+    }
+}
+
 struct LoggedExercise: Codable, Identifiable, Equatable {
     var id: UUID = UUID()
     var exerciseId: String
@@ -121,14 +139,19 @@ struct LoggedExercise: Codable, Identifiable, Equatable {
     var sets: [LoggedSet]
     var note: String?
     var isSupersetWithNext: Bool
+    /// Patch 246: optional with nil default — sessions saved
+    /// before this field decode as no feedback given.
+    var feedback: ExerciseFeedback? = nil
 
     init(exerciseId: String, exerciseName: String, sets: [LoggedSet] = [],
-         note: String? = nil, isSupersetWithNext: Bool = false) {
+         note: String? = nil, isSupersetWithNext: Bool = false,
+         feedback: ExerciseFeedback? = nil) {
         self.exerciseId = exerciseId
         self.exerciseName = exerciseName
         self.sets = sets
         self.note = note
         self.isSupersetWithNext = isSupersetWithNext
+        self.feedback = feedback
     }
 }
 

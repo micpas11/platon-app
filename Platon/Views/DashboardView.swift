@@ -1252,6 +1252,40 @@ private struct DeferredSettingsDestination: View {
     }
 }
 
+/// Patch 247 (user, Dec 15, 2026): weigh-in entry locks to
+/// ONE decimal digit as typed/pasted — "146.214" can no
+/// longer be entered. Digits pass, the first decimal point
+/// passes, at most one digit after it; extra points/digits
+/// are dropped. A leading point gains its zero (".5" →
+/// "0.5"). Other characters pass through untouched so the
+/// existing invalid-text error state (Patch 206, F195 —
+/// comma decimal etc.) still fires instead of silently
+/// rewriting the value. Weigh-in field only; no other
+/// field's precision changes. Internal (not private) so
+/// LogicTests can cover it.
+func sanitizeWeighInText(_ text: String) -> String {
+    var result = ""
+    var seenDot = false
+    var fractionDigits = 0
+    for char in text {
+        if char.isNumber {
+            if seenDot {
+                guard fractionDigits < 1 else { continue }
+                fractionDigits += 1
+            }
+            result.append(char)
+        } else if char == "." {
+            guard !seenDot else { continue }
+            seenDot = true
+            result.append(char)
+        } else {
+            result.append(char)
+        }
+    }
+    if result.hasPrefix(".") { result = "0" + result }
+    return result
+}
+
 /// Daily Weigh-in bottom sheet (Patch 78 — reference-spec build,
 /// Dec 1, 2026). The picture governs layout/composition; Platón
 /// tokens govern colors/type, both themes. The stepper opens
@@ -1759,6 +1793,12 @@ private struct DailyWeighInSheet: View {
                     .frame(width: 150)
                     .frame(minHeight: 44)
                     .onAppear { weightFieldFocused = true }
+                    // Patch 247: one decimal digit max, enforced
+                    // as typed/pasted (see sanitizeWeighInText).
+                    .onChange(of: typedWeightText) { _, newValue in
+                        let sanitized = sanitizeWeighInText(newValue)
+                        if sanitized != newValue { typedWeightText = sanitized }
+                    }
                     .onChange(of: weightFieldFocused) { _, focused in
                         if !focused { commitTypedWeight() }
                     }

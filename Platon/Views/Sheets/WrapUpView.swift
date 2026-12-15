@@ -33,6 +33,10 @@ struct WrapUpSetDetail: Equatable {
 /// expandable rows. Empty for the legacy path (no set data),
 /// where rows do not expand.
 struct WrapUpExerciseRow: Equatable {
+    /// Patch 246: identity + feedback already stored for
+    /// this exercise, for the post-workout feedback chips.
+    var exerciseId: String = ""
+    var feedback: ExerciseFeedback? = nil
     var exerciseName: String
     var volume: Double
     var previousVolume: Double?
@@ -138,11 +142,17 @@ struct WrapUpView: View {
     /// shown only when counting rows exist, and omitted
     /// rather than invented when they do not.
     var savedExerciseCount: Int? = nil
+    /// Patch 246: post-workout feedback write-back
+    /// (exerciseId, feedback; nil clears). Nil = chips hidden.
+    var onFeedback: ((String, ExerciseFeedback?) -> Void)? = nil
 
     /// Expanded exercise rows, by row index. Collapsed by
     /// default, matching the app's collapsed-by-default
     /// pattern (every Workout day starts collapsed).
     @State private var expandedRows: Set<Int> = []
+    /// Patch 246: feedback selections by exerciseId, seeded
+    /// from the rows on appear.
+    @State private var feedbackByExercise: [String: ExerciseFeedback] = [:]
 
     /// Patch 186.2: the sticky Done footer dismisses exactly
     /// like the chrome back chevron — `dismiss()`; the chrome
@@ -217,6 +227,10 @@ struct WrapUpView: View {
                 if hasCountingExercises {
                     // Patch 186: the count header from the
                     // user's target shot ("7 Exercises").
+                    if onFeedback != nil {
+                        setNote("How did each exercise feel? Your answer shapes next time's suggested weight — tap again to clear.")
+                            .padding(.top, 16)
+                    }
                     Text("\(rowModels.count) Exercises")
                         .font(.system(size: PlatonType.title3, weight: .bold))
                         .tracking(PlatonType.trackingCardTitle)
@@ -286,6 +300,9 @@ struct WrapUpView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel(row.name)
+                                if onFeedback != nil, !row.exerciseId.isEmpty {
+                                    feedbackChips(exerciseId: row.exerciseId)
+                                }
                                 if isExpanded {
                                     Rectangle().fill(PlatonColor.line).frame(height: 1)
                                         .padding(.horizontal, PlatonLayout.cardPadV)
@@ -315,6 +332,14 @@ struct WrapUpView: View {
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        .onAppear {
+            // Patch 246: seed chips from stored feedback.
+            for row in rowModels where !row.exerciseId.isEmpty {
+                if let feedback = row.feedback {
+                    feedbackByExercise[row.exerciseId] = feedback
+                }
+            }
         }
         // Patch 31 (UH-1): the shared `.sheet-top` chrome
         // (Patch 73, SH-02) — the field background is painted by
@@ -350,6 +375,36 @@ struct WrapUpView: View {
             .padding(.bottom, 2)
             .background(PlatonColor.sheetBg)
         }
+    }
+
+    /// Patch 246: Too easy / Just right / Too hard chips
+    /// for one exercise. Tapping the selected chip clears
+    /// it. Writes through `onFeedback` immediately.
+    private func feedbackChips(exerciseId: String) -> some View {
+        HStack(spacing: PlatonLayout.gapRow) {
+            ForEach(ExerciseFeedback.allCases, id: \.self) { option in
+                let selected = feedbackByExercise[exerciseId] == option
+                Button(option.label) {
+                    if selected {
+                        feedbackByExercise[exerciseId] = nil
+                        onFeedback?(exerciseId, nil)
+                    } else {
+                        feedbackByExercise[exerciseId] = option
+                        onFeedback?(exerciseId, option)
+                    }
+                }
+                .font(.system(size: PlatonType.sub, weight: .semibold))
+                .foregroundStyle(selected ? PlatonColor.buttonInk : PlatonColor.muted)
+                .padding(.vertical, 6)
+                .padding(.horizontal, 12)
+                .background(selected ? PlatonColor.accent : PlatonColor.surface3)
+                .clipShape(Capsule())
+                .buttonStyle(.plain)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, PlatonLayout.cardPadV)
+        .padding(.bottom, PlatonLayout.cardPadV)
     }
 
     /// `.set-note` (L1082): faint 14/500, line-height 1.45,
@@ -515,7 +570,7 @@ struct WrapUpView: View {
     /// `volumeChangeSlot`: plain volume with no previous
     /// completion, NEW for added exercises, the % change, or
     /// plain volume when there is no previous volume.
-    private func shareSummary(for row: (name: String, volume: Double?, previousVolume: Double?, isNew: Bool, hasPR: Bool, sets: [WrapUpSetDetail])) -> String {
+    private func shareSummary(for row: (name: String, volume: Double?, previousVolume: Double?, isNew: Bool, hasPR: Bool, sets: [WrapUpSetDetail], exerciseId: String, feedback: ExerciseFeedback?)) -> String {
         guard let volume = row.volume else { return "" }
         if !hasPreviousCompletion {
             return wrapVolumeText(volume)
@@ -590,19 +645,19 @@ struct WrapUpView: View {
     /// badge membership). A legacy row with no parallel volume
     /// entry carries no change slot. Legacy rows carry no set
     /// detail and do not expand.
-    private var rowModels: [(name: String, volume: Double?, previousVolume: Double?, isNew: Bool, hasPR: Bool, sets: [WrapUpSetDetail])] {
+    private var rowModels: [(name: String, volume: Double?, previousVolume: Double?, isNew: Bool, hasPR: Bool, sets: [WrapUpSetDetail], exerciseId: String, feedback: ExerciseFeedback?)] {
         if let rows {
             return rows.map {
-                (name: $0.exerciseName, volume: $0.volume, previousVolume: $0.previousVolume, isNew: $0.isNew, hasPR: $0.hasPR, sets: $0.sets)
+                (name: $0.exerciseName, volume: $0.volume, previousVolume: $0.previousVolume, isNew: $0.isNew, hasPR: $0.hasPR, sets: $0.sets, exerciseId: $0.exerciseId, feedback: $0.feedback)
             }
         }
         return perExerciseComparison.indices.map { index in
             let row = perExerciseComparison[index]
             if index < perExerciseVolume.count {
                 let entry = perExerciseVolume[index]
-                return (name: row.exerciseName, volume: entry.vol, previousVolume: entry.prevVol, isNew: entry.isNew, hasPR: prExerciseNames.contains(row.exerciseName), sets: [])
+                return (name: row.exerciseName, volume: entry.vol, previousVolume: entry.prevVol, isNew: entry.isNew, hasPR: prExerciseNames.contains(row.exerciseName), sets: [], exerciseId: "", feedback: nil)
             }
-            return (name: row.exerciseName, volume: nil, previousVolume: nil, isNew: false, hasPR: prExerciseNames.contains(row.exerciseName), sets: [])
+            return (name: row.exerciseName, volume: nil, previousVolume: nil, isNew: false, hasPR: prExerciseNames.contains(row.exerciseName), sets: [], exerciseId: "", feedback: nil)
         }
     }
 

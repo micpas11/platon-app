@@ -4258,6 +4258,9 @@ private final class LiveHistoryCache {
     struct Entry {
         var previous: [LoggedSet]
         var note: (date: Date, note: String)?
+        /// Patch 246: feedback stored on the same session
+        /// the previous sets came from.
+        var feedback: ExerciseFeedback? = nil
     }
 
     var fingerprint: Int?
@@ -5274,7 +5277,18 @@ struct LiveWorkoutView: View {
                 weightUnit: profile?.unitsWeight == .kilograms ? "kg" : "lbs",
                 // Patch 206 (W1-17): the exact saved exercise
                 // count for the hero/share.
-                savedExerciseCount: justFinishedSession?.exercises.count
+                savedExerciseCount: justFinishedSession?.exercises.count,
+                // Patch 246: feedback chips write onto the
+                // just-finished session's exercise and save.
+                onFeedback: { exerciseId, feedback in
+                    guard let session = justFinishedSession else { return }
+                    var updated = session.exercises
+                    for index in updated.indices where updated[index].exerciseId == exerciseId {
+                        updated[index].feedback = feedback
+                    }
+                    session.exercises = updated
+                    try? modelContext.save()
+                }
             )
         }
     }
@@ -6634,17 +6648,36 @@ struct LiveWorkoutView: View {
         // range, for timed holds, for exercises with no range, once
         // the set is marked complete, or when either this set or
         // the previous set is a warmup/deload set.
+        // Patch 246: live arrow guidance on every counting
+        // set with a previous set — up (increase), down
+        // (decrease), or repeat (same weight/reps). Driven by
+        // previous performance + post-workout feedback; an
+        // earlier set THIS session rated Easy/Max overrides
+        // for the remaining sets, so guidance adapts live.
+        // (The pre-start fatigueSuggestion is mesocycle-level
+        // and untouched — different surface, no conflict.)
         let suggestion: (weight: Double, reps: Int, range: ClosedRange<Int>, aboveRange: Bool)? = {
             guard let previousSet, previousSet.reps > 0, previousSet.isComplete,
                   (previousSet.type == .working || previousSet.type == .drop),
                   (set.type == .working || set.type == .drop),
                   !set.isComplete,
                   let entry = LiveExerciseLookup.byId[exercises[exerciseIndex].exerciseId],
-                  let range = defaultRepRange(for: entry),
-                  let result = overloadSuggestion(
-                    previousReps: previousSet.reps, repRange: range,
-                    kind: equipmentKind(forEquipment: entry.equipment), weight: previousSet.weight)
+                  let range = defaultRepRange(for: entry)
             else { return nil }
+            let liveEffort = exercises[exerciseIndex].sets.prefix(setIndex)
+                .last(where: { $0.isComplete && ($0.type == .working || $0.type == .drop) })?.effort
+            let feedback: ExerciseFeedback? = switch liveEffort {
+            case .easy: .tooEasy
+            case .max: .tooHard
+            case .ideal: .justRight
+            case nil: historyEntry(for: exercises[exerciseIndex]).feedback
+            }
+            let result = progressionSuggestion(
+                feedback: feedback,
+                previousReps: previousSet.reps, repRange: range,
+                kind: equipmentKind(forEquipment: entry.equipment), weight: previousSet.weight,
+                isDeloadWeek: currentMesoPhase() == .deload)
+                ?? (weight: previousSet.weight, reps: previousSet.reps)
             return (weight: result.weight, reps: result.reps, range: range, aboveRange: previousSet.reps > range.upperBound)
         }()
 
@@ -6905,8 +6938,10 @@ struct LiveWorkoutView: View {
             guard let suggestion, let previousSet, suggestion.reps != previousSet.reps else { return nil }
             return suggestion.reps > previousSet.reps ? .up : .down
         }()
-        let showSuggestion = !isDone && (weightArrow != nil || repsArrow != nil)
+        // Patch 246: repeat guidance shows too (equal glyph).
+        let showSuggestion = !isDone && suggestion != nil
         let suggestionUp = weightArrow == .up || repsArrow == .up
+        let suggestionDown = weightArrow == .down || repsArrow == .down
         return HStack(spacing: 7) {
             SetTypeBadgeButton(workingNumber: workingNumber, set: set, isPR: isPR, groupLetter: groupLetter) {
                 setTypeExerciseIndex = exerciseIndex
@@ -6921,14 +6956,10 @@ struct LiveWorkoutView: View {
                 setFieldCell(kind: .reps, exerciseIndex: exerciseIndex, setIndex: setIndex)
                 if showSuggestion, let suggestion {
                     Button {
-                        if weightArrow != nil {
-                            exercises[exerciseIndex].sets[setIndex].weight = suggestion.weight
-                        }
-                        if repsArrow != nil {
-                            exercises[exerciseIndex].sets[setIndex].reps = suggestion.reps
-                        }
+                        exercises[exerciseIndex].sets[setIndex].weight = suggestion.weight
+                        exercises[exerciseIndex].sets[setIndex].reps = suggestion.reps
                     } label: {
-                        Image(systemName: suggestionUp ? "chevron.up.2" : "chevron.down.2")
+                        Image(systemName: suggestionUp ? "chevron.up.2" : suggestionDown ? "chevron.down.2" : "equal")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(PlatonColor.accent)
                             .frame(width: 24, height: 44)
@@ -7058,6 +7089,9 @@ struct LiveWorkoutView: View {
             parts.append(repsArrow == .up
                 ? "Increase reps to \(suggestion.reps)"
                 : "Decrease reps to \(suggestion.reps)")
+        }
+        if parts.isEmpty {
+            return "Repeat last time: \(suggestion.weight.cleanNumber) pounds for \(suggestion.reps) reps"
         }
         return "Apply suggestion: " + parts.joined(separator: ", ")
     }
@@ -7709,6 +7743,7 @@ struct LiveWorkoutView: View {
         }
         let currentDay = Calendar.current.startOfDay(for: date)
         var previous: [LoggedSet]?
+        var previousFeedback: ExerciseFeedback?
         var note: (date: Date, note: String)?
         for session in sessions where session.id != existingSession?.id {
             if previous != nil, note != nil { break }
@@ -7720,13 +7755,16 @@ struct LiveWorkoutView: View {
                 // A session with no completed sets for this
                 // exercise must not hide an older session's
                 // real sets: keep looking (original rule).
-                if !completed.isEmpty { previous = completed }
+                if !completed.isEmpty {
+                    previous = completed
+                    previousFeedback = match.feedback
+                }
             }
             if note == nil, let matchNote = match.note, !matchNote.isEmpty {
                 note = (session.date, matchNote)
             }
         }
-        let entry = LiveHistoryCache.Entry(previous: previous ?? [], note: note)
+        let entry = LiveHistoryCache.Entry(previous: previous ?? [], note: note, feedback: previousFeedback)
         historyCache.entries[exercise.exerciseId] = entry
         return entry
     }
@@ -7953,6 +7991,8 @@ struct LiveWorkoutView: View {
                     )
                 }
                 wrapRows.append(WrapUpExerciseRow(
+                    exerciseId: exercise.exerciseId,
+                    feedback: exercise.feedback,
                     exerciseName: exercise.exerciseName, volume: vol,
                     previousVolume: prevVol,
                     isNew: !priorSameName.isEmpty && prevVol == nil,
