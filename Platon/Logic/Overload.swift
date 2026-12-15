@@ -88,7 +88,7 @@ public func overloadSuggestion(
 /// - Just right / no feedback: the plain rep-range rule.
 /// - Deload week: never suggests an increase; a too-hard
 ///   step-down still applies.
-public func progressionSuggestion(
+func progressionSuggestion(
     feedback: ExerciseFeedback?,
     previousReps: Int,
     repRange: ClosedRange<Int>,
