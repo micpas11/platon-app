@@ -1632,11 +1632,14 @@ private struct GoalPickerPage: View {
                     .padding(.horizontal, PlatonLayout.margin)
                     .offset(y: -(goalKeyboardLift + 12))
                     .transition(.opacity)
+                    // Patch 252: lift animation scoped to the floating
+                    // button(s) — container-level animation (Patch 104.3/105)
+                    // cross-faded scroll content while the keyboard settled,
+                    // ghosting/duplicating rows and the in-flow button
+                    // (user videos Dec 15, 2026; same root as Patch 129).
+                    .animation(PlatonMotion.keyboard, value: goalKeyboardLift)
                 }
             }
-            // Patch 105: the lift animates with a fixed 0.25s
-            // ease-out, matching Patch 104.3.
-            .animation(PlatonMotion.keyboard, value: goalKeyboardLift)
             .onAppear {
                     goal = profile.goal
                     // A stored pace of 0 means Maintain cleared it:
@@ -3115,11 +3118,14 @@ private struct ProgressEntryFormView: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(progressFormKeyboardLift + 12))
                 .transition(.opacity)
+                // Patch 252: lift animation scoped to the floating
+                // button(s) — container-level animation (Patch 104.3/105)
+                // cross-faded scroll content while the keyboard settled,
+                // ghosting/duplicating rows and the in-flow button
+                // (user videos Dec 15, 2026; same root as Patch 129).
+                .animation(PlatonMotion.keyboard, value: progressFormKeyboardLift)
             }
         }
-        // Patch 105: the lift animates with a fixed 0.25s
-        // ease-out, matching Patch 104.3.
-        .animation(PlatonMotion.keyboard, value: progressFormKeyboardLift)
         .photosPicker(isPresented: $showPicker, selection: $pickerItem, matching: .images, photoLibrary: .shared())
         // Patch 124: the slot's source choice — camera (when the
         // device has one) or the photo library. The dialog only

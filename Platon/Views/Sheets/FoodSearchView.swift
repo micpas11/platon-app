@@ -3235,11 +3235,14 @@ struct CustomFoodPage: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(customFoodKeyboardLift + 12))
                 .transition(.opacity)
+                // Patch 252: lift animation scoped to the floating
+                // button(s) — container-level animation (Patch 104.3/105)
+                // cross-faded scroll content while the keyboard settled,
+                // ghosting/duplicating rows and the in-flow button
+                // (user videos Dec 15, 2026; same root as Patch 129).
+                .animation(PlatonMotion.keyboard, value: customFoodKeyboardLift)
             }
         }
-        // Patch 105: the lift animates with a fixed 0.25s
-        // ease-out, matching Patch 104.3.
-        .animation(PlatonMotion.keyboard, value: customFoodKeyboardLift)
         // No Cancel item (UM-22): pushed page, the chrome bar's
         // back circle is the exit. No keyboard Done toolbar
         // (Patch 91.7, user-directed): the keyboard dismisses by

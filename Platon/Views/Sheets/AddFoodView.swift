@@ -728,13 +728,14 @@ struct AddFoodView: View {
                     .padding(.horizontal, PlatonLayout.margin)
                     .offset(y: -(keyboardLift + 12))
                     .transition(.opacity)
+                    // Patch 252: lift animation scoped to the floating
+                    // button(s) — container-level animation (Patch 104.3/105)
+                    // cross-faded scroll content while the keyboard settled,
+                    // ghosting/duplicating rows and the in-flow button
+                    // (user videos Dec 15, 2026; same root as Patch 129).
+                    .animation(PlatonMotion.keyboard, value: keyboardLift)
             }
         }
-        // Patch 104.3: the lift animates with a fixed 0.25s
-        // ease-out — the bridge reports the guide's height but
-        // no duration or curve, and the guide itself moves with
-        // the keyboard, so the pills glide rather than jump.
-        .animation(PlatonMotion.keyboard, value: keyboardLift)
         .onAppear {
             // Patch 208: opening a live (Open Food Facts) food
             // caches it on-device, so logging or favoriting it

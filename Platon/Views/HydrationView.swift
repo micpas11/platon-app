@@ -1763,11 +1763,14 @@ private struct BeverageDetailPage: View {
                     .padding(.horizontal, PlatonLayout.margin)
                     .offset(y: -(beverageKeyboardLift + 12))
                     .transition(.opacity)
+                    // Patch 252: lift animation scoped to the floating
+                    // button(s) — container-level animation (Patch 104.3/105)
+                    // cross-faded scroll content while the keyboard settled,
+                    // ghosting/duplicating rows and the in-flow button
+                    // (user videos Dec 15, 2026; same root as Patch 129).
+                    .animation(PlatonMotion.keyboard, value: beverageKeyboardLift)
             }
         }
-        // Patch 105: the lift animates with a fixed 0.25s
-        // ease-out, matching Patch 104.3.
-        .animation(PlatonMotion.keyboard, value: beverageKeyboardLift)
     }
 
     /// The Log/Save button (Patch 105): the log-or-save action
@@ -3659,11 +3662,14 @@ private struct NewDrinkPage: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(newDrinkKeyboardLift + 12))
                 .transition(.opacity)
+                // Patch 252: lift animation scoped to the floating
+                // button(s) — container-level animation (Patch 104.3/105)
+                // cross-faded scroll content while the keyboard settled,
+                // ghosting/duplicating rows and the in-flow button
+                // (user videos Dec 15, 2026; same root as Patch 129).
+                .animation(PlatonMotion.keyboard, value: newDrinkKeyboardLift)
             }
         }
-        // Patch 105: the lift animates with a fixed 0.25s
-        // ease-out, matching Patch 104.3.
-        .animation(PlatonMotion.keyboard, value: newDrinkKeyboardLift)
     }
     /// The Create/Save action (Patch 105): the in-flow
     /// button's action, extracted verbatim into a method so

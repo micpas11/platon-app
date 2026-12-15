@@ -1981,11 +1981,14 @@ private struct DexaResultEntryView: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(dexaKeyboardLift + 12))
                 .transition(.opacity)
+                // Patch 252: lift animation scoped to the floating
+                // button(s) — container-level animation (Patch 104.3/105)
+                // cross-faded scroll content while the keyboard settled,
+                // ghosting/duplicating rows and the in-flow button
+                // (user videos Dec 15, 2026; same root as Patch 129).
+                .animation(PlatonMotion.keyboard, value: dexaKeyboardLift)
             }
         }
-        // Patch 105: the lift animates with a fixed 0.25s
-        // ease-out, matching Patch 104.3.
-        .animation(PlatonMotion.keyboard, value: dexaKeyboardLift)
         // Patch 206 (F203): swipe-dismiss respects the same
         // discard guard as Cancel — a dirty form cannot be
         // swiped away silently.
@@ -3514,11 +3517,14 @@ struct NutritionTargetsDetailView: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(targetsKeyboardLift + 12))
                 .transition(.opacity)
+                // Patch 252: lift animation scoped to the floating
+                // button(s) — container-level animation (Patch 104.3/105)
+                // cross-faded scroll content while the keyboard settled,
+                // ghosting/duplicating rows and the in-flow button
+                // (user videos Dec 15, 2026; same root as Patch 129).
+                .animation(PlatonMotion.keyboard, value: targetsKeyboardLift)
             }
         }
-        // Patch 105: the lift animates with a fixed 0.25s
-        // ease-out, matching Patch 104.3.
-        .animation(PlatonMotion.keyboard, value: targetsKeyboardLift)
         // Patch 126 (P10): the save confirmation is a custom
         // centered dialog above the floating pills, not a system
         // alert. One dialog site for both save paths (see the

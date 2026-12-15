@@ -2591,11 +2591,14 @@ struct SavedMealEditorView: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(editorKeyboardLift + 12))
                 .transition(.opacity)
+                // Patch 252: lift animation scoped to the floating
+                // button(s) — container-level animation (Patch 104.3/105)
+                // cross-faded scroll content while the keyboard settled,
+                // ghosting/duplicating rows and the in-flow button
+                // (user videos Dec 15, 2026; same root as Patch 129).
+                .animation(PlatonMotion.keyboard, value: editorKeyboardLift)
             }
         }
-        // Patch 105: the lift animates with a fixed 0.25s
-        // ease-out, matching Patch 104.3.
-        .animation(PlatonMotion.keyboard, value: editorKeyboardLift)
     }
 
     /// The Save button (Patch 105): the save action and
