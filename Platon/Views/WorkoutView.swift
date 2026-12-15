@@ -4900,131 +4900,7 @@ struct LiveWorkoutView: View {
             // pops. One grouped overlay: the three conditions are
             // mutually exclusive in practice (one user action
             // raises one), matching the single-alert behavior.
-            .overlay {
-                if showDeleteSetAlert {
-                    PlatonPopDialog(title: "Delete this set?", onClose: {
-                        pendingDeleteExerciseIndex = nil
-                        pendingDeleteSetIndex = nil
-                        showDeleteSetAlert = false
-                    }) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("This set will be removed from the workout.")
-                                .font(.system(size: PlatonType.body))
-                                .lineSpacing(16 * 0.55)
-                                .padding(.top, 8)
-                            Button("Delete") {
-                                showDeleteSetAlert = false
-                                if let exerciseIndex = pendingDeleteExerciseIndex,
-                                   let setIndex = pendingDeleteSetIndex,
-                                   exerciseIndex < exercises.count,
-                                   setIndex < exercises[exerciseIndex].sets.count {
-                                    // Patch 185: deleting the timed
-                                    // set drops its running timer.
-                                    if holdTimerRun?.setId == exercises[exerciseIndex].sets[setIndex].id {
-                                        holdTimerRun = nil
-                                    }
-                                    exercises[exerciseIndex].sets.remove(at: setIndex)
-                                }
-                                pendingDeleteExerciseIndex = nil
-                                pendingDeleteSetIndex = nil
-                            }
-                            .platonPopStart()
-                            .padding(.top, 14)
-                            Button("Cancel") {
-                                pendingDeleteExerciseIndex = nil
-                                pendingDeleteSetIndex = nil
-                                showDeleteSetAlert = false
-                            }
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                .foregroundStyle(PlatonColor.text)
-                                .padding(11)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, 14)
-                        }
-                    }
-                } else if showRemoveExerciseAlert {
-                    PlatonPopDialog(title: "Remove this exercise?", onClose: { removeExerciseIndex = nil; showRemoveExerciseAlert = false }) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("The exercise and all its sets will be removed from this workout.")
-                                .font(.system(size: PlatonType.body))
-                                .lineSpacing(16 * 0.55)
-                                .padding(.top, 8)
-                            Button("Remove") {
-                                showRemoveExerciseAlert = false
-                                if let index = removeExerciseIndex, index < exercises.count {
-                                    // Patch 185: removing the timed
-                                    // exercise drops its running timer.
-                                    if holdTimerRun?.exerciseIndex == index {
-                                        holdTimerRun = nil
-                                    }
-                                    // Patch 204 + Patch 206 (F151):
-                                    // a removal in Review mode is a
-                                    // deliberate deletion from the
-                                    // recorded session — tombstone
-                                    // the id AND remove the recorded
-                                    // row at once (`recordReviewRemoval`),
-                                    // so neither the template merge
-                                    // nor a lost snapshot resurrects
-                                    // it. Fresh workouts (no session)
-                                    // are untouched. Patch 206
-                                    // (F173): stash the removed
-                                    // exercise so re-adding it this
-                                    // session restores its sets.
-                                    removedExerciseStash[exercises[index].exerciseId] = exercises[index]
-                                    recordReviewRemoval(exerciseId: exercises[index].exerciseId)
-                                    exercises.remove(at: index)
-                                    // Repair the superset link: if the previous
-                                    // exercise was supersetted with the removed
-                                    // one, it must not silently re-point at the
-                                    // next exercise. Clearing it is the honest
-                                    // fix; removing the last exercise needs no
-                                    // fix-up (its flag is meaningless there).
-                                    if index > 0 {
-                                        exercises[index - 1].isSupersetWithNext = false
-                                    }
-                                }
-                                removeExerciseIndex = nil
-                            }
-                            .platonPopStart()
-                            .padding(.top, 14)
-                            Button("Cancel") {
-                                removeExerciseIndex = nil
-                                showRemoveExerciseAlert = false
-                            }
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                .foregroundStyle(PlatonColor.text)
-                                .padding(11)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, 14)
-                        }
-                    }
-                } else if showEmptyFinishAlert {
-                    PlatonPopDialog(title: "Finish with no completed sets?", onClose: { showEmptyFinishAlert = false }) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("No set is ticked complete. Finishing still saves the workout and counts it as a completion.")
-                                .font(.system(size: PlatonType.body))
-                                .lineSpacing(16 * 0.55)
-                                .padding(.top, 8)
-                            Button("Finish anyway") {
-                                showEmptyFinishAlert = false
-                                confirmedEmptyFinish = true
-                                finish()
-                            }
-                            .platonPopStart()
-                            .padding(.top, 14)
-                            Button("Keep editing") { showEmptyFinishAlert = false }
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                .foregroundStyle(PlatonColor.text)
-                                .padding(11)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, 14)
-                        }
-                    }
-                }
-            }
+            .overlay { liveConfirmDialogs }
         }
         .onDisappear {
             // Cover dismissal ONLY: this modifier sits on the
@@ -5052,6 +4928,138 @@ struct LiveWorkoutView: View {
         }
     }
 
+
+    /// Patch 246.2: the three live-workout confirm dialogs,
+    /// extracted from `body` — cumulative body complexity made
+    /// the compiler unable to type-check the grouped overlay
+    /// expression in reasonable time. Conditions, wording, and
+    /// actions unchanged.
+    @ViewBuilder
+    private var liveConfirmDialogs: some View {
+        if showDeleteSetAlert {
+            PlatonPopDialog(title: "Delete this set?", onClose: {
+                pendingDeleteExerciseIndex = nil
+                pendingDeleteSetIndex = nil
+                showDeleteSetAlert = false
+            }) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("This set will be removed from the workout.")
+                        .font(.system(size: PlatonType.body))
+                        .lineSpacing(16 * 0.55)
+                        .padding(.top, 8)
+                    Button("Delete") {
+                        showDeleteSetAlert = false
+                        if let exerciseIndex = pendingDeleteExerciseIndex,
+                           let setIndex = pendingDeleteSetIndex,
+                           exerciseIndex < exercises.count,
+                           setIndex < exercises[exerciseIndex].sets.count {
+                            // Patch 185: deleting the timed
+                            // set drops its running timer.
+                            if holdTimerRun?.setId == exercises[exerciseIndex].sets[setIndex].id {
+                                holdTimerRun = nil
+                            }
+                            exercises[exerciseIndex].sets.remove(at: setIndex)
+                        }
+                        pendingDeleteExerciseIndex = nil
+                        pendingDeleteSetIndex = nil
+                    }
+                    .platonPopStart()
+                    .padding(.top, 14)
+                    Button("Cancel") {
+                        pendingDeleteExerciseIndex = nil
+                        pendingDeleteSetIndex = nil
+                        showDeleteSetAlert = false
+                    }
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .padding(11)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                        .padding(.top, 14)
+                }
+            }
+        } else if showRemoveExerciseAlert {
+            PlatonPopDialog(title: "Remove this exercise?", onClose: { removeExerciseIndex = nil; showRemoveExerciseAlert = false }) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("The exercise and all its sets will be removed from this workout.")
+                        .font(.system(size: PlatonType.body))
+                        .lineSpacing(16 * 0.55)
+                        .padding(.top, 8)
+                    Button("Remove") {
+                        showRemoveExerciseAlert = false
+                        if let index = removeExerciseIndex, index < exercises.count {
+                            // Patch 185: removing the timed
+                            // exercise drops its running timer.
+                            if holdTimerRun?.exerciseIndex == index {
+                                holdTimerRun = nil
+                            }
+                            // Patch 204 + Patch 206 (F151):
+                            // a removal in Review mode is a
+                            // deliberate deletion from the
+                            // recorded session — tombstone
+                            // the id AND remove the recorded
+                            // row at once (`recordReviewRemoval`),
+                            // so neither the template merge
+                            // nor a lost snapshot resurrects
+                            // it. Fresh workouts (no session)
+                            // are untouched. Patch 206
+                            // (F173): stash the removed
+                            // exercise so re-adding it this
+                            // session restores its sets.
+                            removedExerciseStash[exercises[index].exerciseId] = exercises[index]
+                            recordReviewRemoval(exerciseId: exercises[index].exerciseId)
+                            exercises.remove(at: index)
+                            // Repair the superset link: if the previous
+                            // exercise was supersetted with the removed
+                            // one, it must not silently re-point at the
+                            // next exercise. Clearing it is the honest
+                            // fix; removing the last exercise needs no
+                            // fix-up (its flag is meaningless there).
+                            if index > 0 {
+                                exercises[index - 1].isSupersetWithNext = false
+                            }
+                        }
+                        removeExerciseIndex = nil
+                    }
+                    .platonPopStart()
+                    .padding(.top, 14)
+                    Button("Cancel") {
+                        removeExerciseIndex = nil
+                        showRemoveExerciseAlert = false
+                    }
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .padding(11)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                        .padding(.top, 14)
+                }
+            }
+        } else if showEmptyFinishAlert {
+            PlatonPopDialog(title: "Finish with no completed sets?", onClose: { showEmptyFinishAlert = false }) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("No set is ticked complete. Finishing still saves the workout and counts it as a completion.")
+                        .font(.system(size: PlatonType.body))
+                        .lineSpacing(16 * 0.55)
+                        .padding(.top, 8)
+                    Button("Finish anyway") {
+                        showEmptyFinishAlert = false
+                        confirmedEmptyFinish = true
+                        finish()
+                    }
+                    .platonPopStart()
+                    .padding(.top, 14)
+                    Button("Keep editing") { showEmptyFinishAlert = false }
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .padding(11)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                        .padding(.top, 14)
+                }
+            }
+        }
+    }
 
     // MARK: - Live-workout sections (SH-5)
 
