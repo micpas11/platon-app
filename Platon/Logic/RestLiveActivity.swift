@@ -2,8 +2,8 @@ import ActivityKit
 import Foundation
 
 /// Patch 195: the app-side manager for the rest-timer Live
-/// Activity. Rest timer ONLY: no hold timer, no elapsed timer,
-/// no other activity, at most one activity at a time.
+/// Activity. Rest timer ONLY: no hold timer, no other
+/// activity, at most one activity at a time.
 ///
 /// All calls are fire-and-forget from sync UI code: each entry
 /// point spawns its own `Task` internally, and every failure is
@@ -17,8 +17,8 @@ import Foundation
 ///
 /// The in-app rest countdown (`restDeadline` in
 /// `LiveWorkoutView`) stays the single source of truth; this
-/// manager only mirrors the deadline into the activity. If the
-/// activity is absent (disabled, dismissed, or the app was
+/// manager only mirrors the card state into the activity. If
+/// the activity is absent (disabled, dismissed, or the app was
 /// killed), the in-app bar is unaffected.
 ///
 /// Patch 251 (Dec 15, 2026): the extension target is back
@@ -29,35 +29,37 @@ import Foundation
 /// The flag stays as the single switch: if a future build
 /// must park the extension, flip it and `start`/`update`
 /// fall back to Patch 249's stale-activity clearing.
+///
+/// Patch 251.1: `start`/`update` take the full card state
+/// (workout, elapsed anchor, next exercise/set, thumbnail)
+/// built by `LiveWorkoutView`; the deadline inside it is
+/// still the same single source of truth.
 enum RestLiveActivity {
 
     /// True since Patch 251 re-added the PlatonLiveActivity
     /// extension. See the type comment above.
     static let isExtensionAvailable = true
 
-    /// Start (or restart) the rest activity for `deadline`,
-    /// labelled with `workoutName`. Ends any existing rest
-    /// activity first. Called from `startRestCountdown` and
-    /// from the fresh-15s branch of `adjustRest` (whose rest
-    /// had already ended on completion, so an update there
-    /// would no-op with no activity to update).
-    static func start(deadline: Date, workoutName: String) {
+    /// Start (or restart) the rest activity with the given
+    /// card state. Ends any existing rest activity first.
+    /// Called from `startRestCountdown`.
+    static func start(state: RestActivityAttributes.ContentState) {
         // Patch 249/251: if the extension is ever parked
         // again, still end any stale activity instead of
         // leaving it counting an old deadline in the island
         // (Dec 15 screenshot: island 1:11 vs bar 01:27).
         guard isExtensionAvailable else { end(); return }
+        // A fresh rest supersedes any pending intent record
+        // from a previous rest.
+        RestActivityPending.clear()
         Task {
             await endExistingActivities()
             do {
                 _ = try Activity.request(
                     attributes: RestActivityAttributes(),
                     content: ActivityContent(
-                        state: RestActivityAttributes.ContentState(
-                            deadline: deadline,
-                            workoutName: workoutName
-                        ),
-                        staleDate: deadline
+                        state: state,
+                        staleDate: state.deadline
                     ),
                     pushType: nil
                 )
@@ -70,11 +72,11 @@ enum RestLiveActivity {
         }
     }
 
-    /// Move the running activity to a new deadline (the
+    /// Move the running activity to a new card state (the
     /// move-deadline branch of `adjustRest`). A no-op when no
     /// activity exists — the fresh-rest case goes through
     /// `start` instead.
-    static func update(deadline: Date, workoutName: String) {
+    static func update(state: RestActivityAttributes.ContentState) {
         // Patch 249/251: same stale-activity cleanup as
         // `start` if the extension is ever parked again.
         guard isExtensionAvailable else { end(); return }
@@ -82,11 +84,8 @@ enum RestLiveActivity {
             for activity in Activity<RestActivityAttributes>.activities {
                 await activity.update(
                     ActivityContent(
-                        state: RestActivityAttributes.ContentState(
-                            deadline: deadline,
-                            workoutName: workoutName
-                        ),
-                        staleDate: deadline
+                        state: state,
+                        staleDate: state.deadline
                     )
                 )
             }
@@ -98,6 +97,7 @@ enum RestLiveActivity {
     /// adjust-to-zero), both natural-completion branches,
     /// `finish()`, and both live-cover dismiss handlers.
     static func end() {
+        RestActivityPending.clear()
         Task {
             await endExistingActivities()
         }

@@ -4349,6 +4349,10 @@ struct LiveWorkoutView: View {
     /// displayed remainder is re-derived from it on re-appear,
     /// so the countdown survives pushes and backgrounding.
     @State private var restDeadline: Date?
+    /// Patch 251.1: the card state last mirrored into the
+    /// rest Live Activity, so `adjustRest` can move only the
+    /// deadline and keep workout/exercise/thumbnail intact.
+    @State private var lastRestActivityState: RestActivityAttributes.ContentState?
     /// Raw typed text per set field (keyed by set id + field:
     /// "…-w" / "…-r"), so blank set fields show the
     /// "lbs"/"reps" placeholders instead of a formatted 0
@@ -4778,7 +4782,13 @@ struct LiveWorkoutView: View {
             // chevron, cover dismissal, backgrounding).
             .onChange(of: exercises) { _, _ in schedulePersistInProgressState() }
             .onChange(of: scenePhase) { _, phase in
-                if phase != .active { flushPersistInProgressState() }
+                if phase != .active {
+                    flushPersistInProgressState()
+                } else {
+                    // Patch 251.1: adopt any -15/+15/SKIP tapped
+                    // on the Lock Screen card while away.
+                    restoreRestCountdownIfNeeded()
+                }
             }
             .onChange(of: restSeconds) { oldValue, newValue in
                 // Patch 206 (W1-15): changing the wheel while a
@@ -5718,7 +5728,7 @@ struct LiveWorkoutView: View {
     /// The countdown counts down to a persisted deadline (UH-6),
     /// so it survives pushes and backgrounding; the task only
     /// re-derives the remainder from that deadline.
-    private func startRestCountdown(exerciseName: String? = nil) {
+    private func startRestCountdown(exerciseIndex: Int? = nil) {
         // Patch 175: a starting rest ends typing — the keypad
         // never survives into the rest timer.
         focusedSetField = nil
@@ -5731,15 +5741,129 @@ struct LiveWorkoutView: View {
         // wheel-started rest) — it names the done banner's
         // subline when the rest finishes.
         restBannerVisible = false
-        restExerciseName = exerciseName
+        restExerciseName = exerciseIndex.flatMap {
+            exercises.indices.contains($0) ? exercises[$0].exerciseName : nil
+        }
         resumeRestCountdown()
-        // Patch 195: mirror the deadline into the rest Live
-        // Activity (start ends any existing rest activity
+        // Patch 195/251.1: mirror the full card into the rest
+        // Live Activity (start ends any existing rest activity
         // first, so at most one is live). The deadline is the
         // single source of truth here and in the activity.
         if let deadline = restDeadline {
-            RestLiveActivity.start(deadline: deadline, workoutName: workoutName)
+            let state = restActivityState(deadline: deadline, exerciseIndex: exerciseIndex)
+            lastRestActivityState = state
+            RestLiveActivity.start(state: state)
         }
+    }
+
+    /// Patch 251.1: build the Live Activity card state for a
+    /// rest starting after `exerciseIndex` (nil = wheel-started
+    /// rest: card names the first exercise with work left).
+    /// Next set = first incomplete set of that exercise, else
+    /// the next exercise with an incomplete set (superset
+    /// rounds included: members are consecutive, so the scan
+    /// naturally lands on the partner's next round). Weight/
+    /// reps come from the set itself when entered, else the
+    /// last completed set of the same exercise; when neither
+    /// is known the parenthetical is omitted, never invented.
+    private func restActivityState(deadline: Date, exerciseIndex: Int?) -> RestActivityAttributes.ContentState {
+        let startIndex = exerciseIndex ?? 0
+        var targetIndex: Int?
+        var targetSetIndex: Int?
+        if !exercises.isEmpty {
+            for offset in 0..<exercises.count {
+                let index = (startIndex + offset) % exercises.count
+                if let setIndex = exercises[index].sets.firstIndex(where: { !$0.isComplete }) {
+                    targetIndex = index
+                    targetSetIndex = setIndex
+                    break
+                }
+            }
+        }
+        guard let targetIndex, let targetSetIndex else {
+            // Everything complete (or no exercises): card still
+            // shows the workout + countdown, honestly labelled.
+            return RestActivityAttributes.ContentState(
+                deadline: deadline,
+                workoutName: workoutName,
+                workoutStart: startTime,
+                exerciseTitle: restExerciseName ?? workoutName,
+                nextSetText: "All sets complete",
+                thumbnailData: nil
+            )
+        }
+        let exercise = exercises[targetIndex]
+        let set = exercise.sets[targetSetIndex]
+        var weight = set.weight
+        var reps = set.reps
+        if weight <= 0 || reps <= 0,
+           let last = exercise.sets.last(where: { $0.isComplete }) {
+            if weight <= 0 { weight = last.weight }
+            if reps <= 0 { reps = last.reps }
+        }
+        var nextSetText = "Next: Set \(targetSetIndex + 1) of \(exercise.sets.count)"
+        if let seconds = set.seconds, seconds > 0 {
+            nextSetText += " (\(fmtRestShort(Int(seconds))))"
+        } else if weight > 0, reps > 0 {
+            nextSetText += " (\(weight.cleanNumber) lbs x \(reps) reps)"
+        } else if reps > 0 {
+            nextSetText += " (\(reps) reps)"
+        }
+        return RestActivityAttributes.ContentState(
+            deadline: deadline,
+            workoutName: workoutName,
+            workoutStart: startTime,
+            exerciseTitle: supersetLetterPrefix(for: targetIndex) + exercise.exerciseName,
+            nextSetText: nextSetText,
+            thumbnailData: Self.restThumbnailData(exerciseId: exercise.exerciseId)
+        )
+    }
+
+    /// Patch 251.1: "B: " when the exercise sits in a superset
+    /// group (chain of `isSupersetWithNext`), else "". Letter
+    /// is the member's position inside its group.
+    private func supersetLetterPrefix(for index: Int) -> String {
+        guard exercises.indices.contains(index) else { return "" }
+        var groupStart = index
+        while groupStart > 0, exercises[groupStart - 1].isSupersetWithNext {
+            groupStart -= 1
+        }
+        var groupEnd = index
+        while groupEnd < exercises.count - 1, exercises[groupEnd].isSupersetWithNext {
+            groupEnd += 1
+        }
+        guard groupEnd > groupStart else { return "" }
+        let letter = Character(UnicodeScalar(UInt8(65 + min(index - groupStart, 25))))
+        return "\(letter): "
+    }
+
+    /// Patch 251.1: tiny JPEG for the card, shrunk until it
+    /// fits the content-state budget (~4 KB total; thumbnail
+    /// capped at 2,400 bytes). Nil when the exercise has no
+    /// photo or no size fits — the widget then shows its
+    /// glyph fallback instead of the request throwing.
+    private static func restThumbnailData(exerciseId: String) -> Data? {
+        guard let fileName = ThumbnailMap.imageName(forExerciseId: exerciseId) else { return nil }
+        let base = (fileName as NSString).deletingPathExtension
+        let ext = (fileName as NSString).pathExtension
+        guard let url = Bundle.main.url(forResource: base, withExtension: ext.isEmpty ? nil : ext, subdirectory: "Thumbnails")
+            ?? Bundle.main.url(forResource: base, withExtension: ext.isEmpty ? nil : ext),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        for maxPixel in [112, 88, 64] {
+            guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+                kCGImageSourceCreateThumbnailWithTransform: true
+            ] as CFDictionary) else { continue }
+            let image = UIImage(cgImage: cg)
+            for quality in [0.55, 0.4, 0.28] {
+                if let data = image.jpegData(compressionQuality: quality),
+                   data.count <= 2400 {
+                    return data
+                }
+            }
+        }
+        return nil
     }
 
     /// (Re)starts the countdown task against the persisted
@@ -5791,7 +5915,28 @@ struct LiveWorkoutView: View {
     /// the rest if the deadline passed while away, or restart
     /// the task against the deadline. Never fires in Review mode.
     private func restoreRestCountdownIfNeeded() {
-        guard existingSession == nil, let deadline = restDeadline else { return }
+        guard existingSession == nil else { return }
+        // Patch 251.1: a -15/+15/SKIP tapped on the Lock
+        // Screen card already moved/ended the activity;
+        // adopt the same outcome here so bar and island agree.
+        let pending = RestActivityPending.consume()
+        if pending.skipped {
+            if restDeadline != nil {
+                restGeneration += 1
+                restRemaining = nil
+                restDeadline = nil
+                restBannerVisible = false
+            }
+            return
+        }
+        if let pendingDeadline = pending.deadline, restDeadline != nil {
+            restDeadline = pendingDeadline
+            if var state = lastRestActivityState {
+                state.deadline = pendingDeadline
+                lastRestActivityState = state
+            }
+        }
+        guard let deadline = restDeadline else { return }
         let remaining = Int(ceil(deadline.timeIntervalSinceNow))
         if remaining <= 0 {
             restGeneration += 1
@@ -5883,9 +6028,13 @@ struct LiveWorkoutView: View {
         } else {
             restDeadline = newDeadline
             restRemaining = Int(ceil(newDeadline.timeIntervalSinceNow))
-            // Patch 195: mirror the moved deadline into the
-            // running Live Activity.
-            RestLiveActivity.update(deadline: newDeadline, workoutName: workoutName)
+            // Patch 195/251.1: mirror the moved deadline into
+            // the running Live Activity, card fields intact.
+            if var state = lastRestActivityState {
+                state.deadline = newDeadline
+                lastRestActivityState = state
+                RestLiveActivity.update(state: state)
+            }
             // Patch 238: reschedule the finish task at the
             // moved deadline. The old tick loop captured the
             // ORIGINAL deadline, so ±15 and wheel changes
@@ -7229,7 +7378,7 @@ struct LiveWorkoutView: View {
             exercises[exerciseIndex].sets[setIndex].seconds = elapsed
             exercises[exerciseIndex].sets[setIndex].isComplete = true
             if !wasComplete, restRemaining == nil, existingSession == nil {
-                startRestCountdown(exerciseName: exercises[exerciseIndex].exerciseName)
+                startRestCountdown(exerciseIndex: exerciseIndex)
             }
         } else {
             // Starting replaces any other running timer; the
@@ -7683,7 +7832,7 @@ struct LiveWorkoutView: View {
             let wasComplete = exercises[exerciseIndex].sets[setIndex].isComplete
             exercises[exerciseIndex].sets[setIndex].isComplete = true
             if !wasComplete, restRemaining == nil, existingSession == nil {
-                startRestCountdown(exerciseName: exercises[exerciseIndex].exerciseName)
+                startRestCountdown(exerciseIndex: exerciseIndex)
             }
         } else {
             // `.pop-clear` "Mark set not done": clearing the
