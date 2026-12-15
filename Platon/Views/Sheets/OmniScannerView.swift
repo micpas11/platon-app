@@ -600,6 +600,14 @@ private struct OmniCameraView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: OmniPreviewView, context: Context) {
+        // Patch 241: refresh the callbacks every update. They
+        // were captured once in `makeCoordinator`, so detection
+        // ran through the first render's closure — stale phase /
+        // mode / suppressedCode reads and state writes through a
+        // stale view copy.
+        context.coordinator.onCode = onCode
+        context.coordinator.onPhoto = onPhoto
+        context.coordinator.onDenied = onDenied
         context.coordinator.apply(isActive: isActive, torchOn: torchOn, captureRequest: captureRequest)
     }
 
@@ -611,9 +619,16 @@ private struct OmniCameraView: UIViewRepresentable {
         private static let cameraOffMessage = "Camera access is off. Allow camera access in Settings to scan, or use the options below."
         private static let cameraUnavailableMessage = "The camera couldn't start on this device. You can still use the options below."
 
-        private let onCode: (String) -> Void
-        private let onPhoto: (Data) -> Void
-        private let onDenied: (String) -> Void
+        // Patch 241: mutable so `updateUIView` can refresh them
+        // (see there).
+        var onCode: (String) -> Void
+        var onPhoto: (Data) -> Void
+        var onDenied: (String) -> Void
+        /// Patch 241: last code delivered this activation —
+        /// metadata output fires per frame; the same barcode
+        /// is delivered once until the camera pauses (staging /
+        /// checking) or a different code appears.
+        private var lastDeliveredCode: String?
         private var session: AVCaptureSession?
         private var photoOutput: AVCapturePhotoOutput?
         private var device: AVCaptureDevice?
@@ -656,6 +671,9 @@ private struct OmniCameraView: UIViewRepresentable {
         func apply(isActive: Bool, torchOn: Bool, captureRequest: Int) {
             wantsActive = isActive
             wantsTorch = torchOn
+            // Patch 241: pausing re-arms detection, so Scan
+            // again / Retry can re-read the same barcode.
+            if !isActive { lastDeliveredCode = nil }
             guard let session else { return }
             if isActive, !session.isRunning {
                 DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -771,6 +789,9 @@ private struct OmniCameraView: UIViewRepresentable {
             guard !cancelled,
                   let code = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
                   let value = code.stringValue, !value.isEmpty else { return }
+            // Patch 241: one delivery per code per activation.
+            guard value != lastDeliveredCode else { return }
+            lastDeliveredCode = value
             // The page's phase guard drops overlaps; deliver
             // on the next runloop turn, never synchronously
             // from the capture callback.

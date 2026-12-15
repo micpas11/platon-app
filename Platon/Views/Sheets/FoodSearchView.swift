@@ -152,6 +152,28 @@ func foodSearchPathReplacingTop(_ path: [FoodSearchDestination], _ destination: 
     return Array(path.dropLast()) + [destination]
 }
 
+/// Patch 241 (user, Dec 14, 2026): the scanner page popped
+/// itself to search the instant a barcode was read — no staged
+/// result, no retry state. Nothing in the scanner navigates on
+/// detection, so the pop came through the stack's own path
+/// write. The scanner may only leave via a user tap (Back /
+/// Add / custom / Describe), and every one of those writes
+/// `navPath` directly, bypassing the stack binding. So a
+/// stack-initiated write that drops `.barcode` from the top is
+/// rejected: the current path stands. Other pages' stack pops
+/// (swipe-back etc.) pass through untouched.
+func foodSearchPathAllowingStackWrite(
+    current: [FoodSearchDestination],
+    proposed: [FoodSearchDestination]
+) -> [FoodSearchDestination] {
+    if current.last == .barcode,
+       proposed.count < current.count,
+       !proposed.contains(.barcode) {
+        return current
+    }
+    return proposed
+}
+
 struct FoodSearchView: View {
     var meal: Meal
     var date: Date = Date()
@@ -1041,7 +1063,15 @@ struct FoodSearchView: View {
 
     var body: some View {
         PlatonSheet {
-            NavigationStack(path: $navPath) {
+            // Patch 241: guarded path binding — stack-initiated
+            // pops of the scanner page are rejected (see
+            // `foodSearchPathAllowingStackWrite`); user-tap
+            // navigation writes `navPath` directly and is
+            // unaffected.
+            NavigationStack(path: Binding(
+                get: { navPath },
+                set: { navPath = foodSearchPathAllowingStackWrite(current: navPath, proposed: $0) }
+            )) {
                 VStack(spacing: PlatonLayout.gap) {
                     // Patch 120 (N-04): the reference order is
                     // search field FIRST, tiles second,
