@@ -399,3 +399,21 @@ public func checkInDueDate(today: Date, checkInWeekday: Int) -> Date {
     let daysBack = (calendar.component(.weekday, from: todayStart) - checkInWeekday + 7) % 7
     return calendar.date(byAdding: .day, value: -daysBack, to: todayStart) ?? todayStart
 }
+
+// MARK: - Recommendation floor (Patch 259)
+//
+// Never recommend a target centre below the user's actual
+// weighted average intake when that intake is already below
+// the current target: Dec 15, 2026 video — average intake
+// 1487 kcal/day, current centre ~1770, computed step hit the
+// -300 cap and recommended 1420-1520, i.e. eat less than the
+// already-below-target amount being eaten. The step is capped
+// so the new centre floors at weighted average intake
+// (rounded UP to the nearest 10, so centre >= intake).
+// Increases and at/above-target intake are untouched.
+public func checkInRecommendedCentre(currentCentre: Double, step: Int, weightedAvgIntake: Double?) -> Int {
+    let proposed = Int(((currentCentre + Double(step)) / 10).rounded()) * 10
+    guard step < 0, let intake = weightedAvgIntake, intake < currentCentre else { return proposed }
+    let floorCentre = Int((intake / 10).rounded(.up)) * 10
+    return max(proposed, floorCentre)
+}

@@ -30,10 +30,6 @@ import SwiftData
 /// the summary, and Back from the summary exits the flow.
 private enum CheckInFlowStep {
     case summary
-    /// Patch 255 (rec 5): visual rings recap, replacing the
-    /// fake 0.9s "Building" interstitial — the recommendation
-    /// is computed from the same numbers the rings show.
-    case recap
     case recommendation
 }
 
@@ -90,19 +86,70 @@ struct CheckInFlowView: View {
     @State private var manualRecorded = false
     @State private var showConfidenceInfo = false
 
+    // MARK: - Snapshot (Patch 259: computed once)
+    //
+    // Every render used to recompute windows, food totals
+    // (over ALL food entries, dayStart + contains per entry,
+    // several times per card), evaluation and intake — the
+    // tap-to-open and expand lag. Inputs are fixed for the
+    // flow's lifetime, so compute once in init, single pass,
+    // date-range check before any Calendar work.
+    private struct Snapshot {
+        var windows: (current: CheckInWindow, prior: CheckInWindow)
+        var loggedFoodDayCount: Int
+        var averageIntake: Double?
+        var evaluation: CheckInEvaluation
+    }
+    private let snapshot: Snapshot
+
+    init(profile: Profile? = nil,
+         weighIns: [(date: Date, weightLbs: Double)] = [],
+         weighInDates: [Date] = [],
+         foodEntries: [FoodEntry] = [],
+         estimatedTDEE: Double? = nil,
+         tdeeUsedBlend: Bool = false,
+         currentCalorieCenter: Double? = nil,
+         recordWeekStart: Date? = nil,
+         windowEndDate: Date? = nil) {
+        self.profile = profile
+        self.weighIns = weighIns
+        self.weighInDates = weighInDates
+        self.foodEntries = foodEntries
+        self.estimatedTDEE = estimatedTDEE
+        self.tdeeUsedBlend = tdeeUsedBlend
+        self.currentCalorieCenter = currentCalorieCenter
+        self.recordWeekStart = recordWeekStart
+        self.windowEndDate = windowEndDate
+        let windows = checkInTrailingWindows(weighIns: weighIns, endingOn: windowEndDate ?? Date())
+        let start = windows.current.start
+        let endExclusive = Calendar.current.date(byAdding: .day, value: 1, to: windows.current.end) ?? windows.current.end
+        var totals: [Date: Double] = [:]
+        for entry in foodEntries where entry.date >= start && entry.date < endExclusive {
+            totals[entry.date.dayStart, default: 0] += entry.calories
+        }
+        let logged = totals.filter { $0.value > 0 }
+        let rate: Double? = profile.map {
+            switch $0.goal {
+            case .loseFat: return -$0.paceLbsPerWeek
+            case .leanBulk: return $0.paceLbsPerWeek
+            case .maintain: return 0
+            }
+        }
+        snapshot = Snapshot(
+            windows: windows,
+            loggedFoodDayCount: logged.count,
+            averageIntake: checkInWeightedIntake(dailyKcal: Array(logged.values), calorieCenter: currentCalorieCenter),
+            evaluation: evaluateTrailingCheckIn(current: windows.current, prior: windows.prior, targetRateLbsPerWeek: rate)
+        )
+    }
+
     // MARK: - Window statistics (trailing 7 days, Patch 255.1)
 
     /// The summary + verdict window: the trailing 7 days
     /// ending on the due day (Patch 255.1 — Patch 255's
     /// calendar week left a Monday check-in with one day of
     /// data). Prior window is the 7 days before that.
-    private var windows: (current: CheckInWindow, prior: CheckInWindow) {
-        checkInTrailingWindows(weighIns: weighIns, endingOn: windowEndDate ?? Date())
-    }
-
-    private var windowDays: [Date] {
-        (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: windows.current.start) }
-    }
+    private var windows: (current: CheckInWindow, prior: CheckInWindow) { snapshot.windows }
 
     private var summaryWeekLabel: String {
         let start = windows.current.start.formatted(.dateTime.month(.abbreviated).day())
@@ -112,43 +159,18 @@ struct CheckInFlowView: View {
 
     private var weighInDayCount: Int { windows.current.loggedDays }
 
-    private var foodTotalsByDay: [Date: Double] {
-        var totals: [Date: Double] = [:]
-        for entry in foodEntries {
-            let day = entry.date.dayStart
-            guard windowDays.contains(day) else { continue }
-            totals[day, default: 0] += entry.calories
-        }
-        return totals
-    }
+    private var loggedFoodDayCount: Int { snapshot.loggedFoodDayCount }
 
-    /// Days in the window with any food logged (total > 0 — the
-    /// same "logged day" rule Streaks.swift uses).
-    private var loggedFoodDays: [Date] {
-        foodTotalsByDay.filter { $0.value > 0 }.map(\.key)
-    }
-
-    private var loggedFoodDayCount: Int { loggedFoodDays.count }
-
-    /// 80%-day weighted average intake (Patch 255, rec 4):
-    /// days below 80% of the range's lower end count at reduced
-    /// weight (`checkInWeightedIntake`), so a partial log does
-    /// not drag the average like a fully logged low day.
-    private var averageIntake: Double? {
-        checkInWeightedIntake(
-            dailyKcal: loggedFoodDays.map { foodTotalsByDay[$0] ?? 0 },
-            calorieCenter: currentCalorieCenter
-        )
-    }
+    /// 80%-day weighted average intake (Patch 255, rec 4),
+    /// from the snapshot.
+    private var averageIntake: Double? { snapshot.averageIntake }
 
     // MARK: - Verdict (shared guards, Patch 206 F155)
 
     /// Trailing-window guard evaluation (Patch 255.1):
     /// both 7-day windows need 3+ logged days; rate scaled
     /// by centre separation (`evaluateTrailingCheckIn`).
-    private var evaluation: CheckInEvaluation {
-        evaluateTrailingCheckIn(current: windows.current, prior: windows.prior, targetRateLbsPerWeek: targetRate)
-    }
+    private var evaluation: CheckInEvaluation { snapshot.evaluation }
 
     private var targetRate: Double? {
         guard let profile else { return nil }
@@ -176,8 +198,8 @@ struct CheckInFlowView: View {
     private var verdictText: String? {
         switch verdict {
         case .keep: return "Keep calories as they are."
-        case .increaseCalories: return "Increase calories by \(abs(computedStep)) cal/day."
-        case .decreaseCalories: return "Decrease calories by \(abs(computedStep)) cal/day."
+        case .increaseCalories: return "Increase calories by \(abs(appliedDelta)) cal/day."
+        case .decreaseCalories: return "Decrease calories by \(abs(appliedDelta)) cal/day."
         case .notEnoughData: return nil
         }
     }
@@ -260,7 +282,7 @@ struct CheckInFlowView: View {
         if let evidenceText { parts.append(evidenceText) }
         parts.append("\(summaryWeekLabel): \(weighInDayCount) weigh-in days, \(loggedFoodDayCount) food-log days.")
         if let estimatedTDEE { parts.append("Estimated TDEE ~\(estimatedTDEE.macroWholeNumber) kcal.") }
-        if computedStep != 0 { parts.append("Suggested step \(computedStep > 0 ? "+" : "")\(computedStep) cal/day.") }
+        if appliedDelta != 0 { parts.append("Suggested step \(appliedDelta > 0 ? "+" : "")\(appliedDelta) cal/day.") }
         if let guardReason, verdict == .notEnoughData { parts.append(guardReason) }
         return parts.joined(separator: " ")
     }
@@ -279,7 +301,12 @@ struct CheckInFlowView: View {
         guard let current = currentCalorieCenter else { return nil }
         switch verdict {
         case .keep: return roundToTen(current)
-        case .increaseCalories, .decreaseCalories: return roundToTen(current + Double(computedStep))
+        case .increaseCalories, .decreaseCalories:
+            // Patch 259 floor: never recommend a centre below
+            // actual weighted intake when intake is already
+            // below target (avg 1487 -> was recommending
+            // 1420-1520, -300 cap).
+            return checkInRecommendedCentre(currentCentre: current, step: computedStep, weightedAvgIntake: averageIntake)
         case .notEnoughData: return nil
         }
     }
@@ -417,8 +444,6 @@ struct CheckInFlowView: View {
             switch step {
             case .summary:
                 summaryStep
-            case .recap:
-                recapStep
             case .recommendation:
                 recommendationStep
             }
@@ -456,7 +481,7 @@ struct CheckInFlowView: View {
                     .font(.system(size: PlatonType.title, weight: .bold))
                     .tracking(PlatonType.trackingPageTitle)
                     .lineSpacing(-2)
-                Text("Step 1 of 3 · \(summaryWeekLabel). Here's what we're using to inform your nutrition recommendation.")
+                Text("Step 1 of 2 · \(summaryWeekLabel). Here's what we're using to inform your nutrition recommendation.")
                     .font(.system(size: PlatonType.body, weight: .medium))
                     .lineSpacing(16 * 0.35)
                     .foregroundStyle(PlatonColor.muted)
@@ -465,6 +490,7 @@ struct CheckInFlowView: View {
                     systemImage: "scalemass",
                     label: "Morning Weigh-ins",
                     value: "\(weighInDayCount) of 7 days",
+                    countBadge: "\(weighInDayCount)/7",
                     pill: pill(for: weighInTier, greatText: "GREAT", goodText: "GOOD", lowText: "LOW"),
                     isExpanded: expandedCards.contains(0),
                     onToggle: { toggleCard(0) },
@@ -475,6 +501,7 @@ struct CheckInFlowView: View {
                     systemImage: "fork.knife",
                     label: "Food Logs",
                     value: "\(loggedFoodDayCount) of 7 days",
+                    countBadge: "\(loggedFoodDayCount)/7",
                     pill: pill(for: foodLogTier, greatText: "GREAT", goodText: "GOOD", lowText: "LOW"),
                     isExpanded: expandedCards.contains(1),
                     onToggle: { toggleCard(1) },
@@ -502,7 +529,7 @@ struct CheckInFlowView: View {
                     explainerText: tdeeExplainer.text
                 )
 
-                Button("Continue") { step = .recap }
+                Button("See recommendation") { step = .recommendation }
                     .platonPrimary()
                     .padding(.top, 6)
                 Button("Review Food Logs") { openFoodLogs() }
@@ -515,10 +542,15 @@ struct CheckInFlowView: View {
     }
 
     private func toggleCard(_ index: Int) {
-        if expandedCards.contains(index) {
-            expandedCards.remove(index)
-        } else {
-            expandedCards.insert(index)
+        // Patch 259: one shared spring for the whole expand —
+        // unanimated insertion + material card chrome read as
+        // a double-image ghost while height jumped.
+        withAnimation(PlatonMotion.spring) {
+            if expandedCards.contains(index) {
+                expandedCards.remove(index)
+            } else {
+                expandedCards.insert(index)
+            }
         }
     }
 
@@ -531,70 +563,6 @@ struct CheckInFlowView: View {
         NotificationCenter.default.post(name: .platonOpenNutritionTab, object: nil)
     }
 
-    // MARK: - Screen 2: visual recap (Patch 255, rec 5)
-
-    /// Rings recap replacing the fake 0.9s interstitial: the
-    /// same numbers the recommendation is computed from,
-    /// shown before the result. Continue is the user's tap —
-    /// nothing auto-advances, nothing is recorded here.
-    private var recapStep: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                Text("Your week at a glance")
-                    .font(.system(size: PlatonType.title, weight: .bold))
-                    .tracking(PlatonType.trackingPageTitle)
-                    .lineSpacing(-2)
-                Text("Step 2 of 3 · \(summaryWeekLabel)")
-                    .font(.system(size: PlatonType.body, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
-                PlatonCard {
-                    HStack(spacing: PlatonLayout.gap) {
-                        CheckInRing(label: "Weigh-ins", value: "\(weighInDayCount)/7", fraction: Double(weighInDayCount) / 7)
-                        CheckInRing(label: "Food logs", value: "\(loggedFoodDayCount)/7", fraction: Double(loggedFoodDayCount) / 7)
-                        CheckInRing(
-                            label: "Intake",
-                            value: averageIntake.map { "\(cappedInt($0))" } ?? "—",
-                            fraction: intakeFraction
-                        )
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                if let evidenceText {
-                    PlatonCard {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("TREND EVIDENCE")
-                                .platonEyebrow()
-                            Text(evidenceText)
-                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                .lineSpacing(14 * 0.5)
-                                .foregroundStyle(PlatonColor.muted)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                if let missingInputBadge {
-                    PlatonChip(text: missingInputBadge, color: PlatonColor.amber)
-                }
-            }
-            .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
-        }
-        .safeAreaInset(edge: .bottom) {
-            Button("See recommendation") { step = .recommendation }
-                .platonPrimary()
-                .padding(.horizontal, PlatonLayout.margin)
-                .padding(.bottom, 12)
-        }
-        .platonSheetTopChrome(title: "Weekly check-in", onBack: { step = .summary }) { EmptyView() }
-    }
-
-    /// Intake ring fill: weighted average against the current
-    /// centre, capped at full. 0 with no logs or no target.
-    private var intakeFraction: Double {
-        guard let averageIntake, let currentCalorieCenter, currentCalorieCenter > 0 else { return 0 }
-        return min(averageIntake / currentCalorieCenter, 1)
-    }
-
     // MARK: - Screen 3: recommendation
 
     private var recommendationStep: some View {
@@ -604,7 +572,7 @@ struct CheckInFlowView: View {
                     .font(.system(size: PlatonType.title, weight: .bold))
                     .tracking(PlatonType.trackingPageTitle)
                     .lineSpacing(-2)
-                Text("Step 3 of 3 · Based on your overall nutrition and weight data trends.")
+                Text("Step 2 of 2 · Based on your overall nutrition and weight data trends.")
                     .font(.system(size: PlatonType.body, weight: .medium))
                     .lineSpacing(16 * 0.35)
                     .foregroundStyle(PlatonColor.muted)
@@ -920,38 +888,6 @@ struct CheckInFlowView: View {
     }
 }
 
-// MARK: - Recap ring (Screen 2, Patch 255)
-
-/// One recap ring: track + accent arc, value centred, label
-/// below. Fraction clamped 0...1 by the caller contract.
-private struct CheckInRing: View {
-    var label: String
-    var value: String
-    var fraction: Double
-
-    var body: some View {
-        VStack(spacing: 6) {
-            ZStack {
-                Circle()
-                    .stroke(PlatonColor.line, lineWidth: 8)
-                Circle()
-                    .trim(from: 0, to: min(max(fraction, 0), 1))
-                    .stroke(PlatonColor.accent, style: StrokeStyle(lineWidth: 8, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                Text(value)
-                    .font(.system(size: PlatonType.sub, weight: .bold))
-                    .monospacedDigit()
-            }
-            .frame(width: 84, height: 84)
-            Text(label)
-                .font(.system(size: PlatonType.footnote, weight: .semibold))
-                .foregroundStyle(PlatonColor.muted)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(label): \(value)")
-    }
-}
-
 // MARK: - Summary card (Screen 1)
 
 /// One expandable summary card: icon tile, label, bold value,
@@ -963,6 +899,9 @@ private struct CheckInSummaryCard: View {
     var systemImage: String
     var label: String
     var value: String
+    /// Patch 259: small count badge top-right (e.g. 7/7),
+    /// replacing the removed Week-at-a-glance rings step.
+    var countBadge: String? = nil
     var pill: (text: String, color: Color, kind: PlatonChipKind)
     var isExpanded: Bool
     var onToggle: () -> Void
@@ -995,6 +934,17 @@ private struct CheckInSummaryCard: View {
                                 .monospacedDigit()
                         }
                         Spacer()
+                        if let countBadge {
+                            Text(countBadge)
+                                .font(.system(size: PlatonType.footnote, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundStyle(PlatonColor.accent)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(PlatonColor.linkSoft)
+                                .clipShape(Capsule())
+                                .accessibilityLabel(countBadge)
+                        }
                         PlatonChip(text: pill.text, color: pill.color, kind: pill.kind)
                         Image(systemName: "chevron.down")
                             .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
@@ -1007,6 +957,7 @@ private struct CheckInSummaryCard: View {
                 .buttonStyle(.plain)
                 .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
                 if isExpanded {
+                    VStack(alignment: .leading, spacing: 0) {
                     Rectangle()
                         .fill(PlatonColor.line)
                         .frame(height: 1)
@@ -1019,8 +970,11 @@ private struct CheckInSummaryCard: View {
                         .lineSpacing(14 * 0.5)
                         .foregroundStyle(PlatonColor.muted)
                         .padding(.top, 4)
+                    }
+                    .transition(.opacity)
                 }
             }
+            .compositingGroup()
         }
     }
 }

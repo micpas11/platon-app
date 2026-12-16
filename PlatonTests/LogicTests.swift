@@ -803,6 +803,16 @@ final class CheckInTests: XCTestCase {
         XCTAssertEqual(checkInComputedStepKcal(ratePerWeek: 0.5, targetRateLbsPerWeek: 0.25), -130)
     }
 
+    // Patch 259 floor: avg intake 1487 already below centre
+    // 1770, step -300 must not recommend centre below intake.
+    func testCheckInRecommendedCentreFloor() {
+        XCTAssertEqual(checkInRecommendedCentre(currentCentre: 1770, step: -300, weightedAvgIntake: 1487), 1490)
+        XCTAssertEqual(checkInRecommendedCentre(currentCentre: 1770, step: -100, weightedAvgIntake: 1487), 1670)
+        XCTAssertEqual(checkInRecommendedCentre(currentCentre: 1770, step: -300, weightedAvgIntake: 1900), 1470)
+        XCTAssertEqual(checkInRecommendedCentre(currentCentre: 1770, step: 200, weightedAvgIntake: 1487), 1970)
+        XCTAssertEqual(checkInRecommendedCentre(currentCentre: 1770, step: -300, weightedAvgIntake: nil), 1470)
+    }
+
     // Patch 255 (rec 4): days below 80% of the range lower end
     // (centre 1800 -> threshold 1400) count at reduced weight.
     func testCheckInWeightedIntake() {
