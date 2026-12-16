@@ -118,11 +118,14 @@ public func deloadReps(repRange: ClosedRange<Int>, repsPct: Double) -> ClosedRan
 // week before the deload. No ramp existed before (only RIR
 // guidance text); these pure rules back the new setting.
 
-/// The one deload line, exactly as the user worded it
-/// (Patch 268): percentages from the user's own mesocycle
-/// settings, nothing else.
+/// The one deload line (Patch 268, shortened in 268.1):
+/// percentages from the user's own mesocycle settings,
+/// nothing else. No "Deload Week:" prefix — both surfaces
+/// already title themselves "Mesocycle · Deload week", and
+/// the prefix pushed "Reps: 60%" onto a second line
+/// (user screenshot Dec 16, 2026).
 public func deloadWeekSummary(weightPct: Double, setsPct: Double, repsPct: Double) -> String {
-    "Deload Week: Weight: \(Int((weightPct * 100).rounded()))% - Sets: \(Int((setsPct * 100).rounded()))% - Reps: \(Int((repsPct * 100).rounded()))%"
+    "Weight: \(Int((weightPct * 100).rounded()))% - Sets: \(Int((setsPct * 100).rounded()))% - Reps: \(Int((repsPct * 100).rounded()))%"
 }
 
 /// Ramp reps % for a 1-based hard `week`: linear from

@@ -746,13 +746,15 @@ final class MesocycleTests: XCTestCase {
     }
 
     // Patch 268: the exact deload line from settings.
+    // Patch 268.1: no "Deload Week:" prefix (the title
+    // already says it; the prefix wrapped to two lines).
     func testDeloadWeekSummary() {
         XCTAssertEqual(
             deloadWeekSummary(weightPct: 1.0, setsPct: 1.0, repsPct: 0.60),
-            "Deload Week: Weight: 100% - Sets: 100% - Reps: 60%")
+            "Weight: 100% - Sets: 100% - Reps: 60%")
         XCTAssertEqual(
             deloadWeekSummary(weightPct: 0.80, setsPct: 0.67, repsPct: 0.70),
-            "Deload Week: Weight: 80% - Sets: 67% - Reps: 70%")
+            "Weight: 80% - Sets: 67% - Reps: 70%")
     }
 
     func testFatigueSuggestion() {

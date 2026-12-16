@@ -2646,6 +2646,11 @@ struct WorkoutView: View {
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                             .lineSpacing(3)
+                            // Patch 268.1: deload percentages
+                            // stay on one line, scaling down
+                            // a touch before ever wrapping.
+                            .lineLimit(state.guidanceIsOneLine ? 1 : nil)
+                            .minimumScaleFactor(state.guidanceIsOneLine ? 0.75 : 1)
                             .padding(.top, 12)
                     }
                     // Patch 253: no check-in button here — the
@@ -2922,10 +2927,14 @@ struct WorkoutView: View {
                 dots: dots(hardDone: hardWeeks, hardNow: nil, deloadDone: deloadIndex, deloadNow: deloadIndex),
                 // Patch 268: the user's exact one line, from
                 // their settings; the paragraph is gone.
+                // Patch 268.1: pinned to one line (268.1
+                // dropped the redundant "Deload Week:"
+                // prefix; the title already says it).
                 guidance: deloadWeekSummary(
                     weightPct: profile.mesocycleDeloadWeightPct,
                     setsPct: profile.mesocycleDeloadSetsPct,
-                    repsPct: profile.mesocycleDeloadRepsPct)
+                    repsPct: profile.mesocycleDeloadRepsPct),
+                guidanceIsOneLine: true
             )
         case .off:
             // No JS counterpart: the reference repeats cycles, so
@@ -2959,6 +2968,9 @@ struct WorkoutView: View {
         var subline: String
         var dots: [MesoDot]
         var guidance: String?
+        /// Patch 268.1: the deload percentages line never
+        /// wraps; longer phase guidance still may.
+        var guidanceIsOneLine: Bool = false
 
         var pillBackground: Color {
             switch pillKind {
@@ -5920,6 +5932,9 @@ struct LiveWorkoutView: View {
                 return "No mesocycle started. Set a start date in Settings to see the current phase here."
             case .deload:
                 // Patch 268: exact one line from settings.
+                // Patch 268.1: no "Deload Week:" prefix —
+                // the strip title already says it, and the
+                // prefix wrapped "Reps: 60%" to line two.
                 return deloadWeekSummary(
                     weightPct: profile.mesocycleDeloadWeightPct,
                     setsPct: profile.mesocycleDeloadSetsPct,
@@ -5954,6 +5969,12 @@ struct LiveWorkoutView: View {
                     .font(.system(size: PlatonType.body, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(2)
+                    // Patch 268.1: the deload percentages
+                    // line never wraps — it scales down a
+                    // touch first. Other phases' longer
+                    // guidance still wraps as before.
+                    .lineLimit(currentPhase == .deload ? 1 : nil)
+                    .minimumScaleFactor(currentPhase == .deload ? 0.75 : 1)
             }
         }
     }
