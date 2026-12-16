@@ -3062,9 +3062,13 @@ private struct MealChips: View {
     var showCarbs: Bool = true
     var showFat: Bool = true
 
-    var body: some View {
-        // Patch 261: one pass for all four sums (was four
-        // reduces per meal header per render).
+    // Patch 261: one pass for all four sums (was four reduces
+    // per meal header per render). Patch 261.1: the loop lives
+    // in this computed property, not in `body` — a `for` loop
+    // inside the ViewBuilder body is a compile error ("Closure
+    // containing control flow statement cannot be used with
+    // result builder 'ViewBuilder'").
+    private var mealTotals: (calories: Double, protein: Double, carbs: Double, fat: Double) {
         var calories: Double = 0
         var protein: Double = 0
         var carbs: Double = 0
@@ -3075,6 +3079,15 @@ private struct MealChips: View {
             carbs += entry.carbs
             fat += entry.fat
         }
+        return (calories, protein, carbs, fat)
+    }
+
+    var body: some View {
+        let totals = mealTotals
+        let calories = totals.calories
+        let protein = totals.protein
+        let carbs = totals.carbs
+        let fat = totals.fat
         // Patch 216 (user, Dec 13, 2026): fixed columns — every
         // Cal pill one width, every macro pill one width,
         // tighter padding — so pills align across meal rows
