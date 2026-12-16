@@ -10233,6 +10233,7 @@ private struct MuscleArtTile: View {
 }
 
 struct DayTargetMuscleChip: View {
+    @AppStorage(PlatonGhostDebug.opaqueCardsKey) private var ghostOpaqueCards = false
     var name: String
     var percent: Int
 
@@ -10265,7 +10266,7 @@ struct DayTargetMuscleChip: View {
         // (measured ~9pt arc; radiusS 18 was far rounder).
         .padding(EdgeInsets(top: 9, leading: 9, bottom: 9, trailing: 8))
         .frame(width: 120)
-        .background(.ultraThinMaterial)
+        .background(ghostOpaqueCards ? AnyShapeStyle(Color.clear) : AnyShapeStyle(Material.ultraThin))
         .background(PlatonCardBackground())
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
         .overlay(

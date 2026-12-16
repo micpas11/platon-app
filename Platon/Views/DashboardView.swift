@@ -58,6 +58,7 @@ private struct DashboardGreetingHeader<Trailing: View>: View {
 }
 
 struct DashboardView: View {
+    @AppStorage(PlatonGhostDebug.opaqueCardsKey) private var ghostOpaqueCards = false
     @Environment(\.modelContext) private var modelContext
     // Patch 265: fetchLimit 1 — only `profiles.first` /
     // `cycleStates.first` (the singletons) are read here.
@@ -918,7 +919,7 @@ struct DashboardView: View {
                         .frame(width: 44, height: 44)
                         .background {
                             Circle()
-                                .fill(.ultraThinMaterial)
+                                .fill(ghostOpaqueCards ? AnyShapeStyle(PlatonColor.surfaceSolid) : AnyShapeStyle(Material.ultraThin))
                         }
                         .background {
                             PlatonCardBackground()

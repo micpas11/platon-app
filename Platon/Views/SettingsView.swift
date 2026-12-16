@@ -231,6 +231,12 @@ struct SettingsView: View {
                     }
 
                     settingsRow(
+                        icon: "waveform.path.ecg",
+                        title: "Ghost test",
+                        subtitle: "Diagnostic switches for transition ghosting",
+                    detail: .ghostDebug)
+
+                    settingsRow(
                         icon: "square.and.arrow.down",
                         title: "Export your data",
                         subtitle: "Share your logged data as CSV files",
@@ -495,6 +501,8 @@ struct SettingsView: View {
                     .padding(.bottom, PlatonLayout.margin)
             }
             .platonSheetTopChrome(title: detail.title)
+        case .ghostDebug:
+            GhostDebugDetailPage()
         case .appearance, .dexa, .checkin, .preferences, .health, .cycle:
             // Patch 31 (SM-12): every SettingsDetail case is
             // enumerated explicitly — no `default:` arm. These six
@@ -2629,7 +2637,7 @@ func mesoPctRow(labels: [String], selectedIndex: Int?, onSelect: @escaping (Int)
 }
 
 private enum SettingsDetail: Identifiable, Hashable {
-    case profile, appearance, mesocycle, dexa, checkin, preferences, health, peloton, cycle, nutrition, export, cycleLog
+    case profile, appearance, mesocycle, dexa, checkin, preferences, health, peloton, cycle, nutrition, export, cycleLog, ghostDebug
     case legal(LegalView.Document)
 
     var id: Self { self }
@@ -2648,8 +2656,33 @@ private enum SettingsDetail: Identifiable, Hashable {
         case .nutrition: return "Nutrition targets"
         case .export: return "Export your data"
         case .cycleLog: return "Cycle"
+        case .ghostDebug: return "Ghost test"
         case .legal(let document): return document.title
         }
+    }
+}
+
+/// Patch 273 (ghost round 4): diagnostic A/B page. Two live
+/// switches, both off = current look. Flip ONE, go test the
+/// same motion, report; then the other; then both. Temporary —
+/// removed once the cause is proven.
+private struct GhostDebugDetailPage: View {
+    @AppStorage(PlatonGhostDebug.shadowsOffKey) private var shadowsOff = false
+    @AppStorage(PlatonGhostDebug.opaqueCardsKey) private var opaqueCards = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                setSectionHeading("Ghost test", isFirst: true)
+                setNoteText("Both off is the normal look. Turn on ONE switch, then repeat the exact motion that ghosts (push, pop, scroll, tab switch). Tell Muse which combination you tried and whether the double image changed.")
+                mesoToggleRow(label: "A · Card shadows off", isOn: $shadowsOff)
+                mesoToggleRow(label: "B · Opaque cards", isOn: $opaqueCards)
+                setNoteText("Order: A only, then B only, then A + B together. Turn both off to return to normal.")
+            }
+            .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        .platonSheetTopChrome(title: "Ghost test")
     }
 }
 
