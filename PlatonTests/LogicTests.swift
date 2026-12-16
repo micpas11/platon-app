@@ -1485,4 +1485,51 @@ final class CombinedEndToEndTests: XCTestCase {
         XCTAssertFalse(noHistory.currentStalled)
         XCTAssertTrue(noHistory.suggestions.first?.reasons.contains("New to you") ?? false)
     }
+
+    // Patch 264: sliding-window trendSeries keeps the ±3-day
+    // rule (gap excluded, unsorted input maps back to input
+    // order, empty/single pass through).
+    func testTrendSeriesSlidingWindow() throws {
+        let day0 = try makeTestDate(year: 2026, month: 12, day: 1)
+        func point(_ offset: Int, _ weight: Double) -> (date: Date, weightLbs: Double) {
+            (date: day0.addingTimeInterval(Double(offset) * 86400), weightLbs: weight)
+        }
+        XCTAssertTrue(trendSeries(points: []).isEmpty)
+        XCTAssertEqual(trendSeries(points: [point(0, 150)]), [150])
+        // Days 0,1,2 average together; day 10 is outside ±3 of
+        // all of them and stands alone.
+        let sorted = trendSeries(points: [point(0, 150), point(1, 153), point(2, 156), point(10, 140)])
+        XCTAssertEqual(sorted[0], 153, accuracy: 0.001)
+        XCTAssertEqual(sorted[1], 153, accuracy: 0.001)
+        XCTAssertEqual(sorted[3], 140, accuracy: 0.001)
+        let shuffled = trendSeries(points: [point(10, 140), point(2, 156), point(0, 150), point(1, 153)])
+        XCTAssertEqual(shuffled[0], 140, accuracy: 0.001)
+        XCTAssertEqual(shuffled[1], 153, accuracy: 0.001)
+    }
+
+    // Patch 264: one-pass PR counts agree with the per-session
+    // rule (beat every other session; a tie is not a PR).
+    func testAnalysisPRCountsMatchesPerSessionRule() throws {
+        let now = try makeTestDate(year: 2026, month: 12, day: 16)
+        func session(daysAgo: Int, weight: Double) -> WorkoutSession {
+            WorkoutSession(
+                date: now.addingTimeInterval(-Double(daysAgo) * 86400),
+                workoutName: "Push", durationMinutes: 60,
+                exercises: [LoggedExercise(
+                    exerciseId: "bench", exerciseName: "Bench",
+                    sets: [LoggedSet(weight: weight, reps: 5, isComplete: true)])])
+        }
+        let first = session(daysAgo: 14, weight: 100)
+        let tie = session(daysAgo: 7, weight: 100)
+        let pr = session(daysAgo: 1, weight: 110)
+        let all = [first, tie, pr]
+        let counts = analysisPRCounts(sessions: all, allSessions: all)
+        for candidate in all {
+            XCTAssertEqual(
+                counts[candidate.persistentModelID] ?? -1,
+                analysisPRsSet(in: candidate, allSessions: all).count)
+        }
+        XCTAssertEqual(counts[pr.persistentModelID], 1)
+        XCTAssertEqual(counts[tie.persistentModelID], 0)
+    }
 }

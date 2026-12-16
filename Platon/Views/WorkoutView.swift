@@ -21,17 +21,7 @@ struct WeekDayPlan: Identifiable {
 
 struct WorkoutView: View {
     @Environment(\.modelContext) private var modelContext
-    // Patch 265: fetchLimit 1 — this tab only reads
-    // `profiles.first` (the singleton profile), so the query
-    // never needs more than one row and edits to any stray
-    // duplicate row no longer invalidate the tab.
-    @Query(WorkoutView.profileProbeDescriptor) private var profiles: [Profile]
-
-    private static var profileProbeDescriptor: FetchDescriptor<Profile> {
-        var descriptor = FetchDescriptor<Profile>()
-        descriptor.fetchLimit = 1
-        return descriptor
-    }
+    @Query private var profiles: [Profile]
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
     @Query(sort: \ActivityLog.date, order: .reverse) private var activities: [ActivityLog]
     @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
@@ -1025,7 +1015,7 @@ struct WorkoutView: View {
                 ))
             }
         }
-        modelContext.platonSaveChecked()
+        try? modelContext.save()
     }
 
     /// Persists the current week plans back into the active program,
@@ -1101,7 +1091,7 @@ struct WorkoutView: View {
             }
         }
         program.days = days
-        modelContext.platonSaveChecked()
+        try? modelContext.save()
     }
 
     /// Adds one exercise to a program day from the standalone
@@ -1119,7 +1109,7 @@ struct WorkoutView: View {
         if activeProgram == nil {
             let program = TrainingProgram(name: "My Program", isCustom: true, isActive: true, days: blankProgram())
             modelContext.insert(program)
-            modelContext.platonSaveChecked()
+            try? modelContext.save()
             builtWeekStart = nil
             buildWeekIfNeeded()
         }
@@ -1179,7 +1169,7 @@ struct WorkoutView: View {
                 sets: Array(repeating: LoggedSet(), count: 3)
             ))
             session.exercises = exercises
-            modelContext.platonSaveChecked()
+            try? modelContext.save()
             return
         }
         guard let index = weekPlans.firstIndex(where: { $0.date.isSameDay(as: date) }) else { return }
@@ -1359,7 +1349,7 @@ struct WorkoutView: View {
             exercises[index - 1].isSupersetWithNext = false
         }
         session.exercises = exercises
-        modelContext.platonSaveChecked()
+        try? modelContext.save()
     }
 
     /// Swaps one RECORDED exercise for a library
@@ -1386,7 +1376,7 @@ struct WorkoutView: View {
         exercises[index].exerciseName = replacement.name
         exercises[index].note = nil
         session.exercises = exercises
-        modelContext.platonSaveChecked()
+        try? modelContext.save()
     }
 
     /// Edits one RECORDED exercise's sets + reps (menu
@@ -1412,7 +1402,7 @@ struct WorkoutView: View {
         }
         exercises[index].sets = recorded
         session.exercises = exercises
-        modelContext.platonSaveChecked()
+        try? modelContext.save()
     }
 
     /// Removes one RECORDED exercise from its superset
@@ -1430,7 +1420,7 @@ struct WorkoutView: View {
             exercises[index - 1].isSupersetWithNext = false
         }
         session.exercises = exercises
-        modelContext.platonSaveChecked()
+        try? modelContext.save()
     }
 
     /// Groups two ADJACENT recorded exercises (menu
@@ -1448,7 +1438,7 @@ struct WorkoutView: View {
         var exercises = session.exercises
         exercises[min(sourceIndex, partnerIndex)].isSupersetWithNext = true
         session.exercises = exercises
-        modelContext.platonSaveChecked()
+        try? modelContext.save()
     }
 
     /// Deletes one day's scheduled workout. Patch 264: the day
@@ -1509,7 +1499,7 @@ struct WorkoutView: View {
         // the same unsaved context, and the cleared name/rest
         // must reach the template.
         savePlanEdits(ignoringDayOnlyNameFor: plan.date)
-        modelContext.platonSaveChecked()
+        try? modelContext.save()
     }
 
     /// Opens the day editor for a plan's day, creating a blank
@@ -1521,7 +1511,7 @@ struct WorkoutView: View {
         } else {
             program = TrainingProgram(name: "My Program", isCustom: true, isActive: true, days: blankProgram())
             modelContext.insert(program)
-            modelContext.platonSaveChecked()
+            try? modelContext.save()
         }
         editingProgram = program
         editingWeekday = Calendar.current.component(.weekday, from: plan.date)
@@ -2776,7 +2766,7 @@ struct WorkoutView: View {
             profile.mesocycleStartDate = Calendar.current.date(
                 byAdding: .day, value: -profile.mesocycleHardWeeks * 7, to: start)
         }
-        modelContext.platonSaveChecked()
+        try? modelContext.save()
     }
 
     /// One `.meso-dot` (L1953–1957): 13px, surface-3 + line
@@ -3892,7 +3882,7 @@ struct AddActivityView: View {
                                 Button("Delete") {
                                     showDeleteActivityConfirm = false
                                     modelContext.delete(log)
-                                    modelContext.platonSaveChecked()
+                                    try? modelContext.save()
                                     dismiss()
                                 }
                                 .platonPopStart()
@@ -4202,7 +4192,7 @@ struct AddActivityView: View {
             if kind == .bike || kind == .treadmill || kind == .fullWorkout || kind == .accessory {
                 log.note = storedNote
             }
-            modelContext.platonSaveChecked()
+            try? modelContext.save()
             dismiss()
             return
         }
@@ -4220,7 +4210,7 @@ struct AddActivityView: View {
             note: storedNote
         )
         modelContext.insert(log)
-        modelContext.platonSaveChecked()
+        try? modelContext.save()
         dismiss()
     }
 }
@@ -4307,163 +4297,6 @@ private struct RestCountdownText: View {
     }
 }
 
-/// Patch 265: the floating set-field Done pill as its own
-/// named child layer, owning the keyboard-overlap state.
-/// That state used to live on `LiveWorkoutView`, so every
-/// keyboard-animation step (the overlap ramps frame by
-/// frame) invalidated the WHOLE live workout — every card
-/// and set row — just to lift one pill. Now the reader
-/// writes into this layer only; the parent passes just
-/// visibility (focus) and the Done action. The layer fills
-/// the page (clear, hit-test-transparent except the pill)
-/// so the reader's background frame is the page frame,
-/// exactly as when it sat behind the whole live view, and
-/// the pill keeps its bottom-trailing seat, 12pt lift, and
-/// keyboard animation.
-private struct LiveSetDonePillLayer: View {
-    var isVisible: Bool
-    var onDone: () -> Void
-
-    /// Patch 175: keyboard-overlap state for the floating
-    /// Done pill, mirroring the Patch 104.3/105
-    /// `KeyboardOverlapReader` wiring — the shared reader
-    /// reports the overlap and whether the keyboard is up;
-    /// the pill's visibility is driven by set-field focus
-    /// (passed in), the lift by the overlap.
-    @State private var keyboardHeight: CGFloat = 0
-    @State private var isKeyboardUp = false
-
-    /// The Done pill's lift: the reported overlap, with the
-    /// same 0.5pt threshold Patch 104.3 uses, so the pill
-    /// sits 12pt above the keyboard's top edge.
-    private var lift: CGFloat {
-        keyboardHeight > 0.5 ? keyboardHeight : 0
-    }
-
-    var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            Color.clear
-                .allowsHitTesting(false)
-            if isVisible {
-                // Patch 206 (F169): the shared Done pill.
-                PlatonDonePill {
-                    onDone()
-                }
-                .accessibilityLabel("Done entering set values")
-                .padding(.trailing, PlatonLayout.margin)
-                .offset(y: -(lift + 12))
-                .transition(.opacity)
-                .animation(PlatonMotion.keyboard, value: lift)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        .background(KeyboardOverlapReader(overlap: $keyboardHeight, isKeyboardUp: $isKeyboardUp))
-    }
-}
-
-/// Patch 265: the live progress row (`.live-prog`, W-29) as
-/// a named, `Equatable` child with value-only inputs — the
-/// elapsed cluster, the exercise progress bar, and the
-/// done/total count. It used to be computed views on
-/// `LiveWorkoutView`, rebuilt on every keystroke even when
-/// neither the counts nor the start time changed; with
-/// `.equatable()` at the call site SwiftUI skips its body
-/// until an input actually changes. Pure display, no
-/// callbacks, so skipping can never serve a stale action.
-/// The tick stays a `TimelineView` inside the child (Patch
-/// 178), so each second still re-renders only the digits.
-private struct LiveProgressHeader: View, Equatable {
-    var completedExercises: Int
-    var totalExercises: Int
-    /// Live mode: the elapsed timer counts up from here.
-    /// Nil in Review mode.
-    var startTime: Date?
-    /// Review mode: the stored duration in whole minutes;
-    /// nil (no stored duration) shows no timer cluster.
-    var reviewDurationMinutes: Int?
-
-    var body: some View {
-        // `.live-prog` (W-29): a ROW — the live elapsed timer
-        // (stopwatch + "11m 24s" in accent, divider) + the bar
-        // flex-1 (height 9, link fill) + the count muted
-        // 16/600 tabular as "done/total" exercises (Patch
-        // 184: the count is exercises, not sets; no word
-        // "exercises"), gap 12. The 4pt top padding + the
-        // parent stack's 12 = the 16pt margin-top. The old
-        // "Started …" line is gone: the timer row carries
-        // the elapsed display instead (Patch 178). In Review
-        // mode the timer shows the stored duration in whole
-        // minutes; with no stored duration it shows nothing.
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: PlatonLayout.gap) {
-                elapsedTimerCluster
-                // Real progress: completed exercises / total
-                // exercises (Patch 184 — not sets). Guarded
-                // against a zero total (an empty workout has
-                // no bar, only the count).
-                if totalExercises > 0 {
-                    PlatonBar(value: Double(completedExercises), topOfRange: Double(totalExercises), fillColor: PlatonColor.accent, height: 9)
-                        .accessibilityLabel("\(completedExercises) of \(totalExercises) exercises complete")
-                }
-                Text("\(completedExercises)/\(totalExercises)")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(PlatonColor.muted)
-            }
-        }
-        .padding(.top, 4)
-    }
-
-    /// Live elapsed timer cluster (Patch 178): stopwatch
-    /// icon + ticking "Nm SSs" + divider, in accent. The
-    /// tick is a `TimelineView` periodic schedule —
-    /// declarative and self-cancelling, no task lifecycle
-    /// to manage (the rest countdown's task loop is a
-    /// separate, deadline-driven mechanism and is
-    /// untouched).
-    @ViewBuilder
-    private var elapsedTimerCluster: some View {
-        if let startTime {
-            HStack(spacing: PlatonLayout.gap) {
-                HStack(spacing: 6) {
-                    Image(systemName: "stopwatch")
-                        .font(.system(size: 15, weight: .semibold))
-                    TimelineView(.periodic(from: Date(), by: 1.0)) { context in
-                        Text(elapsedText(since: startTime, now: context.date))
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                            .monospacedDigit()
-                    }
-                }
-                Rectangle()
-                    .fill(PlatonColor.line)
-                    .frame(width: 1, height: 20)
-            }
-            .foregroundStyle(PlatonColor.accent)
-        } else if let mins = reviewDurationMinutes {
-            HStack(spacing: PlatonLayout.gap) {
-                HStack(spacing: 6) {
-                    Image(systemName: "stopwatch")
-                        .font(.system(size: 15, weight: .semibold))
-                    Text("\(mins)m")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                        .monospacedDigit()
-                }
-                Rectangle()
-                    .fill(PlatonColor.line)
-                    .frame(width: 1, height: 20)
-            }
-            .foregroundStyle(PlatonColor.accent)
-        }
-    }
-
-    /// "11m 24s" elapsed format (Patch 178): whole minutes
-    /// + zero-padded seconds, never negative.
-    private func elapsedText(since start: Date, now: Date) -> String {
-        let total = max(0, Int(now.timeIntervalSince(start)))
-        return "\(total / 60)m \(String(format: "%02d", total % 60))s"
-    }
-}
-
 /// Patch 238: per-exercise history results for one live
 /// workout (`previousSets` + `mostRecentNote`), cached in a
 /// reference-type box held in @State. A plain @State
@@ -4533,13 +4366,7 @@ struct LiveWorkoutView: View {
     /// `flushPersistInProgressState`).
     @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
-    // Patch 265: active programs only — the live view reads
-    // nothing else from the program store (see
-    // `activeProgram`), so edits to inactive saved programs
-    // no longer invalidate a running workout. Sort is
-    // unchanged, so `programs.first` is the same program
-    // `first { $0.isActive }` picked before.
-    @Query(filter: #Predicate<TrainingProgram> { $0.isActive == true }, sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
+    @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
 
     @State private var exercises: [LoggedExercise] = []
     @State private var startTime = Date()
@@ -4654,20 +4481,27 @@ struct LiveWorkoutView: View {
     @State private var restExerciseName: String?
     @FocusState private var focusedSetField: String?
 
-    // Patch 265: keyboard-overlap state for the floating
-    // Done pill moved into `LiveSetDonePillLayer`, so
-    // keyboard-animation steps no longer invalidate this
-    // whole view (see that child).
+    /// Patch 175: keyboard-overlap state for the floating Done
+    /// pill, mirroring the Patch 104.3/105 `KeyboardOverlapReader`
+    /// wiring — the shared reader reports the overlap and
+    /// whether the keyboard is up; the pill's visibility is
+    /// driven by set-field focus, the lift by the overlap.
+    @State private var setKeyboardHeight: CGFloat = 0
+    @State private var isSetKeyboardUp = false
+
+    /// The Done pill's lift: the reported overlap, with the
+    /// same 0.5pt threshold Patch 104.3 uses, so the pill sits
+    /// 12pt above the keyboard's top edge.
+    private var setKeyboardLift: CGFloat {
+        setKeyboardHeight > 0.5 ? setKeyboardHeight : 0
+    }
 
     /// The active program, for applying confirmed Quick
-    /// Optimization changes to the saved workout template.
-    /// Patch 265: the query is filtered to active programs,
-    /// so this is simply its first row; nil means no active
-    /// program, and a confirmed change then only records
-    /// the decision (no inactive-program fallback, as
-    /// before).
+    /// Optimization changes to the saved workout template. No
+    /// `programs.first` fallback: nil means no program, and a
+    /// confirmed change then only records the decision.
     private var activeProgram: TrainingProgram? {
-        programs.first
+        programs.first { $0.isActive }
     }
 
     private struct WrapUpData {
@@ -4905,7 +4739,7 @@ struct LiveWorkoutView: View {
             }
             session.exercises = recorded
         }
-        modelContext.platonSaveChecked()
+        try? modelContext.save()
     }
 
     // Patch 206 (F147): the five destination bindings,
@@ -5125,6 +4959,11 @@ struct LiveWorkoutView: View {
     private var liveOverlays: some View {
         liveDestinations
             .overlay(alignment: .top) { restBannerOverlay }
+            // Patch 175: the keyboard's overlap with this page
+            // and whether the keyboard is up, reported by the
+            // shared `KeyboardOverlapReader` — the same values
+            // the Add Activity form uses (Patch 105).
+            .background(KeyboardOverlapReader(overlap: $setKeyboardHeight, isKeyboardUp: $isSetKeyboardUp))
             // Patch 175: the floating Done pill, right-aligned
             // above the keyboard. It exists only while a set
             // field is focused; tapping it clears focus and the
@@ -5132,15 +4971,13 @@ struct LiveWorkoutView: View {
             // padding) carries the lift, so only the pill's own
             // rect is tappable. The lift animation lives ON the
             // pill chain (Patch 129), never on the container.
-            // Patch 265: the pill + its `KeyboardOverlapReader`
-            // now live in the `LiveSetDonePillLayer` child,
-            // which owns the overlap state — keyboard
-            // animation invalidates that layer only, not the
-            // whole workout. Same overlay slot, so paint order
-            // against the menu/pop/rest overlays is unchanged.
-            .overlay {
-                LiveSetDonePillLayer(isVisible: focusedSetField != nil) {
-                    focusedSetField = nil
+            .overlay(alignment: .bottomTrailing) {
+                if focusedSetField != nil {
+                    setDonePill
+                        .padding(.trailing, PlatonLayout.margin)
+                        .offset(y: -(setKeyboardLift + 12))
+                        .transition(.opacity)
+                        .animation(PlatonMotion.keyboard, value: setKeyboardLift)
                 }
             }
             .overlayPreferenceValue(LiveMenuAnchorKey.self) { anchors in liveMenuOverlay(anchors: anchors) }
@@ -5358,16 +5195,7 @@ struct LiveWorkoutView: View {
         let fingerprint = historyFingerprint
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             liveNameHeader
-            // Patch 265: equatable child — skipped while the
-            // counts/start are unchanged (see
-            // `LiveProgressHeader`).
-            LiveProgressHeader(
-                completedExercises: completedExercises,
-                totalExercises: totalExercises,
-                startTime: existingSession == nil ? startTime : nil,
-                reviewDurationMinutes: existingSession?.durationMinutes
-            )
-            .equatable()
+            header
             if let profile, profile.mesocycleEnabled {
                 mesocycleGuidance(profile: profile)
             }
@@ -5393,19 +5221,10 @@ struct LiveWorkoutView: View {
                 // carries ONE shared foot (Patch 181). The "+ Add
                 // Exercise" row follows all cards.
                 ForEach(exerciseGroups, id: \.first) { group in
-                    // Patch 265: AnyView erasure at the card
-                    // boundary (the Patch 100.8 view-depth
-                    // lesson) — each card's deep generic type
-                    // stops at the group, so the scroll
-                    // content's type (and the runtime metadata
-                    // decode behind it) stays bounded no
-                    // matter how many cards/rows a workout
-                    // has. Identity is still the ForEach id
-                    // (the group's first index), as before.
                     if group.count == 1 {
-                        AnyView(exerciseCard(index: group[0], fingerprint: fingerprint))
+                        exerciseCard(index: group[0], fingerprint: fingerprint)
                     } else {
-                        AnyView(supersetGroupCard(indices: group, fingerprint: fingerprint))
+                        supersetGroupCard(indices: group, fingerprint: fingerprint)
                     }
                 }
                 // W-38/W-39: the rest controls live in the per-card
@@ -5600,7 +5419,7 @@ struct LiveWorkoutView: View {
                         updated[index].feedback = feedback
                     }
                     session.exercises = updated
-                    modelContext.platonSaveChecked()
+                    try? modelContext.save()
                 }
             )
         }
@@ -5859,6 +5678,87 @@ struct LiveWorkoutView: View {
     /// the button reads running or normal only.
     private var restFootLabel: String {
         "Rest: \(fmtRestShort(restSeconds))"
+    }
+
+    private var header: some View {
+        // `.live-prog` (W-29): a ROW — the live elapsed timer
+        // (stopwatch + "11m 24s" in accent, divider) + the bar
+        // flex-1 (height 9, link fill) + the count muted 16/600
+        // tabular as "done/total" exercises (Patch 184: the
+        // count is exercises, not sets; no word "exercises"),
+        // gap 12. The
+        // 4pt top padding + the parent stack's 12 = the 16pt
+        // margin-top. The old "Started …" line is gone: the
+        // timer row carries the elapsed display instead (Patch
+        // 178). In Review mode the timer shows the stored
+        // duration in whole minutes; with no stored duration
+        // it shows nothing.
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: PlatonLayout.gap) {
+                elapsedTimerCluster
+                // Real progress: completed exercises / total
+                // exercises (Patch 184 — not sets). Guarded
+                // against a zero total (an empty workout has
+                // no bar, only the count).
+                if totalExercises > 0 {
+                    PlatonBar(value: Double(completedExercises), topOfRange: Double(totalExercises), fillColor: PlatonColor.accent, height: 9)
+                        .accessibilityLabel("\(completedExercises) of \(totalExercises) exercises complete")
+                }
+                Text("\(completedExercises)/\(totalExercises)")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(PlatonColor.muted)
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    /// Live elapsed timer cluster (Patch 178): stopwatch icon
+    /// + ticking "Nm SSs" + divider, in accent. The tick is a
+    /// `TimelineView` periodic schedule — declarative and
+    /// self-cancelling, no task lifecycle to manage (the rest
+    /// countdown's task loop is a separate, deadline-driven
+    /// mechanism and is untouched).
+    @ViewBuilder
+    private var elapsedTimerCluster: some View {
+        if existingSession == nil {
+            HStack(spacing: PlatonLayout.gap) {
+                HStack(spacing: 6) {
+                    Image(systemName: "stopwatch")
+                        .font(.system(size: 15, weight: .semibold))
+                    TimelineView(.periodic(from: Date(), by: 1.0)) { context in
+                        Text(elapsedText(since: startTime, now: context.date))
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .monospacedDigit()
+                    }
+                }
+                Rectangle()
+                    .fill(PlatonColor.line)
+                    .frame(width: 1, height: 20)
+            }
+            .foregroundStyle(PlatonColor.accent)
+        } else if let mins = existingSession?.durationMinutes {
+            HStack(spacing: PlatonLayout.gap) {
+                HStack(spacing: 6) {
+                    Image(systemName: "stopwatch")
+                        .font(.system(size: 15, weight: .semibold))
+                    Text("\(mins)m")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .monospacedDigit()
+                }
+                Rectangle()
+                    .fill(PlatonColor.line)
+                    .frame(width: 1, height: 20)
+            }
+            .foregroundStyle(PlatonColor.accent)
+        }
+    }
+
+    /// "11m 24s" elapsed format (Patch 178): whole minutes +
+    /// zero-padded seconds, never negative.
+    private func elapsedText(since start: Date, now: Date) -> String {
+        let total = max(0, Int(now.timeIntervalSince(start)))
+        return "\(total / 60)m \(String(format: "%02d", total % 60))s"
     }
 
     private func mesocycleGuidance(profile: Profile) -> some View {
@@ -7381,6 +7281,14 @@ struct LiveWorkoutView: View {
     /// set-field focus directly (the binding exists here, so no
     /// global resign action). No keyboard toolbar of any kind
     /// — the Patch 91.7 ban stands.
+    private var setDonePill: some View {
+        // Patch 206 (F169): the shared Done pill.
+        PlatonDonePill {
+            focusedSetField = nil
+        }
+        .accessibilityLabel("Done entering set values")
+    }
+
     /// `.lset-in` (W-34): well fill, borderless when unfocused
     /// (Patch 178.2, T1) with a 1px accent border when focused,
     /// r11, 600/16 centred, 8/2 padding, 36pt min-height,
@@ -9085,7 +8993,7 @@ private struct NotesHistoryView: View {
                 let existing = exercises[exIndex].note
                 exercises[exIndex].note = existing.map { "\(trimmed)\n\($0)" } ?? trimmed
                 session.exercises = exercises
-                modelContext.platonSaveChecked()
+                try? modelContext.save()
                 break
             }
         }
@@ -9231,7 +9139,7 @@ private struct NotesHistoryView: View {
         guard item.exerciseIndex < exercises.count else { return }
         exercises[item.exerciseIndex].note = trimmed
         item.session.exercises = exercises
-        modelContext.platonSaveChecked()
+        try? modelContext.save()
         editingIndex = nil
         draftText = ""
     }
@@ -9243,7 +9151,7 @@ private struct NotesHistoryView: View {
         guard item.exerciseIndex < exercises.count else { return }
         exercises[item.exerciseIndex].note = nil
         item.session.exercises = exercises
-        modelContext.platonSaveChecked()
+        try? modelContext.save()
         editingIndex = nil
         draftText = ""
     }

@@ -264,225 +264,13 @@ struct TapeMeasurement: Codable, Identifiable {
 
 // MARK: - JSON helpers
 
-extension Notification.Name {
-    /// Patch 265: posted (once per quarantined blob per
-    /// launch) when a stored JSON blob could not be decoded
-    /// and its original bytes were preserved in quarantine.
-    /// `userInfo["field"]` names the affected field. The
-    /// app-root banner pattern lives in PlatonApp.swift; a
-    /// listener there can surface `BlobQuarantine.userMessage`
-    /// exactly like the storage warning. Until that wiring
-    /// lands, ExportView shows the same message, and the
-    /// quarantine copies ride Export All (user-defaults.csv).
-    static let platonBlobQuarantined = Notification.Name("platon.blobQuarantined")
-}
-
-/// Patch 265 (P0-2): quarantine for undecodable JSON blobs.
-///
-/// Before this, a corrupt or future-format blob decoded as
-/// nil, every accessor read it as empty (`?? []`), and the
-/// next mutation encoded that empty list over the original
-/// bytes — silent, irreversible data loss. Now:
-///
-/// - A decode failure of non-empty bytes preserves the exact
-///   original bytes in UserDefaults under
-///   `platon.blobQuarantine.v1.<field>.<hash>.<byteCount>`
-///   (an index key lists every quarantine key), before
-///   anything can overwrite them. Empty data holds no bytes
-///   to lose and is never quarantined.
-/// - A computed setter may overwrite an undecodable blob
-///   only after its quarantine copy is stored and verified
-///   by reading it back (`prepareOverwrite`); if the copy
-///   cannot be stored, the write is blocked and the primary
-///   blob is left untouched. A setter whose new value fails
-///   to encode (empty `Data`) is likewise blocked, so an
-///   encode failure can never blank a good blob either.
-/// - The user is told, in plain words (`userMessage`), via
-///   the `.platonBlobQuarantined` notification and the
-///   Export page notice. Nothing is deleted, ever: a
-///   quarantine copy is removed by no code path here.
-///
-/// The field label is the accessor's owner + property (for
-/// example `WorkoutSession.exercises`); the generic
-/// `JSONStore.decode` path (the in-progress workout snapshot
-/// in WorkoutView) labels by type name. The hash is FNV-1a
-/// 64 over the bytes, so the same corrupt blob quarantines
-/// once, and a different blob in the same field gets its own
-/// copy. UserDefaults is the store because the copy must
-/// survive even if the SwiftData store itself is the thing
-/// that is unwell, and it needs no schema change.
-enum BlobQuarantine {
-    static let keyPrefix = "platon.blobQuarantine.v1."
-    private static let indexKey = "platon.blobQuarantine.v1.index"
-
-    /// Plain user-visible wording, shared by every surface
-    /// that reports a quarantine. Nil when nothing is
-    /// quarantined.
-    static var userMessage: String? {
-        guard !records.isEmpty else { return nil }
-        return "Some saved data could not be read, so Platón kept an untouched backup copy of it before anything could overwrite it. The affected list may look empty until this is fixed. Please don't delete the app — export your data and report this."
-    }
-
-    /// Every quarantine copy currently held: its defaults
-    /// key and the preserved original bytes.
-    static var records: [(key: String, data: Data)] {
-        let defaults = UserDefaults.standard
-        return storedIndex().compactMap { key in
-            defaults.data(forKey: key).map { (key: key, data: $0) }
-        }
-    }
-
-    private static let lock = NSLock()
-    /// Keys already handled this launch, so a render loop
-    /// over a corrupt blob never re-posts or re-writes.
-    private static var handledKeys: Set<String> = []
-
-    /// Preserves `data` under its quarantine key. Returns
-    /// true only when the stored copy is verified byte-equal
-    /// to the original; false means the caller must not
-    /// overwrite the primary blob.
-    @discardableResult
-    static func preserve(_ data: Data, field: String) -> Bool {
-        guard !data.isEmpty else { return true }
-        let baseKey = keyPrefix + sanitized(field) + "."
-            + hashHex(data) + "." + String(data.count)
-        lock.lock()
-        let defaults = UserDefaults.standard
-        // Same bytes already preserved (this launch or a
-        // previous one): verified, nothing more to do.
-        var key = baseKey
-        var suffix = 1
-        while let existing = defaults.data(forKey: key), existing != data {
-            // Hash collision with different bytes: never
-            // replace the earlier copy; take the next key.
-            suffix += 1
-            key = baseKey + "-" + String(suffix)
-        }
-        var verified = defaults.data(forKey: key) == data
-        if !verified {
-            defaults.set(data, forKey: key)
-            verified = defaults.data(forKey: key) == data
-        }
-        var shouldAnnounce = false
-        if verified {
-            recordIndex(key, defaults: defaults)
-            shouldAnnounce = handledKeys.insert(key).inserted
-        }
-        lock.unlock()
-        // Posted after unlocking: an observer that re-renders
-        // a surface reading the corrupt blob re-enters
-        // `preserve`, which must never wait on this lock.
-        if shouldAnnounce {
-            NotificationCenter.default.post(
-                name: .platonBlobQuarantined, object: nil,
-                userInfo: ["field": field, "key": key])
-        }
-        return verified
-    }
-
-    /// Restores one quarantine copy from an Export All
-    /// backup (user-defaults.csv `blob_quarantine` rows).
-    /// An existing copy under the same key is never
-    /// replaced. Returns true when the copy is held after
-    /// the call, whether it was just written or already
-    /// present byte-equal.
-    @discardableResult
-    static func restore(key: String, data: Data, defaults: UserDefaults = .standard) -> Bool {
-        guard key.hasPrefix(keyPrefix), key != indexKey, !data.isEmpty else { return false }
-        lock.lock()
-        defer { lock.unlock() }
-        if let existing = defaults.data(forKey: key) {
-            return existing == data
-        }
-        defaults.set(data, forKey: key)
-        guard defaults.data(forKey: key) == data else { return false }
-        if defaults === UserDefaults.standard {
-            recordIndex(key, defaults: defaults)
-        }
-        return true
-    }
-
-    private static func storedIndex() -> [String] {
-        let defaults = UserDefaults.standard
-        if let data = defaults.data(forKey: indexKey),
-           let keys = try? JSONDecoder().decode([String].self, from: data) {
-            return keys
-        }
-        return []
-    }
-
-    /// Caller must hold `lock`.
-    private static func recordIndex(_ key: String, defaults: UserDefaults) {
-        var keys: [String] = []
-        if let data = defaults.data(forKey: indexKey),
-           let decoded = try? JSONDecoder().decode([String].self, from: data) {
-            keys = decoded
-        }
-        guard !keys.contains(key) else { return }
-        keys.append(key)
-        if let data = try? JSONEncoder().encode(keys) {
-            defaults.set(data, forKey: indexKey)
-        }
-    }
-
-    private static func sanitized(_ field: String) -> String {
-        String(field.map { character in
-            character.isLetter || character.isNumber || character == "." || character == "_"
-                ? character : "_"
-        })
-    }
-
-    private static func hashHex(_ data: Data) -> String {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in data {
-            hash ^= UInt64(byte)
-            hash = hash &* 0x0000_0100_0000_01b3
-        }
-        return String(hash, radix: 16)
-    }
-}
-
 enum JSONStore {
     static func encode<T: Encodable>(_ value: T) -> Data {
         (try? JSONEncoder().encode(value)) ?? Data()
     }
 
     static func decode<T: Decodable>(_ type: T.Type, from data: Data) -> T? {
-        decode(type, from: data, field: String(describing: type))
-    }
-
-    /// Patch 265 (P0-2): a failed decode of non-empty bytes
-    /// quarantines the original before returning nil, so the
-    /// `?? []` read can never be followed by a write that
-    /// destroys the only copy.
-    static func decode<T: Decodable>(_ type: T.Type, from data: Data, field: String) -> T? {
-        if let value = try? JSONDecoder().decode(type, from: data) {
-            return value
-        }
-        if !data.isEmpty {
-            BlobQuarantine.preserve(data, field: field)
-        }
-        return nil
-    }
-
-    /// Patch 265 (P0-2): gate for a computed setter about to
-    /// overwrite `current` with `encoded`. The write may
-    /// proceed only when the new bytes are non-empty (an
-    /// encode failure must not blank a good blob) and the
-    /// current bytes either decode cleanly as `type`, are
-    /// empty (nothing to lose), or have a verified
-    /// quarantine copy. False blocks the write entirely:
-    /// the caller leaves the primary blob and its cache
-    /// untouched.
-    static func prepareOverwrite<T: Decodable>(
-        _ type: T.Type, current: Data, encoded: Data, field: String
-    ) -> Bool {
-        guard !encoded.isEmpty else { return false }
-        guard !current.isEmpty else { return true }
-        if (try? JSONDecoder().decode(type, from: current)) != nil {
-            return true
-        }
-        return BlobQuarantine.preserve(current, field: field)
+        try? JSONDecoder().decode(type, from: data)
     }
 }
 
@@ -879,18 +667,11 @@ final class SavedMeal {
     var snapshotEntries: [SavedMealItem] {
         get {
             DecodedJSONCache.value(owner: self, field: "snapshotEntries", data: snapshotData) {
-                JSONStore.decode([SavedMealItem].self, from: snapshotData, field: "SavedMeal.snapshotEntries") ?? []
+                JSONStore.decode([SavedMealItem].self, from: snapshotData) ?? []
             }
         }
         set {
-            // Patch 265 (P0-2): never overwrite an
-            // undecodable blob without a verified
-            // quarantine copy (see BlobQuarantine).
-            let encoded = JSONStore.encode(newValue)
-            guard JSONStore.prepareOverwrite([SavedMealItem].self, current: snapshotData,
-                                             encoded: encoded, field: "SavedMeal.snapshotEntries")
-            else { return }
-            snapshotData = encoded
+            snapshotData = JSONStore.encode(newValue)
             DecodedJSONCache.prime(owner: self, field: "snapshotEntries",
                                    data: snapshotData, value: newValue)
         }
@@ -917,15 +698,11 @@ final class Recipe {
     var ingredientItems: [SavedMealItem] {
         get {
             DecodedJSONCache.value(owner: self, field: "ingredientItems", data: ingredientData) {
-                JSONStore.decode([SavedMealItem].self, from: ingredientData, field: "Recipe.ingredientItems") ?? []
+                JSONStore.decode([SavedMealItem].self, from: ingredientData) ?? []
             }
         }
         set {
-            let encoded = JSONStore.encode(newValue)
-            guard JSONStore.prepareOverwrite([SavedMealItem].self, current: ingredientData,
-                                             encoded: encoded, field: "Recipe.ingredientItems")
-            else { return }
-            ingredientData = encoded
+            ingredientData = JSONStore.encode(newValue)
             DecodedJSONCache.prime(owner: self, field: "ingredientItems",
                                    data: ingredientData, value: newValue)
         }
@@ -934,15 +711,11 @@ final class Recipe {
     var instructionSteps: [String] {
         get {
             DecodedJSONCache.value(owner: self, field: "instructionSteps", data: instructionData) {
-                JSONStore.decode([String].self, from: instructionData, field: "Recipe.instructionSteps") ?? []
+                JSONStore.decode([String].self, from: instructionData) ?? []
             }
         }
         set {
-            let encoded = JSONStore.encode(newValue)
-            guard JSONStore.prepareOverwrite([String].self, current: instructionData,
-                                             encoded: encoded, field: "Recipe.instructionSteps")
-            else { return }
-            instructionData = encoded
+            instructionData = JSONStore.encode(newValue)
             DecodedJSONCache.prime(owner: self, field: "instructionSteps",
                                    data: instructionData, value: newValue)
         }
@@ -973,15 +746,11 @@ final class WorkoutSession {
     var exercises: [LoggedExercise] {
         get {
             DecodedJSONCache.value(owner: self, field: "exercises", data: exercisesData) {
-                JSONStore.decode([LoggedExercise].self, from: exercisesData, field: "WorkoutSession.exercises") ?? []
+                JSONStore.decode([LoggedExercise].self, from: exercisesData) ?? []
             }
         }
         set {
-            let encoded = JSONStore.encode(newValue)
-            guard JSONStore.prepareOverwrite([LoggedExercise].self, current: exercisesData,
-                                             encoded: encoded, field: "WorkoutSession.exercises")
-            else { return }
-            exercisesData = encoded
+            exercisesData = JSONStore.encode(newValue)
             DecodedJSONCache.prime(owner: self, field: "exercises",
                                    data: exercisesData, value: newValue)
         }
@@ -1004,15 +773,11 @@ final class WorkoutSession {
         get {
             guard let data = removedExerciseIdsData else { return [] }
             return DecodedJSONCache.value(owner: self, field: "removedExerciseIds", data: data) {
-                JSONStore.decode([String].self, from: data, field: "WorkoutSession.removedExerciseIds") ?? []
+                JSONStore.decode([String].self, from: data) ?? []
             }
         }
         set {
-            let encoded = JSONStore.encode(newValue)
-            guard JSONStore.prepareOverwrite([String].self, current: removedExerciseIdsData ?? Data(),
-                                             encoded: encoded, field: "WorkoutSession.removedExerciseIds")
-            else { return }
-            removedExerciseIdsData = encoded
+            removedExerciseIdsData = JSONStore.encode(newValue)
             if let data = removedExerciseIdsData {
                 DecodedJSONCache.prime(owner: self, field: "removedExerciseIds",
                                        data: data, value: newValue)
@@ -1233,15 +998,11 @@ final class CycleState {
     var periodStarts: [Date] {
         get {
             DecodedJSONCache.value(owner: self, field: "periodStarts", data: periodStartsData) {
-                JSONStore.decode([Date].self, from: periodStartsData, field: "CycleState.periodStarts") ?? []
+                JSONStore.decode([Date].self, from: periodStartsData) ?? []
             }
         }
         set {
-            let encoded = JSONStore.encode(newValue)
-            guard JSONStore.prepareOverwrite([Date].self, current: periodStartsData,
-                                             encoded: encoded, field: "CycleState.periodStarts")
-            else { return }
-            periodStartsData = encoded
+            periodStartsData = JSONStore.encode(newValue)
             DecodedJSONCache.prime(owner: self, field: "periodStarts",
                                    data: periodStartsData, value: newValue)
             if newValue.count >= 2 {
@@ -1293,15 +1054,11 @@ final class ProgressPhotoSet {
     var photoFilenames: [String] {
         get {
             DecodedJSONCache.value(owner: self, field: "photoFilenames", data: photoFilenamesData) {
-                JSONStore.decode([String].self, from: photoFilenamesData, field: "ProgressPhotoSet.photoFilenames") ?? []
+                JSONStore.decode([String].self, from: photoFilenamesData) ?? []
             }
         }
         set {
-            let encoded = JSONStore.encode(newValue)
-            guard JSONStore.prepareOverwrite([String].self, current: photoFilenamesData,
-                                             encoded: encoded, field: "ProgressPhotoSet.photoFilenames")
-            else { return }
-            photoFilenamesData = encoded
+            photoFilenamesData = JSONStore.encode(newValue)
             DecodedJSONCache.prime(owner: self, field: "photoFilenames",
                                    data: photoFilenamesData, value: newValue)
         }
@@ -1310,15 +1067,11 @@ final class ProgressPhotoSet {
     var tapeMeasurements: [TapeMeasurement] {
         get {
             DecodedJSONCache.value(owner: self, field: "tapeMeasurements", data: tapeData) {
-                JSONStore.decode([TapeMeasurement].self, from: tapeData, field: "ProgressPhotoSet.tapeMeasurements") ?? []
+                JSONStore.decode([TapeMeasurement].self, from: tapeData) ?? []
             }
         }
         set {
-            let encoded = JSONStore.encode(newValue)
-            guard JSONStore.prepareOverwrite([TapeMeasurement].self, current: tapeData,
-                                             encoded: encoded, field: "ProgressPhotoSet.tapeMeasurements")
-            else { return }
-            tapeData = encoded
+            tapeData = JSONStore.encode(newValue)
             DecodedJSONCache.prime(owner: self, field: "tapeMeasurements",
                                    data: tapeData, value: newValue)
         }
@@ -1484,15 +1237,11 @@ final class TrainingProgram {
     var days: [ProgramDay] {
         get {
             DecodedJSONCache.value(owner: self, field: "days", data: daysData) {
-                JSONStore.decode([ProgramDay].self, from: daysData, field: "TrainingProgram.days") ?? []
+                JSONStore.decode([ProgramDay].self, from: daysData) ?? []
             }
         }
         set {
-            let encoded = JSONStore.encode(newValue)
-            guard JSONStore.prepareOverwrite([ProgramDay].self, current: daysData,
-                                             encoded: encoded, field: "TrainingProgram.days")
-            else { return }
-            daysData = encoded
+            daysData = JSONStore.encode(newValue)
             DecodedJSONCache.prime(owner: self, field: "days",
                                    data: daysData, value: newValue)
         }
@@ -1501,15 +1250,11 @@ final class TrainingProgram {
     var accessoryRoutines: [AccessoryRoutine] {
         get {
             DecodedJSONCache.value(owner: self, field: "accessoryRoutines", data: accessoryData) {
-                JSONStore.decode([AccessoryRoutine].self, from: accessoryData, field: "TrainingProgram.accessoryRoutines") ?? []
+                JSONStore.decode([AccessoryRoutine].self, from: accessoryData) ?? []
             }
         }
         set {
-            let encoded = JSONStore.encode(newValue)
-            guard JSONStore.prepareOverwrite([AccessoryRoutine].self, current: accessoryData,
-                                             encoded: encoded, field: "TrainingProgram.accessoryRoutines")
-            else { return }
-            accessoryData = encoded
+            accessoryData = JSONStore.encode(newValue)
             DecodedJSONCache.prime(owner: self, field: "accessoryRoutines",
                                    data: accessoryData, value: newValue)
         }

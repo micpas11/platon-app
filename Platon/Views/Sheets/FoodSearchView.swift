@@ -257,6 +257,10 @@ struct FoodSearchView: View {
     /// cleared only by the final log, by removing every item,
     /// or by dismissing the sheet.
     @State private var queuedItems: [QueuedFood] = []
+    /// Patch 264: a queue/saved-meal log save failed — plain
+    /// message instead of silently staying put (Patch 150 kept
+    /// the queue; nothing said why).
+    @State private var showSaveFailedAlert = false
 
     /// Patch 206 (F185): browse-list cache. `recentItems` /
     /// `pairedItems` ran SQL lookups on EVERY body evaluation.
@@ -922,7 +926,10 @@ struct FoodSearchView: View {
         // nor dismisses as if the items logged. Patch 206
         // (F153): the pending entries roll back, so retrying
         // the log cannot duplicate them.
-        guard modelContext.platonSave() else { return }
+        guard modelContext.platonSave() else {
+            showSaveFailedAlert = true
+            return
+        }
         for logged in loggedServings {
             storeLastUsedServing(foodKey: logged.foodKey, serving: logged.serving, in: .standard)
         }
@@ -958,7 +965,10 @@ struct FoodSearchView: View {
         // if the meal logged — the Add Meal screen stays open.
         // Patch 206 (F153): pending entries roll back on
         // failure, so a retry cannot duplicate the meal.
-        guard modelContext.platonSave() else { return }
+        guard modelContext.platonSave() else {
+            showSaveFailedAlert = true
+            return
+        }
         dismiss()
     }
 
@@ -1356,6 +1366,24 @@ struct FoodSearchView: View {
                             },
                             onBack: { showingScanner = false }
                         )
+                    }
+                }
+            }
+            // Patch 264: plain save-failure message, on the
+            // stack itself so it shows over the pushed queue
+            // summary too, not only the root tabs.
+            .overlay {
+                if showSaveFailedAlert {
+                    PlatonPopDialog(title: "Couldn't save", onClose: { showSaveFailedAlert = false }) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("That didn't save, so nothing was logged. Your items are still here — tap again to retry.")
+                                .font(.system(size: PlatonType.body))
+                                .lineSpacing(16 * 0.55)
+                                .padding(.top, 8)
+                            Button("OK") { showSaveFailedAlert = false }
+                                .platonPopStart()
+                                .padding(.top, 14)
+                        }
                     }
                 }
             }

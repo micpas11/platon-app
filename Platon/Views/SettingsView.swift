@@ -83,7 +83,7 @@ struct SettingsView: View {
             get: { profile.healthSyncEnabled },
             set: { newValue in
                 profile.healthSyncEnabled = newValue
-                modelContext.platonSaveChecked()
+                try? modelContext.save()
                 healthCheckGeneration += 1
                 let generation = healthCheckGeneration
                 if newValue {
@@ -105,14 +105,14 @@ struct SettingsView: View {
     private func cycleEnabledBinding(_ profile: Profile) -> Binding<Bool> {
         Binding(
             get: { profile.cycleTrackingEnabled },
-            set: { profile.cycleTrackingEnabled = $0; modelContext.platonSaveChecked() }
+            set: { profile.cycleTrackingEnabled = $0; try? modelContext.save() }
         )
     }
 
     private func cycleDiscreetBinding(_ profile: Profile) -> Binding<Bool> {
         Binding(
             get: { profile.cycleDiscreetMode },
-            set: { profile.cycleDiscreetMode = $0; modelContext.platonSaveChecked() }
+            set: { profile.cycleDiscreetMode = $0; try? modelContext.save() }
         )
     }
 
@@ -702,7 +702,7 @@ struct SettingsView: View {
                             isSelected: profile.checkInWeekday == weekday
                         ) {
                             profile.checkInWeekday = weekday
-                            modelContext.platonSaveChecked()
+                            try? modelContext.save()
                         }
                     }
                 }
@@ -738,7 +738,7 @@ struct SettingsView: View {
                         selectedIndex: profile.unitsWeight == .kilograms ? 1 : 0,
                         onSelect: { index in
                             profile.unitsWeight = index == 1 ? .kilograms : .pounds
-                            modelContext.platonSaveChecked()
+                            try? modelContext.save()
                         }
                     )
                 }
@@ -752,7 +752,7 @@ struct SettingsView: View {
                         selectedIndex: profile.unitsLength == .centimeters ? 1 : 0,
                         onSelect: { index in
                             profile.unitsLength = index == 1 ? .centimeters : .inches
-                            modelContext.platonSaveChecked()
+                            try? modelContext.save()
                         }
                     )
                 }
@@ -766,7 +766,7 @@ struct SettingsView: View {
                         selectedIndex: profile.unitsDistance == .kilometers ? 1 : 0,
                         onSelect: { index in
                             profile.unitsDistance = index == 1 ? .kilometers : .miles
-                            modelContext.platonSaveChecked()
+                            try? modelContext.save()
                         }
                     )
                 }
@@ -781,7 +781,7 @@ struct SettingsView: View {
                         selectedIndex: profile.weekStart == .monday ? 1 : 0,
                         onSelect: { index in
                             profile.weekStart = index == 1 ? .monday : .sunday
-                            modelContext.platonSaveChecked()
+                            try? modelContext.save()
                         }
                     )
                 }
@@ -803,13 +803,7 @@ struct SettingsView: View {
                             }
                         }
                         .platonMesoSwitch()
-                        // Patch 265 (P1-18): honest dormant copy,
-                        // sourced from the service gate itself so
-                        // the words cannot drift from the code.
-                        // The toggle records intent; nothing syncs
-                        // until the paid-account switch (see
-                        // HealthKitService.swift header).
-                        Text(HealthKitService.dormantReason ?? "Apple Health sync reads steps, sleep, resting heart rate, and HRV, and can write your weigh-ins. Platón never writes steps back, so your step count cannot double up.")
+                        Text("Apple Health is not connected in this build. HealthKit requires a paid Developer account and an entitlement this build does not include. See HealthKitService.swift for the exact upgrade steps.")
                             .font(.system(size: PlatonType.sub))
                             .foregroundStyle(PlatonColor.muted)
                     }
@@ -1052,7 +1046,7 @@ struct SettingsView: View {
         }
         state.periodStarts = starts
         if starts.count < 2 { state.averageCycleLengthDays = nil }
-        modelContext.platonSaveChecked()
+        try? modelContext.save()
     }
 
     /// Logs a period starting today, creating the CycleState
@@ -1074,7 +1068,7 @@ struct SettingsView: View {
             starts.append(today)
         }
         state.periodStarts = starts
-        modelContext.platonSaveChecked()
+        try? modelContext.save()
     }
 
     private func dexaDateText(_ profile: Profile) -> String {
@@ -1298,7 +1292,7 @@ private struct DexaDetailContent: View {
     private var dexaEnabledBinding: Binding<Bool> {
         Binding(
             get: { profile.dexaEnabled },
-            set: { profile.dexaEnabled = $0; modelContext.platonSaveChecked() }
+            set: { profile.dexaEnabled = $0; try? modelContext.save() }
         )
     }
 
@@ -1438,7 +1432,7 @@ private struct DexaDetailContent: View {
             Button("Delete", role: .destructive) {
                 if let target = deleteTarget {
                     modelContext.delete(target)
-                    modelContext.platonSaveChecked()
+                    try? modelContext.save()
                     expandedResultID = nil
                 }
                 deleteTarget = nil
@@ -1472,7 +1466,7 @@ private struct DexaDetailContent: View {
             if profile.dexaDate != nil {
                 Button("Clear date") {
                     profile.dexaDate = nil
-                    modelContext.platonSaveChecked()
+                    try? modelContext.save()
                     showDexaDatePicker = false
                 }
                 .platonSecondary()
@@ -1521,7 +1515,7 @@ private struct DexaDetailContent: View {
     private func commitDexaDatePicker() {
         if dexaDatePickerDidPick {
             profile.dexaDate = draftDexaDate
-            modelContext.platonSaveChecked()
+            try? modelContext.save()
         }
         showDexaDatePicker = false
     }
@@ -2513,7 +2507,7 @@ private struct DexaResultEntryView: View {
         result.pelvisBMD = parsedValue(for: "pelvisBMD")
         result.pelvisBMDPercentile = parsedValue(for: "pelvisBMDPercentile")
         modelContext.insert(result)
-        modelContext.platonSaveChecked()
+        try? modelContext.save()
         dismiss()
     }
 }
@@ -2791,7 +2785,7 @@ struct MesocycleDetailView: View {
                         draftStartDate: profile.mesocycleStartDate ?? Date()
                     )
                 }
-                modelContext.platonSaveChecked()
+                try? modelContext.save()
             }
         )
     }
@@ -2808,7 +2802,7 @@ struct MesocycleDetailView: View {
                     storedStartDate: profile.mesocycleStartDate,
                     draftStartDate: newValue
                 )
-                modelContext.platonSaveChecked()
+                try? modelContext.save()
             }
         )
     }
@@ -2816,17 +2810,17 @@ struct MesocycleDetailView: View {
     /// Patch 206 (F147): hoisted typed deload bindings.
     private var deloadRepsBinding: Binding<Double> {
         Binding(get: { profile.mesocycleDeloadRepsPct },
-                set: { profile.mesocycleDeloadRepsPct = $0; modelContext.platonSaveChecked() })
+                set: { profile.mesocycleDeloadRepsPct = $0; try? modelContext.save() })
     }
 
     private var deloadSetsBinding: Binding<Double> {
         Binding(get: { profile.mesocycleDeloadSetsPct },
-                set: { profile.mesocycleDeloadSetsPct = $0; modelContext.platonSaveChecked() })
+                set: { profile.mesocycleDeloadSetsPct = $0; try? modelContext.save() })
     }
 
     private var deloadWeightBinding: Binding<Double> {
         Binding(get: { profile.mesocycleDeloadWeightPct },
-                set: { profile.mesocycleDeloadWeightPct = $0; modelContext.platonSaveChecked() })
+                set: { profile.mesocycleDeloadWeightPct = $0; try? modelContext.save() })
     }
 
     /// Deload % groups as `.meso-pct` buttons (M-06): the
@@ -2935,7 +2929,7 @@ struct MesocycleDetailView: View {
                         HStack(spacing: 14) {
                             Button {
                                 profile.mesocycleHardWeeks = max(1, profile.mesocycleHardWeeks - 1)
-                                modelContext.platonSaveChecked()
+                                try? modelContext.save()
                             } label: {
                                 Image(systemName: "minus")
                                     .font(.system(size: PlatonType.title3, weight: .bold))
@@ -2954,7 +2948,7 @@ struct MesocycleDetailView: View {
                                 .frame(minWidth: 30)
                             Button {
                                 profile.mesocycleHardWeeks = min(12, profile.mesocycleHardWeeks + 1)
-                                modelContext.platonSaveChecked()
+                                try? modelContext.save()
                             } label: {
                                 Image(systemName: "plus")
                                     .font(.system(size: PlatonType.title3, weight: .bold))
@@ -2982,7 +2976,7 @@ struct MesocycleDetailView: View {
                         HStack(spacing: 14) {
                             Button {
                                 profile.mesocycleDeloadWeeks = max(1, profile.mesocycleDeloadWeeks - 1)
-                                modelContext.platonSaveChecked()
+                                try? modelContext.save()
                             } label: {
                                 Image(systemName: "minus")
                                     .font(.system(size: PlatonType.title3, weight: .bold))
@@ -3001,7 +2995,7 @@ struct MesocycleDetailView: View {
                                 .frame(minWidth: 30)
                             Button {
                                 profile.mesocycleDeloadWeeks = min(4, profile.mesocycleDeloadWeeks + 1)
-                                modelContext.platonSaveChecked()
+                                try? modelContext.save()
                             } label: {
                                 Image(systemName: "plus")
                                     .font(.system(size: PlatonType.title3, weight: .bold))
@@ -3036,7 +3030,7 @@ struct MesocycleDetailView: View {
                 if profile.mesocycleStartDate != nil {
                     Button("Clear start date") {
                         profile.mesocycleStartDate = nil
-                        modelContext.platonSaveChecked()
+                        try? modelContext.save()
                     }
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.accent)
@@ -3427,16 +3421,14 @@ struct NutritionTargetsDetailView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            // Patch 265 (P1-20): wording matches the actual data
-            // path — logged cardio AND logged steps now inform
-            // the measured-activity blend (7+ measured days in
-            // the last 28, per-day caps, workout steps never
-            // double-counted; below that the activity picker
-            // stands). Apple Health still syncs nothing in this
-            // build (dormant HealthKit, P1-18).
+            // Assistant-chosen wording, matching the actual data
+            // path: live targets can learn from logged cardio
+            // activity only. Steps and Apple Health are not used to
+            // adjust targets in this build (HealthKit is unentitled
+            // and its step fetch returns empty).
             // Patch 59 (N-04): `.set-note` — faint 14/500,
-            // line-height 1.45.
-            setNoteText("Your calorie targets can improve in accuracy over time from your logged cardio and steps. Once you have a week of logged activity in the last 28 days, it gently adjusts the estimate from your activity level — capped, and workout steps are never counted twice. Apple Health is not connected in this build, so log steps by hand for them to count. Override targets here only if you have a specific target in mind.")
+            // line-height 1.45. Wording is NOT rewritten.
+            setNoteText("Your calorie targets can improve in accuracy over time from your logged cardio activity. Steps and Apple Health are not used to adjust targets in this build. Override them here only if you have a specific target in mind.")
 
             // Patch 67 (V-73): JS `renderNutOverridePanel`
             // (L42258–42273) — four `.prow` rows (Calories /
@@ -3947,7 +3939,7 @@ struct NutritionTargetsDetailView: View {
         profile.customProteinTop = Double(derived.protein.upperBound)
         profile.customCarbsTop = Double(derived.carbs.upperBound)
         profile.customFatTop = Double(derived.fat.upperBound)
-        modelContext.platonSaveChecked()
+        try? modelContext.save()
         calorieText = center.cleanNumber
         proteinText = (profile.customProteinTop ?? 0).cleanNumber
         carbsText = (profile.customCarbsTop ?? 0).cleanNumber
@@ -3966,7 +3958,7 @@ struct NutritionTargetsDetailView: View {
         proteinText = ""
         carbsText = ""
         fatText = ""
-        modelContext.platonSaveChecked()
+        try? modelContext.save()
         savedMessage = "Override cleared — the recommendation is used again."
         onSaved?()
         UINotificationFeedbackGenerator().notificationOccurred(.success)

@@ -426,17 +426,40 @@ public func weightConfidence(
 public func trendSeries(points: [(date: Date, weightLbs: Double)]) -> [Double] {
     guard !points.isEmpty else { return [] }
     let halfWindowDays = points.count > 60 ? 7 : 3
-    let days = points.map { weightCalendar.startOfDay(for: $0.date) }
-    return points.indices.map { index in
-        var total = 0.0
-        var count = 0
-        for other in points.indices
-        where abs(weightDaysBetween(days[index], days[other])) <= halfWindowDays {
-            total += points[other].weightLbs
-            count += 1
-        }
-        return count > 0 ? total / Double(count) : points[index].weightLbs
+    // Patch 264: same window rule, O(n log n) instead of O(n²)
+    // with a Calendar call per pair. Each point gets a day
+    // ordinal once; points are visited in day order with a
+    // sliding window (running sum/count), and results map back
+    // to input order, so unsorted input reads identically.
+    // The window is the same ±halfWindowDays calendar days,
+    // inclusive; only floating-point summation order differs.
+    let ordinals = points.map {
+        weightCalendar.ordinality(of: .day, in: .era, for: weightCalendar.startOfDay(for: $0.date)) ?? 0
     }
+    let order = points.indices.sorted { ordinals[$0] < ordinals[$1] }
+    var result = [Double](repeating: 0, count: points.count)
+    var windowTotal = 0.0
+    var windowCount = 0
+    var low = 0
+    var high = 0
+    for position in order.indices {
+        let index = order[position]
+        let day = ordinals[index]
+        while high < order.count, ordinals[order[high]] <= day + halfWindowDays {
+            windowTotal += points[order[high]].weightLbs
+            windowCount += 1
+            high += 1
+        }
+        while ordinals[order[low]] < day - halfWindowDays {
+            windowTotal -= points[order[low]].weightLbs
+            windowCount -= 1
+            low += 1
+        }
+        result[index] = windowCount > 0
+            ? windowTotal / Double(windowCount)
+            : points[index].weightLbs
+    }
+    return result
 }
 
 /// Sparkline sampling (Patch 107, F35; cap enforced Patch 206,

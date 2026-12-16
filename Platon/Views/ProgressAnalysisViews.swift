@@ -374,6 +374,64 @@ func analysisPRsSet(in session: WorkoutSession, allSessions: [WorkoutSession]) -
     return names
 }
 
+/// Patch 264: PR counts for many sessions in ONE history pass.
+/// Same rule as `analysisPRsSet` (beat every OTHER session's
+/// best; ties are not PRs; future sessions excluded; duplicate
+/// entries of one exercise read together), but the per-row
+/// call rescanned all history for every visible row on every
+/// render. Here each exercise's top two session-bests are
+/// computed once; a session's count is the exercises whose
+/// best-in-session beats the best held by any other session.
+func analysisPRCounts(sessions: [WorkoutSession], allSessions: [WorkoutSession]) -> [PersistentIdentifier: Int] {
+    let today = Date().dayStart
+    // Per exercise: best session-best, and the best held by a
+    // different session than that one.
+    var top: [String: (sessionId: PersistentIdentifier, best: Double)] = [:]
+    var secondBest: [String: Double] = [:]
+    var sessionBests: [PersistentIdentifier: [String: Double]] = [:]
+    for session in allSessions where session.date.dayStart <= today {
+        var bests: [String: Double] = [:]
+        for exercise in session.exercises {
+            for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
+                let estimate = estimated1RM(weight: set.weight, reps: set.reps)
+                if estimate > (bests[exercise.exerciseId] ?? 0) {
+                    bests[exercise.exerciseId] = estimate
+                }
+            }
+        }
+        sessionBests[session.persistentModelID] = bests
+        for (exerciseId, best) in bests {
+            if let current = top[exerciseId] {
+                if best > current.best {
+                    secondBest[exerciseId] = max(secondBest[exerciseId] ?? 0, current.best)
+                    top[exerciseId] = (session.persistentModelID, best)
+                } else if session.persistentModelID != current.sessionId {
+                    secondBest[exerciseId] = max(secondBest[exerciseId] ?? 0, best)
+                }
+            } else {
+                top[exerciseId] = (session.persistentModelID, best)
+            }
+        }
+    }
+    var counts: [PersistentIdentifier: Int] = [:]
+    for session in sessions {
+        guard session.date.dayStart <= today,
+              let bests = sessionBests[session.persistentModelID] else {
+            counts[session.persistentModelID] = 0
+            continue
+        }
+        var count = 0
+        for (exerciseId, best) in bests {
+            let bestElsewhere = top[exerciseId]?.sessionId == session.persistentModelID
+                ? (secondBest[exerciseId] ?? 0)
+                : (top[exerciseId]?.best ?? 0)
+            if best > bestElsewhere { count += 1 }
+        }
+        counts[session.persistentModelID] = count
+    }
+    return counts
+}
+
 // MARK: - "Equivalent to" tile (Q3, answered: random objects)
 
 /// Starter comparison list (Patch 107, Q3 — ASSISTANT-CHOSEN,
@@ -671,6 +729,17 @@ struct WeightChartView: View {
     var mode: WeightChartMode
 
     @State private var selectedDate: Date?
+    /// Patch 264: plotted points cached by input signature, so
+    /// scrubbing (which only moves `selectedDate`, re-running
+    /// this body per tick) does not recompute the trend/buckets
+    /// every frame. Reference box: filling it during render
+    /// must not invalidate the view (the memo-box pattern used
+    /// by Dashboard/Workout caches).
+    @State private var pointsCache = PointsCache()
+    private final class PointsCache {
+        var signature: Int?
+        var points: [ChartPoint] = []
+    }
     /// Patch 206 (F157): plot + callout in the preference unit.
     @Query private var profiles: [Profile]
     private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
@@ -751,11 +820,42 @@ struct WeightChartView: View {
         })
     }
 
+    /// Patch 264: everything the plotted points depend on —
+    /// range, unit, week start, and every weigh-in's date +
+    /// weight (hashed in one cheap pass; an in-place edit to
+    /// any reading changes the signature). Scrub state is
+    /// deliberately absent: that is the point of the cache.
+    private var pointsSignature: Int {
+        var hasher = Hasher()
+        hasher.combine(range)
+        hasher.combine(isMetric)
+        hasher.combine(profiles.first?.weekStart ?? .monday)
+        hasher.combine(weighIns.count)
+        for entry in weighIns {
+            hasher.combine(entry.date)
+            hasher.combine(entry.weightLbs)
+        }
+        return hasher.finalize()
+    }
+
+    private func cachedPoints(ranged: [WeighIn]) -> [ChartPoint] {
+        let signature = pointsSignature
+        if pointsCache.signature == signature {
+            return pointsCache.points
+        }
+        let computed = points(ranged: ranged)
+        pointsCache.signature = signature
+        pointsCache.points = computed
+        return computed
+    }
+
     var body: some View {
         // Patch 261: ranged/points/callout/domain ONCE per pass,
         // hoisted above the Chart closure (snapshot lesson).
+        // Patch 264: points come from the signature cache, so
+        // scrub ticks reuse them instead of recomputing.
         let rangedEntries = ranged
-        let chartPoints = points(ranged: rangedEntries)
+        let chartPoints = cachedPoints(ranged: rangedEntries)
         let callout = calloutPoint(points: chartPoints)
         let domain = yDomain(points: chartPoints)
         // Patch 262: callout follows the scrub side — trailing
@@ -2529,13 +2629,15 @@ struct RecentWorkoutsListView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             let visible = showAll ? sessions : Array(sessions.prefix(3))
-            // Patch 206 (W4-26): PR counts computed once here;
-            // each row previously re-queried all sessions and
-            // recomputed every PR (O(rows × history)).
+            // Patch 264: PR counts for all visible rows in one
+            // history pass (`analysisPRCounts`). The Patch 206
+            // shape still called the full-history
+            // `analysisPRsSet` once per row per render.
+            let prCounts = analysisPRCounts(sessions: visible, allSessions: allSessions)
             ForEach(visible) { session in
                 RecentWorkoutRowView(
                     session: session,
-                    prCount: analysisPRsSet(in: session, allSessions: allSessions).count
+                    prCount: prCounts[session.persistentModelID] ?? 0
                 )
             }
             if sessions.count > 3 {

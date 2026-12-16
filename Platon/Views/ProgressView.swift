@@ -45,18 +45,7 @@ private enum ProgressPage: Hashable {
 
 struct ProgressView: View {
     @Environment(\.modelContext) private var modelContext
-    // Patch 265: fetchLimit 1 — only `profiles.first` /
-    // `cycleStates.first` (the singletons) are read here.
-    // The history queries below stay unbounded: the charts,
-    // streak, and check-in derivations read all-time data,
-    // and narrowing them would change displayed values.
-    @Query(ProgressView.profileProbeDescriptor) private var profiles: [Profile]
-
-    private static var profileProbeDescriptor: FetchDescriptor<Profile> {
-        var descriptor = FetchDescriptor<Profile>()
-        descriptor.fetchLimit = 1
-        return descriptor
-    }
+    @Query private var profiles: [Profile]
     @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
     @Query(sort: \FoodEntry.date) private var foodEntries: [FoodEntry]
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
@@ -64,13 +53,7 @@ struct ProgressView: View {
     @Query(sort: \ProgressPhotoSet.date, order: .reverse) private var photoSets: [ProgressPhotoSet]
     @Query(sort: \StepEntry.date) private var stepEntries: [StepEntry]
     @Query(sort: \ActivityLog.date, order: .reverse) private var activities: [ActivityLog]
-    @Query(ProgressView.cycleProbeDescriptor) private var cycleStates: [CycleState]
-
-    private static var cycleProbeDescriptor: FetchDescriptor<CycleState> {
-        var descriptor = FetchDescriptor<CycleState>()
-        descriptor.fetchLimit = 1
-        return descriptor
-    }
+    @Query private var cycleStates: [CycleState]
 
     @State private var weightExpanded = false
     @State private var nutritionExpanded = false
@@ -339,16 +322,12 @@ struct ProgressView: View {
               let weight = calculationWeight else { return nil }
         let bmr = bmrMifflin(sex: sex, ageYears: age, heightInches: height, weightLbs: weight)
         let factor = activityFactor(profile.activityLevel)
-        // Patch 265: same logged-steps inputs PlatonTargets
-        // blends, so the breakdown matches the tile value.
-        let fetched = PlatonTargets.fetchedMeasuredInputs(profile: profile)
         let measured = measuredActivityCalories(
             cardioCaloriesByDay: cardioCaloriesByDay,
-            stepsByDay: fetched?.steps ?? [:],
+            stepsByDay: [:],
             weightLbs: weight,
             endDate: Date(),
-            windowDays: 28,
-            stepOverlapCaloriesByDay: fetched?.overlap
+            windowDays: 28
         )
         let blend = blendedTDEE(bmr: bmr, pickerFactor: factor, measured: measured)
         return (bmr: bmr, pickerTDEE: bmr * factor, measured: measured, blended: blend.tdee, usedBlend: blend.usedBlend)
@@ -465,13 +444,7 @@ struct ProgressView: View {
                         pillSystemImage: nil,
                         isExpanded: $weightExpanded
                     ) {
-                        // Patch 265: AnyView erasure at the
-                        // section boundary (Patch 100.8
-                        // view-depth lesson) — the expanded
-                        // section's deep generic type stops
-                        // here instead of joining the whole
-                        // tab body's type.
-                        AnyView(weightSection)
+                        weightSection
                     }
                     summaryCard(
                         eyebrow: "NUTRITION",
@@ -484,13 +457,7 @@ struct ProgressView: View {
                         pillSystemImage: nil,
                         isExpanded: $nutritionExpanded
                     ) {
-                        // Patch 265: AnyView erasure at the
-                        // section boundary (Patch 100.8
-                        // view-depth lesson) — the expanded
-                        // section's deep generic type stops
-                        // here instead of joining the whole
-                        // tab body's type.
-                        AnyView(nutritionSection)
+                        nutritionSection
                     }
                     summaryCard(
                         eyebrow: "WORKOUTS",
@@ -503,13 +470,7 @@ struct ProgressView: View {
                         pillSystemImage: "trophy.fill",
                         isExpanded: $workoutsExpanded
                     ) {
-                        // Patch 265: AnyView erasure at the
-                        // section boundary (Patch 100.8
-                        // view-depth lesson) — the expanded
-                        // section's deep generic type stops
-                        // here instead of joining the whole
-                        // tab body's type.
-                        AnyView(workoutsSection)
+                        workoutsSection
                     }
 
                     // Bonus Tracking: eyebrow header (reference),
@@ -569,9 +530,7 @@ struct ProgressView: View {
 
                     // Recovery: only when Health sync is enabled.
                     if profile?.healthSyncEnabled == true {
-                        // Patch 265: AnyView section boundary
-                        // (see the summary cards above).
-                        AnyView(recoverySection)
+                        recoverySection
                     }
 
                     // Check-in history (Patch 102): photo/tape
@@ -1656,7 +1615,7 @@ private struct GoalPickerPage: View {
             } else if let paceLbsValue, paceLbsValue > 0, !paceOverCap, !paceTooSmall {
                 profile.paceLbsPerWeek = paceLbsValue
             }
-            modelContext.platonSaveChecked()
+            try? modelContext.save()
             dismiss()
         }
         .platonPrimary()
@@ -2058,7 +2017,7 @@ private struct StepGoalDetailView: View {
             get: { profile.healthSyncEnabled },
             set: {
                 profile.healthSyncEnabled = $0
-                modelContext.platonSaveChecked()
+                try? modelContext.save()
                 if $0 {
                     Task {
                         healthStatus = await HealthKitService().requestAuthorization()
@@ -2162,7 +2121,7 @@ private struct StepCountEditSheet: View {
                         modelContext.delete(duplicate)
                     }
                 }
-                modelContext.platonSaveChecked()
+                try? modelContext.save()
                 dismiss()
             }
             .platonPrimary()
@@ -2170,7 +2129,7 @@ private struct StepCountEditSheet: View {
             if existing != nil {
                 Button("Remove entry", role: .destructive) {
                     if let existing { modelContext.delete(existing) }
-                    modelContext.platonSaveChecked()
+                    try? modelContext.save()
                     dismiss()
                 }
                 .frame(maxWidth: .infinity)
@@ -2218,7 +2177,7 @@ private struct StepGoalEditSheet: View {
             Button("Save") {
                 guard let parsedValue else { return }
                 profile.dailyStepGoal = parsedValue
-                modelContext.platonSaveChecked()
+                try? modelContext.save()
                 dismiss()
             }
             .platonPrimary()
@@ -2623,7 +2582,7 @@ private struct CheckInPage: View {
                                 ))
                             }
                         }
-                        modelContext.platonSaveChecked()
+                        try? modelContext.save()
                         dismiss()
                     }
                     .platonPrimary()
