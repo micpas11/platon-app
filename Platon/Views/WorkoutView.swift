@@ -71,9 +71,6 @@ struct WorkoutView: View {
     /// (nil = fresh start). Cleared when the live cover
     /// dismisses.
     @State private var liveResumeSnapshot: InProgressWorkoutSnapshot?
-    /// Patch 183: whether the resume-bar trash confirmation
-    /// is up.
-    @State private var showResumeDeleteAlert = false
     /// Patch 183.3 (F124): the fresh workout held while the
     /// overwrite warning is up (name + date + template, the
     /// exact values the fresh branch was about to assign).
@@ -817,46 +814,10 @@ struct WorkoutView: View {
             // the 99.9 preview kebab).
             .overlayPreferenceValue(DayMenuAnchorKey.self) { anchors in dayMenuOverlay(anchors: anchors) }
             .overlayPreferenceValue(HeaderMenuAnchorKey.self) { anchors in headerMenuOverlay(anchors: anchors) }
-            // Patch 183: the resume bar sits above the floating
-            // tab bar (this nested inset stacks on MainTabView's
-            // bottom inset) and only at this tab's root — a
-            // pushed page collapses it with the tab bar
-            // (`isPushed`), and the live cover covers it.
-            .safeAreaInset(edge: .bottom) {
-                if !isPushed, let snapshot = inProgressSnapshot {
-                    resumeBar(for: snapshot)
-                }
-            }
-            // Patch 183: the resume-bar trash confirmation. It
-            // deletes only the saved in-progress snapshot — the
-            // same nothing-persisted semantics as the old
-            // discard flow; recorded sessions are untouched.
-            .overlay {
-                if showResumeDeleteAlert {
-                    PlatonPopDialog(title: "End this workout?", onClose: { showResumeDeleteAlert = false }) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("Your in-progress sets will be deleted, and the day returns to its normal state.")
-                                .font(.system(size: PlatonType.body))
-                                .lineSpacing(16 * 0.55)
-                                .padding(.top, 8)
-                            Button("Delete") {
-                                showResumeDeleteAlert = false
-                                liveResumeSnapshot = nil
-                                inProgressWorkoutJSON = ""
-                            }
-                            .platonPopStart()
-                            .padding(.top, 14)
-                            Button("Keep workout") { showResumeDeleteAlert = false }
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                .foregroundStyle(PlatonColor.text)
-                                .padding(11)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, 14)
-                        }
-                    }
-                }
-            }
+            // Patch 270: the resume bar moved to MainTabView
+            // as the floating return-to-workout bar (every
+            // tab, above the tab bar); this tab no longer
+            // stacks its own.
             // Patch 183.3 (F124): the overwrite warning, on the
             // fresh-start path only. `PlatonPopDialog`, never
             // `.alert`, mirroring the resume-trash dialog above.
@@ -1636,7 +1597,7 @@ struct WorkoutView: View {
     /// and its template exercises are cleared (persisted by
     /// `savePlanEdits`); `ActivityLog` rows are untouched.
     /// Patch 183.2 (F128): a saved in-progress snapshot for
-    /// this day is cleared too, or the resume bar resurrects
+    /// this day is cleared too, or the return bar resurrects
     /// the deleted workout.
     private func deleteWorkout(for plan: WeekDayPlan) {
         guard let index = weekPlans.firstIndex(where: { $0.id == plan.id }) else { return }
@@ -1732,7 +1693,7 @@ struct WorkoutView: View {
     /// JSON decodes (corrupt or empty storage = none).
     private var inProgressSnapshot: InProgressWorkoutSnapshot? {
         // Patch 261: decode once per distinct stored JSON,
-        // not on every access (resume bar + overwrite dialog
+        // not on every access (return bar + overwrite dialog
         // read this several times per render; the snapshot
         // carries every exercise/set of the live workout).
         let json = inProgressWorkoutJSON
@@ -1803,62 +1764,6 @@ struct WorkoutView: View {
         }
     }
 
-    /// Patch 183: the resume bar above the floating tab bar:
-    /// a resume affordance (name + set progress) and a trash
-    /// icon that ends the in-progress workout behind a
-    /// confirmation. Shown only at this tab's root while a
-    /// snapshot exists (see the `safeAreaInset` below).
-    private func resumeBar(for snapshot: InProgressWorkoutSnapshot) -> some View {
-        let done = snapshot.exercises.flatMap(\.sets).filter(\.isComplete).count
-        let total = snapshot.exercises.flatMap(\.sets).count
-        return HStack(spacing: PlatonLayout.gap) {
-            Button {
-                resumeInProgressWorkout(snapshot)
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Resume workout")
-                            .font(.system(size: PlatonType.sub, weight: .bold))
-                            // Patch 178.2 (E8): truncation guard —
-                            // a long workout name must not wrap or
-                            // grow the bar / squeeze the trash.
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        Text("\(snapshot.workoutName) · \(done)/\(total)")
-                            .font(.system(size: PlatonType.micro, weight: .semibold))
-                            .foregroundStyle(PlatonColor.muted)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(PlatonColor.text)
-                .padding(.vertical, 10)
-                .padding(.leading, 16)
-                .padding(.trailing, 4)
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Resume \(snapshot.workoutName), \(done) of \(total) sets done")
-            Button {
-                showResumeDeleteAlert = true
-            } label: {
-                Image(systemName: "trash")
-                    .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
-                    .foregroundStyle(PlatonColor.danger)
-                    .frame(width: 44, height: 44)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("End in-progress workout")
-        }
-        .background(PlatonColor.surfaceSecondary, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
-        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS).stroke(PlatonColor.glassLine, lineWidth: 1))
-        .padding(.horizontal, PlatonLayout.margin)
-        .padding(.bottom, 8)
-    }
-
     private func startWorkoutFromPreview(date: Date) {
         if let session = session(for: date), !session.exercises.isEmpty {
             // Patch 147 (F91): the Review cover seeds from the
@@ -1885,7 +1790,7 @@ struct WorkoutView: View {
             // or no snapshot — clears the state to nil, so a
             // stale resume can never leak into this Review or
             // a later fresh cover. Single-slot semantics,
-            // Finish, and the resume bar are unchanged.
+            // Finish, and the return bar are unchanged.
             if let snapshot = inProgressSnapshot,
                snapshot.date.isSameDay(as: date),
                snapshot.workoutName == session.workoutName {
@@ -4796,7 +4701,7 @@ struct LiveWorkoutView: View {
     /// picker sheet (W-22). Nil = sheet closed.
     @State private var supersetSource: SupersetSourceSelection?
     /// Patch 183: the saved in-progress snapshot (JSON string;
-    /// "" = none), shared with the Workout tab's resume bar.
+    /// "" = none), shared with MainTabView's return-to-workout bar.
     /// Written by `persistInProgressState` as the user edits.
     @AppStorage("platon.inProgressWorkout.v1") private var inProgressWorkoutJSON = ""
     @State private var showDeleteSetAlert = false
@@ -5033,7 +4938,12 @@ struct LiveWorkoutView: View {
     /// duration is carried in the snapshot.
     private func persistInProgressState() {
         guard !didFinish else { return }
-        if exercises == inProgressBaseline {
+        // Patch 270: a STARTED fresh workout is in progress
+        // even before the first set is entered — leaving to
+        // another tab must offer the return bar, not a
+        // restart. Only Review (existingSession) keeps the
+        // untouched-means-no-marker rule below.
+        if exercises == inProgressBaseline, existingSession != nil {
             // Patch 206 (F174): edited back to the baseline —
             // clear a matching stale snapshot, or the resume
             // bar resurrects the undone edits. Only THIS
@@ -6035,12 +5945,12 @@ struct LiveWorkoutView: View {
         // the old toolbar item's — `dismiss()` (Patch 183:
         // leaving never discards; the resumable snapshot
         // already persists the live state, and ending the
-        // workout lives on the resume bar's trash icon).
+        // workout lives on the return bar's trash icon).
         // Glyph 22pt is a screenshot estimate (veto-flagged).
         HStack(alignment: .center, spacing: 4) {
             Button {
                 // Patch 238: back-save — flush the coalesced
-                // snapshot before leaving, so the resume bar
+                // snapshot before leaving, so the return bar
                 // behind this cover reads the final state.
                 flushPersistInProgressState()
                 dismiss()
@@ -8602,7 +8512,7 @@ struct LiveWorkoutView: View {
         // if it had saved. On failure the snapshot is rewritten
         // from the current state and the workout stays open.
         // (Patch 183/195 semantics on success are unchanged:
-        // no stale resume bar, island ends at finish; the
+        // no stale return bar, island ends at finish; the
         // cover-dismiss handlers end it again, idempotently.)
         // Truly blank exercises are dropped before anything
         // else: they were never performed, so they save nothing,

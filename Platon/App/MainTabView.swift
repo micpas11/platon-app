@@ -18,6 +18,36 @@ struct MainTabView: View {
     /// BlobQuarantine). One message at a time, user-dismissed.
     @State private var saveFailedShown = false
     @State private var quarantineMessage: String?
+    /// Patch 270: the saved in-progress workout (same key
+    /// WorkoutView/LiveWorkoutView use), read here so the
+    /// return-to-workout bar can float over EVERY tab, the
+    /// way the reference's ActiveWorkoutBar overlays its tab
+    /// bar. The live cover presents above this whole view, so
+    /// the bar is covered while the workout itself is open.
+    @AppStorage("platon.inProgressWorkout.v1") private var inProgressWorkoutJSON = ""
+    @State private var returnBarCache = ReturnBarCache()
+    @State private var showDiscardWorkoutConfirm = false
+
+    /// Patch 270: name/start/progress decoded from the stored
+    /// snapshot, cached by exact JSON (261 lesson: never
+    /// decode per render). A lightweight mirror type — the
+    /// full snapshot type is WorkoutView's; extra keys are
+    /// ignored by the decoder.
+    private var returnBarInfo: ReturnBarInfo? {
+        let json = inProgressWorkoutJSON
+        if returnBarCache.json == json { return returnBarCache.info }
+        let decoded: ReturnBarInfo?
+        if json.isEmpty {
+            decoded = nil
+        } else if let data = json.data(using: .utf8) {
+            decoded = try? JSONDecoder().decode(ReturnBarInfo.self, from: data)
+        } else {
+            decoded = nil
+        }
+        returnBarCache.json = json
+        returnBarCache.info = decoded
+        return decoded
+    }
 
     var body: some View {
         // Patch 49: the TabView carries CONTENT only. The system
@@ -117,6 +147,15 @@ struct MainTabView: View {
         } message: {
             Text(quarantineMessage ?? "")
         }
+        // Patch 270: discarding from the return bar confirms
+        // first (reference discard-sheet flow: Continue /
+        // Discard), naming what is lost.
+        .alert("Discard this workout?", isPresented: $showDiscardWorkoutConfirm) {
+            Button("Continue Workout", role: .cancel) {}
+            Button("Discard", role: .destructive) { inProgressWorkoutJSON = "" }
+        } message: {
+            Text("Any progress you've made will be permanently erased.")
+        }
         .safeAreaInset(edge: .bottom) {
             // Patch 93.3: the floating bar shows only at a tab
             // root. On any pushed page the selected tab reports
@@ -128,8 +167,21 @@ struct MainTabView: View {
             // disappears with the push / pop. Sheets and
             // full-screen covers present above this inset, so
             // they are unaffected.
-            if !tabBarHidden {
-                PlatonFloatingTabBar(selection: $selection)
+            VStack(spacing: 8) {
+                // Patch 270: return-to-workout bar above the
+                // floating tab bar on every tab (and alone at
+                // the bottom on pushed pages, where the tab
+                // bar hides). The inset reserves its height,
+                // so content is pushed up, never covered.
+                if let info = returnBarInfo {
+                    ReturnToWorkoutBar(info: info, onReturn: returnToWorkout) {
+                        showDiscardWorkoutConfirm = true
+                    }
+                    .padding(.bottom, tabBarHidden ? PlatonLayout.gap : 0)
+                }
+                if !tabBarHidden {
+                    PlatonFloatingTabBar(selection: $selection)
+                }
             }
         }
         // Patch 91.6: the floating bar stays at the screen bottom
@@ -149,6 +201,121 @@ struct MainTabView: View {
         // reached by manual scroll. The keyboard Done toolbar
         // (input-accessory placement) is unaffected.
         .ignoresSafeArea(.keyboard)
+    }
+    /// Patch 270: tap on the return bar — select the Workout
+    /// tab, then post the existing resume notification
+    /// (`.platonOpenRestWorkout`, Patch 195) once the tab has
+    /// had a beat to appear, so WorkoutView's observer is
+    /// live even if that tab was never visited this launch.
+    /// Its handler resumes the snapshot (state + timer) or
+    /// no-ops if the live cover is already showing.
+    private func returnToWorkout() {
+        selection = 3
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            NotificationCenter.default.post(name: .platonOpenRestWorkout, object: nil)
+        }
+    }
+}
+
+/// Patch 270: lightweight mirror of the in-progress snapshot
+/// for the return bar (name, start, set progress only).
+private struct ReturnBarInfo: Decodable {
+    var workoutName: String
+    var startTime: Date
+    var exercises: [Exercise]
+    struct Exercise: Decodable { var sets: [Set] }
+    struct Set: Decodable { var isComplete: Bool }
+    var doneSets: Int { exercises.flatMap(\.sets).filter(\.isComplete).count }
+    var totalSets: Int { exercises.flatMap(\.sets).count }
+}
+
+/// Patch 270: decoded-info cache keyed by exact stored JSON
+/// (reference box, filling it in render publishes nothing).
+private final class ReturnBarCache {
+    var json: String?
+    var info: ReturnBarInfo?
+}
+
+/// Patch 270: the floating return-to-workout bar, modeled on
+/// the reference ActiveWorkoutBar flow: pinned above the tab
+/// bar on every tab while a workout is in progress, elapsed
+/// duration ticking, set-progress fill along the bottom,
+/// tap returns straight into the live workout, trash asks
+/// before discarding. Isolated child view so the 1s elapsed
+/// tick re-renders only this bar (238 lesson).
+private struct ReturnToWorkoutBar: View {
+    var info: ReturnBarInfo
+    var onReturn: () -> Void
+    var onDiscard: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button(action: onReturn) {
+                HStack(spacing: 10) {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Return to workout")
+                            .font(.system(size: PlatonType.sub, weight: .bold))
+                            .lineLimit(1)
+                        HStack(spacing: 4) {
+                            Text(info.workoutName)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Text("·")
+                            TimelineView(.periodic(from: Date(), by: 1.0)) { context in
+                                Text(elapsedText(now: context.date))
+                                    .monospacedDigit()
+                            }
+                            if info.totalSets > 0 {
+                                Text("· \(info.doneSets)/\(info.totalSets) sets")
+                            }
+                        }
+                        .font(.system(size: PlatonType.micro, weight: .semibold))
+                        .opacity(0.85)
+                        .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Return to \(info.workoutName), \(info.doneSets) of \(info.totalSets) sets done")
+            Button(action: onDiscard) {
+                Image(systemName: "trash")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(width: 40, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Discard in-progress workout")
+        }
+        .foregroundStyle(PlatonColor.buttonInk)
+        .padding(.vertical, 10)
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .background(PlatonColor.volt, in: Capsule())
+        .overlay(alignment: .bottom) {
+            // Set-progress fill (reference progressWidth).
+            if info.totalSets > 0 {
+                GeometryReader { geo in
+                    Capsule()
+                        .fill(Color.white.opacity(0.35))
+                        .frame(width: geo.size.width * CGFloat(info.doneSets) / CGFloat(info.totalSets), height: 3)
+                }
+                .frame(height: 3)
+                .padding(.horizontal, 18)
+                .padding(.bottom, 4)
+            }
+        }
+        .shadow(color: .black.opacity(0.25), radius: 16, x: 0, y: 8)
+        .padding(.horizontal, PlatonLayout.margin)
+    }
+
+    private func elapsedText(now: Date) -> String {
+        let total = max(0, Int(now.timeIntervalSince(info.startTime)))
+        return "\(total / 60)m \(String(format: "%02d", total % 60))s"
     }
 }
 
