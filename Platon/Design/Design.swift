@@ -1145,6 +1145,16 @@ struct PlatonField: View {
 
     var body: some View {
         ZStack {
+            // Patch 272 (ghost round 3): opaque base under the
+            // gradient, full-frame. A page background must be
+            // opaque across the whole screen or the outgoing
+            // screen shows through the incoming one during
+            // push/pop/tab transitions (semi-transparent double
+            // image in the Dec 16 video). The gradient stops
+            // are alpha-1, but as a `.background` the field was
+            // sized by its host's proposal; the base + max frame
+            // guarantee coverage regardless of host.
+            PlatonColor.bg
             LinearGradient(
                 stops: fieldStops,
                 startPoint: UnitPoint(x: 0.5, y: 0),
@@ -1169,6 +1179,7 @@ struct PlatonField: View {
                 endRadius: 320
             )
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
     }
 
@@ -2274,6 +2285,24 @@ private struct PlatonSheetTopChromeModifier<Trailing: View>: ViewModifier {
         .background {
             if paintsField {
                 PlatonField()
+            } else {
+                // Patch 272 (ghost round 3): sheet-stack pages
+                // used to paint NOTHING here, relying on the
+                // sheet's presentationBackground showing
+                // through. At rest it does — but during a
+                // push/pop slide the incoming page is
+                // transparent everywhere except its cards, so
+                // the outgoing page shows through it: the
+                // semi-transparent double image. Painting the
+                // same opaque sheetBg the sheet already shows
+                // changes nothing at rest and makes the page
+                // opaque in transition. (AddFoodView pushed
+                // from the Nutrition stack now sits on sheetBg
+                // instead of the field — same pale family,
+                // glass cards unchanged.)
+                PlatonColor.sheetBg
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea()
             }
         }
         .navigationBarBackButtonHidden(true)

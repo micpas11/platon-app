@@ -79,6 +79,12 @@ struct MainTabView: View {
                 .toolbar(.hidden, for: .tabBar)
                 .tag(4)
         }
+        // Patch 272 (ghost round 3): opaque field behind the
+        // whole TabView, so no tab page area is ever
+        // transparent to the window or another tab during a
+        // switch/push. Pages paint their own field over it;
+        // this is the floor.
+        .background(PlatonField())
         .tint(PlatonColor.volt)
         // Patch 206 (F164): the ONE global text ink — every
         // Text without an explicit color renders in the navy
@@ -115,13 +121,13 @@ struct MainTabView: View {
         // lands there by default; this covers foregrounding from
         // the background, where the last tab would otherwise stay.
         .onReceive(NotificationCenter.default.publisher(for: .platonWeighInReminderOpened)) { _ in
-            selection = 2
+            selectTabWithoutCrossFade(2)
         }
         // Patch 119 (P1): the check-in flow's "Review Food Logs"
         // posts this after dismissing itself; select the
         // Nutrition tab (tag 1) on receipt.
         .onReceive(NotificationCenter.default.publisher(for: .platonOpenNutritionTab)) { _ in
-            selection = 1
+            selectTabWithoutCrossFade(1)
         }
         // Patch 80: re-assert on every foreground return, matching
         // the Dashboard's greeting re-check. Never prompts.
@@ -218,8 +224,23 @@ struct MainTabView: View {
     /// live even if that tab was never visited this launch.
     /// Its handler resumes the snapshot (state + timer) or
     /// no-ops if the live cover is already showing.
+    /// Patch 272 (ghost round 3): tab switches must be
+    /// instant cuts, never cross-fades. The floating bar's
+    /// selection spring (`.animation(value: selection)` in
+    /// the bar) put the selection change in an animated
+    /// transaction, and the TabView content switch rode it:
+    /// both tab titles semi-transparent mid-switch in the
+    /// Dec 16 video. Setting selection inside a nil-animation
+    /// transaction cuts the content instantly; the bar's own
+    /// pill still springs via its value-scoped animation.
+    private func selectTabWithoutCrossFade(_ tag: Int) {
+        var transaction = Transaction()
+        transaction.animation = nil
+        withTransaction(transaction) { selection = tag }
+    }
+
     private func returnToWorkout() {
-        selection = 3
+        selectTabWithoutCrossFade(3)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             NotificationCenter.default.post(name: .platonOpenRestWorkout, object: nil)
         }
@@ -425,7 +446,12 @@ private struct PlatonFloatingTabBar: View {
             ? PlatonColor.volt
             : PlatonColor.muted
         return Button {
-            selection = item.tag
+            // Patch 272: instant cut, no tab cross-fade (see
+            // selectTabWithoutCrossFade). The pill springs via
+            // the bar's value-scoped animation below.
+            var transaction = Transaction()
+            transaction.animation = nil
+            withTransaction(transaction) { selection = item.tag }
         } label: {
             VStack(spacing: 2) {
                 tabIcon(item.icon, color: color)

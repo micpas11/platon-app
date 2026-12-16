@@ -1153,7 +1153,7 @@ struct DashboardView: View {
                     subline: snap.workoutRowSubline,
                     isDone: snap.workoutDone,
                     status: checklistStatus(isDone: snap.workoutDone, index: 1)
-                ) { tabSelection.wrappedValue = 3 }
+                ) { var t = Transaction(); t.animation = nil; withTransaction(t) { tabSelection.wrappedValue = 3 } } // Patch 272: instant tab cut, no cross-fade
                 checklistDivider
                 ChecklistRow(
                     title: "Nutrition",
@@ -1161,7 +1161,7 @@ struct DashboardView: View {
                     isDone: snap.nutritionDone,
                     status: checklistStatus(isDone: snap.nutritionDone, index: 2),
                     isLast: !snap.mesocycleDue && !snap.checkInDue
-                ) { tabSelection.wrappedValue = 1 }
+                ) { var t = Transaction(); t.animation = nil; withTransaction(t) { tabSelection.wrappedValue = 1 } } // Patch 272: instant tab cut, no cross-fade
                 if snap.mesocycleDue {
                     checklistDivider
                     ChecklistRow(
