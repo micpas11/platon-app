@@ -236,7 +236,7 @@ struct ProfileSetupView: View {
     private func autoSaveProfileEdits() {
         guard !isFirstRun, didLoadFromProfile else { return }
         saveProfileFields()
-        try? modelContext.save()
+        modelContext.platonSaveChecked()
     }
 
     private var storedHasCustoms: Bool {
@@ -537,7 +537,7 @@ struct ProfileSetupView: View {
                                 let toMetric = index == 1
                                 convertWeightDraft(toKilograms: toMetric)
                                 profile.unitsWeight = toMetric ? .kilograms : .pounds
-                                try? modelContext.save()
+                                modelContext.platonSaveChecked()
                             }
                         )
                     }
@@ -552,7 +552,7 @@ struct ProfileSetupView: View {
                                 let toMetric = index == 1
                                 convertHeightDraft(toMetric: toMetric)
                                 profile.unitsLength = toMetric ? .centimeters : .inches
-                                try? modelContext.save()
+                                modelContext.platonSaveChecked()
                             }
                         )
                     }
@@ -565,7 +565,7 @@ struct ProfileSetupView: View {
                             selectedIndex: profile.unitsDistance == .kilometers ? 1 : 0,
                             onSelect: { index in
                                 profile.unitsDistance = index == 1 ? .kilometers : .miles
-                                try? modelContext.save()
+                                modelContext.platonSaveChecked()
                             }
                         )
                     }
@@ -578,7 +578,7 @@ struct ProfileSetupView: View {
                             selectedIndex: profile.weekStart == .monday ? 1 : 0,
                             onSelect: { index in
                                 profile.weekStart = index == 1 ? .monday : .sunday
-                                try? modelContext.save()
+                                modelContext.platonSaveChecked()
                             }
                         )
                     }
@@ -1202,7 +1202,7 @@ struct ProfileSetupView: View {
                 if !isFirstRun {
                     Button("Save profile only") {
                         saveProfileFields()
-                        try? modelContext.save()
+                        modelContext.platonSaveChecked()
                         dismiss()
                     }
                     .platonSecondary()
@@ -1591,7 +1591,7 @@ struct ProfileSetupView: View {
             profile.customCarbsTop = nil
             profile.customFatTop = nil
         }
-        try? modelContext.save()
+        modelContext.platonSaveChecked()
         Self.recordFirstRunCompletion(isFirstRun: isFirstRun)
         dismiss()
     }

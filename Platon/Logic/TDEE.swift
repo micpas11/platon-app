@@ -112,38 +112,76 @@ public func pickerOnlyTDEE(
         * activityFactor(activityLevel)
 }
 
+/// Patch 265 (P1-20): caps for measured activity. A single logged
+/// day must not be able to drag the blend: steps are capped at
+/// 30,000/day (a typo'd 100,000 or a duplicated import reads as a
+/// very active day, not a superhuman one) and total measured
+/// activity at 2,000 kcal/day. The blend's own +/-15% clamp in
+/// `blendedTDEE` still applies on top of these.
+public let measuredStepsDailyCap = 30_000
+public let measuredActivityDailyCapKcal = 2_000.0
+
 /// Recency-weighted average daily activity calories over the trailing
 /// `windowDays` calendar days ending on `endDate` (inclusive).
 ///
 /// Day offset d (0 = endDate, windowDays - 1 = oldest day) carries weight
 /// 1.0 - 0.75 * (d / (windowDays - 1)), falling linearly from 1.0 to 0.25.
-/// Daily activity = cardio calories + steps * 0.0004 * weightKg.
+/// Daily activity = cardio calories + step calories
+/// (steps * 0.0004 * weightKg, steps capped per
+/// `measuredStepsDailyCap`), minus the step/workout overlap below,
+/// capped per `measuredActivityDailyCapKcal`.
 /// Only days with cardio > 0 or steps > 0 count as active days, and the
 /// weighted average is taken over active days only (the denominator is
 /// the sum of the weights of active days). Returns nil when fewer than
-/// 7 active days are present.
+/// 7 active days are present, so callers fall back to the picker
+/// value (`blendedTDEE` with nil measured) until a week of measured
+/// days exists. A day with no step entry is "not logged", never
+/// zero steps: it simply does not count, exactly as a day with no
+/// cardio entry does not count.
+///
+/// No double-counting workouts (Patch 265): a logged treadmill /
+/// soccer session's calories already include the movement that
+/// produced that day's steps, so adding the full step calories on
+/// top would count that movement twice.
+/// `stepOverlapCaloriesByDay` is the caller's per-day estimate of
+/// cardio calories that came from step-generating activity; that
+/// much (never more than the day's step calories) is subtracted
+/// from the step leg before adding. Pass an empty dictionary to
+/// assert no overlap (e.g. bike-only cardio: cycling produces no
+/// steps, so bike calories and walking steps genuinely add).
+/// Pass nil (the default) when the caller cannot split cardio by
+/// kind: the overlap is then assumed to be the whole smaller leg,
+/// i.e. the day counts as max(cardio, step calories) — conservative,
+/// never double-counts, and may undercount bike-plus-walking days
+/// until the caller supplies the split. Full/accessory workout
+/// calories never enter `cardioCaloriesByDay` (cardio kinds only),
+/// so steps taken while lifting are counted once, via steps.
 ///
 /// Dictionary keys are normalised with startOfDay, so entries stamped
-/// at different times on the same day are merged (cardio calories and
-/// steps are summed within the day). Negative values in the passed
-/// per-day totals are clamped to zero here, so a negative per-day
-/// total never counts a day as active on its own. That is all this
-/// guard does: records already summed into a per-day total by
-/// `groupCardioCaloriesByDay` (NutritionView.swift, `+= calories`
-/// verbatim) can cancel within that day before this guard sees them.
-/// (Patch 22: the grouping helper sums values verbatim and is owned
-/// by another file.)
+/// at different times on the same day are merged. Cardio calories
+/// SUM within the day (separate sessions add). Steps take the MAX
+/// within the day (Patch 265): a step entry is a whole-day total,
+/// not an increment, so two rows for one day (duplicate import,
+/// manual + future HealthKit) must not add into a fake double day.
+/// Negative and non-finite values are ignored before merging, so
+/// they never count a day as active or cancel a positive record.
+/// That is all this guard does: records already summed into a
+/// per-day total by `groupCardioCaloriesByDay` (NutritionView.swift,
+/// `+= calories` verbatim) can cancel within that day before this
+/// guard sees them. (Patch 22: the grouping helper sums values
+/// verbatim and is owned by another file.)
 public func measuredActivityCalories(
     cardioCaloriesByDay: [Date: Double],
     stepsByDay: [Date: Int],
     weightLbs: Double,
     endDate: Date,
-    windowDays: Int = 28
+    windowDays: Int = 28,
+    stepOverlapCaloriesByDay: [Date: Double]? = nil
 ) -> Double? {
-    guard windowDays >= 1 else { return nil }
+    guard windowDays >= 1, weightLbs.isFinite, weightLbs > 0 else { return nil }
 
     var cardioByDay: [Date: Double] = [:]
-    for (date, value) in cardioCaloriesByDay {
+    for (date, value) in cardioCaloriesByDay where value.isFinite {
         let day = tdeeCalendar.startOfDay(for: date)
         // Ignore negative entries before summing: a negative record
         // must not cancel a positive record stamped the same day.
@@ -152,7 +190,17 @@ public func measuredActivityCalories(
     var stepsByDayNormalized: [Date: Int] = [:]
     for (date, value) in stepsByDay {
         let day = tdeeCalendar.startOfDay(for: date)
-        stepsByDayNormalized[day, default: 0] += max(0, value)
+        // Whole-day totals: keep the largest, never the sum.
+        stepsByDayNormalized[day] = max(stepsByDayNormalized[day] ?? 0, max(0, value))
+    }
+    var overlapByDay: [Date: Double]? = nil
+    if let stepOverlapCaloriesByDay {
+        var normalized: [Date: Double] = [:]
+        for (date, value) in stepOverlapCaloriesByDay where value.isFinite {
+            let day = tdeeCalendar.startOfDay(for: date)
+            normalized[day, default: 0] += max(0, value)
+        }
+        overlapByDay = normalized
     }
 
     let weightKg = weightLbs * 0.45359237
@@ -165,7 +213,7 @@ public func measuredActivityCalories(
     for offset in 0..<windowDays {
         guard let day = tdeeCalendar.date(byAdding: .day, value: -offset, to: endStart) else { continue }
         let cardio = cardioByDay[day] ?? 0
-        let steps = stepsByDayNormalized[day] ?? 0
+        let steps = min(stepsByDayNormalized[day] ?? 0, measuredStepsDailyCap)
         let isActive = cardio > 0 || steps > 0
         guard isActive else { continue }
         let dayWeight: Double
@@ -174,7 +222,21 @@ public func measuredActivityCalories(
         } else {
             dayWeight = 1.0 - 0.75 * (Double(offset) / Double(windowDays - 1))
         }
-        let dailyActivity = max(0, cardio) + Double(max(0, steps)) * 0.0004 * weightKg
+        let stepKcal = Double(steps) * 0.0004 * weightKg
+        // Overlap can never exceed either leg: subtracting more
+        // than the step leg would eat into non-step activity, and
+        // more than the cardio leg would invent overlap from a
+        // workout that was never logged.
+        let overlap: Double
+        if let overlapByDay {
+            overlap = min(overlapByDay[day] ?? 0, stepKcal, cardio)
+        } else {
+            overlap = min(stepKcal, cardio)
+        }
+        let dailyActivity = min(
+            measuredActivityDailyCapKcal,
+            max(0, cardio) + stepKcal - overlap
+        )
         weightedSum += dayWeight * dailyActivity
         weightSum += dayWeight
         activeDays += 1
@@ -193,7 +255,9 @@ public func measuredActivityCalories(
 /// clamped to pickerTDEE +/- 15%, and usedBlend is true.
 public func blendedTDEE(bmr: Double, pickerFactor: Double, measured: Double?) -> (tdee: Double, usedBlend: Bool) {
     let pickerTDEE = bmr * pickerFactor
-    guard let measured = measured else {
+    // Patch 265: a non-finite measured value is no measurement —
+    // fall back to the picker rather than blending NaN into a target.
+    guard let measured = measured, measured.isFinite else {
         return (tdee: pickerTDEE, usedBlend: false)
     }
     let pickerActivity = pickerTDEE - bmr

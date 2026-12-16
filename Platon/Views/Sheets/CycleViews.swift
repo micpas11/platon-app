@@ -267,7 +267,7 @@ struct CycleTrackingView: View {
                                 if state.periodStarts.count < 2 {
                                     state.averageCycleLengthDays = nil
                                 }
-                                try? modelContext.save()
+                                modelContext.platonSaveChecked()
                             }
                             pendingDeleteStart = nil
                         }
@@ -776,7 +776,7 @@ struct CycleTrackingView: View {
             get: { profile?.cycleDiscreetMode ?? false },
             set: { newValue in
                 profile?.cycleDiscreetMode = newValue
-                try? modelContext.save()
+                modelContext.platonSaveChecked()
             }
         )
     }
@@ -927,7 +927,7 @@ private struct CycleLogSheet: View {
                         if starts.count < 2 {
                             state.averageCycleLengthDays = nil
                         }
-                        try? modelContext.save()
+                        modelContext.platonSaveChecked()
                         dismiss()
                     }
                     .platonPrimary()

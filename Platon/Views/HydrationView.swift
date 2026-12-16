@@ -294,7 +294,19 @@ private enum HydrationPage: Hashable {
 
 struct HydrationView: View {
     @Environment(\.modelContext) private var modelContext
-    @Query private var profiles: [Profile]
+    // Patch 265: fetchLimit 1 — only `profiles.first` (the
+    // singleton profile) is read here. `allEntries` below
+    // stays unbounded on purpose: the viewed day is
+    // @State-driven (a date predicate would need the query
+    // rebuilt per day change) and pushed destinations
+    // resolve arbitrary entries by id from this array.
+    @Query(HydrationView.profileProbeDescriptor) private var profiles: [Profile]
+
+    private static var profileProbeDescriptor: FetchDescriptor<Profile> {
+        var descriptor = FetchDescriptor<Profile>()
+        descriptor.fetchLimit = 1
+        return descriptor
+    }
     @Query(sort: \HydrationEntry.date) private var allEntries: [HydrationEntry]
     /// Custom-drink definitions (Patch 91.2): resolves the
     /// `.editDrink` destination, mirroring `.editEntry`'s
@@ -687,7 +699,7 @@ struct HydrationView: View {
                                                     // deletes with no
                                                     // confirmation.
                                                     modelContext.delete(entry)
-                                                    try? modelContext.save()
+                                                    modelContext.platonSaveChecked()
                                                 }
                                             )
                                         }
@@ -911,7 +923,7 @@ struct HydrationView: View {
                                 // mode (no originating entry) or
                                 // when the entry no longer exists.
                                 entry.drinkName = name
-                                try? modelContext.save()
+                                modelContext.platonSaveChecked()
                             }
                         })
                     } else {
@@ -940,7 +952,7 @@ struct HydrationView: View {
                             let oldName = entry.drinkName
                             if newName != oldName {
                                 entry.drinkName = newName
-                                try? modelContext.save()
+                                modelContext.platonSaveChecked()
                             }
                             path.removeLast()
                         }
@@ -1817,11 +1829,11 @@ private struct BeverageDetailPage: View {
         guard let oz = typedOz else { return }
         if let entry {
             entry.amountOz = oz
-            try? modelContext.save()
+            modelContext.platonSaveChecked()
             dismiss()
         } else {
             modelContext.insert(HydrationEntry(date: hydrationLogDate(for: date), drinkName: effectiveDrinkName, amountOz: oz, isCustomDrink: isCustom))
-            try? modelContext.save()
+            modelContext.platonSaveChecked()
             if let onLogged {
                 onLogged()
             } else {
@@ -2699,7 +2711,7 @@ private struct BeverageSearchView: View {
                 // at once, with no confirmation — the reference
                 // has no dialog.
                 modelContext.delete(drink)
-                try? modelContext.save()
+                modelContext.platonSaveChecked()
             },
             onOpenDetail: { onOpenDrink(row.name, row.defaultOz, row.isCustom, row.category, row.brand) }
         )
@@ -3318,7 +3330,7 @@ private struct HydrationGoalDialog: View {
                             // Reference rounds to 1 decimal
                             // (`saveHydGoal`: Math.round(v*10)/10).
                             profile.hydrationGoalOz = (value * 10).rounded() / 10
-                            try? modelContext.save()
+                            modelContext.platonSaveChecked()
                             onDismiss()
                         } else {
                             // Invalid input: show the range
@@ -3766,7 +3778,7 @@ private struct NewDrinkPage: View {
             drink.name = trimmedName
             drink.defaultAmountOz = amountOz
             drink.brand = trimmedBrand.isEmpty ? nil : trimmedBrand
-            try? modelContext.save()
+            modelContext.platonSaveChecked()
             favoriteNamesJSON = encodeFavoriteDrinkNames(migrateFavoriteDrinkName(decodeFavoriteDrinkNames(favoriteNamesJSON), from: oldName, to: trimmedName))
             if let onSaved {
                 onSaved(oldName, trimmedName, amountOz)
@@ -3775,7 +3787,7 @@ private struct NewDrinkPage: View {
             }
         } else {
             modelContext.insert(CustomDrink(name: trimmedName, defaultAmountOz: amountOz, brand: trimmedBrand.isEmpty ? nil : trimmedBrand))
-            try? modelContext.save()
+            modelContext.platonSaveChecked()
             // Post-create navigation (H-32): the path
             // replacement IS the navigation — calling
             // dismiss() as well would pop the detail

@@ -3,9 +3,71 @@ import SwiftUI
 import SwiftData
 import UIKit
 
+/// Patch 265: the Dashboard greeting header as a named
+/// child owning the 60s greeting tick. The tick used to be
+/// `@State` on the tab root, so every minute (and every
+/// foreground return) invalidated the WHOLE Dashboard —
+/// week strip, checklist, streak/DEXA tiles, and every
+/// whole-history derivation behind them — to flip at most
+/// one word of the greeting. Now the tick, its timer, and
+/// the foreground re-check live here; the root passes only
+/// the first name and the trailing buttons. Wording,
+/// eyebrow, and refresh cadence are unchanged (Patch 78,
+/// D-13: the reference re-checks every 60s and on
+/// visibility change).
+private struct DashboardGreetingHeader<Trailing: View>: View {
+    var firstName: String?
+    @ViewBuilder var trailing: () -> Trailing
+
+    @State private var greetingTick = Date()
+    @State private var greetingTimer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
+
+    private var greeting: String {
+        // Reads greetingTick (bumped every 60s + on
+        // foreground) so the greeting flips across
+        // noon/evening with the app left open (D-13).
+        let period = greetingTick.greetingPeriod
+        if let name = firstName, !name.isEmpty {
+            return "Good \(period), \(name)"
+        }
+        return "Good \(period)"
+    }
+
+    private var dateEyebrow: String {
+        // Reference eyebrow ("SUNDAY, NOVEMBER 29"):
+        // weekday + full date, uppercase, for today — the
+        // same date the greeting is computed from. The
+        // week-view selection does not move the header.
+        greetingTick.formatted(.dateTime.weekday(.wide).month(.wide).day()).uppercased()
+    }
+
+    var body: some View {
+        PlatonTabHeader(title: greeting, eyebrow: dateEyebrow) {
+            trailing()
+        }
+        // Greeting refresh (D-13): 60s tick + foreground
+        // re-check, per the reference `setInterval`. The
+        // appear bump mirrors the root's old onAppear
+        // refresh on tab return.
+        .onReceive(greetingTimer) { greetingTick = $0 }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            greetingTick = Date()
+        }
+        .onAppear { greetingTick = Date() }
+    }
+}
+
 struct DashboardView: View {
     @Environment(\.modelContext) private var modelContext
-    @Query private var profiles: [Profile]
+    // Patch 265: fetchLimit 1 — only `profiles.first` /
+    // `cycleStates.first` (the singletons) are read here.
+    @Query(DashboardView.profileProbeDescriptor) private var profiles: [Profile]
+
+    private static var profileProbeDescriptor: FetchDescriptor<Profile> {
+        var descriptor = FetchDescriptor<Profile>()
+        descriptor.fetchLimit = 1
+        return descriptor
+    }
     @Query(sort: \WeighIn.date, order: .reverse) private var weighIns: [WeighIn]
     @Query(sort: \FoodEntry.date, order: .reverse) private var foodEntries: [FoodEntry]
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
@@ -22,7 +84,13 @@ struct DashboardView: View {
         descriptor.fetchLimit = 1
         return descriptor
     }
-    @Query private var cycleStates: [CycleState]
+    @Query(DashboardView.cycleProbeDescriptor) private var cycleStates: [CycleState]
+
+    private static var cycleProbeDescriptor: FetchDescriptor<CycleState> {
+        var descriptor = FetchDescriptor<CycleState>()
+        descriptor.fetchLimit = 1
+        return descriptor
+    }
     @Query(sort: \CheckInRecord.weekStartDate, order: .reverse) private var checkIns: [CheckInRecord]
     @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
 
@@ -104,16 +172,8 @@ struct DashboardView: View {
     @State private var showMesocycleCheckIn = false
     @AppStorage(mesocycleCheckInDaysStorageKey) private var mesocycleCheckInDaysRaw = ""
 
-    /// Greeting refresh tick (Patch 78, D-13): the reference
-    /// re-checks the greeting every 60s (`setInterval`) and on
-    /// visibility change. SwiftUI only recomputes `greeting` on
-    /// redraw, so a 60s timer publisher (held in @State so it is
-    /// created once per view lifetime) plus a foreground
-    /// notification bump this state. New pattern for this
-    /// codebase — device-verify the greeting flips across a
-    /// boundary with the app left open.
-    @State private var greetingTick = Date()
-    @State private var greetingTimer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
+    // Patch 265: the greeting tick/timer moved into
+    // `DashboardGreetingHeader` (see that child).
 
     private var profile: Profile? { profiles.first }
     private var cycleState: CycleState? { cycleStates.first }
@@ -225,25 +285,6 @@ struct DashboardView: View {
         else if state.isMissed { parts.append("missed") }
         if day.isSameDay(as: selectedDay) { parts.append("selected") }
         return parts.joined(separator: ", ")
-    }
-
-    private var greeting: String {
-        // Reads greetingTick (bumped every 60s + on foreground)
-        // so the greeting flips across noon/evening with the app
-        // left open (D-13).
-        let period = greetingTick.greetingPeriod
-        if let name = profile?.firstName, !name.isEmpty {
-            return "Good \(period), \(name)"
-        }
-        return "Good \(period)"
-    }
-
-    private var dateEyebrow: String {
-        // Reference eyebrow ("SUNDAY, NOVEMBER 29"): weekday +
-        // full date, uppercase, for today — the same date the
-        // greeting is computed from. The week-view selection
-        // does not move the header.
-        Date().formatted(.dateTime.weekday(.wide).month(.wide).day()).uppercased()
     }
 
     /// The day-starts on which at least one daily checklist task was
@@ -486,12 +527,17 @@ struct DashboardView: View {
               let height = profile.heightInches,
               let weight = calculationWeight else { return false }
         let bmr = bmrMifflin(sex: sex, ageYears: age, heightInches: height, weightLbs: weight)
+        // Patch 265: same logged-steps inputs PlatonTargets
+        // blends, so the confidence pill cannot disagree with
+        // the target it describes.
+        let fetched = PlatonTargets.fetchedMeasuredInputs(profile: profile)
         let measured = measuredActivityCalories(
             cardioCaloriesByDay: cardioCaloriesByDay,
-            stepsByDay: [:],
+            stepsByDay: fetched?.steps ?? [:],
             weightLbs: weight,
             endDate: Date(),
-            windowDays: 28
+            windowDays: 28,
+            stepOverlapCaloriesByDay: fetched?.overlap
         )
         return blendedTDEE(bmr: bmr, pickerFactor: activityFactor(profile.activityLevel), measured: measured).usedBlend
     }
@@ -825,7 +871,9 @@ struct DashboardView: View {
         // chrome (1px glass-line ring, card shadow, 2pt top
         // offset) — the image fill/scale/origin are unchanged.
         // The greeting wording + time-awareness are unchanged.
-        PlatonTabHeader(title: greeting, eyebrow: dateEyebrow) {
+        // Patch 265: the header is the `DashboardGreetingHeader`
+        // child, which owns the 60s greeting tick.
+        DashboardGreetingHeader(firstName: profile?.firstName) {
             HStack(spacing: 10) {
                 // Pushed (one pattern): PhilosopherStubView is a
                 // pushed page (Worker E converted it in Patch 24).
@@ -1302,11 +1350,10 @@ struct DashboardView: View {
                     mesocycleCheckInDaysRaw = recordingMesocycleCheckIn(raw: mesocycleCheckInDaysRaw, on: Date())
                 })
             }
-            // Greeting refresh (D-13): 60s tick + foreground
-            // re-check, per the reference `setInterval`.
-            .onReceive(greetingTimer) { greetingTick = $0 }
+            // Patch 265: the greeting's own foreground
+            // re-check moved into `DashboardGreetingHeader`;
+            // this handler keeps the selected-day reset.
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-                greetingTick = Date()
                 // Patch 79 (D-25, user decision): the selected day
                 // resets to today whenever the app returns to the
                 // foreground (closes/exits), so a stale selected
@@ -1332,7 +1379,6 @@ struct DashboardView: View {
                     selectedDay = Date()
                     weekOffset = 0
                 }
-                greetingTick = Date()
                 // First run with no profile data: offer setup once.
                 // Patch 44: temporarily disabled (see
                 // `setupTemporarilyDisabled` above).
@@ -1854,7 +1900,7 @@ private struct DailyWeighInSheet: View {
         } else {
             modelContext.insert(WeighIn(date: day, weightLbs: lbs, periodStarted: periodStarted))
         }
-        try? modelContext.save()
+        modelContext.platonSaveChecked()
         dismiss()
     }
 
@@ -1879,7 +1925,7 @@ private struct DailyWeighInSheet: View {
             starts.append(start)
         }
         state.periodStarts = starts
-        try? modelContext.save()
+        modelContext.platonSaveChecked()
         periodLoggedForDay = true
     }
 

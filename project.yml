@@ -3,11 +3,19 @@
 # The generated Platon.xcodeproj is NOT checked in; it is produced from this file.
 # IMPORTANT: this project deliberately ships WITHOUT an .entitlements file.
 # HealthKit is NOT entitled in this build (free Apple ID cannot carry the
-# HealthKit entitlement). HealthKitService.swift fails gracefully at runtime.
-# Enabling HealthKit later (paid Developer Program) = add the HealthKit
-# capability + NSHealthShareUsageDescription / NSHealthUpdateUsageDescription
-# keys + an entitlements file with com.apple.developer.healthkit = YES.
-# See README.md "Enabling Apple Health later".
+# HealthKit entitlement) and adding one would break free-ID / bridge
+# signing. Patch 265: the real HealthKit code is built in but dormant —
+# HealthKitService.swift gates every call on its entitlement switch AND
+# on the embedded provisioning profile actually carrying the HealthKit
+# entitlement, so this build never calls HealthKit. The usage strings
+# below (info.properties) are declared ahead of time; they prompt
+# nothing while dormant.
+# Paid-account switch (all together, one patch): paid Developer
+# Program + HealthKit capability/entitlements file
+# (com.apple.developer.healthkit = YES, wired here as `entitlements:`
+# on the Platon target) + flip HealthKitService.entitlementSwitchEnabled
+# + regenerate (bash ./generate.sh) + verify the NSHealth* keys in the
+# BUILT Info.plist. See HealthKitService.swift header.
 
 name: Platon
 options:
@@ -95,6 +103,16 @@ targets:
         NSMicrophoneUsageDescription: "Platón uses the microphone only when you describe a meal by voice. Recognition runs on this device; audio never leaves it."
         NSSpeechRecognitionUsageDescription: "Platón turns your spoken meal description into text on this device. Audio never leaves it."
         NSLocationWhenInUseUsageDescription: "Platón uses your location only to work out sunrise and sunset for the System appearance. Your location stays on this device and is never sent anywhere."
+        # Patch 265 (P1-18): HealthKit usage strings declared
+        # HERE ONLY (info.properties is what regeneration
+        # writes into Platon/Info.plist; never edit the static
+        # plist, and no INFOPLIST_KEY mirrors for these).
+        # Dormant until the paid-account switch in
+        # HealthKitService.swift: no entitlement in this build,
+        # so these prompt nothing. REGEN REQUIRED for them to
+        # reach the built app.
+        NSHealthShareUsageDescription: "Platón reads your steps, sleep, resting heart rate, and heart rate variability from Apple Health to adjust your calorie targets and show your recovery. Health data stays on this device."
+        NSHealthUpdateUsageDescription: "Platón can write your weigh-ins to Apple Health so your weight history lives in one place. It never writes steps, so your step count cannot double up."
         CFBundleURLTypes:
           - CFBundleURLName: com.platon.app
             CFBundleURLSchemes:

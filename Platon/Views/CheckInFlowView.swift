@@ -851,7 +851,7 @@ struct CheckInFlowView: View {
                 evidenceSnapshot: evidenceSnapshotText
             ))
         }
-        try? modelContext.save()
+        modelContext.platonSaveChecked()
     }
 
     /// Accept (Q1): writes the new centre plus split-derived

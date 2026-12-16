@@ -34,6 +34,11 @@ enum CSVExportService {
         // parameter defaults to empty so existing call sites
         // keep compiling unchanged).
         stepEntries: [StepEntry] = [],
+        // Patch 265 (P1-14): day-plan additions/names
+        // (appended; defaulted so existing call sites keep
+        // compiling unchanged).
+        dayPlanAdditions: [DayPlanAddition] = [],
+        dayPlanNames: [DayPlanName] = [],
         // Patch 206 (F183/W6-11): UserDefaults user data
         // (custom food units, last-used servings, favorite
         // drink names). Defaults to the standard defaults so
@@ -61,6 +66,8 @@ enum CSVExportService {
             ExportFile(filename: "dexa-results.csv", csv: dexaResultsCSV(dexaResults)),
             // Patch 103: Steps.
             ExportFile(filename: "steps.csv", csv: stepsCSV(stepEntries)),
+            // Patch 265 (P1-14): day-plan additions/names.
+            ExportFile(filename: dayPlanFilename, csv: dayPlanCSV(dayPlanAdditions, dayPlanNames)),
             // Patch 206 (F183/W6-11): UserDefaults user data.
             ExportFile(filename: userDefaultsFilename, csv: userDefaultsCSV(userDefaults)),
         ]
@@ -176,13 +183,18 @@ enum CSVExportService {
         // on every row of the session (empty when nothing was
         // removed). Older exports lack the column; import then
         // keeps any stored tombstones untouched.
-        var rows = ["date,workout_name,duration_minutes,exercise,set_index,set_type,weight_lbs,reps,effort,is_complete,set_note,exercise_note,is_superset_with_next,is_outside_workout,removed_exercise_ids"]
+        // Patch 265 (P1-14): `exercise_id` and
+        // `exercise_feedback` (Patch 246 post-workout
+        // feedback) are APPEND-ONLY columns, same rule as
+        // above: older exports still parse, and import keeps
+        // stored values when a column is absent.
+        var rows = ["date,workout_name,duration_minutes,exercise,set_index,set_type,weight_lbs,reps,effort,is_complete,set_note,exercise_note,is_superset_with_next,is_outside_workout,removed_exercise_ids,exercise_id,exercise_feedback"]
         for session in sessions.sorted(by: { $0.date < $1.date }) {
             let removedIds = removedExerciseIdsField(session.removedExerciseIds)
             if session.exercises.isEmpty {
                 rows.append([isoDate(session.date), session.workoutName,
                              optionalInt(session.durationMinutes), "", "", "", "", "", "", "", "", "", "",
-                             session.isOutsideWorkout ? "true" : "false", removedIds]
+                             session.isOutsideWorkout ? "true" : "false", removedIds, "", ""]
                     .map(escape).joined(separator: ","))
             }
             for exercise in session.exercises {
@@ -195,7 +207,8 @@ enum CSVExportService {
                                  optionalInt(session.durationMinutes), exercise.exerciseName,
                                  "", "", "", "", "", "", "", exercise.note ?? "",
                                  exercise.isSupersetWithNext ? "true" : "false",
-                                 session.isOutsideWorkout ? "true" : "false", removedIds]
+                                 session.isOutsideWorkout ? "true" : "false", removedIds,
+                                 exercise.exerciseId, exercise.feedback?.rawValue ?? ""]
                         .map(escape).joined(separator: ","))
                 }
                 for (index, set) in exercise.sets.enumerated() {
@@ -215,6 +228,8 @@ enum CSVExportService {
                         exercise.isSupersetWithNext ? "true" : "false",
                         session.isOutsideWorkout ? "true" : "false",
                         removedIds,
+                        exercise.exerciseId,
+                        exercise.feedback?.rawValue ?? "",
                     ].map(escape).joined(separator: ","))
                 }
             }
@@ -238,8 +253,15 @@ enum CSVExportService {
     /// Photo/tape sets: one row per tape measurement, plus one
     /// placeholder row for a set with no tapes, so a photo-only
     /// set is never lost from the export. `photo_filenames` lists the
-    /// stored filenames joined by ";" (device-local files; the
-    /// column is ignored on import — see below). `body_fat_pct`
+    /// stored filenames joined by ";" — Patch 265 (P1-14):
+    /// the REFERENCES round-trip on import (merged into the
+    /// day's set), so a restore on a device still holding
+    /// the files in Documents/ProgressPhotos relinks them.
+    /// The photo files themselves are not carried in the CSV
+    /// (a merged CSV is text; embedding JPEGs would bloat it
+    /// beyond share-sheet use) — a reference whose file is
+    /// absent renders as the existing placeholder, never a
+    /// crash. `body_fat_pct`
     /// repeats the set's stored body-fat estimate on every row.
     static func tapeCSV(_ photoSets: [ProgressPhotoSet]) -> String {
         var rows = ["date,site,first,second,unit,photo_filenames,body_fat_pct"]
@@ -311,12 +333,17 @@ enum CSVExportService {
     /// recording a suggestion never changed a calorie target (the
     /// stored field predates the wording fix and keeps its name).
     static func checkInsCSV(_ checkIns: [CheckInRecord]) -> String {
-        var rows = ["week_start_date,verdict,suggested_calorie_change"]
+        // Patch 265 (P1-14): `evidence_snapshot` (Patch 255)
+        // is an APPEND-ONLY column; older exports still
+        // parse and import keeps a stored snapshot when the
+        // column is absent.
+        var rows = ["week_start_date,verdict,suggested_calorie_change,evidence_snapshot"]
         for record in checkIns.sorted(by: { $0.weekStartDate < $1.weekStartDate }) {
             rows.append([
                 isoDate(record.weekStartDate),
                 record.verdict,
                 optionalInt(record.appliedCalorieChange),
+                record.evidenceSnapshot ?? "",
             ].map(escape).joined(separator: ","))
         }
         return rows.joined(separator: "\n")
@@ -395,7 +422,10 @@ enum CSVExportService {
     /// lost. A program with no days and no routines still gets one
     /// placeholder row. Days and routines keep their stored order.
     static func trainingProgramsCSV(_ programs: [TrainingProgram]) -> String {
-        var rows = ["program_name,is_custom,is_active,created_at,day_weekday,day_workout_name,is_rest,exercise_id,exercise_sets,rep_range_lower,rep_range_upper,exercise_note,accessory_routine_name"]
+        // Patch 265 (P1-14): `is_superset_with_next` and
+        // `is_day_only` are APPEND-ONLY columns; older
+        // exports still parse and import as flags off.
+        var rows = ["program_name,is_custom,is_active,created_at,day_weekday,day_workout_name,is_rest,exercise_id,exercise_sets,rep_range_lower,rep_range_upper,exercise_note,accessory_routine_name,is_superset_with_next,is_day_only"]
         for program in programs.sorted(by: { $0.createdAt < $1.createdAt }) {
             var programRows: [[String]] = []
             for day in program.days {
@@ -439,6 +469,8 @@ enum CSVExportService {
             exercise.map { String($0.repRangeUpper) } ?? "",
             exercise?.note ?? "",
             routineName,
+            exercise.map { $0.isSupersetWithNext ? "true" : "false" } ?? "",
+            exercise.map { $0.isDayOnly ? "true" : "false" } ?? "",
         ]
     }
 
@@ -466,6 +498,41 @@ enum CSVExportService {
         return rows.joined(separator: "\n")
     }
 
+    /// Patch 265 (P1-14): append-only snapshot columns
+    /// shared by saved-meals.csv and recipes.csv — the 9
+    /// micros plus the serving-weight fields a
+    /// `SavedMealItem` carries. `unit_weights_grams` is a
+    /// JSON object (unit -> grams in one unit), empty when
+    /// none was recorded. Older exports lack these columns;
+    /// import then leaves the fields nil, as before.
+    static let snapshotAppendHeader = "cholesterol_mg,vitamin_c_mg,vitamin_d_mcg,vitamin_b12_mcg,calcium_mg,iron_mg,magnesium_mg,potassium_mg,zinc_mg,serving_weight_grams,weight_per_serving_unit,unit_weights_grams"
+
+    static func snapshotAppendFields(_ item: SavedMealItem?) -> [String] {
+        guard let item else { return Array(repeating: "", count: 12) }
+        let unitWeights: String
+        if let weights = item.unitWeightsGrams, !weights.isEmpty,
+           let data = try? JSONEncoder().encode(weights),
+           let text = String(data: data, encoding: .utf8) {
+            unitWeights = text
+        } else {
+            unitWeights = ""
+        }
+        return [
+            optionalNumber(item.cholesterol),
+            optionalNumber(item.vitaminC),
+            optionalNumber(item.vitaminD),
+            optionalNumber(item.vitaminB12),
+            optionalNumber(item.calcium),
+            optionalNumber(item.iron),
+            optionalNumber(item.magnesium),
+            optionalNumber(item.potassium),
+            optionalNumber(item.zinc),
+            optionalNumber(item.servingWeightGrams),
+            optionalNumber(item.weightPerServingUnit),
+            unitWeights,
+        ]
+    }
+
     /// Recipes: one row per ingredient, with the instruction steps
     /// joined by " | " on every row. A recipe with no ingredients
     /// still gets one placeholder row carrying its instructions, so
@@ -474,20 +541,24 @@ enum CSVExportService {
     /// so no user recipe data can exist yet — the section is
     /// exported so the schema type is covered if one is created.)
     static func recipesCSV(_ recipes: [Recipe]) -> String {
-        var rows = ["recipe_name,servings,total_weight_grams,ingredient_name,calories,protein_g,carbs_g,fat_g,serving_amount,serving_unit,fiber_g,sugar_g,sodium_mg,brand,food_key,instructions"]
+        var rows = ["recipe_name,servings,total_weight_grams,ingredient_name,calories,protein_g,carbs_g,fat_g,serving_amount,serving_unit,fiber_g,sugar_g,sodium_mg,brand,food_key,instructions,\(snapshotAppendHeader)"]
         for recipe in recipes.sorted(by: { $0.name < $1.name }) {
             let instructions = recipe.instructionSteps.joined(separator: " | ")
             if recipe.ingredientItems.isEmpty {
-                rows.append([
+                rows.append(([
                     recipe.name,
                     String(recipe.servings),
                     optionalNumber(recipe.totalWeightGrams),
-                    "", "", "", "", "", "", "", "", "", "", "",
+                    // Patch 265: 12 empties (ingredient_name
+                    // through food_key) — this row carried 11,
+                    // landing instructions in the food_key
+                    // column and losing them on round trip.
+                    "", "", "", "", "", "", "", "", "", "", "", "",
                     instructions,
-                ].map(escape).joined(separator: ","))
+                ] + snapshotAppendFields(nil)).map(escape).joined(separator: ","))
             }
             for item in recipe.ingredientItems {
-                rows.append([
+                rows.append(([
                     recipe.name,
                     String(recipe.servings),
                     optionalNumber(recipe.totalWeightGrams),
@@ -504,7 +575,7 @@ enum CSVExportService {
                     item.brand ?? "",
                     item.foodKey ?? "",
                     instructions,
-                ].map(escape).joined(separator: ","))
+                ] + snapshotAppendFields(item)).map(escape).joined(separator: ","))
             }
         }
         return rows.joined(separator: "\n")
@@ -550,15 +621,15 @@ enum CSVExportService {
     /// meal with no items still gets one placeholder row so the
     /// meal itself is not lost.
     static func savedMealsCSV(_ savedMeals: [SavedMeal]) -> String {
-        var rows = ["meal_name,created_at,item_name,calories,protein_g,carbs_g,fat_g,serving_amount,serving_unit,fiber_g,sugar_g,sodium_mg,brand,food_key"]
+        var rows = ["meal_name,created_at,item_name,calories,protein_g,carbs_g,fat_g,serving_amount,serving_unit,fiber_g,sugar_g,sodium_mg,brand,food_key,\(snapshotAppendHeader)"]
         for meal in savedMeals.sorted(by: { $0.createdAt < $1.createdAt }) {
             let items = meal.snapshotEntries
             if items.isEmpty {
-                rows.append([meal.name, isoDate(meal.createdAt), "", "", "", "", "", "", "", "", "", "", "", ""]
-                    .map(escape).joined(separator: ","))
+                rows.append(([meal.name, isoDate(meal.createdAt), "", "", "", "", "", "", "", "", "", "", "", ""]
+                    + snapshotAppendFields(nil)).map(escape).joined(separator: ","))
             }
             for item in items {
-                rows.append([
+                rows.append(([
                     meal.name,
                     isoDate(meal.createdAt),
                     item.name,
@@ -573,7 +644,7 @@ enum CSVExportService {
                     optionalNumber(item.sodium),
                     item.brand ?? "",
                     item.foodKey ?? "",
-                ].map(escape).joined(separator: ","))
+                ] + snapshotAppendFields(item)).map(escape).joined(separator: ","))
             }
         }
         return rows.joined(separator: "\n")
@@ -665,6 +736,58 @@ enum CSVExportService {
         return rows.joined(separator: "\n")
     }
 
+    // MARK: - Patch 265 (P1-14): day-plan additions/names
+
+    /// The merged-export section carrying the date-keyed
+    /// day-only stores (`DayPlanAddition` / `DayPlanName`),
+    /// which no section covered before Patch 265.
+    static let dayPlanFilename = "day-plan.csv"
+
+    /// One row per record: `kind` is `addition` (one
+    /// exercise added to one date) or `name` (that date's
+    /// workout name). Addition rows carry the row's stable
+    /// `row_id` so import upserts the same row instead of
+    /// duplicating it; name rows leave the exercise columns
+    /// empty. Sorted by date, names before additions, then
+    /// `order_index`, for a stable, diffable export.
+    static func dayPlanCSV(_ additions: [DayPlanAddition], _ names: [DayPlanName]) -> String {
+        var rows = ["date,kind,name,row_id,exercise_id,sets,rep_range_lower,rep_range_upper,note,is_superset_with_next,order_index"]
+        let sortedNames = names.sorted { $0.date < $1.date }
+        let sortedAdditions = additions.sorted {
+            if $0.date != $1.date { return $0.date < $1.date }
+            if $0.orderIndex != $1.orderIndex { return $0.orderIndex < $1.orderIndex }
+            return $0.rowId.uuidString < $1.rowId.uuidString
+        }
+        // Merge the two sorted lists by date so one date's
+        // name row sits with its addition rows.
+        var nameIndex = 0
+        var additionIndex = 0
+        while nameIndex < sortedNames.count || additionIndex < sortedAdditions.count {
+            let nextNameDate = nameIndex < sortedNames.count ? sortedNames[nameIndex].date : nil
+            let nextAdditionDate = additionIndex < sortedAdditions.count ? sortedAdditions[additionIndex].date : nil
+            if let nextNameDate, nextAdditionDate == nil || nextNameDate <= nextAdditionDate! {
+                let record = sortedNames[nameIndex]
+                nameIndex += 1
+                rows.append([
+                    isoDate(record.date), "name", record.name,
+                    "", "", "", "", "", "", "", "",
+                ].map(escape).joined(separator: ","))
+            } else {
+                let record = sortedAdditions[additionIndex]
+                additionIndex += 1
+                rows.append([
+                    isoDate(record.date), "addition", "",
+                    record.rowId.uuidString, record.exerciseId,
+                    String(record.sets), String(record.repRangeLower),
+                    String(record.repRangeUpper), record.note ?? "",
+                    record.isSupersetWithNext ? "true" : "false",
+                    String(record.orderIndex),
+                ].map(escape).joined(separator: ","))
+            }
+        }
+        return rows.joined(separator: "\n")
+    }
+
     /// Patch 206 (F213): tombstone ids as a JSON array string
     /// (empty field when none), so ids containing commas or
     /// quotes round-trip exactly through CSV escaping.
@@ -708,6 +831,12 @@ enum CSVExportService {
     ///   unit empty, value = the cached entry as JSON
     ///   (`LiveFoodCache.Entry`), so a restored backup still
     ///   renders logged/favorited live foods offline.
+    /// - `blob_quarantine` (Patch 265, P0-2): key = the
+    ///   quarantine defaults key, unit empty, value = the
+    ///   preserved original blob bytes, base64. Export All
+    ///   is the recovery path for a quarantined blob, so
+    ///   the copy rides the backup; import restores it to
+    ///   quarantine, never over live data.
     /// Invalid stored records (non-positive/non-finite numbers,
     /// blank keys/units) are not exported — the same validity
     /// rule the owning readers apply, so a backup never carries
@@ -751,6 +880,17 @@ enum CSVExportService {
         // Patch 208: cached live foods, one JSON entry per
         // row. The owning reader's validity rule applies
         // (OFF source + barcode), via `LiveFoodCache.decode`.
+        // Patch 265 (P0-2): quarantined blob copies. Read
+        // from the same defaults being exported (the index
+        // lives in standard defaults; an isolated test suite
+        // simply has none).
+        if defaults === UserDefaults.standard {
+            for record in BlobQuarantine.records.sorted(by: { $0.key < $1.key }) {
+                rows.append(["blob_quarantine", record.key, "",
+                             record.data.base64EncodedString()]
+                    .map(escape).joined(separator: ","))
+            }
+        }
         let liveCache = LiveFoodCache.decode(defaults.data(forKey: liveFoodCacheDefaultsKey))
         for foodKey in liveCache.keys.sorted() {
             guard let entry = liveCache[foodKey],
@@ -915,27 +1055,32 @@ enum CSVExportService {
 // name+brand. Snapshots / ingredients / days+routines are
 // replaced on upsert; an imported active program deactivates
 // the others (not counted). Favorite foods: insert missing
-// keys. UserDefaults data (Patch 206, F183/W6-11): custom
+// keys. Day-plan (Patch 265): additions upsert by row_id
+// (falling back to date+order+exercise), names upsert by
+// day. Tape photo references merge (union) into the day's
+// set — import never removes a reference. UserDefaults
+// data (Patch 206, F183/W6-11): custom
 // units and last-used servings merge per key, favorite drink
 // names union — see `prepareUserDefaultsImport`.
 //
 // GAPS, FLAGGED (do not paper over — see the report):
-// - DayPlanAddition / DayPlanName are NOT covered: no CSV
-//   section exports them, so import cannot restore them.
-// - Tape `photo_filenames` are NOT restorable: the filenames
-//   name device-local files in the app's Documents folder,
-//   which the export does not carry; the column is ignored
-//   on import.
-// - Workouts: workouts.csv carries the exercise NAME only, no
-//   library id, so imported LoggedExercise.exerciseId falls
-//   back to the name. Program days DO carry exercise_id, so
-//   program import is faithful.
-// - Program superset links and day-only flags are not in the
-//   export schema, so program import drops them.
-// - Saved-meal / recipe snapshots lose their micro fields and
-//   serving-weight fields on a round trip: those sections'
-//   export schemas predate the micros and were not extended
-//   (only the two appends in the task were made).
+// - Patch 265 (P1-14) closed the former gaps here:
+//   DayPlanAddition / DayPlanName export and import as
+//   day-plan.csv; tape `photo_filenames` REFERENCES
+//   round-trip (merged into the day's set); workouts.csv
+//   carries `exercise_id` and `exercise_feedback`; program
+//   rows carry superset/day-only flags; saved-meal / recipe
+//   snapshots carry micros and serving weights. Append-only
+//   columns throughout, so older exports still parse: an
+//   absent column keeps the stored value where the importer
+//   says so, and reads as empty/off elsewhere.
+// - The progress-photo FILES are still not carried: the CSV
+//   holds filenames only, so a reference restored on a
+//   device without the file in Documents/ProgressPhotos
+//   renders as the existing placeholder. Carrying the JPEGs
+//   needs a non-CSV container and is not claimed here.
+// - LoggedSet hold durations (`seconds`) stay out by the
+//   known Patch 185 veto — no column, either direction.
 // - Profile: an empty column leaves the existing value
 //   untouched (it cannot mean "clear this" — the exporter
 //   writes empty for "never set"). DEXA differs deliberately:
@@ -1631,6 +1776,8 @@ enum CSVImportService {
     private static let nutrientCells: [(key: String, range: ClosedRange<Double>)] = [
         ("fiber_g", 0...10_000), ("sugar_g", 0...10_000),
         ("sodium_mg", 0...1_000_000), ("serving_weight_grams", 0.000_001...100_000),
+        // Patch 265 (P1-14): snapshot weight bridge.
+        ("weight_per_serving_unit", 0.000_001...100_000),
         ("cholesterol_mg", 0...1_000_000), ("vitamin_c_mg", 0...1_000_000),
         ("vitamin_d_mcg", 0...1_000_000), ("vitamin_b12_mcg", 0...1_000_000),
         ("calcium_mg", 0...1_000_000), ("iron_mg", 0...1_000_000),
@@ -1855,6 +2002,12 @@ enum CSVImportService {
         // first-wins duration rule below).
         var note: String? = nil
         var isSupersetWithNext: Bool = false
+        // Patch 265 (P1-14): library id + post-workout
+        // feedback from the exercise's first row. Nil means
+        // the column was absent or empty; resolution against
+        // the existing exercise happens at build time below.
+        var exerciseId: String? = nil
+        var feedback: ExerciseFeedback? = nil
         // Patch 206 (W6-12): true once a set-less placeholder
         // row has claimed this occurrence — a placeholder is a
         // whole exercise, so a later same-named row starts a
@@ -1908,6 +2061,9 @@ enum CSVImportService {
         // Patch 206 (F213): tombstone column, same
         // absent-column rule as the F130 columns above.
         let hasRemovedExerciseIdsColumn = rows.contains { $0["removed_exercise_ids"] != nil }
+        // Patch 265 (P1-14): same absent-column rule.
+        let hasExerciseIdColumn = rows.contains { $0["exercise_id"] != nil }
+        let hasFeedbackColumn = rows.contains { $0["exercise_feedback"] != nil }
         var outcome = ImportOutcome<WorkoutSession>()
         var sessions: [PendingSession] = []
         var sessionIndexes: [SessionKey: Int] = [:]
@@ -2017,6 +2173,12 @@ enum CSVImportService {
                 // `is_complete` below.
                 sessions[sessionIndex].exercises[exerciseIndex].note = optionalString(row, "exercise_note")
                 sessions[sessionIndex].exercises[exerciseIndex].isSupersetWithNext = parseBool(row["is_superset_with_next"]) ?? false
+                // Patch 265 (P1-14): an unknown feedback value
+                // drops just the feedback, never the exercise
+                // (the effort rule).
+                sessions[sessionIndex].exercises[exerciseIndex].exerciseId = optionalString(row, "exercise_id")
+                sessions[sessionIndex].exercises[exerciseIndex].feedback =
+                    ExerciseFeedback(rawValue: rawText(row, "exercise_feedback"))
             }
             guard hasSetCells else {
                 sessions[sessionIndex].exercises[exerciseIndex].isPlaceholder = true
@@ -2075,12 +2237,24 @@ enum CSVImportService {
                 let isSupersetWithNext = hasSupersetColumn
                     ? pendingExercise.isSupersetWithNext
                     : (existingExercise?.isSupersetWithNext ?? false)
-                // workouts.csv carries the exercise NAME only, no
-                // library id — exerciseId falls back to the name
-                // (FLAGGED gap; never a guessed slug).
-                return LoggedExercise(exerciseId: pendingExercise.name,
+                // Patch 265 (P1-14): the library id round-trips
+                // when the column exists. Absent column (older
+                // export) keeps the matching existing id; an
+                // empty cell in a present column, or no match,
+                // falls back to the name (never a guessed
+                // slug). Feedback follows the same rule: a
+                // present column applies exactly (empty clears),
+                // an absent one keeps the stored value.
+                let exerciseId = hasExerciseIdColumn
+                    ? (pendingExercise.exerciseId ?? pendingExercise.name)
+                    : (existingExercise?.exerciseId ?? pendingExercise.name)
+                let feedback = hasFeedbackColumn
+                    ? pendingExercise.feedback
+                    : existingExercise?.feedback
+                return LoggedExercise(exerciseId: exerciseId,
                                       exerciseName: pendingExercise.name, sets: resolvedSets,
-                                      note: exerciseNote, isSupersetWithNext: isSupersetWithNext)
+                                      note: exerciseNote, isSupersetWithNext: isSupersetWithNext,
+                                      feedback: feedback)
             }
             let isOutsideWorkout = hasOutsideWorkoutColumn
                 ? pending.isOutsideWorkout
@@ -2165,6 +2339,30 @@ enum CSVImportService {
         /// The set's body-fat estimate (Patch 102): first
         /// non-empty `body_fat_pct` value in the group wins.
         var bodyFatPct: Double?
+        /// Patch 265 (P1-14): progress-photo filename
+        /// references from `photo_filenames`, unioned across
+        /// the group's rows in first-seen order.
+        var photoFilenames: [String] = []
+    }
+
+    /// Patch 265 (P1-14): one `photo_filenames` cell split
+    /// into safe references. Only plain basenames survive:
+    /// anything carrying a path separator or a dot-segment
+    /// is dropped, never stored — the reference must name a
+    /// file inside Documents/ProgressPhotos and nothing
+    /// else. A missing file is fine (placeholder render);
+    /// a path escaping the folder is not.
+    private static func photoFilenameRefs(_ value: String?) -> [String] {
+        guard let value, !value.isEmpty else { return [] }
+        var refs: [String] = []
+        for piece in value.split(separator: ";") {
+            let name = piece.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, name != ".", name != "..",
+                  !name.contains("/"), !name.contains("\\"),
+                  !refs.contains(name) else { continue }
+            refs.append(name)
+        }
+        return refs
     }
 
     static func importTapeMeasurements(_ rows: [[String: String]], existing: [ProgressPhotoSet]) -> ImportOutcome<ProgressPhotoSet> {
@@ -2192,6 +2390,13 @@ enum CSVImportService {
                isSane(importedBF, 0...100) {
                 groups[groupIndex].bodyFatPct = importedBF
             }
+            // Patch 265 (P1-14): photo references, captured
+            // before the site guard so a photo-only set's
+            // placeholder row carries them.
+            for ref in photoFilenameRefs(row["photo_filenames"])
+            where !groups[groupIndex].photoFilenames.contains(ref) {
+                groups[groupIndex].photoFilenames.append(ref)
+            }
             guard let site = nonEmptyString(row, "site") else {
                 groups[groupIndex].placeholderRows += 1
                 continue
@@ -2205,10 +2410,6 @@ enum CSVImportService {
                 outcome.counts.skipped += 1
                 continue
             }
-            // photo_filenames is deliberately ignored: the
-            // filenames name device-local files that the export
-            // does not carry, so they are NOT restorable
-            // (FLAGGED).
             let measurement = TapeMeasurement(site: site, first: first, second: second, unit: row["unit"] ?? "")
             if let found = groups[groupIndex].measurements.firstIndex(where: { $0.site == site }) {
                 let current = groups[groupIndex].measurements[found]
@@ -2248,17 +2449,28 @@ enum CSVImportService {
                     newBodyFatPct = importedBF
                     changed = true
                 }
+                // Patch 265 (P1-14): photo references merge
+                // as a union — import adds references, it
+                // never removes one the day already holds.
+                var mergedFilenames = match.photoFilenames
+                for ref in group.photoFilenames where !mergedFilenames.contains(ref) {
+                    mergedFilenames.append(ref)
+                    changed = true
+                }
                 if changed {
                     outcome.toUpdate.append((existing: match, apply: { set in
                         set.tapeMeasurements = merged
                         set.bodyFatPct = newBodyFatPct
+                        set.photoFilenames = mergedFilenames
                     }))
                     outcome.counts.updated += 1
                 }
-            } else if group.measurements.isEmpty, group.bodyFatPct == nil {
+            } else if group.measurements.isEmpty, group.bodyFatPct == nil,
+                      group.photoFilenames.isEmpty {
                 outcome.counts.skipped += group.placeholderRows
             } else {
-                let set = ProgressPhotoSet(date: group.firstDate, photoFilenames: [],
+                let set = ProgressPhotoSet(date: group.firstDate,
+                                           photoFilenames: group.photoFilenames,
                                            tapeMeasurements: group.measurements,
                                            bodyFatPct: group.bodyFatPct)
                 outcome.toInsert.append(set)
@@ -2423,6 +2635,10 @@ enum CSVImportService {
     // MARK: Check-ins (upsert by week start date)
 
     static func importCheckIns(_ rows: [[String: String]], existing: [CheckInRecord]) -> ImportOutcome<CheckInRecord> {
+        // Patch 265 (P1-14): absent `evidence_snapshot`
+        // column (older export) keeps a stored snapshot; a
+        // present column applies exactly (empty = none).
+        let hasEvidenceColumn = rows.contains { $0["evidence_snapshot"] != nil }
         var outcome = ImportOutcome<CheckInRecord>()
         var insertedByDay: [Date: CheckInRecord] = [:]
         for row in rows {
@@ -2444,20 +2660,25 @@ enum CSVImportService {
                 continue
             }
             let day = startOfDay(date)
+            let evidence = optionalString(row, "evidence_snapshot")
             if let inserted = insertedByDay[day] {
                 inserted.weekStartDate = date
                 inserted.verdict = verdict
                 inserted.appliedCalorieChange = change
+                if hasEvidenceColumn { inserted.evidenceSnapshot = evidence }
                 outcome.counts.updated += 1
             } else if let match = existing.first(where: { startOfDay($0.weekStartDate) == day }) {
                 outcome.toUpdate.append((existing: match, apply: { record in
                     record.weekStartDate = date
                     record.verdict = verdict
                     record.appliedCalorieChange = change
+                    if hasEvidenceColumn { record.evidenceSnapshot = evidence }
                 }))
                 outcome.counts.updated += 1
             } else {
-                let record = CheckInRecord(weekStartDate: date, verdict: verdict, appliedCalorieChange: change)
+                let record = CheckInRecord(weekStartDate: date, verdict: verdict,
+                                           appliedCalorieChange: change,
+                                           evidenceSnapshot: evidence)
                 insertedByDay[day] = record
                 outcome.toInsert.append(record)
                 outcome.counts.inserted += 1
@@ -2791,6 +3012,59 @@ enum CSVImportService {
         var instructionsSet: Bool
     }
 
+    /// Patch 265 (P1-14): one saved-meal/recipe snapshot
+    /// item from a row, including the append-only micro and
+    /// serving-weight columns. Nil when a required cell is
+    /// missing or out of range (the caller counts the row
+    /// skipped). `unit_weights_grams` is a JSON object;
+    /// an unparseable or invalid map drops just that field,
+    /// never the item. Absent append columns (older export)
+    /// leave those fields nil, as before.
+    private static func snapshotItem(
+        _ row: [String: String], name: String
+    ) -> SavedMealItem? {
+        guard let calories = parseDouble(row["calories"]),
+              let protein = parseDouble(row["protein_g"]),
+              let carbs = parseDouble(row["carbs_g"]),
+              let fat = parseDouble(row["fat_g"]),
+              let servingAmount = parseDouble(row["serving_amount"]),
+              let servingUnit = nonEmptyString(row, "serving_unit"),
+              // Patch 206 (W6-14): range validation, extended
+              // by Patch 265 to the append columns.
+              isSane(calories, 0...100_000),
+              isSane(protein, 0...10_000), isSane(carbs, 0...10_000),
+              isSane(fat, 0...10_000),
+              isSane(servingAmount, 0.000_001...100_000),
+              optionalCellsSane(row, nutrientCells) else {
+            return nil
+        }
+        var unitWeights: [String: Double]?
+        if let raw = optionalString(row, "unit_weights_grams"),
+           let data = raw.data(using: .utf8),
+           let decoded = try? JSONDecoder().decode([String: Double].self, from: data) {
+            let valid = decoded.filter { !$0.key.isEmpty && $0.value > 0 && $0.value.isFinite }
+            unitWeights = valid.isEmpty ? nil : valid
+        }
+        return SavedMealItem(
+            name: name, calories: calories, protein: protein, carbs: carbs, fat: fat,
+            servingAmount: servingAmount, servingUnit: servingUnit,
+            fiber: optionalDouble(row, "fiber_g"), sugar: optionalDouble(row, "sugar_g"),
+            sodium: optionalDouble(row, "sodium_mg"),
+            brand: optionalString(row, "brand"), foodKey: optionalString(row, "food_key"),
+            servingWeightGrams: optionalDouble(row, "serving_weight_grams"),
+            weightPerServingUnit: optionalDouble(row, "weight_per_serving_unit"),
+            unitWeightsGrams: unitWeights,
+            cholesterol: optionalDouble(row, "cholesterol_mg"),
+            vitaminC: optionalDouble(row, "vitamin_c_mg"),
+            vitaminD: optionalDouble(row, "vitamin_d_mcg"),
+            vitaminB12: optionalDouble(row, "vitamin_b12_mcg"),
+            calcium: optionalDouble(row, "calcium_mg"),
+            iron: optionalDouble(row, "iron_mg"),
+            magnesium: optionalDouble(row, "magnesium_mg"),
+            potassium: optionalDouble(row, "potassium_mg"),
+            zinc: optionalDouble(row, "zinc_mg"))
+    }
+
     static func importSavedMeals(_ rows: [[String: String]], existing: [SavedMeal]) -> ImportOutcome<SavedMeal> {
         var outcome = ImportOutcome<SavedMeal>()
         var groups: [PendingMealGroup] = []
@@ -2822,33 +3096,10 @@ enum CSVImportService {
                 // Placeholder row for a meal with no items.
                 continue
             }
-            guard let calories = parseDouble(row["calories"]),
-                  let protein = parseDouble(row["protein_g"]),
-                  let carbs = parseDouble(row["carbs_g"]),
-                  let fat = parseDouble(row["fat_g"]),
-                  let servingAmount = parseDouble(row["serving_amount"]),
-                  let servingUnit = nonEmptyString(row, "serving_unit"),
-                  // Patch 206 (W6-14): range validation.
-                  isSane(calories, 0...100_000),
-                  isSane(protein, 0...10_000), isSane(carbs, 0...10_000),
-                  isSane(fat, 0...10_000),
-                  isSane(servingAmount, 0.000_001...100_000),
-                  optionalCellsSane(row, [
-                      ("fiber_g", 0...10_000), ("sugar_g", 0...10_000),
-                      ("sodium_mg", 0...1_000_000),
-                  ]) else {
+            guard let item = snapshotItem(row, name: itemName) else {
                 outcome.counts.skipped += 1
                 continue
             }
-            // The export schema carries no micro or serving-weight
-            // columns for snapshots, so those stay nil here
-            // (FLAGGED round-trip gap).
-            let item = SavedMealItem(
-                name: itemName, calories: calories, protein: protein, carbs: carbs, fat: fat,
-                servingAmount: servingAmount, servingUnit: servingUnit,
-                fiber: optionalDouble(row, "fiber_g"), sugar: optionalDouble(row, "sugar_g"),
-                sodium: optionalDouble(row, "sodium_mg"),
-                brand: optionalString(row, "brand"), foodKey: optionalString(row, "food_key"))
             groups[groupIndex].items.append(item)
         }
         for group in groups {
@@ -2951,11 +3202,15 @@ enum CSVImportService {
                 outcome.counts.skipped += 1
                 continue
             }
-            // Superset links and day-only flags are not in the
-            // export schema, so they import as off (FLAGGED).
-            let exercise = ProgramExercise(exerciseId: exerciseId, sets: sets,
-                                           repRangeLower: repLower, repRangeUpper: repUpper,
-                                           note: optionalString(row, "exercise_note"))
+            // Patch 265 (P1-14): superset/day-only flags
+            // round-trip; an absent column or unparseable
+            // value reads as off (the workout flag rule).
+            let exercise = ProgramExercise(
+                exerciseId: exerciseId, sets: sets,
+                repRangeLower: repLower, repRangeUpper: repUpper,
+                note: optionalString(row, "exercise_note"),
+                isSupersetWithNext: parseBool(row["is_superset_with_next"]) ?? false,
+                isDayOnly: parseBool(row["is_day_only"]) ?? false)
             if let routineName = nonEmptyString(row, "accessory_routine_name") {
                 if let found = programs[programIndex].routines.firstIndex(where: { $0.name == routineName }) {
                     programs[programIndex].routines[found].exercises.append(exercise)
@@ -3135,33 +3390,10 @@ enum CSVImportService {
                 // Placeholder row for a recipe with no ingredients.
                 continue
             }
-            guard let calories = parseDouble(row["calories"]),
-                  let protein = parseDouble(row["protein_g"]),
-                  let carbs = parseDouble(row["carbs_g"]),
-                  let fat = parseDouble(row["fat_g"]),
-                  let servingAmount = parseDouble(row["serving_amount"]),
-                  let servingUnit = nonEmptyString(row, "serving_unit"),
-                  // Patch 206 (W6-14): range validation.
-                  isSane(calories, 0...100_000),
-                  isSane(protein, 0...10_000), isSane(carbs, 0...10_000),
-                  isSane(fat, 0...10_000),
-                  isSane(servingAmount, 0.000_001...100_000),
-                  optionalCellsSane(row, [
-                      ("fiber_g", 0...10_000), ("sugar_g", 0...10_000),
-                      ("sodium_mg", 0...1_000_000),
-                  ]) else {
+            guard let item = snapshotItem(row, name: itemName) else {
                 outcome.counts.skipped += 1
                 continue
             }
-            // As with saved meals, the export schema carries no
-            // micro or serving-weight columns for ingredients
-            // (FLAGGED round-trip gap).
-            let item = SavedMealItem(
-                name: itemName, calories: calories, protein: protein, carbs: carbs, fat: fat,
-                servingAmount: servingAmount, servingUnit: servingUnit,
-                fiber: optionalDouble(row, "fiber_g"), sugar: optionalDouble(row, "sugar_g"),
-                sodium: optionalDouble(row, "sodium_mg"),
-                brand: optionalString(row, "brand"), foodKey: optionalString(row, "food_key"))
             groups[groupIndex].items.append(item)
         }
         for group in groups {
@@ -3331,6 +3563,126 @@ enum CSVImportService {
         return outcome
     }
 
+    // MARK: Day-plan additions/names (Patch 265, P1-14)
+
+    /// Additions upsert by `row_id` when it parses (the
+    /// stable identity the export writes), else by
+    /// date+order_index+exercise_id. A matched addition is
+    /// replaced with the file's values; nothing is deleted,
+    /// so an addition missing from the file stays. Dates
+    /// normalise to the day's start, matching the stores'
+    /// keying. Counts are entities, like every section.
+    static func importDayPlanAdditions(
+        _ rows: [[String: String]], existing: [DayPlanAddition]
+    ) -> ImportOutcome<DayPlanAddition> {
+        var outcome = ImportOutcome<DayPlanAddition>()
+        var inserted: [DayPlanAddition] = []
+        for row in rows where rawText(row, "kind") == "addition" {
+            guard let date = parseDate(row["date"]),
+                  let exerciseId = nonEmptyString(row, "exercise_id"),
+                  let sets = parseInt(row["sets"]),
+                  let repLower = parseInt(row["rep_range_lower"]),
+                  let repUpper = parseInt(row["rep_range_upper"]),
+                  let orderIndex = parseInt(row["order_index"]),
+                  // Patch 206 (W6-14) ranges, program shape.
+                  (0...100).contains(sets),
+                  (0...1_000).contains(repLower),
+                  (0...1_000).contains(repUpper),
+                  repLower <= repUpper,
+                  (0...10_000).contains(orderIndex) else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            let day = startOfDay(date)
+            let rowId = UUID(uuidString: rawText(row, "row_id"))
+            let note = optionalString(row, "note")
+            let isSuperset = parseBool(row["is_superset_with_next"]) ?? false
+            func matches(_ record: DayPlanAddition) -> Bool {
+                if let rowId { return record.rowId == rowId }
+                return startOfDay(record.date) == day
+                    && record.orderIndex == orderIndex
+                    && record.exerciseId == exerciseId
+            }
+            if let pending = inserted.first(where: matches) {
+                pending.date = day
+                pending.exerciseId = exerciseId
+                pending.sets = sets
+                pending.repRangeLower = repLower
+                pending.repRangeUpper = repUpper
+                pending.note = note
+                pending.isSupersetWithNext = isSuperset
+                pending.orderIndex = orderIndex
+                outcome.counts.updated += 1
+            } else if let match = existing.first(where: matches) {
+                outcome.toUpdate.append((existing: match, apply: { record in
+                    record.date = day
+                    record.exerciseId = exerciseId
+                    record.sets = sets
+                    record.repRangeLower = repLower
+                    record.repRangeUpper = repUpper
+                    record.note = note
+                    record.isSupersetWithNext = isSuperset
+                    record.orderIndex = orderIndex
+                }))
+                outcome.counts.updated += 1
+            } else {
+                let record = DayPlanAddition(
+                    date: day, rowId: rowId ?? UUID(), exerciseId: exerciseId,
+                    sets: sets, repRangeLower: repLower, repRangeUpper: repUpper,
+                    note: note, isSupersetWithNext: isSuperset,
+                    orderIndex: orderIndex)
+                inserted.append(record)
+                outcome.toInsert.append(record)
+                outcome.counts.inserted += 1
+            }
+        }
+        return outcome
+    }
+
+    /// Names upsert by day: a matched day's name is
+    /// replaced, a new day inserts. An empty name is
+    /// skipped, never stored as a blank day name.
+    static func importDayPlanNames(
+        _ rows: [[String: String]], existing: [DayPlanName]
+    ) -> ImportOutcome<DayPlanName> {
+        var outcome = ImportOutcome<DayPlanName>()
+        var inserted: [DayPlanName] = []
+        for row in rows where rawText(row, "kind") == "name" {
+            guard let date = parseDate(row["date"]),
+                  let name = nonEmptyString(row, "name") else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            let day = startOfDay(date)
+            if let pending = inserted.first(where: { startOfDay($0.date) == day }) {
+                pending.date = day
+                pending.name = name
+                outcome.counts.updated += 1
+            } else if let match = existing.first(where: { startOfDay($0.date) == day }) {
+                outcome.toUpdate.append((existing: match, apply: { record in
+                    record.date = day
+                    record.name = name
+                }))
+                outcome.counts.updated += 1
+            } else {
+                let record = DayPlanName(date: day, name: name)
+                inserted.append(record)
+                outcome.toInsert.append(record)
+                outcome.counts.inserted += 1
+            }
+        }
+        return outcome
+    }
+
+    /// Rows of neither kind, counted by the caller so an
+    /// unknown `kind` is reported skipped, never guessed.
+    static func dayPlanUnknownKindCount(_ rows: [[String: String]]) -> Int {
+        rows.filter {
+            let kind = rawText($0, "kind")
+            return kind != "addition" && kind != "name"
+        }.count
+    }
+
     // MARK: UserDefaults data (Patch 206, F183/W6-11)
 
     /// A prepared UserDefaults import: counts plus the merge
@@ -3369,7 +3721,10 @@ enum CSVImportService {
     /// last-used servings overwrite per foodKey, favorite
     /// drink names union in stored-then-imported order, cached
     /// live foods merge per foodKey (imported wins, cap
-    /// re-applied newest-first; Patch 208).
+    /// re-applied newest-first; Patch 208), quarantined blob
+    /// copies restore to quarantine only (Patch 265: an
+    /// existing copy is never replaced, and a restored copy
+    /// never overwrites live data).
     /// Nothing is ever deleted: a section absent from an old
     /// export simply never reaches this function, and rows
     /// missing from a newer export do not clear stored data.
@@ -3403,6 +3758,9 @@ enum CSVImportService {
         // the owning reader's validity rule.
         var liveCache = LiveFoodCache.decode(
             defaults.data(forKey: CSVExportService.liveFoodCacheDefaultsKey))
+        // Patch 265 (P0-2): quarantine copies to restore on
+        // apply, keyed so a repeated row counts once.
+        var quarantineRestores: [String: Data] = [:]
 
         for row in rows {
             let kind = rawText(row, "kind")
@@ -3487,6 +3845,24 @@ enum CSVImportService {
                     counts.inserted += 1
                 }
                 liveCache[key] = entry
+            case "blob_quarantine":
+                // Patch 265 (P0-2): value is the preserved
+                // blob, base64; key must be a quarantine key.
+                guard key.hasPrefix(BlobQuarantine.keyPrefix),
+                      let raw = row["value"], !raw.isEmpty,
+                      let data = Data(base64Encoded: raw), !data.isEmpty else {
+                    counts.skipped += 1
+                    continue
+                }
+                if quarantineRestores[key] != nil
+                    || defaults.data(forKey: key) != nil {
+                    // Already held (or queued): never replace
+                    // an existing quarantine copy.
+                    counts.skipped += 1
+                    continue
+                }
+                quarantineRestores[key] = data
+                counts.inserted += 1
             default:
                 counts.skipped += 1
             }
@@ -3496,6 +3872,7 @@ enum CSVImportService {
         let mergedLastUsed = lastUsed
         let mergedFavoriteDrinks = favoriteDrinks
         let mergedLiveCache = LiveFoodCache.capped(liveCache)
+        let mergedQuarantineRestores = quarantineRestores
         return UserDefaultsImport(counts: counts) {
             if let data = try? JSONEncoder().encode(mergedCustomUnits) {
                 defaults.set(data, forKey: CSVExportService.customFoodUnitsDefaultsKey)
@@ -3509,6 +3886,9 @@ enum CSVImportService {
             }
             if let data = try? JSONEncoder().encode(mergedLiveCache) {
                 defaults.set(data, forKey: CSVExportService.liveFoodCacheDefaultsKey)
+            }
+            for (key, data) in mergedQuarantineRestores {
+                BlobQuarantine.restore(key: key, data: data, defaults: defaults)
             }
         }
     }

@@ -35,6 +35,10 @@
 	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>Platón uses the camera to scan food barcodes and take progress photos. Photos and video never leave your device.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Platón reads your steps, sleep, resting heart rate, and heart rate variability from Apple Health to adjust your calorie targets and show your recovery. Health data stays on this device.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Platón can write your weigh-ins to Apple Health so your weight history lives in one place. It never writes steps, so your step count cannot double up.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Platón uses your location only to work out sunrise and sunset for the System appearance. Your location stays on this device and is never sent anywhere.</string>
 	<key>NSMicrophoneUsageDescription</key>

@@ -61,6 +61,10 @@ struct AddFoodView: View {
     @State private var amountText: String = ""
     @State private var selectedUnit: String = ""
     @State private var isFavorite: Bool = false
+    /// Patch 264: `platonSave()` failed — say so plainly. The
+    /// sheet already stayed open on the same values (Patch
+    /// 150); without this it read as a dead button.
+    @State private var showSaveFailedAlert = false
     @FocusState private var amountFocused: Bool
 
     /// Patch 197: the stored custom units for this food, loaded on
@@ -739,6 +743,23 @@ struct AddFoodView: View {
                     // above the keyboard.
             }
         }
+        // Patch 264: plain save-failure message (see
+        // `showSaveFailedAlert`).
+        .overlay {
+            if showSaveFailedAlert {
+                PlatonPopDialog(title: "Couldn't save", onClose: { showSaveFailedAlert = false }) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("That didn't save, so nothing was logged. Your entries are still here — tap again to retry.")
+                                .font(.system(size: PlatonType.body))
+                                .lineSpacing(16 * 0.55)
+                                .padding(.top, 8)
+                            Button("OK") { showSaveFailedAlert = false }
+                                .platonPopStart()
+                                .padding(.top, 14)
+                        }
+                    }
+            }
+        }
         .onAppear {
             // Patch 208: opening a live (Open Food Facts) food
             // caches it on-device, so logging or favoriting it
@@ -1239,7 +1260,10 @@ struct AddFoodView: View {
         // a failed log never reads as a successful one. What
         // counts as a failure is unchanged: `platonSave()` only
         // reports whether `save()` threw.
-        guard modelContext.platonSave() else { return }
+        guard modelContext.platonSave() else {
+            showSaveFailedAlert = true
+            return
+        }
         // Patch 206 (F181): units defined in this sheet persist
         // only now that the log/edit actually saved.
         persistPendingCustomUnits()
@@ -1282,6 +1306,12 @@ struct AddFoodView: View {
 /// the other two files call it, and a private helper here
 /// would be invisible there. No new file, so no project
 /// regeneration.
+extension Notification.Name {
+    /// Patch 265: a checked save failed somewhere without its
+    /// own message surface; MainTabView shows the plain alert.
+    static let platonSaveFailed = Notification.Name("platon.saveFailed")
+}
+
 extension ModelContext {
     func platonSave() -> Bool {
         do {
@@ -1291,6 +1321,21 @@ extension ModelContext {
             rollback()
             return false
         }
+    }
+
+    /// Patch 265 (sweep P1-13): every formerly unchecked
+    /// `try? save()` goes through here — same checked save +
+    /// rollback as `platonSave()`, plus a plain user-visible
+    /// alert via MainTabView when it fails. Surfaces with
+    /// their own failure message keep calling `platonSave()`
+    /// so the user never sees two messages for one failure.
+    @discardableResult
+    func platonSaveChecked() -> Bool {
+        let saved = platonSave()
+        if !saved {
+            NotificationCenter.default.post(name: .platonSaveFailed, object: nil)
+        }
+        return saved
     }
 }
 

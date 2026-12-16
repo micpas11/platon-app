@@ -266,6 +266,34 @@ extension PlatonTabHeader where Trailing == EmptyView {
     }
 }
 
+// MARK: - Glass (Patch 265, P1-16 lighter-glass A/B)
+
+/// The ONE switch for card glass weight. A/B test, reversible by
+/// flipping this single token and rebuilding — nothing else in
+/// the card chrome changes either way:
+///
+/// - `false` (current test value, LIGHTER): `PlatonCard` keeps
+///   its glass gradient, border, shadow, and highlight, but drops
+///   the `.ultraThinMaterial` backdrop blur behind every card.
+///   Cards sit on the smooth `PlatonField` gradient, so blurring
+///   what is behind them changed almost nothing visually while
+///   costing a backdrop pass per card on every scroll frame —
+///   the unmeasured glass cost P1-16 flagged.
+/// - `true` (previous value): the material backdrop returns,
+///   exactly the pre-265 card.
+///
+/// Judge on device: scroll the longest tab (Progress / Workout)
+/// and compare smoothness and card read in Light and Dark. If
+/// lighter reads flat or text-over-field contrast drops, flip
+/// back — that is the whole revert. Scope note: this token
+/// governs `PlatonCard` chrome only (the dominant material
+/// count). Three one-off material sites live in files this
+/// patch does not own — floating tab bar (MainTabView),
+/// DashboardView, WorkoutView — and are untouched by the A/B.
+enum PlatonGlass {
+    static let usesBackdropMaterial = false
+}
+
 // MARK: - Colors
 //
 // Liquid Glass tokens copied from the test build's own specification
@@ -1303,11 +1331,17 @@ private struct PlatonCardChrome: ViewModifier {
                 // behind the card is blurred through them.
                 // SwiftUI has no saturate(1.5) equivalent —
                 // the material's own saturation applies.
-                // Rendered glass read is device-only to
-                // confirm; if it reads wrong, delete this one
-                // line — nothing else in the card depends on
-                // it.
-                .background(.ultraThinMaterial)
+                // Patch 265 (P1-16): gated on the single
+                // `PlatonGlass.usesBackdropMaterial` token,
+                // defaulting to the lighter test value (no
+                // backdrop blur; clear fill costs no pass).
+                // Flip that token to A/B or revert — see
+                // PlatonGlass for how to judge it on device.
+                .background(
+                    PlatonGlass.usesBackdropMaterial
+                        ? AnyShapeStyle(Material.ultraThin)
+                        : AnyShapeStyle(Color.clear)
+                )
                 .background(PlatonCardBackground())
                 .clipShape(RoundedRectangle(cornerRadius: radius))
                 // Patch 206 (W7-32): the shared `.card` shadow
@@ -2132,17 +2166,25 @@ struct PlatonSheetTopBar<Trailing: View>: View {
     let title: String
     let onBack: () -> Void
     let backLabel: String
+    /// Patch 264: false hides the back circle (first-run wizard
+    /// step 1, where back is a designed no-op). Default true —
+    /// every existing caller is unchanged; the title stays
+    /// centred either way (ZStack), and a same-size spacer
+    /// keeps the trailing slot where it was.
+    let showsBack: Bool
     let trailing: Trailing
 
     init(
         title: String,
         onBack: @escaping () -> Void,
         backLabel: String = "Back",
+        showsBack: Bool = true,
         @ViewBuilder trailing: () -> Trailing
     ) {
         self.title = title
         self.onBack = onBack
         self.backLabel = backLabel
+        self.showsBack = showsBack
         self.trailing = trailing()
     }
 
@@ -2164,6 +2206,7 @@ struct PlatonSheetTopBar<Trailing: View>: View {
                 .padding(.horizontal, 48)
                 .frame(maxWidth: .infinity)
             HStack(spacing: PlatonLayout.gap) {
+                if showsBack {
                 Button(action: onBack) {
                     Image(systemName: "arrow.left")
                         .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
@@ -2179,6 +2222,9 @@ struct PlatonSheetTopBar<Trailing: View>: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(backLabel)
+                } else {
+                    Color.clear.frame(width: 44, height: 44)
+                }
                 Spacer()
                 trailing
                     .frame(minWidth: PlatonLayout.iconButtonSize, minHeight: PlatonLayout.iconButtonSize, alignment: .trailing)
@@ -2212,6 +2258,7 @@ struct PlatonSheetTopBar<Trailing: View>: View {
 private struct PlatonSheetTopChromeModifier<Trailing: View>: ViewModifier {
     let title: String
     let onBack: (() -> Void)?
+    var showsBack: Bool = true
     let paintsField: Bool
     let trailing: Trailing
 
@@ -2221,7 +2268,7 @@ private struct PlatonSheetTopChromeModifier<Trailing: View>: ViewModifier {
         VStack(spacing: 0) {
             PlatonSheetTopBar(title: title, onBack: {
                 if let onBack { onBack() } else { dismiss() }
-            }) { trailing }
+            }, showsBack: showsBack) { trailing }
             content
         }
         .background {
@@ -2269,10 +2316,11 @@ extension View {
     func platonSheetTopChrome<Trailing: View>(
         title: String,
         onBack: (() -> Void)? = nil,
+        showsBack: Bool = true,
         paintsField: Bool = true,
         @ViewBuilder trailing: () -> Trailing
     ) -> some View {
-        modifier(PlatonSheetTopChromeModifier(title: title, onBack: onBack, paintsField: paintsField, trailing: trailing()))
+        modifier(PlatonSheetTopChromeModifier(title: title, onBack: onBack, showsBack: showsBack, paintsField: paintsField, trailing: trailing()))
     }
 
     /// The ONE shared pushed-page chrome (Patch 31, UH-1/UH-9):
@@ -4078,13 +4126,124 @@ func cappedInt(_ value: Double) -> Int {
 /// TDEE follows the delegated blended model: Mifflin-St Jeor BMR x
 /// activity-level picker, blended 50/50 with measured activity
 /// (logged cardio calories + steps at 0.0004 kcal/step/kg), capped
-/// at +/-15%. When no measured data is passed, the picker value is
-/// used (the Logic blend falls back to picker-only).
+/// at +/-15% (plus the per-day caps in TDEE.swift). Below 7
+/// measured active days in the trailing 28, measured is nil and
+/// the picker value is used.
+///
+/// Steps feed the blend (Patch 265, P1-20): every current caller
+/// passes `stepsByDay: [:]` (Dashboard / Progress / Nutrition /
+/// ProgressAnalysis), so when no steps are passed this helper
+/// reads the logged `StepEntry` day totals itself through the
+/// profile's model context, together with the step-generating
+/// cardio split (treadmill / soccer / other cardio) TDEE.swift
+/// needs to avoid double-counting workout steps. Bike calories
+/// are not overlap: cycling makes no steps, so bike + walking
+/// add. A caller that passes its own steps keeps full control —
+/// overlap is then unknown and Logic assumes the conservative
+/// max(cardio, steps) per day. When no cardio is passed either
+/// (Settings recommendation), the same fetch supplies cardio so
+/// the recommendation matches the live tabs instead of silently
+/// being picker-only. No context (tests, previews, detached
+/// profile) or a failed fetch degrades to exactly the old
+/// behaviour: caller data only, picker fallback below 7 days.
 ///
 /// `weightLbs` is supplied by the caller from logged weigh-ins (see
 /// `tdeeWeight`): the weight entered once at profile setup never
 /// feeds this math.
 enum PlatonTargets {
+    /// 5-second memo for the measured-inputs fetch: target
+    /// helpers are called several times per render burst
+    /// (centre + macros + ranges), and each would otherwise
+    /// re-fetch the same 28 days. Keyed by context identity and
+    /// calendar day; a step logged a moment ago appears within
+    /// 5 seconds, and the next day never serves yesterday's
+    /// window. The context is held in the memo so its identity
+    /// cannot be reused by a different context while cached.
+    private struct MeasuredInputsMemo {
+        let context: ModelContext
+        let dayStart: Date
+        let fetchedAt: Date
+        let stepsByDay: [Date: Int]
+        let cardioByDay: [Date: Double]
+        let stepOverlapByDay: [Date: Double]
+    }
+
+    private static let measuredInputsLock = NSLock()
+    private static var measuredInputsMemo: MeasuredInputsMemo?
+
+    /// Logged steps + cardio split for the trailing 28 days,
+    /// or nil when there is no context to read from / the fetch
+    /// fails. Step entries are whole-day totals: duplicates for
+    /// one day take the max, never the sum.
+    static func fetchedMeasuredInputs(
+        profile: Profile
+    ) -> (steps: [Date: Int], cardio: [Date: Double], overlap: [Date: Double])? {
+        guard let context = profile.modelContext else { return nil }
+        let calendar = Calendar.current
+        let todayStart = calendar.startOfDay(for: Date())
+
+        measuredInputsLock.lock()
+        if let memo = measuredInputsMemo,
+           memo.context === context,
+           memo.dayStart == todayStart,
+           Date().timeIntervalSince(memo.fetchedAt) < 5 {
+            measuredInputsLock.unlock()
+            return (memo.stepsByDay, memo.cardioByDay, memo.stepOverlapByDay)
+        }
+        measuredInputsLock.unlock()
+
+        guard let cutoff = calendar.date(byAdding: .day, value: -27, to: todayStart)
+        else { return nil }
+        do {
+            let stepEntries = try context.fetch(FetchDescriptor<StepEntry>(
+                predicate: #Predicate { $0.date >= cutoff }
+            ))
+            let activities = try context.fetch(FetchDescriptor<ActivityLog>(
+                predicate: #Predicate { $0.date >= cutoff }
+            ))
+            var steps: [Date: Int] = [:]
+            for entry in stepEntries where entry.steps > 0 {
+                let day = calendar.startOfDay(for: entry.date)
+                steps[day] = max(steps[day] ?? 0, entry.steps)
+            }
+            var cardio: [Date: Double] = [:]
+            var overlap: [Date: Double] = [:]
+            for activity in activities {
+                // Same cardio-kind set as groupCardioCaloriesByDay;
+                // full/accessory workouts never enter measured
+                // cardio, so lifting steps count once, via steps.
+                guard activity.kind == .bike || activity.kind == .treadmill
+                        || activity.kind == .soccer || activity.kind == .otherCardio,
+                      let calories = activity.calories,
+                      calories.isFinite, calories > 0 else { continue }
+                let day = calendar.startOfDay(for: activity.date)
+                cardio[day, default: 0] += calories
+                // Step-generating kinds: their calories already
+                // include the steps they produced. Other-cardio
+                // is counted here conservatively (it may be a
+                // walk); bike is not.
+                if activity.kind != .bike {
+                    overlap[day, default: 0] += calories
+                }
+            }
+            measuredInputsLock.lock()
+            measuredInputsMemo = MeasuredInputsMemo(
+                context: context,
+                dayStart: todayStart,
+                fetchedAt: Date(),
+                stepsByDay: steps,
+                cardioByDay: cardio,
+                stepOverlapByDay: overlap
+            )
+            measuredInputsLock.unlock()
+            return (steps, cardio, overlap)
+        } catch {
+            // Honest degradation, no crash, no invented data:
+            // caller-supplied inputs and the picker fallback.
+            return nil
+        }
+    }
+
     static func tdee(
         profile: Profile,
         weightLbs: Double?,
@@ -4097,12 +4256,24 @@ enum PlatonTargets {
               let weight = weightLbs else { return nil }
         let bmr = bmrMifflin(sex: sex, ageYears: age, heightInches: height, weightLbs: weight)
         let factor = activityFactor(profile.activityLevel)
+
+        var cardio = cardioCaloriesByDay
+        var steps = stepsByDay
+        var overlap: [Date: Double]? = nil
+        if steps.isEmpty, let fetched = fetchedMeasuredInputs(profile: profile) {
+            steps = fetched.steps
+            overlap = fetched.overlap
+            if cardio.isEmpty {
+                cardio = fetched.cardio
+            }
+        }
         let measured = measuredActivityCalories(
-            cardioCaloriesByDay: cardioCaloriesByDay,
-            stepsByDay: stepsByDay,
+            cardioCaloriesByDay: cardio,
+            stepsByDay: steps,
             weightLbs: weight,
             endDate: Date(),
-            windowDays: 28
+            windowDays: 28,
+            stepOverlapCaloriesByDay: overlap
         )
         return blendedTDEE(bmr: bmr, pickerFactor: factor, measured: measured).tdee
     }
@@ -4181,13 +4352,16 @@ enum PlatonTargets {
             fat: ranges.fat
         )
     }
-    /// Picker-only recommendation helpers: the computed values from
-    /// the profile alone, bypassing the `custom*` override fields
-    /// entirely — the same direct computation profile setup uses
-    /// (TDEE via Mifflin-St Jeor x activity picker, then
-    /// `calorieTargetCenter`, then macro ranges). They return nil
-    /// when the profile inputs are incomplete, exactly like that
-    /// computation. `calorieCenter`/`macroTargets` above
+    /// Recommendation helpers: the computed values bypassing the
+    /// `custom*` override fields entirely (`calorieTargetCenter`
+    /// + macro ranges over `tdee`). Patch 265: `tdee` here now
+    /// fetches logged steps/cardio like the live tabs, so the
+    /// Settings recommendation matches the targets it would
+    /// replace; below 7 measured days it is still the picker
+    /// value. Profile setup's picker-only number is unaffected —
+    /// it composes `pickerOnlyTDEE` (TDEE.swift) directly. They
+    /// return nil when the profile inputs are incomplete.
+    /// `calorieCenter`/`macroTargets` above
     /// intentionally keep returning the user's customs first when
     /// all four are set; do not change that behaviour — callers
     /// that need the true recommendation use these helpers.
@@ -4215,6 +4389,6 @@ func ensureProfile(in context: ModelContext, existing: [Profile]) -> Profile {
     if let profile = existing.first { return profile }
     let profile = Profile()
     context.insert(profile)
-    try? context.save()
+    context.platonSaveChecked()
     return profile
 }

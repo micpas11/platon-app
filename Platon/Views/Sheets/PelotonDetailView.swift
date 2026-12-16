@@ -87,7 +87,7 @@ struct PelotonDetailView: View {
             get: { profile.pelotonEnabled },
             set: { newValue in
                 profile.pelotonEnabled = newValue
-                try? modelContext.save()
+                modelContext.platonSaveChecked()
                 if !newValue { cancelActiveWork() }
             }
         )
@@ -293,7 +293,7 @@ struct PelotonDetailView: View {
                 return
             }
             profile.pelotonAccountEmail = email
-            try? modelContext.save()
+            modelContext.platonSaveChecked()
             isConnected = true
             errorMessage = nil
             showReauthForm = false
@@ -576,7 +576,7 @@ struct PelotonDetailView: View {
         }
         profile.pelotonAccountEmail = nil
         profile.pelotonLastSyncAt = nil
-        try? modelContext.save()
+        modelContext.platonSaveChecked()
         isConnected = false
         keychainUnreadable = false
         showReauthForm = false

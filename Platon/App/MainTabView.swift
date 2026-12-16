@@ -13,6 +13,11 @@ struct MainTabView: View {
     /// per-tab, because only the selected tab is visible and
     /// each tab re-reports on appear.
     @State private var tabBarHidden = false
+    /// Patch 265: plain alerts for checked-save failures and
+    /// quarantined unreadable data (see platonSaveChecked /
+    /// BlobQuarantine). One message at a time, user-dismissed.
+    @State private var saveFailedShown = false
+    @State private var quarantineMessage: String?
 
     var body: some View {
         // Patch 49: the TabView carries CONTENT only. The system
@@ -92,6 +97,25 @@ struct MainTabView: View {
         // the Dashboard's greeting re-check. Never prompts.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             Task { await WeighInReminderService.reassertFromStoredValues() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .platonSaveFailed)) { _ in
+            saveFailedShown = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .platonBlobQuarantined)) { _ in
+            quarantineMessage = BlobQuarantine.userMessage
+        }
+        .alert("Couldn't save", isPresented: $saveFailedShown) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Your last change could not be saved and was undone. Please try again.")
+        }
+        .alert("Saved data protected", isPresented: Binding(
+            get: { quarantineMessage != nil },
+            set: { if !$0 { quarantineMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { quarantineMessage = nil }
+        } message: {
+            Text(quarantineMessage ?? "")
         }
         .safeAreaInset(edge: .bottom) {
             // Patch 93.3: the floating bar shows only at a tab

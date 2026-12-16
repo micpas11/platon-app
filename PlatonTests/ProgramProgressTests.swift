@@ -187,7 +187,9 @@ final class ProgramProgressTests: XCTestCase {
         let generation = generateProgram(answers: answers, entries: entries, split: split)
         let firstDay = try XCTUnwrap(generation.days.first { !$0.isRest })
         XCTAssertEqual(firstDay.exercises.first?.exerciseId, "barbell-bench-press-flat")
-        XCTAssertEqual(firstDay.exercises.first?.sets, 4)
+        // Patch 265: priority muscle's main lift gets +1 set
+        // (4 -> 5) wherever it is chosen.
+        XCTAssertEqual(firstDay.exercises.first?.sets, 5)
     }
 
     // H-24(e): an empty split returns all-rest days + a note

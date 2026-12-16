@@ -641,7 +641,7 @@ func applyOptimizationChange(_ change: OptimizationChange, row: OptimizationRow,
     // and report not-applied so the block stays unconsumed.
     guard days[dayIndex].exercises[exerciseIndex] != before else { return false }
     program.days = days
-    try? context.save()
+    context.platonSaveChecked()
     return true
 }
 
