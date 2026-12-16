@@ -2936,13 +2936,18 @@ enum SwipeRowSettleRule {
 /// vertical drag (`|dy| >= 12` and `|dy| > |dx| * 1.4` — the
 /// app's own thresholds, reused verbatim), so the row pan fails
 /// before it begins and the scroll view's pan takes the touch.
-/// Anything else returns YES. No failure requirement is set
-/// against the scroll view's pan and the scroll view's
-/// recognisers and delegates are never touched: whichever pan
-/// begins first wins the touch under UIKit's standard
-/// simultaneous-recognition default, and a drag that proves
-/// vertical mid-gesture yields outright (see the lock branch in
-/// `handlePan`). The settle animation keeps each row's own
+/// Anything else returns YES. Patch 266: the row pan and the
+/// scroll view's pan recognize SIMULTANEOUSLY, because the
+/// begin gate is consulted once with a small first sample — a
+/// slow drag began the row pan, the scroll pan failed for that
+/// touch, and the mid-gesture vertical yield then stranded the
+/// drag (slow drag dead, flick free: the Dec 9 phone
+/// signature). With simultaneous recognition a vertical drag
+/// scrolls while the row yields, and a committed horizontal
+/// swipe freezes the scroll view until gesture end. No failure
+/// requirement is set against the scroll view's pan and its
+/// recognisers and delegates are never touched. The settle
+/// animation keeps each row's own
 /// duration and delay; the tap-to-close animation uses the
 /// same duration with no delay, as before.
 ///
@@ -3089,6 +3094,18 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
     private var gestureBaseOpen = false
     private var verticalLocked = false
     private var swipeCommitted = false
+
+    /// Patch 266 (F21): the enclosing scroll view, found lazily
+    /// by walking the superview chain on first gesture (at
+    /// `attach` time the row is not yet in the hierarchy, so the
+    /// walk cannot run there). Weak: the scroll view owns the
+    /// row, never the reverse. Nil-safe — if no scroll view is
+    /// found, arbitration is exactly the pre-266 behavior.
+    private weak var enclosingScrollView: UIScrollView?
+    /// True only while this row has frozen the enclosing scroll
+    /// view for a committed horizontal swipe, so the unfreeze
+    /// restores exactly what this row changed and nothing else.
+    private var didFreezeScroll = false
 
     override init() {
         super.init()
@@ -3271,6 +3288,85 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
         return true
     }
 
+    /// Patch 266 (F21, the Dec 9 phone signature: slow vertical
+    /// drag from a row does nothing, a flick unfreezes it).
+    /// Root cause by code + signature: `shouldBegin` above is
+    /// consulted ONCE, with the drag's first small sample. A
+    /// slow drag's first sample is under the 12pt floor, so the
+    /// row pan begins; under UIKit's default non-simultaneous
+    /// arbitration the scroll view's pan then FAILS for that
+    /// touch. When a later sample proves vertical, the yield in
+    /// `handlePan` cancels the row pan — but the scroll pan is
+    /// already failed, so nobody owns the touch and the drag is
+    /// dead. A flick's first sample is already past the floor,
+    /// `shouldBegin` refuses, and the scroll pan wins at once.
+    /// That is exactly slow-dead / flick-free, on both tabs,
+    /// because both share this host.
+    ///
+    /// Fix: let the row pan and the enclosing scroll view's pan
+    /// recognize SIMULTANEOUSLY (the candidate design recorded
+    /// in the Patch 110.3 companion). Both track the touch: a
+    /// vertical drag scrolls while the row's vertical lock
+    /// parks the slot and yields; a horizontal drag reveals,
+    /// and once it commits (24pt / 2.0x, unchanged) the scroll
+    /// view is frozen for the rest of that touch so the content
+    /// cannot drift under the reveal. This mirrors the
+    /// reference stack's `activeOffsetX` / `failOffsetY`
+    /// arbitration (BWS: react-native-gesture-handler +
+    /// ReanimatedSwipeable): direction decides ownership, and
+    /// neither recogniser can strand the touch. No
+    /// `require(toFail:)` — that reintroduces the ordering
+    /// problem in the other direction. The scroll view's
+    /// recognisers, delegate, and touch-delay settings are
+    /// never touched; only `isScrollEnabled` toggles, and only
+    /// between commit and gesture end.
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        // Only with a scroll view's own pan. Everything else
+        // (taps, the day-swipe, navigation pans) keeps the
+        // default exclusive arbitration.
+        otherGestureRecognizer.view is UIScrollView
+    }
+
+    /// Finds (and caches) the enclosing scroll view by walking
+    /// the superview chain. Called lazily from the gesture
+    /// handler, when the row is guaranteed in the hierarchy.
+    private func resolveEnclosingScrollView() -> UIScrollView? {
+        if let enclosingScrollView {
+            return enclosingScrollView
+        }
+        var ancestor = hostView?.superview
+        while let view = ancestor {
+            if let scrollView = view as? UIScrollView {
+                enclosingScrollView = scrollView
+                return scrollView
+            }
+            ancestor = view.superview
+        }
+        return nil
+    }
+
+    /// Freezes the enclosing scroll view for a committed
+    /// horizontal swipe (Patch 266). Setting `isScrollEnabled`
+    /// false cancels the scroll pan for this touch and stops
+    /// any momentum, so the reveal cannot fight a drifting
+    /// content offset.
+    private func freezeScrollForSwipe() {
+        guard !didFreezeScroll, let scrollView = resolveEnclosingScrollView() else { return }
+        didFreezeScroll = true
+        scrollView.isScrollEnabled = false
+    }
+
+    /// Restores scrolling after a freeze. Safe to call on every
+    /// gesture-end path: it only acts if this row froze it.
+    private func unfreezeScroll() {
+        guard didFreezeScroll else { return }
+        didFreezeScroll = false
+        enclosingScrollView?.isScrollEnabled = true
+    }
+
     // MARK: Drag handling
 
     /// The drag gates, ported verbatim in shape from the old
@@ -3305,6 +3401,13 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
                 verticalLocked = true
                 applyRevealed(settledRevealed())
                 isInteracting = false
+                // Patch 266: with simultaneous recognition the
+                // scroll pan is still alive and already driving
+                // the content; cancelling the row pan here no
+                // longer strands the touch. Unfreeze is a
+                // no-op on this path (a vertical drag never
+                // committed), kept so every exit restores.
+                unfreezeScroll()
                 pan.isEnabled = false
                 pan.isEnabled = true
                 return
@@ -3315,11 +3418,21 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
                     return
                 }
                 swipeCommitted = true
+                // Patch 266: the swipe owns this touch now —
+                // freeze the scroll view so simultaneous
+                // recognition cannot drift the content offset
+                // under the reveal. Restored on gesture end.
+                freezeScrollForSwipe()
             }
             let tracked = abs(translation.x) > abs(translation.y) * 1.4 && abs(translation.x) >= 12
                 ? translation.x : 0
             applyRevealed((gestureBaseOpen ? actionsWidth : 0) - tracked)
         case .ended, .cancelled, .failed:
+            // Patch 266: every gesture-end path restores
+            // scrolling, including a system-cancelled swipe —
+            // a frozen scroll view must never outlive the touch
+            // that froze it.
+            unfreezeScroll()
             let translation = pan.translation(in: hostView)
             let target: Bool
             if abs(translation.x) <= abs(translation.y) {
