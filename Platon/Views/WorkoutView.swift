@@ -6331,7 +6331,7 @@ struct LiveWorkoutView: View {
     /// in a `PlatonCard`. A fully-completed exercise carries
     /// the 1px volt-45% border (W-30) at the card's 28pt
     /// radius.
-    private func exerciseCard(index: Int, fingerprint: String) -> some View {
+    private func exerciseCard(index: Int, fingerprint: Int) -> some View {
         let exercise = exercises[index]
         let isDone = isExerciseDone(exercise)
         // Patch 206 (F165): done border via the shared
@@ -6352,7 +6352,7 @@ struct LiveWorkoutView: View {
     /// foot. `groupLetter` is nil for a single exercise; it
     /// drives the header letter badge and the set-chip
     /// suffixes in groups.
-    private func exerciseItem(index: Int, groupLetter: String?, fingerprint: String) -> some View {
+    private func exerciseItem(index: Int, groupLetter: String?, fingerprint: Int) -> some View {
         let exercise = exercises[index]
         // Patch 180: group members have no individual collapse
         // — the group chevron controls the group (reference
@@ -6362,7 +6362,7 @@ struct LiveWorkoutView: View {
         // singles.
         let isCollapsed = groupLetter == nil && collapsedExerciseIDs.contains(exercise.id)
         return VStack(alignment: .leading, spacing: 6) {
-            exerciseCardHeader(index: index, groupLetter: groupLetter)
+            exerciseCardHeader(index: index, groupLetter: groupLetter, fingerprint: fingerprint)
             if !isCollapsed {
                 // Patch 180: the notes row renders expanded-only;
                 // collapsed singles show header only (reference).
@@ -6425,7 +6425,7 @@ struct LiveWorkoutView: View {
     /// lived at the top of this body is removed. The
     /// per-exercise "Deload target:" text line is gone too: the
     /// deload badge in the header carries the same target (V-35).
-    private func exerciseBody(index: Int, groupLetter: String?, fingerprint: String) -> some View {
+    private func exerciseBody(index: Int, groupLetter: String?, fingerprint: Int) -> some View {
         let exercise = exercises[index]
         let previous = previousSets(for: exercise, fingerprint: fingerprint)
 
@@ -6511,7 +6511,7 @@ struct LiveWorkoutView: View {
     /// position (A 3 sets, B 2 → 1A, 1B, 2A, 2B, 3A).
     /// Non-working sets interleave by position too — no rule
     /// is proven for them in the reference (veto-flagged).
-    private func groupSetsTable(indices: [Int], fingerprint: String) -> some View {
+    private func groupSetsTable(indices: [Int], fingerprint: Int) -> some View {
         // Previous sets are looked up per member ONCE — the
         // lookup walks past sessions, so it must not run per
         // row (it runs once per card in `exerciseBody`).
@@ -6602,7 +6602,7 @@ struct LiveWorkoutView: View {
     /// group header is the only superset marker. A group with
     /// every exercise complete carries the volt border, like
     /// a completed single card.
-    private func supersetGroupCard(indices: [Int], fingerprint: String) -> some View {
+    private func supersetGroupCard(indices: [Int], fingerprint: Int) -> some View {
         let groupKey = exercises[indices[0]].id
         let isCollapsed = collapsedGroupIDs.contains(groupKey)
         let isDone = indices.allSatisfy { isExerciseDone(exercises[$0]) }
@@ -6717,7 +6717,7 @@ struct LiveWorkoutView: View {
     /// chevron up, pencil + NOTES). No HISTORY hint — no shot
     /// shows it. Note storage/editing behaviour is unchanged
     /// — presentation only.
-    private func exerciseNotesRow(index: Int, fingerprint: String) -> some View {
+    private func exerciseNotesRow(index: Int, fingerprint: Int) -> some View {
         let exercise = exercises[index]
         let noteText = exercise.note ?? mostRecentNote(for: exercise, fingerprint: fingerprint)?.note
         return Button {
@@ -6811,7 +6811,7 @@ struct LiveWorkoutView: View {
         }
     }
 
-    private func setRow(exerciseIndex: Int, setIndex: Int, previous: [LoggedSet], groupLetter: String?, fingerprint: String) -> some View {
+    private func setRow(exerciseIndex: Int, setIndex: Int, previous: [LoggedSet], groupLetter: String?, fingerprint: Int) -> some View {
         let set = exercises[exerciseIndex].sets[setIndex]
         // Previous is aligned by set TYPE and position among
         // same-type sets, not by raw set index: a warmup first set
@@ -6915,7 +6915,7 @@ struct LiveWorkoutView: View {
     /// member variant: thumbnail, name, DONE pill, kebab —
     /// no letter badge, badge row, notes row, or per-item
     /// chevron (reference collapsed-group crop).
-    private func exerciseCardHeader(index: Int, groupLetter: String?, headerOnly: Bool = false, fingerprint: String) -> some View {
+    private func exerciseCardHeader(index: Int, groupLetter: String?, headerOnly: Bool = false, fingerprint: Int) -> some View {
         let exercise = exercises[index]
         let entry = LiveExerciseLookup.byId[exercise.exerciseId]
         let previous = previousSets(for: exercise, fingerprint: fingerprint)
@@ -7889,7 +7889,7 @@ struct LiveWorkoutView: View {
     /// date-descending, so the first match is the most recent
     /// qualifying session; an exercise done only in a different
     /// workout never becomes "last time".
-    private func previousSets(for exercise: LoggedExercise, fingerprint: String) -> [LoggedSet] {
+    private func previousSets(for exercise: LoggedExercise, fingerprint: Int) -> [LoggedSet] {
         historyEntry(for: exercise, fingerprint: fingerprint).previous
     }
 
@@ -7938,7 +7938,7 @@ struct LiveWorkoutView: View {
     /// note, completed sets not required. The two may come
     /// from different sessions, as before; the walk stops
     /// once both are found.
-    private func historyEntry(for exercise: LoggedExercise, fingerprint: String) -> LiveHistoryCache.Entry {
+    private func historyEntry(for exercise: LoggedExercise, fingerprint: Int) -> LiveHistoryCache.Entry {
         if historyCache.fingerprint != fingerprint {
             historyCache.fingerprint = fingerprint
             historyCache.entries = [:]
@@ -7980,7 +7980,7 @@ struct LiveWorkoutView: View {
     /// under review) except that completed sets are not
     /// required: a note is a note even if no set was ticked.
     /// Sessions are date-descending, so the first match wins.
-    private func mostRecentNote(for exercise: LoggedExercise, fingerprint: String) -> (date: Date, note: String)? {
+    private func mostRecentNote(for exercise: LoggedExercise, fingerprint: Int) -> (date: Date, note: String)? {
         // Patch 238: served from the same cached walk as
         // `previousSets` (see `historyEntry`).
         historyEntry(for: exercise, fingerprint: fingerprint).note
