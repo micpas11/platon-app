@@ -87,6 +87,11 @@ struct NutritionView: View {
     /// instead of the row silently staying/vanishing unsaved.
     @State private var showSaveFailedAlert = false
     @State private var saveMealMeal: Meal = .breakfast
+    /// Patch 267: long-press drag targets — the meal section
+    /// currently hovered (highlighted, collapsed included) and
+    /// the row hovered for an insertion point.
+    @State private var dragTargetMeal: Meal?
+    @State private var dragTargetRowKey: String?
 
     private var profile: Profile? { profiles.first }
 
@@ -140,6 +145,12 @@ struct NutritionView: View {
             snap.protein += entry.protein
             snap.carbs += entry.carbs
             snap.fat += entry.fat
+        }
+        // Patch 267: manual drag order within each meal
+        // (ordered entries first by sortOrder, never-ordered
+        // after by date — new logs append, old data unchanged).
+        for meal in Array(snap.byMeal.keys) {
+            snap.byMeal[meal] = Self.ordered(snap.byMeal[meal] ?? [])
         }
         // Target chain, once, with shared inputs. Logged cardio
         // calories by day (groupCardioCaloriesByDay owns the
@@ -199,9 +210,65 @@ struct NutritionView: View {
         let dayEnd = interval?.end
             ?? Calendar.current.date(byAdding: .day, value: 1, to: dayStart)
             ?? dayStart
-        return allEntries.filter {
+        return Self.ordered(allEntries.filter {
             $0.meal == meal && $0.date >= dayStart && $0.date < dayEnd
+        })
+    }
+
+    /// Patch 267 ordering rule, stated once: entries with a
+    /// manual `sortOrder` (> 0) first, ascending; never-ordered
+    /// entries (0) after them, by date. A drag renumbers the
+    /// whole target meal, so a meal is either fully ordered or
+    /// fully date-ordered — the two never interleave wrongly.
+    private static func ordered(_ entries: [FoodEntry]) -> [FoodEntry] {
+        entries.sorted { a, b in
+            let aOrdered = a.sortOrder > 0
+            let bOrdered = b.sortOrder > 0
+            if aOrdered != bOrdered { return aOrdered }
+            if aOrdered, a.sortOrder != b.sortOrder { return a.sortOrder < b.sortOrder }
+            return a.date < b.date
         }
+    }
+
+    /// Patch 267: drag identity for one entry. ObjectIdentifier
+    /// is unique per live object and the drag never leaves the
+    /// process, so its description is a safe item-provider
+    /// payload; lookup compares the same formatting.
+    private static func dragKey(for entry: FoodEntry) -> String {
+        "\(ObjectIdentifier(entry))"
+    }
+
+    /// Patch 267: commit a long-press drag. `beforeKey` is the
+    /// row dropped on (nil = append to the meal); `after` is
+    /// the drop's lower-half rule. Renumbers the target meal
+    /// 1...n and moves the entry; meal chips/totals follow
+    /// from @Query. Checked save: failure rolls back and says
+    /// so plainly, entry stays where it was.
+    private func moveDraggedEntry(key: String, to meal: Meal, beforeKey: String?, after: Bool) -> Bool {
+        guard let dragged = allEntries.first(where: { Self.dragKey(for: $0) == key }) else {
+            return false
+        }
+        if beforeKey == key { return true } // dropped on itself
+        var target = entries(for: meal).filter { $0 !== dragged }
+        var index = target.count
+        if let beforeKey,
+           let rowIndex = target.firstIndex(where: { Self.dragKey(for: $0) == beforeKey }) {
+            index = after ? rowIndex + 1 : rowIndex
+        }
+        target.insert(dragged, at: index)
+        withAnimation(PlatonMotion.spring) {
+            dragged.meal = meal
+            for (offset, entry) in target.enumerated() {
+                entry.sortOrder = Double(offset + 1)
+            }
+        }
+        dragTargetMeal = nil
+        dragTargetRowKey = nil
+        if !modelContext.platonSave() {
+            showSaveFailedAlert = true
+            return false
+        }
+        return true
     }
 
     private func heroRangeBadge(_ snap: DaySnapshot) -> some View {
@@ -913,7 +980,7 @@ struct NutritionView: View {
         // V-19 / Patch 67: outer spacing 0 — the head→items gap is
         // exactly the expanded block's 2pt top padding (`.meal-items`
         // padding 2px 0 10px, L941), with no stack gap added.
-        return VStack(alignment: .leading, spacing: 0) {
+        let card = VStack(alignment: .leading, spacing: 0) {
             // V-11 / Patch 67: `.meal-head` (L703) — gap 2px,
             // padding 5px 0 (no horizontal padding). The chevron
             // lives INSIDE `.meal-toggle` after the chips (L3244),
@@ -1030,6 +1097,52 @@ struct NutritionView: View {
                                     showSaveFailedAlert = true
                                 }
                             }
+                            // Patch 267: long-press lifts the row
+                            // (system drag session: preview, edge
+                            // auto-scroll, cancel-returns all
+                            // system-owned, so the Patch 266
+                            // swipe/scroll arbitration is
+                            // untouched — a horizontal swipe still
+                            // reveals Copy/Delete, a vertical drag
+                            // still scrolls, only a held press
+                            // lifts). Drop on a row inserts
+                            // before/after it by drop half; drop
+                            // on a meal section appends there.
+                            .overlay {
+                                if dragTargetRowKey == Self.dragKey(for: entry) {
+                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                                        .stroke(PlatonColor.volt, lineWidth: 2)
+                                }
+                            }
+                            .onDrag {
+                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                return NSItemProvider(object: Self.dragKey(for: entry) as NSString)
+                            } preview: {
+                                FoodDragPreview(entry: entry)
+                            }
+                            .dropDestination(for: String.self) { items, location in
+                                guard let key = items.first else { return false }
+                                return moveDraggedEntry(
+                                    key: key, to: meal,
+                                    beforeKey: Self.dragKey(for: entry),
+                                    after: location.y > 30)
+                            } isTargeted: { targeted in
+                                let key = Self.dragKey(for: entry)
+                                if targeted {
+                                    dragTargetRowKey = key
+                                } else if dragTargetRowKey == key {
+                                    dragTargetRowKey = nil
+                                }
+                            }
+                            .accessibilityActions {
+                                ForEach(Meal.allCases.filter { $0 != meal }, id: \.self) { other in
+                                    Button("Move to \(other.label)") {
+                                        _ = moveDraggedEntry(
+                                            key: Self.dragKey(for: entry),
+                                            to: other, beforeKey: nil, after: false)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1037,6 +1150,33 @@ struct NutritionView: View {
                 .padding(.bottom, 10)
             }
         }
+        // Patch 267: a collapsed (or empty) meal section is a
+        // drop target — highlighted while hovered — so a food
+        // can move Breakfast -> Lunch without expanding Lunch
+        // first; a section drop appends. An expanded meal with
+        // rows takes NO section drop, so row drops always win
+        // for position (nested drop destinations would fight).
+        // Totals/chips follow @Query either way.
+        if isExpanded, !mealEntries.isEmpty {
+            return AnyView(card)
+        }
+        return AnyView(
+            card
+                .background(
+                    dragTargetMeal == meal ? PlatonColor.voltSoft : Color.clear
+                )
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                .dropDestination(for: String.self) { items, _ in
+                    guard let key = items.first else { return false }
+                    return moveDraggedEntry(key: key, to: meal, beforeKey: nil, after: false)
+                } isTargeted: { targeted in
+                    if targeted {
+                        dragTargetMeal = meal
+                    } else if dragTargetMeal == meal {
+                        dragTargetMeal = nil
+                    }
+                }
+        )
     }
 
     /// Meals a copied entry may go to: every meal except the one
@@ -3516,6 +3656,47 @@ private struct MealChips: View {
                 PlatonChip(text: "\(fat.macroWholeNumber) F", color: PlatonColor.fat, uppercase: false, background: PlatonColor.macroFatSoft, minWidth: 42, horizontalPadding: 6)
             }
         }
+    }
+}
+
+/// Patch 267: the lifted drag preview — the row's content
+/// alone (no swipe actions beneath), slightly scaled with a
+/// shadow so the lift reads. Mirrors `FoodRow.content`'s
+/// layout/tokens; kept separate so the drag preview never
+/// hosts the UIKit swipe row.
+private struct FoodDragPreview: View {
+    var entry: FoodEntry
+
+    var body: some View {
+        HStack(alignment: .top, spacing: PlatonLayout.gap) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(entry.foodName)
+                    .font(.system(size: PlatonType.body, weight: .medium))
+                    .foregroundStyle(PlatonColor.text)
+                if let brand = entry.brand, !brand.isEmpty {
+                    Text(brand)
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 1) {
+                Text("\(entry.calories.macroWholeNumber) cal")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(PlatonColor.text)
+                Text("\(entry.servingAmount.cleanNumber) \(entry.servingUnit)")
+                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+        }
+        .padding(.vertical, 13)
+        .padding(.horizontal, 14)
+        .frame(width: 320, alignment: .leading)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .scaleEffect(1.03)
+        .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
     }
 }
 

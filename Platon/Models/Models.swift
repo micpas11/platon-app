@@ -758,6 +758,14 @@ final class FoodEntry {
     /// change the key and orphan the favorite. Nil on older entries:
     /// those fall back to the rebuilt key, as before.
     var foodKey: String?
+    /// Patch 267: manual order within the meal (long-press
+    /// drag reorder / move between meals). 0 = never ordered:
+    /// those entries sort after ordered ones, by date, so new
+    /// logs append at the end and pre-267 data keeps its
+    /// date order untouched. A reorder renumbers the whole
+    /// target meal 1...n. Default value = lightweight
+    /// SwiftData migration, no schema plan needed.
+    var sortOrder: Double = 0
 
     init(date: Date = Date(), meal: Meal, foodName: String, brand: String? = nil,
          calories: Double, protein: Double, carbs: Double, fat: Double,
