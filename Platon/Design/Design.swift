@@ -4031,19 +4031,25 @@ extension Double {
         return String(format: "%.1f", self)
     }
 
-    /// Patch 106 (F22): macro displays show whole numbers rounded
-    /// UP, never decimals. Display-only: stored values and CSV
-    /// keep full precision, and editable field texts keep
-    /// `cleanNumber` so a save never writes the rounded value.
-    /// Weights, servings, paces, and micronutrients keep
-    /// `cleanNumber`. Non-finite values show "—", like
-    /// `cleanNumber`; absurd magnitudes fall back to "—" rather
-    /// than trapping in Int(...).
+    /// Patch 263 (Dec 16, 2026, superseding Patch 106/F22):
+    /// macro displays show whole numbers rounded to NEAREST
+    /// (half away from zero), never decimals and never rounded
+    /// up. The old ceil inflated every fractional total by up
+    /// to 1 — meal chips, entry rows, day totals — and
+    /// disagreed with the Add Food stat grid, which already
+    /// rounded to nearest via `cappedInt`. Standard rule now:
+    /// store raw, sum raw, round once at display. Display-only:
+    /// stored values and CSV keep full precision, and editable
+    /// field texts keep `cleanNumber` so a save never writes
+    /// the rounded value. Weights, servings, paces, and
+    /// micronutrients keep `cleanNumber`. Non-finite values
+    /// show "—", like `cleanNumber`; absurd magnitudes fall
+    /// back to "—" rather than trapping in Int(...).
     var macroWholeNumber: String {
         guard isFinite else { return "—" }
-        let ceiled = ceil(self)
-        guard ceiled < Double(Int.max), ceiled > Double(Int.min) else { return "—" }
-        return String(Int(ceiled))
+        let rounded = self.rounded()
+        guard rounded < Double(Int.max), rounded > Double(Int.min) else { return "—" }
+        return String(Int(rounded))
     }
 }
 

@@ -922,11 +922,29 @@ final class BarsAndConversionsTests: XCTestCase {
         XCTAssertEqual(remainingText(consumed: 1800, top: 1770, unit: "cal"), "30 cal over")
         XCTAssertEqual(remainingText(consumed: 1700, top: 1770, unit: "cal"), "70 cal remaining")
         XCTAssertEqual(remainingText(consumed: 1770, top: 1770, unit: "cal"), "0 cal remaining")
-        XCTAssertEqual(remainingText(consumed: 100.5, top: 100, unit: "g"), "0.5 g over")
-        // Patch 22: remainingText now formats via Double.cleanNumber
-        // (whole or one decimal), verified in BarsAndConversions.swift
-        // in-tree: 100 - 99.25 = 0.75 -> "0.8", not "0.75".
-        XCTAssertEqual(remainingText(consumed: 99.25, top: 100, unit: "g"), "0.8 g remaining")
+        // Patch 263: whole numbers rounded to nearest (was ceil
+        // under Patch 106/F22; the pre-106 one-decimal
+        // expectations here were stale). 0.5 over -> "1";
+        // 100 - 99.25 = 0.75 remaining -> "1"; 0.4 over -> "0",
+        // where ceil used to read "1".
+        XCTAssertEqual(remainingText(consumed: 100.5, top: 100, unit: "g"), "1 g over")
+        XCTAssertEqual(remainingText(consumed: 99.25, top: 100, unit: "g"), "1 g remaining")
+        XCTAssertEqual(remainingText(consumed: 100.4, top: 100, unit: "g"), "0 g over")
+        XCTAssertEqual(remainingText(consumed: 99.6, top: 100, unit: "g"), "0 g remaining")
+    }
+
+    func testMacroWholeNumberRoundsToNearest() {
+        // Patch 263: nearest, half away from zero — never ceil.
+        XCTAssertEqual(414.356.macroWholeNumber, "414")
+        XCTAssertEqual(44.581.macroWholeNumber, "45")
+        XCTAssertEqual(40.299.macroWholeNumber, "40")
+        XCTAssertEqual(14.009.macroWholeNumber, "14")
+        XCTAssertEqual(45.333.macroWholeNumber, "45")
+        XCTAssertEqual(47.501.macroWholeNumber, "48")
+        XCTAssertEqual(2.5.macroWholeNumber, "3")
+        XCTAssertEqual(0.08.macroWholeNumber, "0")
+        XCTAssertEqual(Double.nan.macroWholeNumber, "—")
+        XCTAssertEqual(Double.infinity.macroWholeNumber, "—")
     }
 
     // Direct coverage for mlPerVolumeUnit (Patch 22; Sweep 10 F13
