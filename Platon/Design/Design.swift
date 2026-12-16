@@ -2992,6 +2992,14 @@ struct SwipeRowHost<Content: View, Actions: View>: UIViewRepresentable {
         SwipeRowHostCoordinator()
     }
 
+    /// Patch 266.1: if the row leaves the hierarchy mid-swipe
+    /// (sheet dismissed, entry deleted by another path), the
+    /// gesture-end unfreeze may never run — restore scrolling
+    /// here so a freeze can never outlive the row.
+    static func dismantleUIView(_ uiView: SwipeRowHostView, coordinator: SwipeRowHostCoordinator) {
+        coordinator.unfreezeScroll()
+    }
+
     func makeUIView(context: Context) -> SwipeRowHostView {
         let hostView = SwipeRowHostView()
         context.coordinator.attach(to: hostView)
@@ -3334,9 +3342,14 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
     /// the superview chain. Called lazily from the gesture
     /// handler, when the row is guaranteed in the hierarchy.
     private func resolveEnclosingScrollView() -> UIScrollView? {
-        if let enclosingScrollView {
+        // Patch 266.1: trust the cache only while it is still an
+        // ancestor — a reparented row must freeze its new scroll
+        // view, not the old one.
+        if let enclosingScrollView, let hostView,
+           hostView.isDescendant(of: enclosingScrollView) {
             return enclosingScrollView
         }
+        enclosingScrollView = nil
         var ancestor = hostView?.superview
         while let view = ancestor {
             if let scrollView = view as? UIScrollView {
@@ -3354,14 +3367,17 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
     /// any momentum, so the reveal cannot fight a drifting
     /// content offset.
     private func freezeScrollForSwipe() {
-        guard !didFreezeScroll, let scrollView = resolveEnclosingScrollView() else { return }
+        // Patch 266.1: zero-width rows (bundled drink-picker
+        // rows) reveal nothing — never freeze their scroll view.
+        guard actionsWidth > 0, !didFreezeScroll,
+              let scrollView = resolveEnclosingScrollView() else { return }
         didFreezeScroll = true
         scrollView.isScrollEnabled = false
     }
 
     /// Restores scrolling after a freeze. Safe to call on every
     /// gesture-end path: it only acts if this row froze it.
-    private func unfreezeScroll() {
+    func unfreezeScroll() {
         guard didFreezeScroll else { return }
         didFreezeScroll = false
         enclosingScrollView?.isScrollEnabled = true
