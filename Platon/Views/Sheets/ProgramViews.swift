@@ -17,9 +17,10 @@ import SwiftData
 // equipment/injury filtering, spaced day picking, default naming)
 // lives in the reference JS `generateProgram` (L42832+) and
 // CANNOT be rebuilt faithfully from this file alone: the native
-// generator (`generateProgram` in Logic/ProgramTemplates.swift,
-// another worker's file) uses curated kind pools, a single-select
-// priority, tag-based equipment matching with a relaxed fallback,
+// generator (`generateProgram` in Logic/ProgramTemplates.swift)
+// uses curated kind pools, multi-select muscle priorities and
+// training types (Patch 265: every pick affects generation),
+// tag-based equipment matching with a relaxed fallback,
 // and id-substring injury exclusions. This wizard therefore
 // collects the reference's 9 answers verbatim and ADAPTS them to
 // the current generator (see `generate()` for the exact mapping
@@ -317,9 +318,9 @@ struct ProgramSetupWizardView: View {
     private var stepSubtitle: String {
         switch step {
         case .avail: return "Pick the days you'll train — the days you pick are your training days. Your program needs at least 2, and at most 6."
-        case .priority: return "Optional — a prioritized muscle gets extra work wherever it fits. Tap again to undo."
+        case .priority: return "Optional — every muscle you pick gets extra work: ordered first, an extra set, and an extra exercise where it fits. Tap again to undo."
         case .ul: return "Where should the emphasis sit?"
-        case .types: return "Pick any that fit — Strength also adds a set to your main lifts."
+        case .types: return "Pick any that fit — every pick changes your sets or reps, and picks combine."
         case .split: return "How your training days are organized."
         case .gym: return "This sets the equipment checklist — you can fine-tune it on the next step."
         case .equip: return "Only exercises using this equipment (plus bodyweight) go into your program."
@@ -455,24 +456,26 @@ struct ProgramSetupWizardView: View {
     ///    generator uses fixed curated pools per split kind
     ///    with no rotation or week-uniqueness rule.
     /// 2. Spaced days: implemented here (`chosenWeekdays`).
-    /// 3. Priority: the reference is MULTI-select with +1 slot
-    ///    on the first day training each prioritized muscle
-    ///    (or appended to day 1); the native generator takes
-    ///    ONE priority and only sorts pools + adds a set. This
-    ///    mapping keeps the FIRST selected priority in
-    ///    reference order; further selections are dropped, and
-    ///    "Core" has no native priority value (mapped to
-    ///    balanced). "Biceps"/"Triceps" both map to arms;
-    ///    "Quadriceps"/"Hamstrings"/"Calves" all map to legs.
+    /// 3. Priority: Patch 265 — ALL picks map to granular
+    ///    `ProgramPriorityMuscle` values (Core included;
+    ///    Biceps/Triceps and Quadriceps/Hamstrings/Calves stay
+    ///    distinct) and every one affects generation: ordered
+    ///    first, +1 set, and an extra exercise on the first day
+    ///    that trains it (see `generateProgram`). The legacy
+    ///    single `prioritize` is still set from the first pick
+    ///    for source compatibility; generation ignores it when
+    ///    granular picks exist.
     /// 4. Upper/lower: the reference adds a slot on the favored
     ///    side's first muscle and sheds one (never below a
     ///    4-exercise day) on the other side; the native
     ///    generator changes whole-day exercise counts (6/4).
-    /// 5. Types: the reference's "Strength" adds a set to main
-    ///    (compound) lifts; the native generator has no types
-    ///    concept, so the types answers have NO generation
-    ///    effect and are not persisted. The subtitle's
-    ///    Strength promise is therefore unfulfilled natively.
+    /// 5. Types: Patch 265 — ALL picks map to
+    ///    `ProgramTrainingType` values and every one affects
+    ///    generation (sets/reps/extra exercise; picks combine
+    ///    under the precedence documented on `generateProgram`,
+    ///    and the summary notes say what each pick did). The
+    ///    answers themselves are still not persisted on the
+    ///    program (no native fields) — only their effect is.
     /// 6. Split: see `nativeSplit(for:options:)` — approximate
     ///    kind-pattern mapping, not the reference templates.
     /// 7. Equipment: see `equipTags` — approximate tag mapping;
@@ -511,6 +514,34 @@ struct ProgramSetupWizardView: View {
         case "Glutes": copy.prioritize = .glutes
         default: copy.prioritize = .balanced
         }
+        // Patch 265: every priority pick, granular (not just the
+        // first), and every training-type pick. Generation uses
+        // these; the legacy `prioritize` above is compat only.
+        copy.prioritizedMuscles = Set(priority.compactMap { label -> ProgramPriorityMuscle? in
+            switch label {
+            case "Chest": return .chest
+            case "Back": return .back
+            case "Shoulders": return .shoulders
+            case "Biceps": return .biceps
+            case "Triceps": return .triceps
+            case "Quadriceps": return .quadriceps
+            case "Hamstrings": return .hamstrings
+            case "Glutes": return .glutes
+            case "Calves": return .calves
+            case "Core": return .core
+            default: return nil
+            }
+        })
+        copy.trainingTypes = Set(types.compactMap { label -> ProgramTrainingType? in
+            switch label {
+            case "Strength": return .strength
+            case "Build muscle": return .buildMuscle
+            case "Athletic power": return .athleticPower
+            case "General fitness": return .generalFitness
+            case "Endurance": return .endurance
+            default: return nil
+            }
+        })
         copy.emphasis = emphasis
         copy.workoutType = .noPreference
         copy.gymType = .custom
@@ -1032,7 +1063,7 @@ struct ProgramSetupWizardView: View {
             isCustom: false, isActive: start, days: generation.days
         )
         modelContext.insert(program)
-        try? modelContext.save()
+        modelContext.platonSaveChecked()
         onFinished(program)
         dismiss()
     }
@@ -1316,10 +1347,10 @@ struct ProgramsView: View {
                                     if let program = programToDelete {
                                         let wasActive = program.isActive
                                         modelContext.delete(program)
-                                        try? modelContext.save()
+                                        modelContext.platonSaveChecked()
                                         if wasActive, let next = programs.first(where: { $0.id != program.id }) {
                                             next.isActive = true
-                                            try? modelContext.save()
+                                            modelContext.platonSaveChecked()
                                         }
                                     }
                                     programToDelete = nil
@@ -1438,7 +1469,7 @@ struct ProgramsView: View {
     private func activate(_ program: TrainingProgram) {
         for existing in programs { existing.isActive = false }
         program.isActive = true
-        try? modelContext.save()
+        modelContext.platonSaveChecked()
     }
 }
 
@@ -1492,7 +1523,7 @@ struct ProgramWeekEditorView: View {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, trimmed != program.name else { return }
         program.name = trimmed
-        try? modelContext.save()
+        modelContext.platonSaveChecked()
     }
 
     /// Patch 100.10: one day card — weekday label outside the
@@ -1651,7 +1682,7 @@ struct ProgramWeekEditorView: View {
             days.append(day)
         }
         program.days = days
-        try? modelContext.save()
+        modelContext.platonSaveChecked()
     }
 
     /// Patch 100.10: copies a picked day from another program
@@ -1689,7 +1720,7 @@ struct ProgramWeekEditorView: View {
             days.append(day)
         }
         program.days = days
-        try? modelContext.save()
+        modelContext.platonSaveChecked()
     }
 
     // Patch 24: no NavigationStack of its own — this view is
@@ -2626,7 +2657,7 @@ struct ProgramDayEditorView: View {
             days.append(day)
         }
         program.days = days
-        try? modelContext.save()
+        modelContext.platonSaveChecked()
     }
 }
 
@@ -3025,7 +3056,7 @@ struct AddWorkoutMenuView: View {
             orderIndex += 1
             existingIds.insert(exercise.exerciseId)
         }
-        try? modelContext.save()
+        modelContext.platonSaveChecked()
         onSaved()
         dismiss()
     }
@@ -3339,7 +3370,7 @@ struct AddWorkoutBuilderView: View {
                 orderIndex: offset
             ))
         }
-        try? modelContext.save()
+        modelContext.platonSaveChecked()
     }
 
     private func saveAndClose() {
@@ -3987,7 +4018,7 @@ struct AccessoryWorkoutsView: View {
                                         var routines = host.accessoryRoutines
                                         routines.removeAll { $0.id == routine.id }
                                         host.accessoryRoutines = routines
-                                        try? modelContext.save()
+                                        modelContext.platonSaveChecked()
                                     }
                                     routineToDelete = nil
                                 }
@@ -4400,7 +4431,7 @@ struct AccessoryRoutineEditorView: View {
             routines.append(saved)
         }
         program.accessoryRoutines = routines
-        try? modelContext.save()
+        modelContext.platonSaveChecked()
         dismiss()
     }
 }

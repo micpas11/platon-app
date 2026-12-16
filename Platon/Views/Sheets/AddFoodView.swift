@@ -1306,6 +1306,12 @@ struct AddFoodView: View {
 /// the other two files call it, and a private helper here
 /// would be invisible there. No new file, so no project
 /// regeneration.
+extension Notification.Name {
+    /// Patch 265: a checked save failed somewhere without its
+    /// own message surface; MainTabView shows the plain alert.
+    static let platonSaveFailed = Notification.Name("platon.saveFailed")
+}
+
 extension ModelContext {
     func platonSave() -> Bool {
         do {
@@ -1315,6 +1321,21 @@ extension ModelContext {
             rollback()
             return false
         }
+    }
+
+    /// Patch 265 (sweep P1-13): every formerly unchecked
+    /// `try? save()` goes through here — same checked save +
+    /// rollback as `platonSave()`, plus a plain user-visible
+    /// alert via MainTabView when it fails. Surfaces with
+    /// their own failure message keep calling `platonSave()`
+    /// so the user never sees two messages for one failure.
+    @discardableResult
+    func platonSaveChecked() -> Bool {
+        let saved = platonSave()
+        if !saved {
+            NotificationCenter.default.post(name: .platonSaveFailed, object: nil)
+        }
+        return saved
     }
 }
 

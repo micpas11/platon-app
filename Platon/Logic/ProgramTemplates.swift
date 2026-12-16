@@ -43,6 +43,64 @@ public enum ProgramPrioritize: String, CaseIterable, Codable {
     }
 }
 
+/// Patch 265: the wizard's muscle-priority picks, granular and
+/// multi-select (the wizard offers exactly these ten). EVERY pick
+/// affects generation (see `generateProgram`): matching exercises
+/// sort first in their day, get +1 set wherever chosen, and the
+/// first day that trains the muscle gains an extra exercise for it
+/// when none was already chosen there. Declaration order is the
+/// wizard's chip order and the deterministic processing order.
+public enum ProgramPriorityMuscle: String, CaseIterable, Codable {
+    case chest
+    case back
+    case shoulders
+    case biceps
+    case triceps
+    case quadriceps
+    case hamstrings
+    case glutes
+    case calves
+    case core
+
+    public var label: String {
+        switch self {
+        case .chest: return "Chest"
+        case .back: return "Back"
+        case .shoulders: return "Shoulders"
+        case .biceps: return "Biceps"
+        case .triceps: return "Triceps"
+        case .quadriceps: return "Quadriceps"
+        case .hamstrings: return "Hamstrings"
+        case .glutes: return "Glutes"
+        case .calves: return "Calves"
+        case .core: return "Core"
+        }
+    }
+}
+
+/// Patch 265: the wizard's training-type picks, multi-select
+/// (exactly these five). EVERY pick affects generation (see
+/// `generateProgram` for the set/rep rules and how picks combine);
+/// none is decorative. Declaration order is the wizard's chip
+/// order and the order the summary notes report them in.
+public enum ProgramTrainingType: String, CaseIterable, Codable {
+    case strength
+    case buildMuscle
+    case athleticPower
+    case generalFitness
+    case endurance
+
+    public var label: String {
+        switch self {
+        case .strength: return "Strength"
+        case .buildMuscle: return "Build muscle"
+        case .athleticPower: return "Athletic power"
+        case .generalFitness: return "General fitness"
+        case .endurance: return "Endurance"
+        }
+    }
+}
+
 public enum ProgramEmphasis: String, CaseIterable, Codable {
     case balanced
     case upper
@@ -121,6 +179,15 @@ public struct ProgramAnswers {
     public var availableWeekdays: Set<Int>
     public var daysPerWeek: Int { min(max(availableWeekdays.count, 2), 6) }
     public var prioritize: ProgramPrioritize
+    /// Patch 265: every muscle-priority pick. When non-empty this
+    /// is what generation uses; `prioritize` above is the legacy
+    /// single-pick field, still honoured (mapped to its muscles)
+    /// when this set is empty, so older callers keep their effect.
+    public var prioritizedMuscles: Set<ProgramPriorityMuscle>
+    /// Patch 265: every training-type pick. Empty (the default,
+    /// for non-wizard callers) means no type adjustment — the
+    /// pre-265 sets/reps. The wizard requires at least one pick.
+    public var trainingTypes: Set<ProgramTrainingType>
     public var emphasis: ProgramEmphasis
     public var workoutType: ProgramWorkoutType
     public var splitId: String
@@ -139,6 +206,8 @@ public struct ProgramAnswers {
         // cleanup pass; do not read it back as meaningful.
         daysPerWeek: Int = 5,
         prioritize: ProgramPrioritize = .balanced,
+        prioritizedMuscles: Set<ProgramPriorityMuscle> = [],
+        trainingTypes: Set<ProgramTrainingType> = [],
         emphasis: ProgramEmphasis = .balanced,
         workoutType: ProgramWorkoutType = .noPreference,
         splitId: String = "",
@@ -149,6 +218,8 @@ public struct ProgramAnswers {
         _ = daysPerWeek
         self.availableWeekdays = availableWeekdays
         self.prioritize = prioritize
+        self.prioritizedMuscles = prioritizedMuscles
+        self.trainingTypes = trainingTypes
         self.emphasis = emphasis
         self.workoutType = workoutType
         self.splitId = splitId
@@ -455,19 +526,130 @@ struct ProgramGeneration {
     let notes: [String]
 }
 
-/// Primary-muscle keywords for the prioritize step.
-private func prioritizeKeywords(_ prioritize: ProgramPrioritize) -> [String] {
-    switch prioritize {
-    case .balanced: return []
+/// Primary-muscle keywords per priority pick (Patch 265), spelled
+/// in the library's own `primaryMuscles` vocabulary ("pec major",
+/// "lats", "calves", "glutes" — the old single-priority keywords
+/// said "gluteus"/"gastrocnemius", which no entry carries, so a
+/// legs/glutes priority silently matched nothing). Biceps includes
+/// its elbow-flexor partners (hammer curls are brachialis-primary);
+/// back includes traps/rhomboids/erectors; core is the abdominal
+/// vocabulary plus the literal "core".
+private func priorityKeywords(_ muscle: ProgramPriorityMuscle) -> [String] {
+    switch muscle {
     case .chest: return ["pec"]
-    case .back: return ["lat", "trapezius", "erector", "back"]
-    case .arms: return ["biceps", "triceps", "brachii"]
-    case .shoulders: return ["deltoid"]
-    case .legs: return ["quadriceps", "hamstrings", "gluteus", "gastrocnemius", "soleus"]
-    case .glutes: return ["gluteus"]
+    case .back: return ["lats", "upper back", "traps", "rhomboids", "spinal erectors"]
+    case .shoulders: return ["deltoid", "shoulders"]
+    case .biceps: return ["biceps", "brachialis", "brachioradialis"]
+    case .triceps: return ["triceps"]
+    case .quadriceps: return ["quadriceps"]
+    case .hamstrings: return ["hamstrings"]
+    case .glutes: return ["glutes", "gluteus"]
+    case .calves: return ["calves"]
+    case .core: return ["rectus abdominis", "obliques", "transverse abdominis", "core"]
     }
 }
 
+/// The legacy single priority as granular muscles, used only when
+/// no granular picks were supplied. `.legs` keeps its old reach
+/// (quads, hamstrings, glutes, calves); `.arms` is both arm picks.
+private func legacyPriorityMuscles(_ prioritize: ProgramPrioritize) -> Set<ProgramPriorityMuscle> {
+    switch prioritize {
+    case .balanced: return []
+    case .chest: return [.chest]
+    case .back: return [.back]
+    case .arms: return [.biceps, .triceps]
+    case .shoulders: return [.shoulders]
+    case .legs: return [.quadriceps, .hamstrings, .glutes, .calves]
+    case .glutes: return [.glutes]
+    }
+}
+
+/// Day kinds a priority muscle "fits": its extra exercise lands on
+/// the first training day (week order) of a fitting kind, or on
+/// the first training day when the split has none (e.g. chest on a
+/// legs-only week still gets its extra work, on day one). Core
+/// fits every day, so it lands on the first training day.
+private func priorityFittingKinds(_ muscle: ProgramPriorityMuscle) -> Set<WorkoutKind> {
+    switch muscle {
+    case .chest: return [.push, .upper, .chest, .fullBodyA, .fullBodyB, .fullBodyC]
+    case .back: return [.pull, .upper, .back, .fullBodyA, .fullBodyB, .fullBodyC]
+    case .shoulders: return [.push, .upper, .shoulders, .fullBodyA, .fullBodyB, .fullBodyC]
+    case .biceps: return [.pull, .upper, .arms, .fullBodyA, .fullBodyB, .fullBodyC]
+    case .triceps: return [.push, .upper, .arms, .fullBodyA, .fullBodyB, .fullBodyC]
+    case .quadriceps, .hamstrings, .calves:
+        return [.legs, .lower, .fullBodyA, .fullBodyB, .fullBodyC]
+    case .glutes: return [.legs, .lower, .glutes, .fullBodyA, .fullBodyB, .fullBodyC]
+    case .core: return Set(WorkoutKind.allCasesForPriority)
+    }
+}
+
+extension WorkoutKind {
+    /// Every kind, for the core priority's fits-anywhere rule.
+    /// (WorkoutKind has no CaseIterable conformance to reuse.)
+    fileprivate static var allCasesForPriority: [WorkoutKind] {
+        [.push, .pull, .legs, .upper, .lower, .fullBodyA, .fullBodyB,
+         .fullBodyC, .chest, .back, .shoulders, .arms, .glutes]
+    }
+}
+
+/// Curated extra-exercise candidates per priority muscle, in
+/// preference order, used when the target day's own pool holds no
+/// unchosen exercise for the muscle (Core is in no pool at all).
+/// Each list ends in a bodyweight (or near-bodyweight) option so
+/// the extra survives tight equipment selections; every candidate
+/// still passes the same equipment + injury filter as pool picks,
+/// and a muscle with no surviving candidate is reported in the
+/// notes instead of being silently dropped. Back, biceps, and
+/// calves have no true bodyweight option in the library, so
+/// their lists end at the lightest kit that trains them.
+private let priorityExtraCandidates: [ProgramPriorityMuscle: [String]] = [
+    .chest: ["incline-dumbbell-bench-press", "cable-crossover-high-to-low", "push-up-bodyweight"],
+    .back: ["seated-cable-row-mid-upper-back-focused", "straight-arm-pulldown-cable", "trx-suspension-row"],
+    .shoulders: ["dumbbell-lateral-raise", "cable-lateral-raise-single-arm", "pike-push-up"],
+    .biceps: ["incline-dumbbell-curl", "cable-curl-straight-bar", "dumbbell-curl"],
+    .triceps: ["overhead-rope-triceps-extension", "rope-pushdown", "diamond-push-up"],
+    .quadriceps: ["seated-leg-extensions", "bulgarian-split-squat-dumbbell", "sissy-squat-bodyweight"],
+    .hamstrings: ["seated-leg-curls", "romanian-deadlift", "bodyweight-sliding-hamstring-curls"],
+    .glutes: ["barbell-hip-thrust", "cable-glute-kickback", "frog-pump-bodyweight"],
+    .calves: ["standing-calf-raise-machine", "seated-calf-raise-machine", "single-leg-dumbbell-calf-raise"],
+    .core: ["cable-crunch-kneeling", "reverse-crunch-bodyweight", "dead-bug-bodyweight"],
+]
+
+/// Generation, including the Patch 265 wiring of the wizard's
+/// training-type and muscle-priority answers. The rules are
+/// deterministic — same answers, same program — and every pick
+/// has a visible effect, reported in `notes`:
+///
+/// Muscle priorities (ALL picks, processed in wizard chip order):
+/// 1. Exercises primarily training a prioritized muscle sort
+///    first in their day's pool (stable: pool order otherwise),
+///    so they are chosen ahead of non-prioritized work.
+/// 2. A chosen prioritized exercise gets +1 set (cap 6 total).
+/// 3. The first day that trains the muscle (see
+///    `priorityFittingKinds`) gains ONE extra exercise for it
+///    when none was already chosen there — from that day's pool
+///    first, then `priorityExtraCandidates`, always through the
+///    equipment + injury filter. No surviving candidate is
+///    reported in the notes, never silently dropped.
+///
+/// Training types (ALL picks combine; "main lift" = the day's
+/// first exercise, "accessory" = default rep range starting at
+/// 10+, "compound" = starting at 8 or below):
+/// - Strength: main lift +1 set and its reps pulled into 5–8
+///   territory; other compounds' rep tops capped at 8.
+/// - Build muscle: accessories +1 set.
+/// - Athletic power: main lift reps set to 3–6 (wins over the
+///   Strength rep pull when both are picked; the Strength set
+///   still applies).
+/// - General fitness: one extra exercise per day (the next pool
+///   pick) at 2 sets, 10–15 reps, where the pool has one left.
+/// - Endurance: reps shifted up (+4 bottom, +6 top) and −1 set
+///   (floor 2), except the main lift keeps its Strength/Power
+///   sets and reps when either of those is also picked. The
+///   General-fitness extra keeps its moderate 10–15.
+/// Set bonuses stack, capped at 6 sets per exercise. With no
+/// types picked (non-wizard callers) sets/reps are the pre-265
+/// defaults.
 func generateProgram(answers: ProgramAnswers, entries: [ExerciseEntry], split: SplitOption) -> ProgramGeneration {
     // Keep the first entry on a duplicate id instead of trapping
     // (Dictionary(uniqueKeysWithValues:) traps on duplicates).
@@ -492,6 +674,24 @@ func generateProgram(answers: ProgramAnswers, entries: [ExerciseEntry], split: S
     func injurySafe(_ id: String) -> ExerciseEntry? {
         guard let entry = byId[id], !isInjuryExcluded(entry) else { return nil }
         return entry
+    }
+
+    // Patch 265: effective priorities in wizard chip order
+    // (granular picks win; the legacy single pick maps across
+    // only when no granular picks were supplied), and the
+    // training-type set. Both drive the rules documented above.
+    let prioritySet = answers.prioritizedMuscles.isEmpty
+        ? legacyPriorityMuscles(answers.prioritize)
+        : answers.prioritizedMuscles
+    let priorities = ProgramPriorityMuscle.allCases.filter { prioritySet.contains($0) }
+    let types = answers.trainingTypes
+
+    func trains(_ entry: ExerciseEntry, _ muscle: ProgramPriorityMuscle) -> Bool {
+        let primaries = entry.primaryMuscles.joined(separator: " ").lowercased()
+        return priorityKeywords(muscle).contains { primaries.contains($0) }
+    }
+    func isPrioritized(_ entry: ExerciseEntry) -> Bool {
+        priorities.contains { trains(entry, $0) }
     }
 
     // Training weekdays are EXACTLY the selected days, in
@@ -525,13 +725,19 @@ func generateProgram(answers: ProgramAnswers, entries: [ExerciseEntry], split: S
         )
     }
 
-    let keywords = prioritizeKeywords(answers.prioritize)
-    var days: [ProgramDay] = []
-    for weekday in 1...7 {
-        guard trainingWeekdays.contains(weekday) else {
-            days.append(ProgramDay(weekday: weekday, workoutName: "", isRest: true))
-            continue
-        }
+    // One training day under construction. Rest days are filled
+    // in at assembly; `pool` is kept so the General-fitness extra
+    // and priority extras can draw the next unchosen pick.
+    struct DayBuild {
+        var weekday: Int
+        var name: String
+        var kind: WorkoutKind
+        var pool: [ExerciseEntry]
+        var chosen: [ExerciseEntry]
+        var generalExtraIds: Set<String> = []
+    }
+    var builds: [DayBuild] = []
+    for weekday in trainingWeekdays {
         let kindIndex = trainingWeekdays.firstIndex(of: weekday) ?? 0
         let kind = split.kinds[kindIndex % split.kinds.count]
         // Day name: full-body kinds share the base label "Full Body"
@@ -566,43 +772,171 @@ func generateProgram(answers: ProgramAnswers, entries: [ExerciseEntry], split: S
             // appear through this branch.
             pool = (pools[kind] ?? []).compactMap { injurySafe($0) }
         }
-        // Prioritized muscle first.
-        if !keywords.isEmpty {
-            pool.sort { a, b in
-                let aHit = keywords.contains { k in a.primaryMuscles.joined(separator: " ").lowercased().contains(k) }
-                let bHit = keywords.contains { k in b.primaryMuscles.joined(separator: " ").lowercased().contains(k) }
-                return aHit && !bHit
+        // Prioritized muscles first (Patch 265: every pick, not
+        // just the first). Stable by construction: the pool index
+        // breaks ties, so non-prioritized order is untouched.
+        if !priorities.isEmpty {
+            pool = pool.enumerated().sorted { a, b in
+                let aHit = isPrioritized(a.element)
+                let bHit = isPrioritized(b.element)
+                if aHit != bHit { return aHit }
+                return a.offset < b.offset
+            }.map { $0.element }
+        }
+        builds.append(DayBuild(
+            weekday: weekday, name: name, kind: kind,
+            pool: pool, chosen: Array(pool.prefix(count))
+        ))
+    }
+
+    // General fitness (Patch 265): one extra exercise per day —
+    // the next unchosen pool pick, marked so assembly gives it
+    // the moderate 2 sets / 10–15 reps. Days whose pool is
+    // exhausted simply get none; the note below says which.
+    var generalExtraDays = 0
+    if types.contains(.generalFitness) {
+        for index in builds.indices {
+            let chosenIds = Set(builds[index].chosen.map(\.id))
+            if let extra = builds[index].pool.first(where: { !chosenIds.contains($0.id) }) {
+                builds[index].chosen.append(extra)
+                builds[index].generalExtraIds.insert(extra.id)
+                generalExtraDays += 1
             }
         }
-        let chosen = Array(pool.prefix(count))
+    }
+
+    // Muscle priorities (Patch 265): one extra exercise per pick
+    // on the first day that trains it, when that day does not
+    // already include the muscle. Candidates come from the day's
+    // pool first, then the curated list — both through the same
+    // equipment + injury filter (never the relaxed fallback: an
+    // extra the user cannot equip is reported, not smuggled in).
+    var unplacedPriorities: [ProgramPriorityMuscle] = []
+    for muscle in priorities {
+        let fitting = priorityFittingKinds(muscle)
+        guard let target = builds.firstIndex(where: { fitting.contains($0.kind) })
+            ?? builds.indices.first else {
+            unplacedPriorities.append(muscle)
+            continue
+        }
+        if builds[target].chosen.contains(where: { trains($0, muscle) }) {
+            continue // already trained there; the +1 set is its extra work
+        }
+        let chosenIds = Set(builds[target].chosen.map(\.id))
+        // The pool may be the relaxed fallback (equipment filter
+        // dropped to keep the day non-empty); the extra still
+        // has to fit the equipment selection.
+        let fromPool = builds[target].pool.first {
+            !chosenIds.contains($0.id) && trains($0, muscle)
+                && equipmentTags(for: $0).isSubset(of: tags)
+        }
+        let fromCandidates = (priorityExtraCandidates[muscle] ?? [])
+            .compactMap { usable($0) }
+            .first { !chosenIds.contains($0.id) }
+        if let extra = fromPool ?? fromCandidates {
+            builds[target].chosen.append(extra)
+        } else {
+            unplacedPriorities.append(muscle)
+        }
+    }
+
+    // Assembly: sets/reps per the documented Patch 265 rules.
+    var days: [ProgramDay] = []
+    for weekday in 1...7 {
+        guard let build = builds.first(where: { $0.weekday == weekday }) else {
+            days.append(ProgramDay(weekday: weekday, workoutName: "", isRest: true))
+            continue
+        }
         // Say honestly what happened: the equipment note appears
         // only when a chosen exercise actually needs equipment
         // outside the selection; injury exclusions were applied in
         // every branch, including the relaxed fallback.
-        if chosen.contains(where: { !equipmentTags(for: $0).isSubset(of: tags) }) {
-            notes.append("\(name) uses equipment outside your \(answers.gymType.label) selection — swap any exercise you can't do. Exercises that load injured areas were still left out.")
-        } else if chosen.isEmpty {
-            notes.append("\(name) has no exercises. Add some by hand in the day editor.")
+        if build.chosen.contains(where: { !equipmentTags(for: $0).isSubset(of: tags) }) {
+            notes.append("\(build.name) uses equipment outside your \(answers.gymType.label) selection — swap any exercise you can't do. Exercises that load injured areas were still left out.")
+        } else if build.chosen.isEmpty {
+            notes.append("\(build.name) has no exercises. Add some by hand in the day editor.")
         }
-        let exercises: [ProgramExercise] = chosen.enumerated().map { index, entry in
-            let range = defaultRepRange(for: entry) ?? 8...12
-            let prioritized = keywords.contains { k in entry.primaryMuscles.joined(separator: " ").lowercased().contains(k) }
+        let exercises: [ProgramExercise] = build.chosen.enumerated().map { index, entry in
+            let baseRange = defaultRepRange(for: entry) ?? 8...12
+            let isMain = index == 0
+            let isGeneralExtra = build.generalExtraIds.contains(entry.id)
+            let prioritized = isPrioritized(entry)
+
+            // Sets: main lift 4, everything else 3 (General extra
+            // 2); bonuses stack to a cap of 6; Endurance sheds one
+            // (floor 2) except a Strength/Power main lift.
+            var sets = isGeneralExtra ? 2 : (isMain ? 4 : 3)
+            if prioritized { sets += 1 }
+            if types.contains(.strength), isMain { sets += 1 }
+            if types.contains(.buildMuscle), baseRange.lowerBound >= 10 { sets += 1 }
+            sets = min(sets, 6)
+            if types.contains(.endurance),
+               !(isMain && (types.contains(.strength) || types.contains(.athleticPower))) {
+                sets = max(2, sets - 1)
+            }
+
+            // Reps: Power main 3–6 wins over the Strength pull;
+            // Strength caps compound tops at 8; Endurance shifts
+            // everything else up; the General extra stays 10–15.
+            var lower = baseRange.lowerBound
+            var upper = baseRange.upperBound
+            if isMain, types.contains(.athleticPower) {
+                lower = 3
+                upper = 6
+            } else if isMain, types.contains(.strength) {
+                lower = max(3, min(lower, 5))
+                upper = max(lower + 1, min(max(upper, 6), 8))
+            } else if types.contains(.strength), baseRange.lowerBound <= 8 {
+                upper = max(lower, min(upper, 8))
+            }
+            if types.contains(.endurance),
+               !(isMain && (types.contains(.strength) || types.contains(.athleticPower))) {
+                lower = min(25, lower + 4)
+                upper = min(30, max(lower + 2, upper + 6))
+            }
+            if isGeneralExtra {
+                lower = 10
+                upper = 15
+            }
             return ProgramExercise(
                 exerciseId: entry.id,
-                sets: (index == 0 || prioritized) ? 4 : 3,
-                repRangeLower: range.lowerBound,
-                repRangeUpper: range.upperBound
+                sets: sets,
+                repRangeLower: lower,
+                repRangeUpper: upper
             )
         }
-        days.append(ProgramDay(weekday: weekday, workoutName: name, isRest: false, exercises: exercises))
+        days.append(ProgramDay(weekday: weekday, workoutName: build.name, isRest: false, exercises: exercises))
     }
 
     if !answers.injuries.isEmpty {
         let parts = answers.injuries.map(\.label).sorted().joined(separator: ", ")
         notes.append("Exercises that load the \(parts) were left out. Re-add any of them in the day editor if your clinician clears it.")
     }
-    if answers.prioritize != .balanced {
-        notes.append("\(answers.prioritize.label) is ordered first in each workout.")
+    // Patch 265: say exactly what each answer did, in chip order.
+    if !priorities.isEmpty {
+        let labels = priorities.map(\.label).joined(separator: ", ")
+        notes.append("Prioritized \(labels): ordered first where they fit, +1 set on their exercises, and an extra exercise on the first day that trains each one that didn't already include it.")
+    }
+    for muscle in unplacedPriorities {
+        notes.append("Couldn't add extra \(muscle.label) work with your equipment and injury limits — add an exercise by hand in the day editor if you want it.")
+    }
+    for type in ProgramTrainingType.allCases where types.contains(type) {
+        switch type {
+        case .strength:
+            notes.append("Strength: each day's main lift gets +1 set and lower reps, and other heavy lifts top out at 8 reps.")
+        case .buildMuscle:
+            notes.append("Build muscle: accessory exercises (10+ reps) get +1 set.")
+        case .athleticPower:
+            notes.append("Athletic power: each day's main lift is 3–6 reps.")
+        case .generalFitness:
+            if generalExtraDays > 0 {
+                notes.append("General fitness: \(generalExtraDays) day\(generalExtraDays == 1 ? "" : "s") got one extra exercise at 2 sets of 10–15.")
+            } else {
+                notes.append("General fitness: no day had a spare exercise to add with your equipment and injury limits.")
+            }
+        case .endurance:
+            notes.append("Endurance: reps are shifted higher and sets trimmed by one (a Strength/Power main lift keeps its sets and reps).")
+        }
     }
 
     // The name uses the ACTUAL selected training days, which is
