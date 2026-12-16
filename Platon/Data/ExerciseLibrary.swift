@@ -212,6 +212,7 @@ public enum ExerciseLibrary {
         else {
             return 0
         }
+        let requiredKeys = ["id", "name", "group", "primaryMuscles",
                             "secondaryMuscles", "equipment",
                             "instructions", "isVerifiedVideo"]
         return objects.filter { object in
