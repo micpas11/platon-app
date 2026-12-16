@@ -721,6 +721,40 @@ final class MesocycleTests: XCTestCase {
         XCTAssertEqual(deloadReps(repRange: 2...3, repsPct: 0.1), 1...1)
     }
 
+    // Patch 268: ramp 60% -> 100% over 5 hard weeks steps
+    // 60/70/80/90/100; 1 hard week is all peak (end %);
+    // out-of-range weeks clamp; end below start lifts to start.
+    func testMesocycleRampRepsPct() {
+        let weeks = (1...5).map {
+            mesocycleRampRepsPct(week: $0, hardWeeks: 5, startPct: 0.60, endPct: 1.0)
+        }
+        XCTAssertEqual(weeks, [0.60, 0.70, 0.80, 0.90, 1.0])
+        XCTAssertEqual(mesocycleRampRepsPct(week: 1, hardWeeks: 1, startPct: 0.60, endPct: 1.0), 1.0)
+        XCTAssertEqual(mesocycleRampRepsPct(week: 9, hardWeeks: 5, startPct: 0.60, endPct: 1.0), 1.0)
+        XCTAssertEqual(mesocycleRampRepsPct(week: 1, hardWeeks: 5, startPct: 0.80, endPct: 0.50), 0.80)
+    }
+
+    // Patch 268: single target — history best scaled, else
+    // range midpoint scaled; screenshot case 10...20 at 60%
+    // with no history is 9, never "6-12".
+    func testSingleRepTarget() {
+        XCTAssertEqual(singleRepTarget(previousBestReps: nil, repRange: 10...20, repsPct: 0.60), 9)
+        XCTAssertEqual(singleRepTarget(previousBestReps: 12, repRange: 8...12, repsPct: 0.60), 7)
+        XCTAssertEqual(singleRepTarget(previousBestReps: 12, repRange: 8...12, repsPct: 1.0), 12)
+        XCTAssertEqual(singleRepTarget(previousBestReps: nil, repRange: 8...12, repsPct: 1.0), 10)
+        XCTAssertEqual(singleRepTarget(previousBestReps: 2, repRange: 8...12, repsPct: 0.1), 1)
+    }
+
+    // Patch 268: the exact deload line from settings.
+    func testDeloadWeekSummary() {
+        XCTAssertEqual(
+            deloadWeekSummary(weightPct: 1.0, setsPct: 1.0, repsPct: 0.60),
+            "Deload Week: Weight: 100% - Sets: 100% - Reps: 60%")
+        XCTAssertEqual(
+            deloadWeekSummary(weightPct: 0.80, setsPct: 0.67, repsPct: 0.70),
+            "Deload Week: Weight: 80% - Sets: 67% - Reps: 70%")
+    }
+
     func testFatigueSuggestion() {
         XCTAssertEqual(fatigueSuggestion(soreness: 4, sleepPoor: true, inDeloadWeek: true), .extendDeload)
         XCTAssertEqual(fatigueSuggestion(soreness: 5, sleepPoor: true, inDeloadWeek: true), .extendDeload)

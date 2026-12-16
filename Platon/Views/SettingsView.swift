@@ -2829,6 +2829,42 @@ struct MesocycleDetailView: View {
                 set: { profile.mesocycleDeloadWeightPct = $0; modelContext.platonSaveChecked() })
     }
 
+    /// Patch 268 ramp bindings: start never passes end and
+    /// end never drops below start, so the ramp always
+    /// builds upward.
+    private var rampEnabledBinding: Binding<Bool> {
+        Binding(get: { profile.mesocycleRampEnabled },
+                set: { profile.mesocycleRampEnabled = $0; modelContext.platonSaveChecked() })
+    }
+
+    private var rampStartBinding: Binding<Double> {
+        Binding(get: { profile.mesocycleRampStartRepsPct },
+                set: {
+                    profile.mesocycleRampStartRepsPct = min($0, profile.mesocycleRampEndRepsPct)
+                    modelContext.platonSaveChecked()
+                })
+    }
+
+    private var rampEndBinding: Binding<Double> {
+        Binding(get: { profile.mesocycleRampEndRepsPct },
+                set: {
+                    profile.mesocycleRampEndRepsPct = max($0, profile.mesocycleRampStartRepsPct)
+                    modelContext.platonSaveChecked()
+                })
+    }
+
+    /// Per-week ramp preview, e.g. "Week 1: 60% · Week 2:
+    /// 70% · … · Week 5: 100%".
+    private var rampPreviewText: String {
+        (1...max(1, profile.mesocycleHardWeeks)).map { week in
+            let pct = mesocycleRampRepsPct(
+                week: week, hardWeeks: profile.mesocycleHardWeeks,
+                startPct: profile.mesocycleRampStartRepsPct,
+                endPct: profile.mesocycleRampEndRepsPct)
+            return "Week \(week): \(Int((pct * 100).rounded()))%"
+        }.joined(separator: " · ")
+    }
+
     /// Deload % groups as `.meso-pct` buttons (M-06): the
     /// file-scope `mesoPctRow` with "%" labels; selection is by
     /// value equality, so a stored % outside the option set
@@ -3073,6 +3109,30 @@ struct MesocycleDetailView: View {
                 // the Cycle card (the 12pt stack gap is the
                 // reference margin-top).
                 mesoDots
+
+                // Patch 268: ramp-up. Off by default; when on,
+                // hard weeks scale reps from the start % in
+                // week 1 to the end % in the final hard week.
+                setSectionHeading("Ramp up")
+                mesoToggleRow(label: "Ramp up reps", isOn: rampEnabledBinding)
+                if profile.mesocycleRampEnabled {
+                    setNoteText("Week 1 starts easier and each hard week builds to the final week before your deload. Exercise targets show the week's single rep number.")
+                    prowRow {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Week 1 reps — % of usual")
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                            deloadPctRow(options: mesocycleRampStartChipOptions, selection: rampStartBinding)
+                        }
+                    }
+                    prowRow {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Final hard week reps — % of usual")
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                            deloadPctRow(options: mesocycleRampEndChipOptions, selection: rampEndBinding)
+                        }
+                    }
+                    setNoteText(rampPreviewText)
+                }
 
                 setSectionHeading("Deload")
                 setNoteText("During a deload week, every exercise in the workout shows its scaled targets — reps, sets and weight.")

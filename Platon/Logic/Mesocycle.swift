@@ -111,6 +111,55 @@ public func deloadReps(repRange: ClosedRange<Int>, repsPct: Double) -> ClosedRan
     return lower...upper
 }
 
+// MARK: - Ramp-up + single-number targets (Patch 268)
+//
+// User Dec 16, 2026: some lifters ramp a cycle — week 1 at
+// ~60% reps, building to 100% (failure) on the final hard
+// week before the deload. No ramp existed before (only RIR
+// guidance text); these pure rules back the new setting.
+
+/// The one deload line, exactly as the user worded it
+/// (Patch 268): percentages from the user's own mesocycle
+/// settings, nothing else.
+public func deloadWeekSummary(weightPct: Double, setsPct: Double, repsPct: Double) -> String {
+    "Deload Week: Weight: \(Int((weightPct * 100).rounded()))% - Sets: \(Int((setsPct * 100).rounded()))% - Reps: \(Int((repsPct * 100).rounded()))%"
+}
+
+/// Ramp reps % for a 1-based hard `week`: linear from
+/// `startPct` in week 1 to `endPct` in the final hard week
+/// (the peak week, normally 100% — to failure). A 1-week
+/// cycle is all peak, so it reads `endPct`. Inputs clamp to
+/// 10%...100% and end never sits below start.
+public func mesocycleRampRepsPct(week: Int, hardWeeks: Int, startPct: Double, endPct: Double) -> Double {
+    let start = min(1, max(0.1, startPct))
+    let end = min(1, max(start, endPct))
+    let weeks = max(1, hardWeeks)
+    guard weeks > 1 else { return end }
+    let clampedWeek = min(weeks, max(1, week))
+    let progress = Double(clampedWeek - 1) / Double(weeks - 1)
+    return start + (end - start) * progress
+}
+
+/// The single rep target shown under an exercise name
+/// (Patch 268 — never a range). With history, the best
+/// completed working set last time scaled by `repsPct`
+/// (deload/ramp); without history, the midpoint of the
+/// normal rep range scaled the same way. Always at least 1.
+public func singleRepTarget(previousBestReps: Int?, repRange: ClosedRange<Int>, repsPct: Double) -> Int {
+    let pct = min(1, max(0.1, repsPct))
+    let base: Double
+    if let previousBestReps, previousBestReps > 0 {
+        base = Double(previousBestReps)
+    } else {
+        base = Double(repRange.lowerBound + repRange.upperBound) / 2
+    }
+    return max(1, Int((base * pct).rounded()))
+}
+
+/// Ramp chip options on the detail page (Patch 268).
+public let mesocycleRampStartChipOptions: [Double] = [0.50, 0.60, 0.70, 0.80]
+public let mesocycleRampEndChipOptions: [Double] = [0.90, 1.00]
+
 /// Fatigue rule. Soreness is on the app's soreness scale, where 4 and
 /// above counts as high soreness (the threshold fixed by the spec).
 /// High soreness combined with poor sleep extends a deload week that

@@ -591,6 +591,14 @@ final class Profile {
     /// a custom migration plan; 1 preserves the previous
     /// fixed 1-week deload.
     var mesocycleDeloadWeeks: Int = 1
+    /// Ramp-up (Patch 268): hard weeks scale reps from
+    /// `mesocycleRampStartRepsPct` in week 1 to
+    /// `mesocycleRampEndRepsPct` in the final hard week.
+    /// Defaulted (off, 60% → 100%) so existing stores migrate
+    /// and nobody's targets change until they turn it on.
+    var mesocycleRampEnabled: Bool = false
+    var mesocycleRampStartRepsPct: Double = 0.60
+    var mesocycleRampEndRepsPct: Double = 1.0
     var mesocycleStartDate: Date?
     var unitsWeight: UnitPreference
     var unitsLength: UnitPreference
@@ -642,6 +650,9 @@ final class Profile {
          mesocycleDeloadSetsPct: Double = 0.67,
          mesocycleDeloadWeightPct: Double = 1.0,
          mesocycleDeloadWeeks: Int = 1,
+         mesocycleRampEnabled: Bool = false,
+         mesocycleRampStartRepsPct: Double = 0.60,
+         mesocycleRampEndRepsPct: Double = 1.0,
          mesocycleStartDate: Date? = nil,
          unitsWeight: UnitPreference = .pounds,
          unitsLength: UnitPreference = .inches,
@@ -670,6 +681,9 @@ final class Profile {
         self.mesocycleDeloadSetsPct = mesocycleDeloadSetsPct
         self.mesocycleDeloadWeightPct = mesocycleDeloadWeightPct
         self.mesocycleDeloadWeeks = mesocycleDeloadWeeks
+        self.mesocycleRampEnabled = mesocycleRampEnabled
+        self.mesocycleRampStartRepsPct = mesocycleRampStartRepsPct
+        self.mesocycleRampEndRepsPct = mesocycleRampEndRepsPct
         self.mesocycleStartDate = mesocycleStartDate
         self.unitsWeight = unitsWeight
         self.unitsLength = unitsLength

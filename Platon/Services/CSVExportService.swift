@@ -373,7 +373,7 @@ enum CSVExportService {
         // so older exports (without them) still parse — import
         // reads by header name and an absent column leaves the
         // stored value untouched.
-        var rows = ["first_name,sex,age_years,height_inches,weight_lbs,goal,pace_lbs_per_week,activity_level,units_weight,units_length,units_distance,week_start,check_in_weekday,hydration_goal_oz,custom_calorie_center,custom_protein_top,custom_carbs_top,custom_fat_top,mesocycle_enabled,mesocycle_hard_weeks,mesocycle_deload_reps_pct,mesocycle_deload_sets_pct,mesocycle_deload_weight_pct,dexa_enabled,dexa_date,cycle_tracking_enabled,cycle_discreet_mode,health_sync_enabled,created_at,mesocycle_start_date,mesocycle_deload_extension_weeks,mesocycle_deload_weeks,daily_step_goal"]
+        var rows = ["first_name,sex,age_years,height_inches,weight_lbs,goal,pace_lbs_per_week,activity_level,units_weight,units_length,units_distance,week_start,check_in_weekday,hydration_goal_oz,custom_calorie_center,custom_protein_top,custom_carbs_top,custom_fat_top,mesocycle_enabled,mesocycle_hard_weeks,mesocycle_deload_reps_pct,mesocycle_deload_sets_pct,mesocycle_deload_weight_pct,dexa_enabled,dexa_date,cycle_tracking_enabled,cycle_discreet_mode,health_sync_enabled,created_at,mesocycle_start_date,mesocycle_deload_extension_weeks,mesocycle_deload_weeks,daily_step_goal,mesocycle_ramp_enabled,mesocycle_ramp_start_reps_pct,mesocycle_ramp_end_reps_pct"]
         for profile in profiles.sorted(by: { $0.createdAt < $1.createdAt }) {
             rows.append([
                 profile.firstName,
@@ -411,6 +411,10 @@ enum CSVExportService {
                 // order as the header above.
                 String(profile.mesocycleDeloadWeeks),
                 String(profile.dailyStepGoal),
+                // Patch 268: append-only ramp columns.
+                profile.mesocycleRampEnabled ? "true" : "false",
+                number(profile.mesocycleRampStartRepsPct),
+                number(profile.mesocycleRampEndRepsPct),
             ].map(escape).joined(separator: ","))
         }
         return rows.joined(separator: "\n")
@@ -2805,6 +2809,10 @@ enum CSVImportService {
             // other field below.
             let mesocycleDeloadWeeks = try validatedInt(row, "mesocycle_deload_weeks")
             let dailyStepGoal = try validatedInt(row, "daily_step_goal")
+            // Patch 268: absent in older exports -> untouched.
+            let mesocycleRampEnabled = try validatedBool(row, "mesocycle_ramp_enabled")
+            let mesocycleRampStartRepsPct = try validatedDouble(row, "mesocycle_ramp_start_reps_pct")
+            let mesocycleRampEndRepsPct = try validatedDouble(row, "mesocycle_ramp_end_reps_pct")
             // Patch 206 (W6-14, incl. F145's import half):
             // range-check every numeric field before applying
             // any of it. The exporter cannot produce these
@@ -2844,6 +2852,8 @@ enum CSVImportService {
             try requireSaneInt(mesocycleDeloadExtensionWeeks, 0...52, "mesocycle_deload_extension_weeks")
             try requireSaneInt(mesocycleDeloadWeeks, 1...52, "mesocycle_deload_weeks")
             try requireSaneInt(dailyStepGoal, 0...200_000, "daily_step_goal")
+            try requireSane(mesocycleRampStartRepsPct, 0...2, "mesocycle_ramp_start_reps_pct")
+            try requireSane(mesocycleRampEndRepsPct, 0...2, "mesocycle_ramp_end_reps_pct")
             // Empty columns leave the existing value untouched:
             // the exporter writes empty for "never set", which
             // cannot mean "clear this". Only non-empty, valid
@@ -2885,6 +2895,9 @@ enum CSVImportService {
                 // Patch 154 (F116): restore the two new columns.
                 if let mesocycleDeloadWeeks { profile.mesocycleDeloadWeeks = mesocycleDeloadWeeks }
                 if let dailyStepGoal { profile.dailyStepGoal = dailyStepGoal }
+                if let mesocycleRampEnabled { profile.mesocycleRampEnabled = mesocycleRampEnabled }
+                if let mesocycleRampStartRepsPct { profile.mesocycleRampStartRepsPct = mesocycleRampStartRepsPct }
+                if let mesocycleRampEndRepsPct { profile.mesocycleRampEndRepsPct = mesocycleRampEndRepsPct }
                 // Patch 154 (G11): restore `createdAt` onto an
                 // existing profile too, not only on the
                 // fresh-insert path below, so ordering by
