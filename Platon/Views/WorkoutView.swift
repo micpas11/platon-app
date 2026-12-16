@@ -7288,12 +7288,16 @@ struct LiveWorkoutView: View {
             let target = singleRepTarget(
                 previousBestReps: previousBest, repRange: range,
                 repsPct: profile.mesocycleDeloadRepsPct)
-            return "Deload target: \(target) reps · \(Int((profile.mesocycleDeloadWeightPct * 100).rounded()))% weight"
+            // Patch 268.2 (user Dec 16, 2026): no trailing
+            // weight/% clause — it truncated to "· 100..."
+            // on the card. The strip above already states
+            // the week's percentages.
+            return "Deload target: \(target) reps"
         }
         if let profile, let rampPct = mesocycleRampPct(profile: profile, phase: phase) {
             let target = singleRepTarget(
                 previousBestReps: previousBest, repRange: range, repsPct: rampPct)
-            return "Ramp target: \(target) reps · \(Int((rampPct * 100).rounded()))% reps"
+            return "Ramp target: \(target) reps"
         }
         let target = singleRepTarget(
             previousBestReps: previousBest, repRange: range, repsPct: 1)
