@@ -352,26 +352,48 @@ struct HydrationView: View {
     private var profile: Profile? { profiles.first }
     private var goalOz: Double { profile?.hydrationGoalOz ?? 128 }
 
-    private var dayEntries: [HydrationEntry] {
-        allEntries.filter { $0.date.isSameDay(as: selectedDate) }
+    /// Patch 261: the viewed day computed ONCE per body pass.
+    /// Before, `dayEntries` re-scanned the whole hydration
+    /// history with `isSameDay` (a Calendar call per entry) on
+    /// every access — total, caption, over-rounding, empty
+    /// check, row list, count line — and `totalOz` re-reduced
+    /// the filtered list each time. Now one day-interval
+    /// range-compare pass accumulates entries + total, and the
+    /// goal/caption derive from those locals. Values identical.
+    private struct DaySnapshot {
+        var entries: [HydrationEntry] = []
+        var totalOz: Double = 0
+        var goalOz: Double = 128
+        var ozOverRounded: Double = 0
+        var goalCaption: String = ""
     }
 
-    private var totalOz: Double { dayEntries.reduce(0) { $0 + $1.amountOz } }
-    private var ozToGo: Double { max(0, goalOz - totalOz) }
-
-    /// Overage rounded to the display precision (Patch 98): the
-    /// over message shows only for a visible overage — a
-    /// sub-0.05 oz sliver still reads "Goal reached", as
-    /// Nutrition's over badge skips a "+0".
-    private var ozOverRounded: Double { (max(0, totalOz - goalOz) * 10).rounded() / 10 }
-
-    /// Bar caption (Patch 98): over the goal, "N oz over" — the
-    /// shared over wording (`remainingText`). At the goal,
-    /// "Goal reached"; under it, "N oz to go".
-    private var goalCaption: String {
-        if ozOverRounded > 0 { return "\(ozOverRounded.cleanNumber) oz over" }
-        if totalOz >= goalOz { return "Goal reached" }
-        return "\(hydrationOzDisplayText(ozToGo)) oz to go"
+    private var daySnapshot: DaySnapshot {
+        var snap = DaySnapshot()
+        snap.goalOz = goalOz
+        let interval = Calendar.current.dateInterval(of: .day, for: selectedDate)
+        let dayStart = interval?.start ?? Calendar.current.startOfDay(for: selectedDate)
+        let dayEnd = interval?.end
+            ?? Calendar.current.date(byAdding: .day, value: 1, to: dayStart)
+            ?? dayStart
+        for entry in allEntries where entry.date >= dayStart && entry.date < dayEnd {
+            snap.entries.append(entry)
+            snap.totalOz += entry.amountOz
+        }
+        // Overage rounded to display precision (Patch 98): the
+        // over message shows only for a visible overage — a
+        // sub-0.05 oz sliver still reads "Goal reached".
+        snap.ozOverRounded = (max(0, snap.totalOz - snap.goalOz) * 10).rounded() / 10
+        // Bar caption (Patch 98): over -> "N oz over"; at goal
+        // -> "Goal reached"; under -> "N oz to go".
+        if snap.ozOverRounded > 0 {
+            snap.goalCaption = "\(snap.ozOverRounded.cleanNumber) oz over"
+        } else if snap.totalOz >= snap.goalOz {
+            snap.goalCaption = "Goal reached"
+        } else {
+            snap.goalCaption = "\(hydrationOzDisplayText(max(0, snap.goalOz - snap.totalOz))) oz to go"
+        }
+        return snap
     }
 
     /// "Today" wording is used only when the displayed day is today.
@@ -388,6 +410,8 @@ struct HydrationView: View {
     /// and `moveDay` refuses future days).
 
     var body: some View {
+        // Patch 261: one snapshot per body pass (see DaySnapshot).
+        let snap = daySnapshot
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
@@ -447,14 +471,14 @@ struct HydrationView: View {
                                     // inside a 44pt hit target; the
                                     // visual chip is smaller than
                                     // the old 32pt pill — veto-flagged.
-                                    PlatonChip(text: "Goal \(goalOz.cleanNumber) oz/day · Edit", color: PlatonColor.accent, background: PlatonColor.linkSoft)
+                                    PlatonChip(text: "Goal \(snap.goalOz.cleanNumber) oz/day · Edit", color: PlatonColor.accent, background: PlatonColor.linkSoft)
                                         .frame(minHeight: 44)
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                             }
                             HStack(alignment: .lastTextBaseline, spacing: 4) {
-                                Text("\(hydrationOzDisplayText(totalOz))")
+                                Text("\(hydrationOzDisplayText(snap.totalOz))")
                                     .font(.system(size: PlatonType.hero, weight: .bold).monospacedDigit())
                                     .tracking(PlatonType.trackingHero)
                                     // Patch 100 Delta 3 (beauty #2):
@@ -462,7 +486,7 @@ struct HydrationView: View {
                                     // value on the shared spring as
                                     // drinks are logged/removed.
                                     .contentTransition(.numericText())
-                                    .animation(PlatonMotion.spring, value: totalOz)
+                                    .animation(PlatonMotion.spring, value: snap.totalOz)
                                     .foregroundStyle(PlatonColor.text)
                                 Text("oz")
                                     .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -472,7 +496,7 @@ struct HydrationView: View {
                             .padding(.top, PlatonLayout.gap)
                             // Fill rule (v.126 code): aqua, volt once
                             // the goal is reached (`.bar i.hyd.goal`).
-                            PlatonBar(value: totalOz, topOfRange: goalOz, fillColor: totalOz >= goalOz ? PlatonColor.volt : PlatonColor.aqua, height: 10)
+                            PlatonBar(value: snap.totalOz, topOfRange: snap.goalOz, fillColor: snap.totalOz >= snap.goalOz ? PlatonColor.volt : PlatonColor.aqua, height: 10)
                                 .padding(.top, PlatonLayout.cardPadH)
                             // Bar label (Patch 91, user-directed
                             // simplification — deliberate deviation
@@ -490,9 +514,9 @@ struct HydrationView: View {
                             // over wording and the over-range color.
                             HStack {
                                 Spacer()
-                                Text(goalCaption)
+                                Text(snap.goalCaption)
                                     .font(.system(size: PlatonType.caption, weight: .semibold))
-                                    .foregroundStyle(ozOverRounded > 0 ? PlatonColor.amber : PlatonColor.muted)
+                                    .foregroundStyle(snap.ozOverRounded > 0 ? PlatonColor.amber : PlatonColor.muted)
                             }
                             .padding(.top, PlatonLayout.gapRow)
                         }
@@ -598,7 +622,7 @@ struct HydrationView: View {
                             }
 
                             if drinksExpanded {
-                                if dayEntries.isEmpty {
+                                if snap.entries.isEmpty {
                                     // Reference empty state (Patch 45,
                                     // Patch 76 H-11): ONE paragraph
                                     // with a line break
@@ -649,7 +673,7 @@ struct HydrationView: View {
                                     // gestures) no longer exist while
                                     // scrolling past them.
                                     LazyVStack(spacing: PlatonLayout.gapRow) {
-                                        ForEach(dayEntries) { entry in
+                                        ForEach(snap.entries) { entry in
                                             HydrationRow(
                                                 entry: entry,
                                                 onTap: {
@@ -673,7 +697,7 @@ struct HydrationView: View {
                                 // Reference count line (Patch 45): at
                                 // the BOTTOM of the expanded card, not
                                 // in the header.
-                                Text(dayEntries.count == 1 ? "1 drink logged" : "\(dayEntries.count) drinks logged")
+                                Text(snap.entries.count == 1 ? "1 drink logged" : "\(snap.entries.count) drinks logged")
                                     .font(.system(size: PlatonType.sub, weight: .medium))
                                     .foregroundStyle(PlatonColor.muted)
                                     .padding(.top, 14)
@@ -756,7 +780,7 @@ struct HydrationView: View {
                         defaultOz: oz,
                         isCustom: isCustom,
                         date: date,
-                        goalOz: goalOz,
+                        goalOz: snap.goalOz,
                         category: category,
                         brand: brand,
                         onLogged: { path.removeAll() },
@@ -790,7 +814,7 @@ struct HydrationView: View {
                             defaultOz: entry.amountOz,
                             isCustom: entry.isCustomDrink,
                             date: entry.date,
-                            goalOz: goalOz,
+                            goalOz: snap.goalOz,
                             category: entryCategory,
                             brand: entryBrand,
                             entry: entry,

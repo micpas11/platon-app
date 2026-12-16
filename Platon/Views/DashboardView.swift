@@ -10,7 +10,18 @@ struct DashboardView: View {
     @Query(sort: \FoodEntry.date, order: .reverse) private var foodEntries: [FoodEntry]
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
     @Query(sort: \ActivityLog.date, order: .reverse) private var activities: [ActivityLog]
-    @Query(sort: \HydrationEntry.date, order: .reverse) private var hydrationEntries: [HydrationEntry]
+    // Patch 261: fetchLimit 1 — the Dashboard only reads
+    // `hydrationEntries.isEmpty` (the no-activity empty
+    // state), so fetching the whole hydration history into
+    // this tab was pure waste. Same emptiness answer.
+    @Query(DashboardView.hydrationProbeDescriptor) private var hydrationEntries: [HydrationEntry]
+
+    private static var hydrationProbeDescriptor: FetchDescriptor<HydrationEntry> {
+        var descriptor = FetchDescriptor<HydrationEntry>(
+            sortBy: [SortDescriptor(\.date, order: .reverse)])
+        descriptor.fetchLimit = 1
+        return descriptor
+    }
     @Query private var cycleStates: [CycleState]
     @Query(sort: \CheckInRecord.weekStartDate, order: .reverse) private var checkIns: [CheckInRecord]
     @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
@@ -180,11 +191,11 @@ struct DashboardView: View {
     ///   program day's name, else empty. Computed but NOT
     ///   rendered: the v.126 JS week strip renders no label
     ///   (clean week rule) — removed per user decision Nov 30.
-    private func weekDayState(for day: Date) -> (isDone: Bool, isRest: Bool, isMissed: Bool, whatLabel: String) {
+    private func weekDayState(for day: Date, taskDays: Set<Date>, program: TrainingProgram?) -> (isDone: Bool, isRest: Bool, isMissed: Bool, whatLabel: String) {
         let weekday = Calendar.current.component(.weekday, from: day)
         let session = sessions.first { $0.date.isSameDay(as: day) }
-        let programDay = activeProgram?.day(forWeekday: weekday)
-        let isRest = programDay?.isRest ?? (activeProgram == nil ? true : (session == nil && weekday == 1))
+        let programDay = program?.day(forWeekday: weekday)
+        let isRest = programDay?.isRest ?? (program == nil ? true : (session == nil && weekday == 1))
         // Patch 100 (M33 hardening): same-day comparison,
         // not exact-instant Set membership. `taskCompletedDays`
         // is bucketed by the helper's Gregorian calendar while
@@ -192,7 +203,7 @@ struct DashboardView: View {
         // days keeps the strip from missing a completed day if
         // the two calendars ever produce different midnight
         // instants. Identical when they agree.
-        let isDone = day.dayStart <= Date().dayStart && taskCompletedDays.contains { $0.isSameDay(as: day) }
+        let isDone = day.dayStart <= Date().dayStart && taskDays.contains { $0.isSameDay(as: day) }
         let isMissed = !isDone && day.dayStart < Date().dayStart
         let whatLabel: String
         if isRest {
@@ -267,11 +278,19 @@ struct DashboardView: View {
     @State private var taskDaysMemo = TaskDaysMemo()
 
     private var taskCompletedDays: Set<Date> {
+        // Patch 261: O(1) signature — counts + latest dates
+        // only (every query here is reverse-sorted, so `first`
+        // is the latest). The old signature reduced over all
+        // sessions' exercises and all food calories on EVERY
+        // access, defeating the memo. Same flagged caveat as
+        // Patch 206: a same-count edit that moves no latest
+        // date can serve the cached set until the next input
+        // change; any log/delete changes a count or a latest.
         let signature = [
             "\(weighIns.count)", "\(weighIns.first?.date.timeIntervalSince1970 ?? 0)",
-            "\(sessions.count)", "\(sessions.reduce(0) { $0 + $1.exercises.count })",
-            "\(activities.count)", "\(foodEntries.count)",
-            "\(foodEntries.reduce(0) { $0 + $1.calories })",
+            "\(sessions.count)", "\(sessions.first?.date.timeIntervalSince1970 ?? 0)",
+            "\(activities.count)", "\(activities.first?.date.timeIntervalSince1970 ?? 0)",
+            "\(foodEntries.count)",
             "\(foodEntries.first?.date.timeIntervalSince1970 ?? 0)",
             mesocycleCheckInDaysRaw,
         ].joined(separator: "|")
@@ -317,15 +336,23 @@ struct DashboardView: View {
     /// proposed + flagged). The TDEE blend is unchanged:
     /// cardioCaloriesByDay below still counts cardio kinds only,
     /// per the delegated model.
-    private var streak: Int {
-        currentStreak(
-            loggedDays: taskCompletedDays,
-            today: Date()
-        )
+    // Patch 261: streak computed once in dashboardSnapshot.
+
+    /// Patch 261: viewed-day [start, end) interval for range
+    /// compares instead of `isSameDay` (a Calendar call) per
+    /// history entry.
+    private var selectedDayInterval: (start: Date, end: Date) {
+        let interval = Calendar.current.dateInterval(of: .day, for: selectedDay)
+        let start = interval?.start ?? Calendar.current.startOfDay(for: selectedDay)
+        let end = interval?.end
+            ?? Calendar.current.date(byAdding: .day, value: 1, to: start)
+            ?? start
+        return (start, end)
     }
 
     private var weighedInSelectedDay: Bool {
-        weighIns.contains { $0.date.isSameDay(as: selectedDay) }
+        let interval = selectedDayInterval
+        return weighIns.contains { $0.date >= interval.start && $0.date < interval.end }
     }
 
     /// Workout-row done rule (Patch 78, D-10; Patch 100
@@ -338,19 +365,24 @@ struct DashboardView: View {
     /// Patch 99.11: the session must hold recorded exercises —
     /// an empty session does not complete the row.
     private var workoutDoneSelectedDay: Bool {
-        sessions.contains { $0.date.isSameDay(as: selectedDay) && !$0.exercises.isEmpty }
-            || activities.contains { $0.date.isSameDay(as: selectedDay) }
+        let interval = selectedDayInterval
+        return sessions.contains {
+            $0.date >= interval.start && $0.date < interval.end && !$0.exercises.isEmpty
+        } || activities.contains { $0.date >= interval.start && $0.date < interval.end }
     }
 
     /// Nutrition-row done rule (Patch 78, D-11): ANY calories
     /// logged marks the row done (reference `dashNutTodayDone =
     /// totals.cal > 0`) — not reaching the full centre target.
-    private var nutritionDoneSelectedDay: Bool {
-        selectedDayCalories > 0
-    }
+    // (Patch 261: evaluated once in DashboardSnapshot.)
 
     private var selectedDayCalories: Double {
-        foodEntries.filter { $0.date.isSameDay(as: selectedDay) }.reduce(0) { $0 + $1.calories }
+        let interval = selectedDayInterval
+        var total: Double = 0
+        for entry in foodEntries where entry.date >= interval.start && entry.date < interval.end {
+            total += entry.calories
+        }
+        return total
     }
 
     private var calorieTarget: Double? {
@@ -498,26 +530,10 @@ struct DashboardView: View {
     /// count (`checklistRowCount`), not a hardcoded 4 — see
     /// that property. The rows' existing conditional gating
     /// is preserved.
-    private var checklistDoneCount: Int {
-        [weighedInSelectedDay, workoutDoneSelectedDay, nutritionDoneSelectedDay].filter { $0 }.count
-    }
-
-    /// Denominator for the checklist card header: the number of
-    /// rows actually rendered — the three always-rendered rows
-    /// plus 1 only when the Weekly check-in row renders
-    /// (`checkInDue`, the same condition the row below uses),
-    /// so the header reads "0 of 3 done" in the 3-row state.
-    /// Patch 48: no hardcoded 4. Patch 59 (D19): the
-    /// check-in-day-only narrowing keeps this rule — the
-    /// denominator is still the rendered-row count.
-    private var checklistRowCount: Int {
-        // Patch 253: the daily mesocycle row follows the same
-        // rendered-rows rule as the Weekly row — it only ever
-        // renders undone, so it adds 1 to the denominator and
-        // 0 to `checklistDoneCount` while due, and nothing
-        // once today's check-in is recorded.
-        3 + (mesocycleCheckInDue ? 1 : 0) + (checkInDue ? 1 : 0)
-    }
+    // (Patch 261: done/row counts derived once in
+    // DashboardSnapshot from the same done/due locals the
+    // rows render — denominator stays the rendered-row count,
+    // Patch 48/59/253 rules unchanged.)
 
     /// Trailing status word for a checklist row — the v.126
     /// `dashSetRow` rule (L6406): done → "Done", else the
@@ -556,7 +572,8 @@ struct DashboardView: View {
     /// (weigh-ins arrive latest-first, so `first` is the
     /// day's latest).
     private var selectedDayWeighIn: WeighIn? {
-        weighIns.first { $0.date.isSameDay(as: selectedDay) }
+        let interval = selectedDayInterval
+        return weighIns.first { $0.date >= interval.start && $0.date < interval.end }
     }
 
     /// Unit label for weigh-in surfaces: the reference `wUnit()`
@@ -613,9 +630,8 @@ struct DashboardView: View {
     /// activity's label), or "Workout complete" on a rest day;
     /// unlogged reads "Rest day", the scheduled program name, or "Workout" today,
     /// and past "Not logged" / future blank otherwise.
-    private var workoutRowSubline: String {
-        let state = weekDayState(for: selectedDay)
-        if workoutDoneSelectedDay {
+    private func workoutRowSubline(state: (isDone: Bool, isRest: Bool, isMissed: Bool, whatLabel: String), workoutDone: Bool) -> String {
+        if workoutDone {
             if state.isRest { return "Workout complete" }
             // Patch 100: any same-day activity's label may
             // name the row, not only `.fullWorkout` ones.
@@ -639,13 +655,13 @@ struct DashboardView: View {
     /// today and past "Not logged" / future blank otherwise.
     /// Non-today logged days reuse the current target (the
     /// day's own target is not stored — flagged).
-    private var nutritionRowSubline: String {
-        if selectedDayCalories > 0 || selectedDay.isSameDay(as: Date()) {
-            if let target = calorieTarget {
+    private func nutritionRowSubline(calories: Double, target: Double?) -> String {
+        if calories > 0 || selectedDay.isSameDay(as: Date()) {
+            if let target {
                 let low = target - 50, high = target + 50
-                return "\(selectedDayCalories.macroWholeNumber) of \(low.macroWholeNumber)\u{2013}\(high.macroWholeNumber) kcal"
+                return "\(calories.macroWholeNumber) of \(low.macroWholeNumber)\u{2013}\(high.macroWholeNumber) kcal"
             }
-            if selectedDayCalories > 0 { return "\(selectedDayCalories.macroWholeNumber) kcal logged" }
+            if calories > 0 { return "\(calories.macroWholeNumber) kcal logged" }
             return ""
         }
         return selectedDay.dayStart < Date().dayStart ? "Not logged" : ""
@@ -875,7 +891,7 @@ struct DashboardView: View {
     }
 
     @ViewBuilder
-    private var streakAndDexaRow: some View {
+    private func streakAndDexaRow(_ snap: DashboardSnapshot) -> some View {
         // Reference `.stats` grid (v.126 L409-411 + static
         // HTML L3089-3110): 1fr 1fr, 12px gap — the DEXA
         // countdown tile sits BESIDE the streak tile, never
@@ -914,7 +930,7 @@ struct DashboardView: View {
                         .frame(width: 20, height: 20)
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("\(streak)")
+                        Text("\(snap.streak)")
                             .font(.system(size: PlatonType.title3, weight: .bold))
                             .tracking(PlatonType.trackingCardTitle)
                             .monospacedDigit()
@@ -962,7 +978,7 @@ struct DashboardView: View {
     }
 
     @ViewBuilder
-    private var weekViewCard: some View {
+    private func weekViewCard(_ snap: DashboardSnapshot) -> some View {
         PlatonCard {
             // V-08 / Patch 67: VStack spacing ZERO. The shared
             // PlatonSectionHeader already carries the reference
@@ -977,7 +993,7 @@ struct DashboardView: View {
                 // week-stepping chevrons (trailing-view header
                 // overload). The forward chevron is muted and
                 // disabled on the current week.
-                PlatonSectionHeader(title: weekTitle) {
+                PlatonSectionHeader(title: snap.weekTitle) {
                     // Patch 158 (W4-10): 44pt hit targets — the
                     // chevron glyphs are unchanged; only the
                     // tappable frame grows (was 32pt).
@@ -993,7 +1009,7 @@ struct DashboardView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Previous week")
-                        Text(weekRangeLabel)
+                        Text(snap.weekRangeLabel)
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                         Button { stepWeek(by: 1) } label: {
@@ -1009,8 +1025,9 @@ struct DashboardView: View {
                     }
                 }
                 HStack(spacing: 4) {
-                    ForEach(weekDays, id: \.self) { day in
-                        let state = weekDayState(for: day)
+                    ForEach(snap.weekDays.indices, id: \.self) { dayIndex in
+                        let day = snap.weekDays[dayIndex]
+                        let state = snap.weekStates[dayIndex]
                         DayCircle(
                             day: day,
                             isSelected: day.isSameDay(as: selectedDay),
@@ -1033,7 +1050,7 @@ struct DashboardView: View {
     }
 
     @ViewBuilder
-    private var checklistCard: some View {
+    private func checklistCard(_ snap: DashboardSnapshot) -> some View {
         // Checklist: exactly Weight, Workout, Nutrition
         // (+ Daily check-in while a mesocycle runs and today's
         // is unrecorded, Patch 253; + Weekly check-in when due,
@@ -1044,7 +1061,7 @@ struct DashboardView: View {
         // reads 3 when the check-in row is not rendered.
         PlatonCard {
             VStack(spacing: 0) {
-                PlatonSectionHeader(title: checklistTitle, trailing: "\(checklistDoneCount) of \(checklistRowCount) done")
+                PlatonSectionHeader(title: snap.checklistTitle, trailing: "\(snap.checklistDoneCount) of \(snap.checklistRowCount) done")
                 // Patch 78 (D-07): the `.dash-daybar` sits INSIDE
                 // the checklist card, between the head and the
                 // rows — link-soft fill, 1px line border, radius
@@ -1070,10 +1087,10 @@ struct DashboardView: View {
                     .padding(.bottom, 14)
                 }
                 ChecklistRow(
-                    title: weightRowTitle,
-                    subline: weightRowSubline,
-                    isDone: weighedInSelectedDay,
-                    status: checklistStatus(isDone: weighedInSelectedDay, index: 0),
+                    title: snap.weightRowTitle,
+                    subline: snap.weightRowSubline,
+                    isDone: snap.weighedIn,
+                    status: checklistStatus(isDone: snap.weighedIn, index: 0),
                     isFirst: true,
                     showsChevron: true
                 ) {
@@ -1085,29 +1102,29 @@ struct DashboardView: View {
                 checklistDivider
                 ChecklistRow(
                     title: "Workout",
-                    subline: workoutRowSubline,
-                    isDone: workoutDoneSelectedDay,
-                    status: checklistStatus(isDone: workoutDoneSelectedDay, index: 1)
+                    subline: snap.workoutRowSubline,
+                    isDone: snap.workoutDone,
+                    status: checklistStatus(isDone: snap.workoutDone, index: 1)
                 ) { tabSelection.wrappedValue = 3 }
                 checklistDivider
                 ChecklistRow(
                     title: "Nutrition",
-                    subline: nutritionRowSubline,
-                    isDone: nutritionDoneSelectedDay,
-                    status: checklistStatus(isDone: nutritionDoneSelectedDay, index: 2),
-                    isLast: !mesocycleCheckInDue && !checkInDue
+                    subline: snap.nutritionRowSubline,
+                    isDone: snap.nutritionDone,
+                    status: checklistStatus(isDone: snap.nutritionDone, index: 2),
+                    isLast: !snap.mesocycleDue && !snap.checkInDue
                 ) { tabSelection.wrappedValue = 1 }
-                if mesocycleCheckInDue {
+                if snap.mesocycleDue {
                     checklistDivider
                     ChecklistRow(
                         title: "Daily check-in",
                         subline: "Soreness, sleep & effort",
                         isDone: false,
                         status: checklistStatus(isDone: false, index: 3),
-                        isLast: !checkInDue
+                        isLast: !snap.checkInDue
                     ) { showMesocycleCheckIn = true }
                 }
-                if checkInDue {
+                if snap.checkInDue {
                     checklistDivider
                     ChecklistRow(
                         title: "Weekly check-in",
@@ -1136,6 +1153,66 @@ struct DashboardView: View {
             .frame(height: 1)
     }
 
+    /// Patch 261: everything the root cards render, computed
+    /// ONCE per body pass. Before, each card re-read computed
+    /// properties that re-scanned history / re-ran the target
+    /// chain: checklist done-count + row-count + each row's
+    /// done/subline, week title/range/days/states, streak.
+    /// The maker evaluates each input once (task days, active
+    /// program, selected-day calories/target, due flags) and
+    /// derives the rest from those locals. Values identical.
+    private struct DashboardSnapshot {
+        var streak: Int = 0
+        var weekDays: [Date] = []
+        var weekStates: [(isDone: Bool, isRest: Bool, isMissed: Bool, whatLabel: String)] = []
+        var weekTitle: String = ""
+        var weekRangeLabel: String = ""
+        var checklistTitle: String = ""
+        var checklistDoneCount: Int = 0
+        var checklistRowCount: Int = 3
+        var weighedIn: Bool = false
+        var workoutDone: Bool = false
+        var nutritionDone: Bool = false
+        var mesocycleDue: Bool = false
+        var checkInDue: Bool = false
+        var weightRowTitle: String = ""
+        var weightRowSubline: String = ""
+        var workoutRowSubline: String = ""
+        var nutritionRowSubline: String = ""
+        var isEmpty: Bool = false
+    }
+
+    private var dashboardSnapshot: DashboardSnapshot {
+        var snap = DashboardSnapshot()
+        let taskDays = taskCompletedDays
+        let program = activeProgram
+        snap.streak = currentStreak(loggedDays: taskDays, today: Date())
+        snap.weekDays = weekDays
+        snap.weekStates = snap.weekDays.map {
+            weekDayState(for: $0, taskDays: taskDays, program: program)
+        }
+        snap.weekTitle = weekTitle
+        snap.weekRangeLabel = weekRangeLabel
+        snap.checklistTitle = checklistTitle
+        snap.weighedIn = weighedInSelectedDay
+        snap.workoutDone = workoutDoneSelectedDay
+        let calories = selectedDayCalories
+        snap.nutritionDone = calories > 0
+        snap.mesocycleDue = mesocycleCheckInDue
+        snap.checkInDue = checkInDue
+        snap.checklistDoneCount = [snap.weighedIn, snap.workoutDone, snap.nutritionDone]
+            .filter { $0 }.count
+        snap.checklistRowCount = 3 + (snap.mesocycleDue ? 1 : 0) + (snap.checkInDue ? 1 : 0)
+        snap.weightRowTitle = weightRowTitle
+        snap.weightRowSubline = weightRowSubline
+        let selectedState = weekDayState(for: selectedDay, taskDays: taskDays, program: program)
+        snap.workoutRowSubline = workoutRowSubline(state: selectedState, workoutDone: snap.workoutDone)
+        snap.nutritionRowSubline = nutritionRowSubline(calories: calories, target: calorieTarget)
+        snap.isEmpty = weighIns.isEmpty && foodEntries.isEmpty && sessions.isEmpty
+            && activities.isEmpty && hydrationEntries.isEmpty
+        return snap
+    }
+
     @ViewBuilder
     private var dashboardContent: some View {
         // Order (Patch 78, D-04): stats → "This week" → empty
@@ -1154,18 +1231,20 @@ struct DashboardView: View {
         // the phone crashes. Erasing each section bounds every
         // metadata decode to that section alone; rendering and
         // behavior are unchanged.
+        // Patch 261: one snapshot per pass (see DashboardSnapshot).
+        let snap = dashboardSnapshot
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             AnyView(headerRow)
-            AnyView(streakAndDexaRow)
-            AnyView(weekViewCard)
-            if weighIns.isEmpty && foodEntries.isEmpty && sessions.isEmpty && activities.isEmpty && hydrationEntries.isEmpty {
+            AnyView(streakAndDexaRow(snap))
+            AnyView(weekViewCard(snap))
+            if snap.isEmpty {
                 // Patch 100 Delta 3 (beauty #11): avatar form,
                 // compact geometry preserved (Dashboard must
                 // still fit one screen). Message reworded so the
                 // title carries the "no activity" line.
                 AnyView(PlatonEmptyState(message: "Start with a weigh-in, a meal, or a workout.", systemImage: "philosopher", compact: true, title: "No Activity Yet"))
             }
-            AnyView(checklistCard)
+            AnyView(checklistCard(snap))
             AnyView(cycleSection)
         }
     }

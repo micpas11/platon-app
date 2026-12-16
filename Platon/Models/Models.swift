@@ -661,15 +661,28 @@ final class SavedMeal {
     var createdAt: Date
     var snapshotData: Data
 
+    // Patch 261: decoded through DecodedJSONCache (was a fresh
+    // JSON decode on every access — saved-meal rows read this
+    // several times per render).
     var snapshotEntries: [SavedMealItem] {
-        get { JSONStore.decode([SavedMealItem].self, from: snapshotData) ?? [] }
-        set { snapshotData = JSONStore.encode(newValue) }
+        get {
+            DecodedJSONCache.value(owner: self, field: "snapshotEntries", data: snapshotData) {
+                JSONStore.decode([SavedMealItem].self, from: snapshotData) ?? []
+            }
+        }
+        set {
+            snapshotData = JSONStore.encode(newValue)
+            DecodedJSONCache.prime(owner: self, field: "snapshotEntries",
+                                   data: snapshotData, value: newValue)
+        }
     }
 
     init(name: String, snapshotEntries: [SavedMealItem] = [], createdAt: Date = Date()) {
         self.name = name
         self.createdAt = createdAt
         self.snapshotData = JSONStore.encode(snapshotEntries)
+        DecodedJSONCache.prime(owner: self, field: "snapshotEntries",
+                               data: snapshotData, value: snapshotEntries)
     }
 }
 
@@ -681,14 +694,31 @@ final class Recipe {
     var ingredientData: Data
     var instructionData: Data
 
+    // Patch 261: DecodedJSONCache, like SavedMeal above.
     var ingredientItems: [SavedMealItem] {
-        get { JSONStore.decode([SavedMealItem].self, from: ingredientData) ?? [] }
-        set { ingredientData = JSONStore.encode(newValue) }
+        get {
+            DecodedJSONCache.value(owner: self, field: "ingredientItems", data: ingredientData) {
+                JSONStore.decode([SavedMealItem].self, from: ingredientData) ?? []
+            }
+        }
+        set {
+            ingredientData = JSONStore.encode(newValue)
+            DecodedJSONCache.prime(owner: self, field: "ingredientItems",
+                                   data: ingredientData, value: newValue)
+        }
     }
 
     var instructionSteps: [String] {
-        get { JSONStore.decode([String].self, from: instructionData) ?? [] }
-        set { instructionData = JSONStore.encode(newValue) }
+        get {
+            DecodedJSONCache.value(owner: self, field: "instructionSteps", data: instructionData) {
+                JSONStore.decode([String].self, from: instructionData) ?? []
+            }
+        }
+        set {
+            instructionData = JSONStore.encode(newValue)
+            DecodedJSONCache.prime(owner: self, field: "instructionSteps",
+                                   data: instructionData, value: newValue)
+        }
     }
 
     init(name: String, servings: Int = 1, totalWeightGrams: Double? = nil,
@@ -698,6 +728,10 @@ final class Recipe {
         self.totalWeightGrams = totalWeightGrams
         self.ingredientData = JSONStore.encode(ingredientItems)
         self.instructionData = JSONStore.encode(instructionSteps)
+        DecodedJSONCache.prime(owner: self, field: "ingredientItems",
+                               data: ingredientData, value: ingredientItems)
+        DecodedJSONCache.prime(owner: self, field: "instructionSteps",
+                               data: instructionData, value: instructionSteps)
     }
 }
 
@@ -957,10 +991,18 @@ final class CycleState {
     var periodStartsData: Data
     var averageCycleLengthDays: Int?
 
+    // Patch 261: DecodedJSONCache (Dashboard/Progress read
+    // this on every render pass).
     var periodStarts: [Date] {
-        get { JSONStore.decode([Date].self, from: periodStartsData) ?? [] }
+        get {
+            DecodedJSONCache.value(owner: self, field: "periodStarts", data: periodStartsData) {
+                JSONStore.decode([Date].self, from: periodStartsData) ?? []
+            }
+        }
         set {
             periodStartsData = JSONStore.encode(newValue)
+            DecodedJSONCache.prime(owner: self, field: "periodStarts",
+                                   data: periodStartsData, value: newValue)
             if newValue.count >= 2 {
                 let sorted = newValue.sorted()
                 // Day math via Calendar.dateComponents, not raw
@@ -989,6 +1031,8 @@ final class CycleState {
     init(periodStarts: [Date] = [], averageCycleLengthDays: Int? = nil) {
         self.periodStartsData = JSONStore.encode(periodStarts)
         self.averageCycleLengthDays = averageCycleLengthDays
+        DecodedJSONCache.prime(owner: self, field: "periodStarts",
+                               data: periodStartsData, value: periodStarts)
     }
 }
 
@@ -1004,14 +1048,31 @@ final class ProgressPhotoSet {
     /// entry predates estimates (or none was recorded).
     var bodyFatPct: Double?
 
+    // Patch 261: DecodedJSONCache, like SavedMeal above.
     var photoFilenames: [String] {
-        get { JSONStore.decode([String].self, from: photoFilenamesData) ?? [] }
-        set { photoFilenamesData = JSONStore.encode(newValue) }
+        get {
+            DecodedJSONCache.value(owner: self, field: "photoFilenames", data: photoFilenamesData) {
+                JSONStore.decode([String].self, from: photoFilenamesData) ?? []
+            }
+        }
+        set {
+            photoFilenamesData = JSONStore.encode(newValue)
+            DecodedJSONCache.prime(owner: self, field: "photoFilenames",
+                                   data: photoFilenamesData, value: newValue)
+        }
     }
 
     var tapeMeasurements: [TapeMeasurement] {
-        get { JSONStore.decode([TapeMeasurement].self, from: tapeData) ?? [] }
-        set { tapeData = JSONStore.encode(newValue) }
+        get {
+            DecodedJSONCache.value(owner: self, field: "tapeMeasurements", data: tapeData) {
+                JSONStore.decode([TapeMeasurement].self, from: tapeData) ?? []
+            }
+        }
+        set {
+            tapeData = JSONStore.encode(newValue)
+            DecodedJSONCache.prime(owner: self, field: "tapeMeasurements",
+                                   data: tapeData, value: newValue)
+        }
     }
 
     init(date: Date = Date(), photoFilenames: [String] = [],
@@ -1021,6 +1082,10 @@ final class ProgressPhotoSet {
         self.photoFilenamesData = JSONStore.encode(photoFilenames)
         self.tapeData = JSONStore.encode(tapeMeasurements)
         self.bodyFatPct = bodyFatPct
+        DecodedJSONCache.prime(owner: self, field: "photoFilenames",
+                               data: photoFilenamesData, value: photoFilenames)
+        DecodedJSONCache.prime(owner: self, field: "tapeMeasurements",
+                               data: tapeData, value: tapeMeasurements)
     }
 }
 

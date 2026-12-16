@@ -265,6 +265,9 @@ struct FoodSearchView: View {
     /// an update (it is not observed), and any input change
     /// changes the signature and recomputes. Flagged approach.
     @State private var browseCache = BrowseListCache()
+    /// Patch 261: history-bundle cache (expanded favorites +
+    /// boost + often-logged), same memo-box pattern.
+    @State private var historyCache = FoodSearchHistoryCache()
 
     // Patch 104.1: keyboard tracking for the floating Done
     // pill — the search screen gets ONLY the Done button
@@ -339,11 +342,35 @@ struct FoodSearchView: View {
         favorites.map(\.foodKey)
     }
 
-    /// Favorite keys expanded with every equivalent spelling
-    /// (Patch 206, F180/F154): canonical barcode, and both
-    /// custom forms when either is starred — so a legacy star
-    /// lifts the brand-form custom in the engine and the rows.
-    private var expandedFavoriteKeys: Set<String> {
+    /// Patch 261: the search-history bundle — expanded
+    /// favorite keys, log-count boost, often-logged keys —
+    /// built in ONE history pass and cached by signature.
+    /// Before, each was a computed property scanning the whole
+    /// food history (boost and often separately), rebuilt on
+    /// every search keystroke, and `expandedFavoriteKeys` was
+    /// rebuilt for EVERY rendered row via `foodRow`.
+    /// Signature: history count + newest entry, the favorite
+    /// keys themselves, and custom name/brand/barcode (small
+    /// sets) — any log/star/custom edit that can change the
+    /// bundle changes the signature. Same flagged caveat as
+    /// the browse memo: an in-place history edit changing
+    /// neither count nor newest entry serves the cached
+    /// bundle until the next input change.
+    private var historyBundle: FoodSearchHistoryBundle {
+        let newest = recentEntries.first
+        let signature = [
+            String(recentEntries.count),
+            newest.map { "\($0.persistentModelID.hashValue)-\($0.date.timeIntervalSince1970)" } ?? "-",
+            favoriteKeys.sorted().joined(separator: ","),
+            customFoods.map { "\($0.name)|\($0.brand ?? "")|\($0.barcode ?? "")" }.joined(separator: ","),
+        ].joined(separator: "|")
+        if historyCache.signature == signature, let cached = historyCache.bundle {
+            return cached
+        }
+        // Expanded favorites (Patch 206, F180/F154): canonical
+        // barcode, and both custom forms when either is
+        // starred — so a legacy star lifts the brand-form
+        // custom in the engine and the rows.
         var expanded = Set<String>()
         for key in favoriteKeys {
             expanded.insert(key)
@@ -358,35 +385,9 @@ struct FoodSearchView: View {
                 expanded.insert(item.foodKey)
             }
         }
-        return expanded
-    }
-
-    /// Log-count boost by canonical foodKey (Patch 206,
-    /// F154/F180): whole history; entries under either barcode
-    /// padding merge, and a custom's legacy-key logs boost its
-    /// brand-form key. Quick Log entries (no key) cannot boost.
-    private var logCountBoost: [String: Int] {
-        var counts: [String: Int] = [:]
-        for entry in recentEntries {
-            guard let key = entry.foodKey, !key.isEmpty else { continue }
-            counts[canonicalFoodKey(key), default: 0] += 1
-        }
-        for custom in customFoods {
-            let item = customFoodItem(custom)
-            let legacy = legacyCustomFoodKey(name: custom.name)
-            if legacy != item.foodKey, let legacyCount = counts[legacy] {
-                counts[item.foodKey, default: 0] += legacyCount
-            }
-        }
-        return counts
-    }
-
-    /// Often-logged promotion keys (Patch 206, W2-12): the 20
-    /// most-logged foodKeys, frequency first then recency —
-    /// promotion by KEY, so a never-logged same-name variant
-    /// inherits nothing. Entries without a key (Quick Log)
-    /// promote nothing.
-    private var oftenLoggedKeys: [String] {
+        // One history pass for boost counts + often-logged
+        // counts/recency (canonical keys; Quick Log entries
+        // with no key boost/promote nothing).
         var counts: [String: Int] = [:]
         var latest: [String: Date] = [:]
         for entry in recentEntries {
@@ -395,10 +396,31 @@ struct FoodSearchView: View {
             counts[canonical, default: 0] += 1
             if latest[canonical] == nil { latest[canonical] = entry.date }
         }
-        return counts.keys.sorted { a, b in
+        // Often-logged (Patch 206, W2-12): 20 most-logged
+        // foodKeys, frequency then recency, from the RAW
+        // counts (no legacy adjustment, as before).
+        let often = counts.keys.sorted { a, b in
             if counts[a] != counts[b] { return (counts[a] ?? 0) > (counts[b] ?? 0) }
             return (latest[a] ?? .distantPast) > (latest[b] ?? .distantPast)
         }.prefix(20).map { $0 }
+        // Boost: a custom's legacy-key logs also boost its
+        // brand-form key (Patch 206, F154/F180).
+        var boost = counts
+        for custom in customFoods {
+            let item = customFoodItem(custom)
+            let legacy = legacyCustomFoodKey(name: custom.name)
+            if legacy != item.foodKey, let legacyCount = counts[legacy] {
+                boost[item.foodKey, default: 0] += legacyCount
+            }
+        }
+        let bundle = FoodSearchHistoryBundle(
+            expandedFavoriteKeys: expanded,
+            logCountBoost: boost,
+            oftenLoggedKeys: often
+        )
+        historyCache.signature = signature
+        historyCache.bundle = bundle
+        return bundle
     }
 
     /// Patch 120 (N-18): the inline Describe bar owns the list
@@ -426,11 +448,14 @@ struct FoodSearchView: View {
     // stands. Smart/All pass everything; see
     // `FoodSearchFilter.passes`.
     private var filteredPairedItems: [FoodItem] {
-        pairedItems.filter { listFilter.passes($0, favorites: expandedFavoriteKeys) }
+        // Patch 261: favorite keys once per list, not per row.
+        let keys = historyBundle.expandedFavoriteKeys
+        return pairedItems.filter { listFilter.passes($0, favorites: keys) }
     }
 
     private var filteredRecentItems: [FoodItem] {
-        recentItems.filter { listFilter.passes($0, favorites: expandedFavoriteKeys) }
+        let keys = historyBundle.expandedFavoriteKeys
+        return recentItems.filter { listFilter.passes($0, favorites: keys) }
     }
 
     /// Signature of everything the browse lists read (Patch
@@ -1542,7 +1567,9 @@ struct FoodSearchView: View {
     /// 150 (F103) — the typed-search create-custom row,
     /// prefilled with the described text.
     private var describeResultsList: some View {
-        ScrollView {
+        // Patch 261: favorite keys once per list.
+        let favoriteKeys = historyBundle.expandedFavoriteKeys
+        return ScrollView {
             LazyVStack(spacing: 10) {
                 resultsSectionHeader("Describe matches")
                 if describeDidSearch, describeResults.isEmpty {
@@ -1563,7 +1590,7 @@ struct FoodSearchView: View {
                     )
                 }
                 ForEach(describeResults, id: \.id) { item in
-                    foodRow(item)
+                    foodRow(item, favoriteKeys: favoriteKeys)
                 }
             }
         }
@@ -1601,9 +1628,10 @@ struct FoodSearchView: View {
         // runs detached like typed search (it ran inline on
         // the main actor over an uncapped fetch), publishing
         // only if the text is still current.
-        let favoriteSet = expandedFavoriteKeys
-        let boost = logCountBoost
-        let often = oftenLoggedKeys
+        let bundle = historyBundle
+        let favoriteSet = bundle.expandedFavoriteKeys
+        let boost = bundle.logCountBoost
+        let often = bundle.oftenLoggedKeys
         // Patch 214: the user's own foods (customs + cached
         // live + log history), same pool as typed search.
         let customsSnapshot = ownFoodsSnapshot()
@@ -1680,10 +1708,10 @@ struct FoodSearchView: View {
     /// immediately. The row itself is the shared
     /// `SearchResultRow` helper (UM-32), also used by Describe
     /// rows, so the two lists cannot drift.
-    private func foodRow(_ item: FoodItem) -> some View {
+    private func foodRow(_ item: FoodItem, favoriteKeys: Set<String>) -> some View {
         SearchResultRow(
             item: item,
-            isFavorite: expandedFavoriteKeys.contains(item.foodKey),
+            isFavorite: favoriteKeys.contains(item.foodKey),
             onTap: { openFoodDetail(item) },
             onToggleFavorite: { toggleFavorite(for: item) },
             isQueued: queuedItems.contains { $0.item.id == item.id },
@@ -1749,21 +1777,23 @@ struct FoodSearchView: View {
     /// every row, the section hides entirely; the caller falls
     /// through to the normal empty-query content.
     private var pairedFoodsList: some View {
-        ScrollView {
+        let favoriteKeys = historyBundle.expandedFavoriteKeys
+        return ScrollView {
             LazyVStack(spacing: 10) {
                 PlatonSectionHeader(title: "Often logged together", topPadding: PlatonLayout.gap) {
                     filterControl
                 }
                 .padding(.bottom, -PlatonLayout.gap)
                 ForEach(filteredPairedItems, id: \.id) { item in
-                    foodRow(item)
+                    foodRow(item, favoriteKeys: favoriteKeys)
                 }
             }
         }
     }
 
     private var recentsList: some View {
-        ScrollView {
+        let favoriteKeys = historyBundle.expandedFavoriteKeys
+        return ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
                 // D29: the shared header is now 16/700 (verified —
                 // not double-applied). Its 12pt top padding plus
@@ -1792,14 +1822,15 @@ struct FoodSearchView: View {
                         .foregroundStyle(PlatonColor.muted)
                 }
                 ForEach(filteredRecentItems, id: \.id) { item in
-                    foodRow(item)
+                    foodRow(item, favoriteKeys: favoriteKeys)
                 }
             }
         }
     }
 
     private var foodResultsList: some View {
-        ScrollView {
+        let favoriteKeys = historyBundle.expandedFavoriteKeys
+        return ScrollView {
             LazyVStack(spacing: 10) {
                 // Patch 206 (F154): one flat ranked list — the
                 // engine order (favorites, boost, often-logged,
@@ -1807,7 +1838,7 @@ struct FoodSearchView: View {
                 // partition demotes a favorite below logged
                 // matches.
                 ForEach(results, id: \.id) { item in
-                    foodRow(item)
+                    foodRow(item, favoriteKeys: favoriteKeys)
                 }
                 // Patch 208: live Open Food Facts rows append
                 // directly below the local list in the same
@@ -1820,7 +1851,7 @@ struct FoodSearchView: View {
                 // create-custom row still renders at the
                 // bottom, below.
                 ForEach(visibleLiveResults, id: \.id) { item in
-                    foodRow(item)
+                    foodRow(item, favoriteKeys: favoriteKeys)
                 }
                 // Patch 120.1: the "Create custom food" row
                 // (Patch 120, N-17) takes the bottom-of-list
@@ -1963,8 +1994,9 @@ struct FoodSearchView: View {
         // Accepted tradeoff: a genuinely-empty new query briefly
         // shows the previous query's results (~0.3s debounce)
         // before the empty state lands.
-        let favoriteSet = expandedFavoriteKeys
-        let often = oftenLoggedKeys
+        let bundle = historyBundle
+        let favoriteSet = bundle.expandedFavoriteKeys
+        let often = bundle.oftenLoggedKeys
         // Patch 117: log-count boost map for the search engine
         // (foodKey → times logged, whole history). Snapshot on
         // the main thread like `often` and the customs below:
@@ -1973,7 +2005,7 @@ struct FoodSearchView: View {
         // foodKey (frequency, then recency), boost keys are
         // canonical; Quick Log entries (no key) promote
         // nothing.
-        let boostCounts = logCountBoost
+        let boostCounts = bundle.logCountBoost
         // The user's own foods (Patch 214: customs + cached
         // live foods + log-history reconstructions) live outside
         // the bundled database: snapshot them on the main thread
@@ -3776,6 +3808,19 @@ final class BrowseListCache {
     var signature: String?
     var recent: [FoodItem]?
     var paired: [FoodItem]?
+}
+
+/// Patch 261: cached search-history bundle (see
+/// `FoodSearchView.historyBundle`).
+struct FoodSearchHistoryBundle {
+    var expandedFavoriteKeys: Set<String>
+    var logCountBoost: [String: Int]
+    var oftenLoggedKeys: [String]
+}
+
+final class FoodSearchHistoryCache {
+    var signature: String?
+    var bundle: FoodSearchHistoryBundle?
 }
 
 

@@ -192,6 +192,33 @@ public enum ExerciseLibrary {
         cachedEntries
     }
 
+    /// Patch 261: entry count WITHOUT the full Codable
+    /// decode. The Workout root's library card read
+    /// `loadAll().count` in body, so the first Workout render
+    /// paid the whole exercises.json decode (381 entries with
+    /// instructions/muscles) just to print a number. This
+    /// counts top-level objects carrying every required
+    /// `ExerciseEntry` key via JSONSerialization (key
+    /// presence, not field types — verified equal to the
+    /// decoded count, 381, on the bundled file Dec 16) — no
+    /// per-entry Swift
+    /// values are built. Computed once, lazily, on first read;
+    /// `loadAll` remains the source of truth for the entries
+    /// themselves.
+    public static let count: Int = {
+        guard let url = Bundle.main.url(forResource: "exercises", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let objects = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+        else {
+            return 0
+        }
+                            "secondaryMuscles", "equipment",
+                            "instructions", "isVerifiedVideo"]
+        return objects.filter { object in
+            requiredKeys.allSatisfy { object[$0] != nil }
+        }.count
+    }()
+
     /// Case-insensitive search over name, equipment, and primary /
     /// secondary muscles. An empty query returns everything,
     /// alphabetical by name. No result cap: the library is small

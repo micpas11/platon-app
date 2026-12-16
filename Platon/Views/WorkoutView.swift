@@ -80,6 +80,11 @@ struct WorkoutView: View {
     /// writes it as the user edits; this tab reads it for the
     /// resume bar.
     @AppStorage("platon.inProgressWorkout.v1") private var inProgressWorkoutJSON = ""
+    /// Patch 261: decoded-snapshot cache keyed by the exact
+    /// stored JSON (reference box: filling it during render
+    /// must not invalidate the view — same memo-box pattern as
+    /// DashboardView's task-days memo).
+    @State private var inProgressSnapshotCache = InProgressSnapshotCache()
     /// Date of the day whose workout preview is pushed (Patch 68).
     /// Nil = no preview. Set by "Open workout" / "Review"; cleared
     /// when the live workout it started is dismissed.
@@ -364,7 +369,7 @@ struct WorkoutView: View {
                                         .font(.system(size: PlatonType.body, weight: .bold))
                                         .tracking(PlatonType.trackingRow)
                                         .foregroundStyle(PlatonColor.text)
-                                    Text("\(ExerciseLibrary.loadAll().count) exercises · form guides, videos & history")
+                                    Text("\(ExerciseLibrary.count) exercises · form guides, videos & history")
                                         .font(.system(size: PlatonType.sub, weight: .medium))
                                         .foregroundStyle(PlatonColor.muted)
                                 }
@@ -1496,7 +1501,18 @@ struct WorkoutView: View {
     /// Patch 183: the saved in-progress workout, if the stored
     /// JSON decodes (corrupt or empty storage = none).
     private var inProgressSnapshot: InProgressWorkoutSnapshot? {
-        decodeInProgressSnapshot(from: inProgressWorkoutJSON)
+        // Patch 261: decode once per distinct stored JSON,
+        // not on every access (resume bar + overwrite dialog
+        // read this several times per render; the snapshot
+        // carries every exercise/set of the live workout).
+        let json = inProgressWorkoutJSON
+        if inProgressSnapshotCache.json == json {
+            return inProgressSnapshotCache.snapshot
+        }
+        let decoded = decodeInProgressSnapshot(from: json)
+        inProgressSnapshotCache.json = json
+        inProgressSnapshotCache.snapshot = decoded
+        return decoded
     }
 
     /// Patch 183: reopen a saved in-progress workout with its
@@ -4244,7 +4260,14 @@ private struct RestCountdownText: View {
 /// rendering stays pure in effect. The fingerprint (see
 /// `historyFingerprint`) covers everything the results
 /// depend on; any change clears the box wholesale.
-private final class LiveHistoryCache {
+private /// Patch 261: last decoded in-progress snapshot + the exact
+/// JSON it came from (see WorkoutView.inProgressSnapshot).
+final class InProgressSnapshotCache {
+    var json: String?
+    var snapshot: InProgressWorkoutSnapshot?
+}
+
+final class LiveHistoryCache {
     struct Entry {
         var previous: [LoggedSet]
         var note: (date: Date, note: String)?
@@ -5087,6 +5110,12 @@ struct LiveWorkoutView: View {
     /// from DashboardView: wording and gating identical.
     @ViewBuilder
     private var liveWorkoutContent: some View {
+        // Patch 261: history fingerprint ONCE per body pass,
+        // threaded into every card/row. Before, each
+        // previousSets/mostRecentNote/feedback lookup (several
+        // per exercise card) re-hashed the whole session
+        // history to validate the history cache.
+        let fingerprint = historyFingerprint
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             liveNameHeader
             header
@@ -5116,9 +5145,9 @@ struct LiveWorkoutView: View {
                 // Exercise" row follows all cards.
                 ForEach(exerciseGroups, id: \.first) { group in
                     if group.count == 1 {
-                        exerciseCard(index: group[0])
+                        exerciseCard(index: group[0], fingerprint: fingerprint)
                     } else {
-                        supersetGroupCard(indices: group)
+                        supersetGroupCard(indices: group, fingerprint: fingerprint)
                     }
                 }
                 // W-38/W-39: the rest controls live in the per-card
@@ -6302,13 +6331,13 @@ struct LiveWorkoutView: View {
     /// in a `PlatonCard`. A fully-completed exercise carries
     /// the 1px volt-45% border (W-30) at the card's 28pt
     /// radius.
-    private func exerciseCard(index: Int) -> some View {
+    private func exerciseCard(index: Int, fingerprint: String) -> some View {
         let exercise = exercises[index]
         let isDone = isExerciseDone(exercise)
         // Patch 206 (F165): done border via the shared
         // highlighted card (was a radius-28 overlay literal).
         return PlatonCard(highlighted: isDone) {
-            exerciseItem(index: index, groupLetter: nil)
+            exerciseItem(index: index, groupLetter: nil, fingerprint: fingerprint)
                 .padding(.vertical, 2)
         }
     }
@@ -6323,7 +6352,7 @@ struct LiveWorkoutView: View {
     /// foot. `groupLetter` is nil for a single exercise; it
     /// drives the header letter badge and the set-chip
     /// suffixes in groups.
-    private func exerciseItem(index: Int, groupLetter: String?) -> some View {
+    private func exerciseItem(index: Int, groupLetter: String?, fingerprint: String) -> some View {
         let exercise = exercises[index]
         // Patch 180: group members have no individual collapse
         // — the group chevron controls the group (reference
@@ -6337,8 +6366,8 @@ struct LiveWorkoutView: View {
             if !isCollapsed {
                 // Patch 180: the notes row renders expanded-only;
                 // collapsed singles show header only (reference).
-                exerciseNotesRow(index: index)
-                exerciseBody(index: index, groupLetter: groupLetter)
+                exerciseNotesRow(index: index, fingerprint: fingerprint)
+                exerciseBody(index: index, groupLetter: groupLetter, fingerprint: fingerprint)
                 exerciseFoot(index: index)
             }
         }
@@ -6396,15 +6425,15 @@ struct LiveWorkoutView: View {
     /// lived at the top of this body is removed. The
     /// per-exercise "Deload target:" text line is gone too: the
     /// deload badge in the header carries the same target (V-35).
-    private func exerciseBody(index: Int, groupLetter: String?) -> some View {
+    private func exerciseBody(index: Int, groupLetter: String?, fingerprint: String) -> some View {
         let exercise = exercises[index]
-        let previous = previousSets(for: exercise)
+        let previous = previousSets(for: exercise, fingerprint: fingerprint)
 
         return Group {
                 setTableHeader(groupLetter: groupLetter, timed: isTimedHold(name: exercise.exerciseName))
 
                 ForEach(exercise.sets.indices, id: \.self) { setIndex in
-                    setRow(exerciseIndex: index, setIndex: setIndex, previous: previous, groupLetter: groupLetter)
+                    setRow(exerciseIndex: index, setIndex: setIndex, previous: previous, groupLetter: groupLetter, fingerprint: fingerprint)
                 }
 
                 // (The "+ Add Set" button lives in the
@@ -6482,11 +6511,11 @@ struct LiveWorkoutView: View {
     /// position (A 3 sets, B 2 → 1A, 1B, 2A, 2B, 3A).
     /// Non-working sets interleave by position too — no rule
     /// is proven for them in the reference (veto-flagged).
-    private func groupSetsTable(indices: [Int]) -> some View {
+    private func groupSetsTable(indices: [Int], fingerprint: String) -> some View {
         // Previous sets are looked up per member ONCE — the
         // lookup walks past sessions, so it must not run per
         // row (it runs once per card in `exerciseBody`).
-        let previousByMember = indices.map { previousSets(for: exercises[$0]) }
+        let previousByMember = indices.map { previousSets(for: exercises[$0], fingerprint: fingerprint) }
         let letters = indices.indices.map { supersetLetter(at: $0) }
         let maxSets = indices.map { exercises[$0].sets.count }.max() ?? 0
         // Patch 178.2 (T3): the shared table stacks in its OWN
@@ -6507,7 +6536,7 @@ struct LiveWorkoutView: View {
                 ForEach(indices.indices, id: \.self) { memberPosition in
                     let itemIndex = indices[memberPosition]
                     if position < exercises[itemIndex].sets.count {
-                        setRow(exerciseIndex: itemIndex, setIndex: position, previous: previousByMember[memberPosition], groupLetter: letters[memberPosition])
+                        setRow(exerciseIndex: itemIndex, setIndex: position, previous: previousByMember[memberPosition], groupLetter: letters[memberPosition], fingerprint: fingerprint)
                     }
                 }
             }
@@ -6573,7 +6602,7 @@ struct LiveWorkoutView: View {
     /// group header is the only superset marker. A group with
     /// every exercise complete carries the volt border, like
     /// a completed single card.
-    private func supersetGroupCard(indices: [Int]) -> some View {
+    private func supersetGroupCard(indices: [Int], fingerprint: String) -> some View {
         let groupKey = exercises[indices[0]].id
         let isCollapsed = collapsedGroupIDs.contains(groupKey)
         let isDone = indices.allSatisfy { isExerciseDone(exercises[$0]) }
@@ -6633,11 +6662,11 @@ struct LiveWorkoutView: View {
                         // (Patch 181: `supersetLetter(at:)`).
                         let letter = supersetLetter(at: indices.firstIndex(of: itemIndex) ?? 0)
                         VStack(alignment: .leading, spacing: 6) {
-                            exerciseCardHeader(index: itemIndex, groupLetter: letter)
-                            exerciseNotesRow(index: itemIndex)
+                            exerciseCardHeader(index: itemIndex, groupLetter: letter, fingerprint: fingerprint)
+                            exerciseNotesRow(index: itemIndex, fingerprint: fingerprint)
                         }
                     }
-                    groupSetsTable(indices: indices)
+                    groupSetsTable(indices: indices, fingerprint: fingerprint)
                     groupSharedFoot(indices: indices)
                 } else {
                     // Patch 180: a collapsed group shows every
@@ -6653,7 +6682,7 @@ struct LiveWorkoutView: View {
                     // gaps (T3) are untouched.
                     VStack(alignment: .leading, spacing: 18) {
                         ForEach(indices, id: \.self) { itemIndex in
-                            exerciseCardHeader(index: itemIndex, groupLetter: nil, headerOnly: true)
+                            exerciseCardHeader(index: itemIndex, groupLetter: nil, headerOnly: true, fingerprint: fingerprint)
                         }
                     }
                 }
@@ -6688,9 +6717,9 @@ struct LiveWorkoutView: View {
     /// chevron up, pencil + NOTES). No HISTORY hint — no shot
     /// shows it. Note storage/editing behaviour is unchanged
     /// — presentation only.
-    private func exerciseNotesRow(index: Int) -> some View {
+    private func exerciseNotesRow(index: Int, fingerprint: String) -> some View {
         let exercise = exercises[index]
-        let noteText = exercise.note ?? mostRecentNote(for: exercise)?.note
+        let noteText = exercise.note ?? mostRecentNote(for: exercise, fingerprint: fingerprint)?.note
         return Button {
             notesHistoryExercise = exercise
         } label: {
@@ -6782,7 +6811,7 @@ struct LiveWorkoutView: View {
         }
     }
 
-    private func setRow(exerciseIndex: Int, setIndex: Int, previous: [LoggedSet], groupLetter: String?) -> some View {
+    private func setRow(exerciseIndex: Int, setIndex: Int, previous: [LoggedSet], groupLetter: String?, fingerprint: String) -> some View {
         let set = exercises[exerciseIndex].sets[setIndex]
         // Previous is aligned by set TYPE and position among
         // same-type sets, not by raw set index: a warmup first set
@@ -6847,7 +6876,7 @@ struct LiveWorkoutView: View {
             case .easy: .tooEasy
             case .max: .tooHard
             case .ideal: .justRight
-            case nil: historyEntry(for: exercises[exerciseIndex]).feedback
+            case nil: historyEntry(for: exercises[exerciseIndex], fingerprint: fingerprint).feedback
             }
             let result = progressionSuggestion(
                 feedback: feedback,
@@ -6886,10 +6915,10 @@ struct LiveWorkoutView: View {
     /// member variant: thumbnail, name, DONE pill, kebab —
     /// no letter badge, badge row, notes row, or per-item
     /// chevron (reference collapsed-group crop).
-    private func exerciseCardHeader(index: Int, groupLetter: String?, headerOnly: Bool = false) -> some View {
+    private func exerciseCardHeader(index: Int, groupLetter: String?, headerOnly: Bool = false, fingerprint: String) -> some View {
         let exercise = exercises[index]
         let entry = LiveExerciseLookup.byId[exercise.exerciseId]
-        let previous = previousSets(for: exercise)
+        let previous = previousSets(for: exercise, fingerprint: fingerprint)
         let isDone = isExerciseDone(exercise)
         return HStack(alignment: .top, spacing: PlatonLayout.gap) {
             ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 60)
@@ -7860,8 +7889,8 @@ struct LiveWorkoutView: View {
     /// date-descending, so the first match is the most recent
     /// qualifying session; an exercise done only in a different
     /// workout never becomes "last time".
-    private func previousSets(for exercise: LoggedExercise) -> [LoggedSet] {
-        historyEntry(for: exercise).previous
+    private func previousSets(for exercise: LoggedExercise, fingerprint: String) -> [LoggedSet] {
+        historyEntry(for: exercise, fingerprint: fingerprint).previous
     }
 
     /// Patch 238: everything a history result depends on,
@@ -7909,8 +7938,7 @@ struct LiveWorkoutView: View {
     /// note, completed sets not required. The two may come
     /// from different sessions, as before; the walk stops
     /// once both are found.
-    private func historyEntry(for exercise: LoggedExercise) -> LiveHistoryCache.Entry {
-        let fingerprint = historyFingerprint
+    private func historyEntry(for exercise: LoggedExercise, fingerprint: String) -> LiveHistoryCache.Entry {
         if historyCache.fingerprint != fingerprint {
             historyCache.fingerprint = fingerprint
             historyCache.entries = [:]
@@ -7952,10 +7980,10 @@ struct LiveWorkoutView: View {
     /// under review) except that completed sets are not
     /// required: a note is a note even if no set was ticked.
     /// Sessions are date-descending, so the first match wins.
-    private func mostRecentNote(for exercise: LoggedExercise) -> (date: Date, note: String)? {
+    private func mostRecentNote(for exercise: LoggedExercise, fingerprint: String) -> (date: Date, note: String)? {
         // Patch 238: served from the same cached walk as
         // `previousSets` (see `historyEntry`).
-        historyEntry(for: exercise).note
+        historyEntry(for: exercise, fingerprint: fingerprint).note
     }
 
     /// Plateau rows for the review, from the shared computation:
@@ -8080,8 +8108,11 @@ struct LiveWorkoutView: View {
         var excludedDeloadSets = 0
         var anyLoggedSets = false
         var prCount = 0
+        // Patch 261: fingerprint once for the whole finish
+        // pass, not once per exercise.
+        let fingerprint = historyFingerprint
         for exercise in exercises {
-            let previous = previousSets(for: exercise)
+            let previous = previousSets(for: exercise, fingerprint: fingerprint)
             let previousWorking = previous.filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
             let currentWorking = exercise.sets.filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
             let doneSets = exercise.sets.filter(\.isComplete)
@@ -9378,47 +9409,12 @@ func muscleTileAssetName(for muscle: String) -> String? {
 /// combine into one bucket with combined weight instead of
 /// showing as near-duplicate chips with diluted percentages.
 ///
-/// Rules, in order — all measured from the bundled library,
-/// nothing here is guessed from anatomy alone:
-/// 1. The recovery/mobility marker returns verbatim: stripping
-///    its parenthetical would erase the marker the region
-///    lookup keys on.
-/// 2. Lowercase, then drop every parenthetical qualifier
-///    ("triceps (all heads)" -> "triceps"; "neck flexors
-///    (sternocleidomastoid, ...)" -> "neck flexors").
-/// 3. Whole-string overrides for composites whose sides are
-///    meaningless alone ("lateral/medial heads" -> triceps;
-///    "longus/brevis" -> adductors; "mid/upper back" ->
-///    "upper back").
-/// 4. Otherwise split on "/" and canonicalize each side through
-///    the synonym table (delt/deltoid/delts, biceps/biceps
-///    brachii, gluteus maximus/glutes, quads/quadriceps, the
-///    pec-major family, trap subdivisions, erector spellings,
-///    adductor spellings). A bare side word inherits its
-///    sibling's noun ("gluteus maximus/medius" -> glutes +
-///    gluteus medius; "wrist/finger flexors" -> wrist flexors
-///    + finger flexors). Sides that are bare qualifiers
-///    ("mid", "posture") are dropped.
-/// 5. Anything unrecognized passes through unchanged
-///    (lowercased, qualifier-stripped), so no string is
-///    silently lost: it keeps its own bucket. "biceps femoris"
-///    is deliberately NOT folded into "biceps" (it is a
-///    hamstring), and "gluteus medius"/"gluteus minimus" are
-///    NOT folded into "glutes".
-/// Display names stay lowercase, as the raw strings are: chips
-/// render the canonical name verbatim (W-27). Internal (not
-/// private) so tests can assert the mapping for every muscle
-/// string, like `region(for:)`.
-func canonicalMuscleNames(for muscle: String) -> [String] {
-    let recoveryMarker = "— (recovery/mobility, not a strength exercise)"
-    if muscle == recoveryMarker {
-        return [muscle]
-    }
-    // Synonym table: stripped lowercase component -> canonical
-    // display name. Exact matches only — substring matching
-    // would fold "biceps femoris" into "biceps" and "gluteus
-    // medius" into "glutes".
-    let synonyms: [String: String] = [
+/// Patch 261: canonicalization tables built ONCE (were
+/// re-allocated — 55-entry dictionary + sets — on every
+/// canonicalMuscleNames call, i.e. per muscle string per
+/// render of coverage/target-muscle surfaces).
+private enum MuscleCanonicalization {
+    static let synonyms: [String: String] = [
         "anterior delt": "anterior deltoid",
         "anterior deltoid": "anterior deltoid",
         "anterior deltoids": "anterior deltoid",
@@ -9472,8 +9468,7 @@ func canonicalMuscleNames(for muscle: String) -> [String] {
         "upper back": "upper back",
         "core stabilisers": "core",
     ]
-    // Whole-string overrides, keyed on the stripped string.
-    let wholeString: [String: [String]] = [
+    static let wholeString: [String: [String]] = [
         "lateral/medial heads": ["triceps"],
         "longus/brevis": ["adductors"],
         "mid/lower traps": ["traps"],
@@ -9483,6 +9478,59 @@ func canonicalMuscleNames(for muscle: String) -> [String] {
         "lower/sternal fibres": ["pec major"],
         "sternal/lower fibres": ["pec major"],
     ]
+    static let droppedQualifiers: Set<String> = ["mid", "middle", "upper", "lower", "posture", "moving handles"]
+    static let knownSingleWords: Set<String> = [
+        "glutes", "hamstrings", "core", "obliques", "traps", "lats",
+        "shoulders", "serratus", "rhomboids", "forearms", "grip",
+        "arms", "legs", "back", "calves", "biceps", "triceps",
+        "peroneals", "brachialis", "brachioradialis", "soleus",
+        "gastrocnemius", "anconeus", "gracilis", "pectineus",
+        "infraspinatus", "supraspinatus", "circulation",
+        "coordination", "flexibility",
+    ]
+}
+
+/// Rules, in order — all measured from the bundled library,
+/// nothing here is guessed from anatomy alone:
+/// 1. The recovery/mobility marker returns verbatim: stripping
+///    its parenthetical would erase the marker the region
+///    lookup keys on.
+/// 2. Lowercase, then drop every parenthetical qualifier
+///    ("triceps (all heads)" -> "triceps"; "neck flexors
+///    (sternocleidomastoid, ...)" -> "neck flexors").
+/// 3. Whole-string overrides for composites whose sides are
+///    meaningless alone ("lateral/medial heads" -> triceps;
+///    "longus/brevis" -> adductors; "mid/upper back" ->
+///    "upper back").
+/// 4. Otherwise split on "/" and canonicalize each side through
+///    the synonym table (delt/deltoid/delts, biceps/biceps
+///    brachii, gluteus maximus/glutes, quads/quadriceps, the
+///    pec-major family, trap subdivisions, erector spellings,
+///    adductor spellings). A bare side word inherits its
+///    sibling's noun ("gluteus maximus/medius" -> glutes +
+///    gluteus medius; "wrist/finger flexors" -> wrist flexors
+///    + finger flexors). Sides that are bare qualifiers
+///    ("mid", "posture") are dropped.
+/// 5. Anything unrecognized passes through unchanged
+///    (lowercased, qualifier-stripped), so no string is
+///    silently lost: it keeps its own bucket. "biceps femoris"
+///    is deliberately NOT folded into "biceps" (it is a
+///    hamstring), and "gluteus medius"/"gluteus minimus" are
+///    NOT folded into "glutes".
+/// Display names stay lowercase, as the raw strings are: chips
+/// render the canonical name verbatim (W-27). Internal (not
+/// private) so tests can assert the mapping for every muscle
+/// string, like `region(for:)`.
+func canonicalMuscleNames(for muscle: String) -> [String] {
+    let recoveryMarker = "— (recovery/mobility, not a strength exercise)"
+    if muscle == recoveryMarker {
+        return [muscle]
+    }
+    // Synonym table: stripped lowercase component -> canonical
+    // display name. Exact matches only — substring matching
+    // would fold "biceps femoris" into "biceps" and "gluteus
+    // medius" into "glutes".
+    // Whole-string overrides, keyed on the stripped string.
     // Lowercase, then drop every parenthetical group (depth
     // counting, so a qualifier containing "(" still strips).
     var stripped = ""
@@ -9498,15 +9546,14 @@ func canonicalMuscleNames(for muscle: String) -> [String] {
     }
     let collapsed = stripped.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     guard !collapsed.isEmpty else { return [] }
-    if let overridden = wholeString[collapsed] {
+    if let overridden = MuscleCanonicalization.wholeString[collapsed] {
         return overridden
     }
     // Split on "/" and drop bare qualifiers.
-    let droppedQualifiers: Set<String> = ["mid", "middle", "upper", "lower", "posture", "moving handles"]
     let rawParts = collapsed.split(separator: "/").map {
         $0.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }.filter { !$0.isEmpty }
-    let parts = rawParts.filter { !droppedQualifiers.contains($0) }
+    let parts = rawParts.filter { !MuscleCanonicalization.droppedQualifiers.contains($0) }
     guard !parts.isEmpty else { return [collapsed] }
     // Noun inheritance: a bare single-word side that is not
     // itself a known muscle takes its sibling's noun — the
@@ -9515,19 +9562,10 @@ func canonicalMuscleNames(for muscle: String) -> [String] {
     // words when it comes second ("gluteus maximus/medius",
     // "wrist flexors/extensors"). Read from the unmutated
     // parts so two bare sides cannot inherit from each other.
-    let knownSingleWords: Set<String> = [
-        "glutes", "hamstrings", "core", "obliques", "traps", "lats",
-        "shoulders", "serratus", "rhomboids", "forearms", "grip",
-        "arms", "legs", "back", "calves", "biceps", "triceps",
-        "peroneals", "brachialis", "brachioradialis", "soleus",
-        "gastrocnemius", "anconeus", "gracilis", "pectineus",
-        "infraspinatus", "supraspinatus", "circulation",
-        "coordination", "flexibility",
-    ]
     var inherited = parts
     for index in parts.indices {
         let part = parts[index]
-        guard !part.contains(" "), synonyms[part] == nil, !knownSingleWords.contains(part) else { continue }
+        guard !part.contains(" "), MuscleCanonicalization.synonyms[part] == nil, !MuscleCanonicalization.knownSingleWords.contains(part) else { continue }
         guard let siblingIndex = parts.indices.first(where: { $0 != index && parts[$0].contains(" ") }) else { continue }
         let siblingWords = parts[siblingIndex].split(separator: " ").map(String.init)
         if index < siblingIndex {
@@ -9538,7 +9576,7 @@ func canonicalMuscleNames(for muscle: String) -> [String] {
     }
     var canonical: [String] = []
     for part in inherited {
-        let name = synonyms[part] ?? part
+        let name = MuscleCanonicalization.synonyms[part] ?? part
         if !canonical.contains(name) {
             canonical.append(name)
         }
@@ -10826,7 +10864,20 @@ private func thumbnailGlyph(forEquipment equipment: String) -> ThumbnailGlyph {
 /// (and again on every re-scroll) was a scroll hitch. Shared
 /// cache + ImageIO downsample off-main.
 private enum ExerciseImageCache {
-    static let cache = NSCache<NSString, UIImage>()
+    /// Patch 261: ~32 MB decoded-image budget (was unbounded;
+    /// NSCache still evicts under memory pressure).
+    static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 32 * 1024 * 1024
+        return cache
+    }()
+
+    /// Synchronous cache peek (Patch 261): lets the thumbnail
+    /// assign a cached image directly instead of clearing to
+    /// the fallback glyph first and flickering.
+    static func cached(fileName: String, maxPixel: Int) -> UIImage? {
+        cache.object(forKey: "\(fileName)|\(maxPixel)" as NSString)
+    }
     static func load(fileName: String, maxPixel: Int, completion: @escaping (UIImage?) -> Void) {
         let key = "\(fileName)|\(maxPixel)" as NSString
         if let hit = cache.object(forKey: key) { completion(hit); return }
@@ -10845,7 +10896,9 @@ private enum ExerciseImageCache {
                 return
             }
             let image = UIImage(cgImage: cg)
-            cache.setObject(image, forKey: key)
+            // Patch 261: cost = decoded bytes so the 32 MB
+            // limit actually bounds the cache.
+            cache.setObject(image, forKey: key, cost: cg.width * cg.height * 4)
             DispatchQueue.main.async { completion(image) }
         }
     }
@@ -10901,12 +10954,24 @@ struct ExerciseThumbnailView: View {
     }
 
     private func load() {
-        // Clear first (Patch 93.4): swapping to an exercise
-        // with no thumbnail must drop the old photo, not keep
-        // showing it under the new name.
-        image = nil
-        guard let fileName = ThumbnailMap.imageName(forExerciseId: exerciseId) else { return }
         let requestedId = exerciseId
+        guard let fileName = ThumbnailMap.imageName(forExerciseId: requestedId) else {
+            // Clear (Patch 93.4): swapping to an exercise with
+            // no thumbnail must drop the old photo, not keep
+            // showing it under the new name.
+            image = nil
+            return
+        }
+        // Patch 261: cache hit assigns directly — clearing to
+        // nil first flashed the fallback glyph even when the
+        // image was already decoded. A miss still clears, so
+        // a swapped exercise never shows the previous image
+        // while loading (Patch 93.4).
+        if let hit = ExerciseImageCache.cached(fileName: fileName, maxPixel: 256) {
+            image = hit
+            return
+        }
+        image = nil
         ExerciseImageCache.load(fileName: fileName, maxPixel: 256) { loaded in
             if requestedId == exerciseId { image = loaded }
         }
@@ -10952,6 +11017,10 @@ private struct ExercisePhotoView: View {
     /// → bundled webp in the Thumbnails subdirectory.
     private func load() {
         guard let fileName = ThumbnailMap.imageName(forExerciseId: exerciseId) else { return }
+        if let hit = ExerciseImageCache.cached(fileName: fileName, maxPixel: 1200) {
+            image = hit
+            return
+        }
         ExerciseImageCache.load(fileName: fileName, maxPixel: 1200) { loaded in
             image = loaded
         }
@@ -10990,54 +11059,56 @@ struct ExerciseDetailView: View {
     @State private var notesHistoryExercise: LoggedExercise?
     @Environment(\.dismiss) private var dismiss
 
-    /// History items with the workout name each session
-    /// belongs to (the `.hist-card` `.hw` line, W-24).
-    private var historyItems: [(date: Date, workoutName: String, logged: LoggedExercise)] {
-        sessions.flatMap { session in
+    /// Patch 261: history + records computed ONCE per body
+    /// pass (and only when the History tab is showing — the
+    /// Form Guide no longer scans every session either).
+    /// Before, historyItems/countingSets/best* were computed
+    /// properties: the body read them ~8 times and histRows
+    /// re-derived the best set (full history scan) for EVERY
+    /// set row of every history card.
+    private struct HistorySnapshot {
+        var items: [(date: Date, workoutName: String, logged: LoggedExercise)] = []
+        var countingEmpty = true
+        var bestWeight: (weight: Double, reps: Int, date: Date)?
+        var bestVolume: (volume: Double, weight: Double, reps: Int, date: Date)?
+        var bestHold: (seconds: Double, date: Date)?
+        var totalHoldSeconds: Double = 0
+    }
+
+    private var historySnapshot: HistorySnapshot {
+        var snap = HistorySnapshot()
+        snap.items = sessions.flatMap { session in
             session.exercises
                 .filter { $0.exerciseId == entry.id }
                 .map { (date: session.date, workoutName: session.workoutName, logged: $0) }
         }
-    }
-
-    /// Counting sets for records: completed working/drop sets
-    /// only. Warmup and light/deload sets stay in history but
-    /// never set records (W-24).
-    private var countingSets: [(date: Date, set: LoggedSet)] {
-        historyItems.flatMap { item in
+        // Counting sets for records: completed working/drop
+        // sets only. Warmup and light/deload sets stay in
+        // history but never set records (W-24).
+        let counting: [(date: Date, set: LoggedSet)] = snap.items.flatMap { item in
             item.logged.sets
                 .filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }
                 .map { (date: item.date, set: $0) }
         }
-    }
-
-    /// Heaviest completed counting set (weight, then reps).
-    private var bestWeightSet: (weight: Double, reps: Int, date: Date)? {
-        countingSets
+        snap.countingEmpty = counting.isEmpty
+        // Heaviest completed counting set (weight, then reps).
+        snap.bestWeight = counting
             .map { (weight: $0.set.weight, reps: $0.set.reps, date: $0.date) }
             .max(by: { ($0.weight, $0.reps) < ($1.weight, $1.reps) })
-    }
-
-    /// Highest-volume completed counting set.
-    private var bestVolumeSet: (volume: Double, weight: Double, reps: Int, date: Date)? {
-        countingSets
+        // Highest-volume completed counting set.
+        snap.bestVolume = counting
             .map { (volume: $0.set.weight * Double($0.set.reps), weight: $0.set.weight, reps: $0.set.reps, date: $0.date) }
             .max(by: { ($0.volume, $0.weight, $0.reps) < ($1.volume, $1.weight, $1.reps) })
+        snap.bestHold = counting
+            .compactMap { item in item.set.seconds.map { (seconds: $0, date: item.date) } }
+            .max(by: { $0.seconds < $1.seconds })
+        snap.totalHoldSeconds = counting.compactMap(\.set.seconds).reduce(0, +)
+        return snap
     }
 
     /// Patch 206 (F177): timed holds render duration, never
     /// "0 lb × 0".
     private var isHold: Bool { isTimedHold(name: entry.name) }
-
-    private var bestHoldSet: (seconds: Double, date: Date)? {
-        countingSets
-            .compactMap { item in item.set.seconds.map { (seconds: $0, date: item.date) } }
-            .max(by: { $0.seconds < $1.seconds })
-    }
-
-    private var totalHoldSeconds: Double {
-        countingSets.compactMap(\.set.seconds).reduce(0, +)
-    }
 
     private func formatHold(_ seconds: Double) -> String {
         let total = Int(seconds)
@@ -11055,6 +11126,8 @@ struct ExerciseDetailView: View {
     // tabs (the reference sheet title carries the exercise
     // name, rendered here by the pushed-page chrome).
     var body: some View {
+        // Patch 261: history snapshot once, History tab only.
+        let history = showHistory ? historySnapshot : HistorySnapshot()
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     // Patch 206 (F168): shared segment control.
@@ -11069,7 +11142,7 @@ struct ExerciseDetailView: View {
                         .padding(.top, 8)
 
                     if showHistory {
-                        if historyItems.isEmpty {
+                        if history.items.isEmpty {
                             // Empty History (W-43): ONLY the
                             // "Exercise History" heading + the
                             // `.hist-empty` copy — both headings
@@ -11084,19 +11157,19 @@ struct ExerciseDetailView: View {
                             sectionHeading("Personal Records")
                             if isHold {
                                 // Patch 206 (F177): duration records.
-                                if let best = bestHoldSet {
+                                if let best = history.bestHold {
                                     prCard(kind: "TIME", value: formatHold(best.seconds), small: "", label: "Longest Hold", date: best.date)
-                                    prCard(kind: "TOTAL TIME", value: formatHold(totalHoldSeconds), small: "", label: "Total Hold Time", date: best.date)
+                                    prCard(kind: "TOTAL TIME", value: formatHold(history.totalHoldSeconds), small: "", label: "Total Hold Time", date: best.date)
                                 }
                             } else {
-                                if let best = bestWeightSet {
+                                if let best = history.bestWeight {
                                     prCard(kind: "WEIGHT", value: "\(best.weight.cleanNumber) \(historyWeightUnit)", small: "× \(best.reps) reps", label: "Heaviest Lift", date: best.date)
                                 }
-                                if let best = bestVolumeSet {
+                                if let best = history.bestVolume {
                                     prCard(kind: "VOLUME", value: "\(best.volume.cleanNumber) \(historyWeightUnit)", small: "(\(best.weight.cleanNumber) \(historyWeightUnit) × \(best.reps) reps)", label: "Total Lifted", date: best.date)
                                 }
                             }
-                            if countingSets.isEmpty {
+                            if history.countingEmpty {
                                 // `.hist-empty` (W-24): the quoted
                                 // copy for a history with no
                                 // counting sets. The session cards
@@ -11104,8 +11177,8 @@ struct ExerciseDetailView: View {
                                 PlatonEmptyState(message: "No working sets logged yet — warmup and light / deload sets stay in your history below, but they don't set records.", compact: true, showsIcon: false)
                             }
                             sectionHeading("Exercise History")
-                            ForEach(historyItems.indices, id: \.self) { index in
-                                histCard(item: historyItems[index])
+                            ForEach(history.items.indices, id: \.self) { index in
+                                histCard(item: history.items[index], bestWeight: history.bestWeight, bestHold: history.bestHold)
                             }
                         }
                     } else {
@@ -11337,7 +11410,12 @@ struct ExerciseDetailView: View {
         .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow).stroke(PlatonColor.amber.opacity(0.65), lineWidth: 1.5))
     }
 
-    private func histRows(for logged: LoggedExercise, date: Date) -> [HistRowData] {
+    private func histRows(
+        for logged: LoggedExercise,
+        date: Date,
+        bestWeight: (weight: Double, reps: Int, date: Date)?,
+        bestHold: (seconds: Double, date: Date)?
+    ) -> [HistRowData] {
         var workingNumber = 0
         return logged.sets.filter(\.isComplete).map { set in
             let badge: String
@@ -11363,8 +11441,8 @@ struct ExerciseDetailView: View {
             // counts drop sets too.
             let isPR = set.type == .working
                 && (isHold
-                    ? (bestHoldSet.map { set.seconds == $0.seconds && Calendar.current.isDate($0.date, inSameDayAs: date) } ?? false)
-                    : (bestWeightSet.map { $0.weight == set.weight && $0.reps == set.reps && Calendar.current.isDate($0.date, inSameDayAs: date) } ?? false))
+                    ? (bestHold.map { set.seconds == $0.seconds && Calendar.current.isDate($0.date, inSameDayAs: date) } ?? false)
+                    : (bestWeight.map { $0.weight == set.weight && $0.reps == set.reps && Calendar.current.isDate($0.date, inSameDayAs: date) } ?? false))
             return HistRowData(set: set, badge: badge, typeLabel: typeLabel, isMuted: isMuted, isPR: isPR)
         }
     }
@@ -11376,8 +11454,12 @@ struct ExerciseDetailView: View {
     /// peak-session 1RM line is skipped: sessions carry no
     /// peak marker in native data (flagged). A session with
     /// no completed sets keeps the honest empty line.
-    private func histCard(item: (date: Date, workoutName: String, logged: LoggedExercise)) -> some View {
-        let rows = histRows(for: item.logged, date: item.date)
+    private func histCard(
+        item: (date: Date, workoutName: String, logged: LoggedExercise),
+        bestWeight: (weight: Double, reps: Int, date: Date)?,
+        bestHold: (seconds: Double, date: Date)?
+    ) -> some View {
+        let rows = histRows(for: item.logged, date: item.date, bestWeight: bestWeight, bestHold: bestHold)
         let completed = item.logged.sets.filter(\.isComplete)
         return VStack(alignment: .leading, spacing: 0) {
             Text(item.date, style: .date)

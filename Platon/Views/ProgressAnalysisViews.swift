@@ -27,12 +27,19 @@ import Foundation
 /// `toLocaleString("en-US")` tick labels. Mirrors ProgressView's
 /// private `groupedInteger` (private there, so repeated here —
 /// the StepGoalDetailView `grouped()` precedent).
-func analysisGroupedInteger(_ value: Double) -> String {
+/// Patch 261: shared static formatters (were allocated per
+/// call/row; formatter creation is expensive). Main-actor UI
+/// use only, like every call site.
+private let analysisGroupedFormatter: NumberFormatter = {
     let formatter = NumberFormatter()
     formatter.locale = Locale(identifier: "en-US")
     formatter.numberStyle = .decimal
     formatter.maximumFractionDigits = 0
-    return formatter.string(from: NSNumber(value: value)) ?? "\(cappedInt(value))"
+    return formatter
+}()
+
+func analysisGroupedInteger(_ value: Double) -> String {
+    analysisGroupedFormatter.string(from: NSNumber(value: value)) ?? "\(cappedInt(value))"
 }
 
 /// Target range band for one macro-chart metric. Moved verbatim
@@ -677,7 +684,7 @@ struct WeightChartView: View {
         analysisRangedWeighIns(weighIns: weighIns, range: range)
     }
 
-    private var points: [(date: Date, weight: Double, trend: Double?)] {
+    private func points(ranged: [WeighIn]) -> [(date: Date, weight: Double, trend: Double?)] {
         // Patch 206 (W4-28): time-windowed trend smoothing.
         let trendValues = mode == .analysis
             ? trendSeries(points: ranged.map { (date: $0.date, weightLbs: $0.weightLbs) })
@@ -695,7 +702,7 @@ struct WeightChartView: View {
     /// is 25% of the plotted span, at least 1 lb each side, so
     /// day-to-day changes register; trend values are included
     /// so the Trend line is never clipped.
-    private var yDomain: ClosedRange<Double> {
+    private func yDomain(points: [(date: Date, weight: Double, trend: Double?)]) -> ClosedRange<Double> {
         let values = points.flatMap { [$0.weight, $0.trend].compactMap { $0 } }
         guard let low = values.min(), let high = values.max() else { return 0...1 }
         let pad = max((high - low) * 0.25, isMetric ? 0.5 : 1.0)
@@ -706,7 +713,10 @@ struct WeightChartView: View {
     /// on the selected day, or nothing (the original behavior).
     /// Analysis: the plotted entry nearest the touch (F36) — a
     /// selection between entries snaps to the closest one.
-    private var calloutPoint: (date: Date, weight: Double, trend: Double?)? {
+    private func calloutPoint(
+        ranged: [WeighIn],
+        points: [(date: Date, weight: Double, trend: Double?)]
+    ) -> (date: Date, weight: Double, trend: Double?)? {
         guard let selectedDate, !points.isEmpty else { return nil }
         switch mode {
         case .card:
@@ -717,16 +727,20 @@ struct WeightChartView: View {
         }
     }
 
-    private var ruleDate: Date? {
-        guard selectedDate != nil else { return nil }
-        switch mode {
-        case .card: return selectedDate
-        case .analysis: return calloutPoint?.date
-        }
-    }
-
     var body: some View {
-        if ranged.isEmpty {
+        // Patch 261: ranged/points/callout/rule/domain ONCE
+        // per pass, hoisted above the Chart closure. Before,
+        // `points` (trend smoothing over the range) recomputed
+        // for the chart, yDomain, and callout; calloutPoint
+        // recomputed inside the Chart closure PER POINT (rule
+        // + trend marker), each time re-scanning points.
+        let rangedEntries = ranged
+        let chartPoints = points(ranged: rangedEntries)
+        let callout = calloutPoint(ranged: rangedEntries, points: chartPoints)
+        let ruleDate: Date? = selectedDate == nil ? nil
+            : (mode == .card ? selectedDate : callout?.date)
+        let domain = yDomain(points: chartPoints)
+        if rangedEntries.isEmpty {
             // Patch 206 (W4-21): empty IN RANGE gets the empty
             // state too, not a bare chart with legend/pills.
             PlatonEmptyState(
@@ -737,7 +751,8 @@ struct WeightChartView: View {
             PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
                 VStack(alignment: .leading, spacing: 0) {
                     ZStack(alignment: .topTrailing) {
-                        Chart(Array(points.enumerated()), id: \.offset) { _, point in
+                        Chart {
+                            ForEach(Array(chartPoints.enumerated()), id: \.offset) { _, point in
                             // Patch 173/173.1: the two series carry
                             // explicit `.foregroundStyle(by:)` series
                             // values. Without them, Charts
@@ -773,12 +788,18 @@ struct WeightChartView: View {
                                 .symbolSize(90)
                                 .foregroundStyle(PlatonColor.cycle)
                             }
+                            }
+                            // Patch 261: rule + callout marker
+                            // ONCE, outside the per-point
+                            // closure (they were duplicated per
+                            // point and recomputed the callout
+                            // scan for every point).
                             if let ruleDate {
                                 RuleMark(x: .value("Selected date", ruleDate))
                                     .foregroundStyle(PlatonColor.muted)
                                     .lineStyle(StrokeStyle(lineWidth: 1, dash: mode == .analysis ? [6, 4] : []))
                             }
-                            if mode == .analysis, let callout = calloutPoint, let trendValue = callout.trend {
+                            if mode == .analysis, let callout, let trendValue = callout.trend {
                                 PointMark(
                                     x: .value("Date", callout.date),
                                     y: .value("Trend", trendValue)
@@ -793,7 +814,7 @@ struct WeightChartView: View {
                             "Trend": PlatonColor.voltMuted
                         ])
                         .chartXSelection(value: $selectedDate)
-                        .chartYScale(domain: yDomain)
+                        .chartYScale(domain: domain)
                         .chartYAxis {
                             AxisMarks(position: .leading) { _ in
                                 AxisGridLine(stroke: StrokeStyle(lineWidth: 1))
@@ -811,7 +832,7 @@ struct WeightChartView: View {
                             }
                         }
 
-                        if let callout = calloutPoint {
+                        if let callout {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(callout.date, style: .date)
                                     .font(.system(size: PlatonType.footnote, weight: .semibold))
@@ -1021,16 +1042,17 @@ struct WeightChangeTableView: View {
         isMetric ? lbsToKg(lbs) : lbs
     }
 
-    private var rangeLabelFormatter: DateFormatter {
+    // Patch 261: static formatters (were rebuilt per row).
+    private static let rangeLabelFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "MMM d"
         return formatter
-    }
-    private var yearLabelFormatter: DateFormatter {
+    }()
+    private static let yearLabelFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "MMM d, yyyy"
         return formatter
-    }
+    }()
 
     private var rowData: [(weekStart: Date, label: String, medianLbs: Double, changeVsPrior: Double?)] {
         medians.enumerated().map { index, week in
@@ -1040,8 +1062,8 @@ struct WeightChangeTableView: View {
             let sameYear = Calendar.current.component(.year, from: week.weekStart)
                 == Calendar.current.component(.year, from: end)
             let label = sameYear
-                ? "\(rangeLabelFormatter.string(from: week.weekStart)) - \(yearLabelFormatter.string(from: end))"
-                : "\(yearLabelFormatter.string(from: week.weekStart)) - \(yearLabelFormatter.string(from: end))"
+                ? "\(Self.rangeLabelFormatter.string(from: week.weekStart)) - \(Self.yearLabelFormatter.string(from: end))"
+                : "\(Self.yearLabelFormatter.string(from: week.weekStart)) - \(Self.yearLabelFormatter.string(from: end))"
             if index == 0 { return (week.weekStart, label, week.medianLbs, week.changeVsPrior) }
             let previous = medians[index - 1]
             guard areAdjacentWeeks(previous.weekStart, week.weekStart) else {
@@ -1399,6 +1421,10 @@ struct WeightAnalysisView: View {
 /// `targetBand` used.
 struct WeeklyMacroChartView: View {
     var foodEntries: [FoodEntry]
+    /// Patch 261: shared per-day sums from the nutrition
+    /// analysis page (nil on the Progress card, which then
+    /// builds them once in body instead of 7 full scans).
+    var dailySums: [Date: (calories: Double, protein: Double, carbs: Double, fat: Double)]? = nil
     var weekStartDay: WeekStart
     @Binding var weekOffset: Int
     @Binding var metric: MacroChartMetric
@@ -1413,13 +1439,21 @@ struct WeeklyMacroChartView: View {
         let baseWeekStart = Calendar.current.startOfWeek(for: Date(), weekStart: weekStartDay)
         let weekStart = Calendar.current.date(byAdding: .day, value: -weekOffset * 7, to: baseWeekStart) ?? baseWeekStart
         let days = (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: weekStart) }
+        // Patch 261: values from per-day sums (shared when the
+        // caller passes them), not 7 filter+reduce scans of the
+        // whole food history.
+        let sums = dailySums ?? analysisDailySums(entries: foodEntries)
+        let todayStart = Date().dayStart
         let values: [Double] = days.map { day in
             // Patch 206 (F156): future days of the current week
             // never show future-dated entries as already eaten.
-            guard day.dayStart <= Date().dayStart else { return 0 }
-            return foodEntries
-                .filter { $0.date.dayStart == day.dayStart }
-                .reduce(0) { $0 + metric.value(from: $1) }
+            guard day.dayStart <= todayStart, let sum = sums[day.dayStart] else { return 0 }
+            switch metric {
+            case .calories: return sum.calories
+            case .protein: return sum.protein
+            case .carbs: return sum.carbs
+            case .fat: return sum.fat
+            }
         }
         let band = progressTargetBand(for: metric, profile: profile, calculationWeight: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay)
         // Y-axis max (JS L40523–40532): with a band, from the
@@ -1645,27 +1679,16 @@ struct AnalysisStatTile: View {
 /// vs-last-week arrow delta.
 struct NutritionAverageTilesView: View {
     var foodEntries: [FoodEntry]
+    /// Patch 261: shared per-day sums (see WeeklyMacroChartView).
+    var dailySums: [Date: (calories: Double, protein: Double, carbs: Double, fat: Double)]? = nil
     var profile: Profile?
     var calculationWeight: Double?
     var cardioCaloriesByDay: [Date: Double]
 
     private var weekStartDay: WeekStart { profile?.weekStart ?? .monday }
 
-    private var sums: [Date: (calories: Double, protein: Double, carbs: Double, fat: Double)] {
-        analysisDailySums(entries: foodEntries)
-    }
-
     private var thisWeekStart: Date {
         Calendar.current.startOfWeek(for: Date(), weekStart: weekStartDay)
-    }
-
-    private var thisWeek: (calories: Double, protein: Double, carbs: Double, fat: Double, loggedDays: Int) {
-        analysisWeekSum(sums: sums, weekStart: thisWeekStart)
-    }
-
-    private var lastWeek: (calories: Double, protein: Double, carbs: Double, fat: Double, loggedDays: Int) {
-        let start = Calendar.current.date(byAdding: .day, value: -7, to: thisWeekStart) ?? thisWeekStart
-        return analysisWeekSum(sums: sums, weekStart: start)
     }
 
     private func band(for metric: MacroChartMetric) -> (low: Double, high: Double)? {
@@ -1685,24 +1708,26 @@ struct NutritionAverageTilesView: View {
         metric: MacroChartMetric,
         thisValue: Double,
         lastValue: Double,
-        unit: String
+        unit: String,
+        band: (low: Double, high: Double)?,
+        elapsed: Int,
+        lastLoggedDays: Int
     ) -> AnalysisStatTile {
         // Patch 206 (F190): the current, partial week averages
         // over the days that have HAPPENED, not 7 — Monday no
         // longer reads ~1/7 of reality against a full last week.
         // The delta is labelled "week so far" while partial.
-        let elapsed = elapsedDaysThisWeek
         let average = thisValue / Double(elapsed)
         let lastAverage = lastValue / 7
         let rangeText: String
-        if let band = band(for: metric) {
+        if let band {
             rangeText = "Target \(band.low.macroWholeNumber)–\(band.high.macroWholeNumber) \(unit)"
                 + (elapsed < 7 ? " · week so far" : "")
         } else {
             rangeText = elapsed < 7 ? "No target yet · week so far" : "No target yet"
         }
         let deltaText: String
-        if lastWeek.loggedDays == 0 {
+        if lastLoggedDays == 0 {
             deltaText = "—"
         } else {
             let delta = average - lastAverage
@@ -1719,14 +1744,24 @@ struct NutritionAverageTilesView: View {
     }
 
     var body: some View {
+        // Patch 261: sums/week totals/bands/elapsed once per
+        // pass (was: sums rebuilt for thisWeek, lastWeek, and
+        // again inside every tile via lastWeek.loggedDays;
+        // band target chain per tile).
+        let sums = dailySums ?? analysisDailySums(entries: foodEntries)
+        let weekStart = thisWeekStart
+        let thisWeek = analysisWeekSum(sums: sums, weekStart: weekStart)
+        let lastWeekStart = Calendar.current.date(byAdding: .day, value: -7, to: weekStart) ?? weekStart
+        let lastWeek = analysisWeekSum(sums: sums, weekStart: lastWeekStart)
+        let elapsed = elapsedDaysThisWeek
         VStack(spacing: PlatonLayout.gap) {
             HStack(spacing: PlatonLayout.gap) {
-                tile(title: "Calories", metric: .calories, thisValue: thisWeek.calories, lastValue: lastWeek.calories, unit: "cal")
-                tile(title: "Protein", metric: .protein, thisValue: thisWeek.protein, lastValue: lastWeek.protein, unit: "g")
+                tile(title: "Calories", metric: .calories, thisValue: thisWeek.calories, lastValue: lastWeek.calories, unit: "cal", band: band(for: .calories), elapsed: elapsed, lastLoggedDays: lastWeek.loggedDays)
+                tile(title: "Protein", metric: .protein, thisValue: thisWeek.protein, lastValue: lastWeek.protein, unit: "g", band: band(for: .protein), elapsed: elapsed, lastLoggedDays: lastWeek.loggedDays)
             }
             HStack(spacing: PlatonLayout.gap) {
-                tile(title: "Carbs", metric: .carbs, thisValue: thisWeek.carbs, lastValue: lastWeek.carbs, unit: "g")
-                tile(title: "Fat", metric: .fat, thisValue: thisWeek.fat, lastValue: lastWeek.fat, unit: "g")
+                tile(title: "Carbs", metric: .carbs, thisValue: thisWeek.carbs, lastValue: lastWeek.carbs, unit: "g", band: band(for: .carbs), elapsed: elapsed, lastLoggedDays: lastWeek.loggedDays)
+                tile(title: "Fat", metric: .fat, thisValue: thisWeek.fat, lastValue: lastWeek.fat, unit: "g", band: band(for: .fat), elapsed: elapsed, lastLoggedDays: lastWeek.loggedDays)
             }
         }
     }
@@ -1739,6 +1774,8 @@ struct NutritionAverageTilesView: View {
 /// When no band is derivable, plain days + an honest note.
 struct AdherenceCalendarView: View {
     var foodEntries: [FoodEntry]
+    /// Patch 261: shared per-day sums (see WeeklyMacroChartView).
+    var dailySums: [Date: (calories: Double, protein: Double, carbs: Double, fat: Double)]? = nil
     var profile: Profile?
     var calculationWeight: Double?
     var cardioCaloriesByDay: [Date: Double]
@@ -1749,17 +1786,6 @@ struct AdherenceCalendarView: View {
     private var weekStartDay: WeekStart { profile?.weekStart ?? .monday }
     private var calendar: Calendar { Calendar.current }
 
-    private var sums: [Date: (calories: Double, protein: Double, carbs: Double, fat: Double)] {
-        analysisDailySums(entries: foodEntries)
-    }
-
-    private var calorieBand: (low: Double, high: Double)? {
-        progressTargetBand(for: .calories, profile: profile, calculationWeight: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay)
-    }
-
-    private var proteinLow: Double? {
-        progressTargetBand(for: .protein, profile: profile, calculationWeight: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay)?.low
-    }
 
     private var currentMonthStart: Date {
         let components = calendar.dateComponents([.year, .month], from: Date())
@@ -1781,10 +1807,15 @@ struct AdherenceCalendarView: View {
         return -(components.month ?? 0)
     }
 
-    private var monthTitle: String {
+    // Patch 261: static formatter (was rebuilt per render).
+    private static let monthTitleFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "MMMM yyyy"
-        return formatter.string(from: displayedMonthStart)
+        return formatter
+    }()
+
+    private var monthTitle: String {
+        Self.monthTitleFormatter.string(from: displayedMonthStart)
     }
 
     private var firstWeekdayNumber: Int { weekStartDay == .sunday ? 1 : 2 }
@@ -1814,7 +1845,12 @@ struct AdherenceCalendarView: View {
         return stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<min($0 + 7, cells.count)]) }
     }
 
-    private func state(for day: Date) -> AdherenceDayState {
+    private func state(
+        for day: Date,
+        sums: [Date: (calories: Double, protein: Double, carbs: Double, fat: Double)],
+        calorieBand: (low: Double, high: Double)?,
+        proteinLow: Double?
+    ) -> AdherenceDayState {
         let sum = sums[day.dayStart]
         return adherenceDayState(
             day: day,
@@ -1826,10 +1862,15 @@ struct AdherenceCalendarView: View {
         )
     }
 
-    private func dayCell(_ day: Date?) -> some View {
+    private func dayCell(
+        _ day: Date?,
+        sums: [Date: (calories: Double, protein: Double, carbs: Double, fat: Double)],
+        calorieBand: (low: Double, high: Double)?,
+        proteinLow: Double?
+    ) -> some View {
         Group {
             if let day {
-                let dayState = state(for: day)
+                let dayState = state(for: day, sums: sums, calorieBand: calorieBand, proteinLow: proteinLow)
                 let isSelected = day.isSameDay(as: selectedDay)
                 Button {
                     if dayState != .future { selectedDay = day }
@@ -1897,9 +1938,15 @@ struct AdherenceCalendarView: View {
         }
     }
 
-    private var selectedDetail: some View {
+    private func selectedDetail(
+        sums: [Date: (calories: Double, protein: Double, carbs: Double, fat: Double)],
+        calorieBand: (low: Double, high: Double)?,
+        proteinBand: (low: Double, high: Double)?,
+        carbsBand: (low: Double, high: Double)?,
+        fatBand: (low: Double, high: Double)?
+    ) -> some View {
         let sum = sums[selectedDay.dayStart]
-        let dayState = state(for: selectedDay)
+        let dayState = state(for: selectedDay, sums: sums, calorieBand: calorieBand, proteinLow: proteinBand?.low)
         return PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(selectedDay, style: .date)
@@ -1914,13 +1961,13 @@ struct AdherenceCalendarView: View {
                         .foregroundStyle(PlatonColor.muted)
                 } else if let sum {
                     detailRow(label: "Calories", value: sum.calories, unit: "cal", band: calorieBand)
-                    if let proteinBand = progressTargetBand(for: .protein, profile: profile, calculationWeight: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay) {
+                    if let proteinBand {
                         detailRow(label: "Protein", value: sum.protein, unit: "g", band: proteinBand)
                     }
-                    if let carbsBand = progressTargetBand(for: .carbs, profile: profile, calculationWeight: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay) {
+                    if let carbsBand {
                         detailRow(label: "Carbs", value: sum.carbs, unit: "g", band: carbsBand)
                     }
-                    if let fatBand = progressTargetBand(for: .fat, profile: profile, calculationWeight: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay) {
+                    if let fatBand {
                         detailRow(label: "Fat", value: sum.fat, unit: "g", band: fatBand)
                     }
                 } else {
@@ -1952,23 +1999,36 @@ struct AdherenceCalendarView: View {
     }
 
     var body: some View {
+        // Patch 261: sums + all four target bands + calendar
+        // scaffolding ONCE per pass. Before, every day cell
+        // (~42) rebuilt the daily sums (full history scan) and
+        // both bands (target chain) via state(for:), and the
+        // detail card rebuilt three more bands.
+        let sums = dailySums ?? analysisDailySums(entries: foodEntries)
+        let calorieBand = progressTargetBand(for: .calories, profile: profile, calculationWeight: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay)
+        let proteinBand = progressTargetBand(for: .protein, profile: profile, calculationWeight: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay)
+        let carbsBand = progressTargetBand(for: .carbs, profile: profile, calculationWeight: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay)
+        let fatBand = progressTargetBand(for: .fat, profile: profile, calculationWeight: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay)
+        let headers = weekdayHeaders
+        let calendarWeeks = weeks
+        let minOffset = minMonthOffset
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Month View")
                     .font(.system(size: PlatonType.body, weight: .bold))
                 Spacer()
                 Button {
-                    if monthOffset > minMonthOffset { monthOffset -= 1 }
+                    if monthOffset > minOffset { monthOffset -= 1 }
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(monthOffset > minMonthOffset ? PlatonColor.accent : PlatonColor.faint)
+                        .foregroundStyle(monthOffset > minOffset ? PlatonColor.accent : PlatonColor.faint)
                         .frame(width: 36, height: 36)
                         .background(PlatonColor.surface3)
                         .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .disabled(monthOffset <= minMonthOffset)
+                .disabled(monthOffset <= minOffset)
                 .accessibilityLabel("Previous month")
                 Text(monthTitle)
                     .font(.system(size: PlatonType.body, weight: .semibold))
@@ -1990,17 +2050,17 @@ struct AdherenceCalendarView: View {
             HStack {
                 // Patch 206 (W4-19/F240): index identity (short
                 // symbols can repeat); caption microtype.
-                ForEach(weekdayHeaders.indices, id: \.self) { index in
-                    Text(weekdayHeaders[index])
+                ForEach(headers.indices, id: \.self) { index in
+                    Text(headers[index])
                         .font(.system(size: PlatonType.caption, weight: .bold))
                         .foregroundStyle(PlatonColor.faint)
                         .frame(maxWidth: .infinity)
                 }
             }
-            ForEach(weeks.indices, id: \.self) { weekIndex in
+            ForEach(calendarWeeks.indices, id: \.self) { weekIndex in
                 HStack(spacing: 0) {
-                    ForEach(weeks[weekIndex].indices, id: \.self) { dayIndex in
-                        dayCell(weeks[weekIndex][dayIndex])
+                    ForEach(calendarWeeks[weekIndex].indices, id: \.self) { dayIndex in
+                        dayCell(calendarWeeks[weekIndex][dayIndex], sums: sums, calorieBand: calorieBand, proteinLow: proteinBand?.low)
                     }
                 }
             }
@@ -2016,7 +2076,7 @@ struct AdherenceCalendarView: View {
                     .font(.system(size: PlatonType.footnote))
                     .foregroundStyle(PlatonColor.muted)
             }
-            selectedDetail
+            selectedDetail(sums: sums, calorieBand: calorieBand, proteinBand: proteinBand, carbsBand: carbsBand, fatBand: fatBand)
         }
     }
 
@@ -2242,30 +2302,40 @@ struct NutritionAnalysisView: View {
     }
 
     var body: some View {
+        // Patch 261: shared daily sums + target inputs once
+        // for the whole page (chart/tiles/calendar each built
+        // their own; calculationWeight/cardio re-derived per
+        // section).
+        let sums = analysisDailySums(entries: foodEntries)
+        let weight = calculationWeight
+        let cardio = cardioCaloriesByDay
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             if foodEntries.isEmpty {
                 PlatonEmptyState(message: "No logged foods yet.", compact: true, showsIcon: false)
             } else {
                 AnyView(WeeklyMacroChartView(
                     foodEntries: foodEntries,
+                    dailySums: sums,
                     weekStartDay: profile?.weekStart ?? .monday,
                     weekOffset: $chartWeekOffset,
                     metric: $chartMetric,
                     profile: profile,
-                    calculationWeight: calculationWeight,
-                    cardioCaloriesByDay: cardioCaloriesByDay
+                    calculationWeight: weight,
+                    cardioCaloriesByDay: cardio
                 ))
                 AnyView(NutritionAverageTilesView(
                     foodEntries: foodEntries,
+                    dailySums: sums,
                     profile: profile,
-                    calculationWeight: calculationWeight,
-                    cardioCaloriesByDay: cardioCaloriesByDay
+                    calculationWeight: weight,
+                    cardioCaloriesByDay: cardio
                 ))
                 AnyView(AdherenceCalendarView(
                     foodEntries: foodEntries,
+                    dailySums: sums,
                     profile: profile,
-                    calculationWeight: calculationWeight,
-                    cardioCaloriesByDay: cardioCaloriesByDay
+                    calculationWeight: weight,
+                    cardioCaloriesByDay: cardio
                 ))
                 AnyView(TopFoodsView(entries: foodEntries))
                 AnyView(AnalysisMicroTile(
@@ -2584,9 +2654,12 @@ struct ExerciseProgressSectionView: View {
     /// Index of the ranged point holding the global best (the
     /// PR marker); nil when the global best falls outside the
     /// selected range.
-    private var markerIndex: Int? {
-        guard let record = bestRecord else { return nil }
-        let candidates = rangedPoints.enumerated().filter { $0.element.oneRM == record.estimate }
+    private func markerIndex(
+        ranged: [ExerciseProgressPoint],
+        record: AnalysisPR?
+    ) -> Int? {
+        guard let record else { return nil }
+        let candidates = ranged.enumerated().filter { $0.element.oneRM == record.estimate }
         return candidates.max(by: { $0.element.date < $1.element.date })?.offset
     }
 
@@ -2600,10 +2673,25 @@ struct ExerciseProgressSectionView: View {
     }
 
     var body: some View {
+        // Patch 261: selected/filtered/ranged/marker/maxima
+        // ONCE per pass, hoisted above the Chart closure.
+        // Before, `markerIndex` ran inside the Chart closure
+        // PER POINT — each time recomputing bestRecord (a full
+        // personal-records scan) and rangedPoints (which
+        // re-derived selectedExercise via a full history scan
+        // and re-built every point); the max tiles re-scanned
+        // rangedPoints six more times.
+        let selected = selectedExercise
+        let filtered = pickerExpanded ? filteredExercises : []
+        let ranged = rangedPoints
+        let marker = markerIndex(ranged: ranged, record: bestRecord)
+        let maxWeightPoint = ranged.max(by: { $0.weight < $1.weight })
+        let maxVolumePoint = ranged.max(by: { $0.volume < $1.volume })
+        let maxOneRMPoint = ranged.max(by: { $0.oneRM < $1.oneRM })
         VStack(alignment: .leading, spacing: 10) {
             Button { pickerExpanded.toggle() } label: {
                 HStack(spacing: PlatonLayout.gap) {
-                    if let selected = selectedExercise {
+                    if let selected {
                         ExerciseThumbnailView(exerciseId: selected.exerciseId, size: 40)
                         Text(selected.name)
                             .font(.system(size: PlatonType.body, weight: .semibold))
@@ -2628,12 +2716,12 @@ struct ExerciseProgressSectionView: View {
             if pickerExpanded {
                 // Patch 206 (F227): the shared search field.
                 PlatonSearchField(placeholder: "Search exercises", text: $pickerQuery)
-                if filteredExercises.isEmpty {
+                if filtered.isEmpty {
                     Text("No exercises match.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 } else {
-                    ForEach(filteredExercises, id: \.exerciseId) { exercise in
+                    ForEach(filtered, id: \.exerciseId) { exercise in
                         Button {
                             selectedExerciseId = exercise.exerciseId
                             pickerExpanded = false
@@ -2648,7 +2736,7 @@ struct ExerciseProgressSectionView: View {
                                         .font(.system(size: PlatonType.footnote, weight: .medium))
                                         .foregroundStyle(PlatonColor.muted)
                                 }
-                                if exercise.exerciseId == selectedExercise?.exerciseId {
+                                if exercise.exerciseId == selected?.exerciseId {
                                     Image(systemName: "checkmark")
                                         .font(.system(size: 14, weight: .bold))
                                         .foregroundStyle(PlatonColor.accent)
@@ -2672,10 +2760,10 @@ struct ExerciseProgressSectionView: View {
                 )
 
             PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
-                if rangedPoints.isEmpty {
+                if ranged.isEmpty {
                     PlatonEmptyState(message: "No sessions for this exercise in this range.", compact: true, showsIcon: false)
                 } else {
-                    Chart(Array(rangedPoints.enumerated()), id: \.offset) { index, point in
+                    Chart(Array(ranged.enumerated()), id: \.offset) { index, point in
                         LineMark(
                             x: .value("Date", point.date),
                             y: .value(metric.label, chartValue(from: point))
@@ -2684,7 +2772,7 @@ struct ExerciseProgressSectionView: View {
                             x: .value("Date", point.date),
                             y: .value(metric.label, chartValue(from: point))
                         )
-                        if index == markerIndex {
+                        if index == marker {
                             PointMark(
                                 x: .value("Date", point.date),
                                 y: .value(metric.label, chartValue(from: point))
@@ -2727,25 +2815,25 @@ struct ExerciseProgressSectionView: View {
             HStack(spacing: PlatonLayout.gap) {
                 maxTile(
                     title: "Max Weight",
-                    value: convertedValue(rangedPoints.map(\.weight).max()),
-                    date: rangedPoints.max(by: { $0.weight < $1.weight })?.date,
+                    value: convertedValue(maxWeightPoint?.weight),
+                    date: maxWeightPoint?.date,
                     unit: weightUnit
                 )
                 maxTile(
                     title: "Max Volume",
-                    value: convertedValue(rangedPoints.map(\.volume).max()),
-                    date: rangedPoints.max(by: { $0.volume < $1.volume })?.date,
+                    value: convertedValue(maxVolumePoint?.volume),
+                    date: maxVolumePoint?.date,
                     unit: volumeUnit
                 )
                 maxTile(
                     title: "Est. 1RM",
-                    value: convertedValue(rangedPoints.map(\.oneRM).max()),
-                    date: rangedPoints.max(by: { $0.oneRM < $1.oneRM })?.date,
+                    value: convertedValue(maxOneRMPoint?.oneRM),
+                    date: maxOneRMPoint?.date,
                     unit: weightUnit
                 )
             }
 
-            if let selected = selectedExercise {
+            if let selected {
                 AnalysisLinkButton(title: "Full \(selected.name) History") {
                     onOpenExerciseHistory(selected.exerciseId, selected.name)
                 }

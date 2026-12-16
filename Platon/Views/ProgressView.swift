@@ -9,12 +9,20 @@ import UIKit
 /// use it — 107.3 restored it as a private member of the
 /// step-goal detail view, which the step card in `ProgressView`
 /// cannot see. Same implementation as `analysisGroupedInteger`.
-func groupedInteger(_ value: Double) -> String {
+/// Patch 261: one shared formatter (was allocated per call;
+/// NumberFormatter creation is notoriously expensive and
+/// this runs per tile/row render). Main-actor UI use only,
+/// like every call site.
+private let groupedIntegerFormatter: NumberFormatter = {
     let formatter = NumberFormatter()
     formatter.locale = Locale(identifier: "en-US")
     formatter.numberStyle = .decimal
     formatter.maximumFractionDigits = 0
-    return formatter.string(from: NSNumber(value: value)) ?? "\(cappedInt(value))"
+    return formatter
+}()
+
+func groupedInteger(_ value: Double) -> String {
+    groupedIntegerFormatter.string(from: NSNumber(value: value)) ?? "\(cappedInt(value))"
 }
 
 /// Destinations inside the Progress tab's single NavigationStack.
@@ -220,74 +228,57 @@ struct ProgressView: View {
     /// companion). (Native "lb" spelling and the
     /// rolling-median value are pre-existing and untouched
     /// by the V-57 header fix; see report.)
-    private var weightSummaryValue: String {
-        rollingMedian.map { displayWeight($0).cleanNumber } ?? "—"
+    /// Patch 261: the three summary-card headers computed
+    /// ONCE per body pass. Before, each value/unit/pill was a
+    /// computed property re-deriving its input: rollingMedian
+    /// twice, microLoggedDaysCount twice (a full food-history
+    /// scan each), averageCalories another scan,
+    /// finishedSessions twice. Now: median once, ONE
+    /// food-history pass for logged-days + average together,
+    /// finished count once, PR count once. Strings identical
+    /// to the old computed properties (Patch 41/112 rules).
+    private struct RootSummary {
+        var weightValue: String = "—"
+        var weightUnit: String?
+        var weightSubline: String = ""
+        var weightPill: String = "—"
+        var nutritionValue: String = "0"
+        var nutritionUnit: String = "days"
+        var nutritionPill: String = "—"
+        var workoutsValue: String = "0"
+        var workoutsUnit: String = "sessions"
+        var workoutsPill: String = "0"
     }
 
-    /// The hero unit, nil when there is no trend value so the
-    /// empty state still reads bare "—" with no dangling unit.
-    private var weightSummaryUnit: String? {
-        rollingMedian == nil ? nil : weightUnit
-    }
-
-    private var weightSummarySubline: String {
-        weighIns.isEmpty ? "No weigh-ins yet" : "Rolling 7-day trend"
-    }
-
-    /// F34 (Q1, option c): the pill is the recent-7-days median
-    /// minus the prior-7-days median, signed to one decimal
-    /// ("%+.1f" — `cleanNumber` would print "-2" and drop the
-    /// sign), or "—" when either window has no readings. The
-    /// Weekly Trend mini-card on the Weight destination page
-    /// shares this computation (`fourteenDayWeightDelta`).
-    private var weightChangePillText: String {
-        signedWeightText(fourteenDayWeightDelta(weighIns: weighIns), isMetric: isMetricWeight)
-    }
-
-    /// Number-only big values: the unit renders as
-    /// `.pg-sec-big small` (14/600 muted) — "day"/"days" and
-    /// "session"/"sessions" with the reference's
-    /// singular/plural rule.
-    /// Days with logged foods: distinct calendar days in
-    /// `foodEntries`. Restored in Patch 107.3 — the definition
-    /// moved into `AnalysisMicroTile` with the F37 extraction
-    /// and is private there, so the summary card needs its own
-    /// copy: same computation, ProgressView's own query.
-    private var microLoggedDaysCount: Int {
-        // Patch 206 (F156/W4-22): past days with food totalling
-        // > 0 cal, matching `averageCalories`' denominator.
+    private var rootSummary: RootSummary {
+        var summary = RootSummary()
+        let median = rollingMedian
+        summary.weightValue = median.map { displayWeight($0).cleanNumber } ?? "—"
+        summary.weightUnit = median == nil ? nil : weightUnit
+        summary.weightSubline = weighIns.isEmpty ? "No weigh-ins yet" : "Rolling 7-day trend"
+        summary.weightPill = signedWeightText(
+            fourteenDayWeightDelta(weighIns: weighIns), isMetric: isMetricWeight)
+        // One pass: past-day calorie totals (Patch 206
+        // F156/W4-22 — future entries excluded, a 0-cal day is
+        // not a logged day) for both the logged-day count and
+        // the per-logged-day average.
+        let todayStart = Date().dayStart
         var totalsByDay: [Date: Double] = [:]
-        for entry in foodEntries where entry.date.dayStart <= Date().dayStart {
+        var pastTotal: Double = 0
+        for entry in foodEntries where entry.date.dayStart <= todayStart {
             totalsByDay[entry.date.dayStart, default: 0] += entry.calories
+            pastTotal += entry.calories
         }
-        return totalsByDay.values.filter { $0 > 0 }.count
-    }
-
-    private var nutritionSummaryValue: String {
-        "\(microLoggedDaysCount)"
-    }
-
-    private var nutritionSummaryUnit: String {
-        microLoggedDaysCount == 1 ? "day" : "days"
-    }
-
-    private var nutritionPillText: String {
-        averageCalories.map { "\($0.macroWholeNumber) cal" } ?? "—"
-    }
-
-    private var workoutsSummaryValue: String {
-        // Patch 206 (F192): finished sessions only — the collapsed
-        // card previously counted empty sessions the expanded
-        // card excluded, so the two numbers disagreed.
-        "\(finishedSessions.count)"
-    }
-
-    private var workoutsSummaryUnit: String {
-        finishedSessions.count == 1 ? "session" : "sessions"
-    }
-
-    private var workoutsPillText: String {
-        "\(personalRecords.count)"
+        let loggedDays = totalsByDay.values.filter { $0 > 0 }.count
+        summary.nutritionValue = "\(loggedDays)"
+        summary.nutritionUnit = loggedDays == 1 ? "day" : "days"
+        summary.nutritionPill = loggedDays > 0
+            ? "\((pastTotal / Double(loggedDays)).macroWholeNumber) cal" : "—"
+        let finishedCount = finishedSessions.count
+        summary.workoutsValue = "\(finishedCount)"
+        summary.workoutsUnit = finishedCount == 1 ? "session" : "sessions"
+        summary.workoutsPill = "\(personalRecords.count)"
+        return summary
     }
 
     /// Blended TDEE: picker TDEE blended with measured activity from
@@ -356,6 +347,8 @@ struct ProgressView: View {
     }
 
     var body: some View {
+        // Patch 261: summary headers once per pass.
+        let summary = rootSummary
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
@@ -442,11 +435,11 @@ struct ProgressView: View {
                     summaryCard(
                         eyebrow: "WEIGHT",
                         systemImage: "scalemass",
-                        value: weightSummaryValue,
-                        unit: weightSummaryUnit,
-                        subline: weightSummarySubline,
+                        value: summary.weightValue,
+                        unit: summary.weightUnit,
+                        subline: summary.weightSubline,
                         sideSubline: "last 14 days",
-                        pillText: weightChangePillText,
+                        pillText: summary.weightPill,
                         pillSystemImage: nil,
                         isExpanded: $weightExpanded
                     ) {
@@ -455,11 +448,11 @@ struct ProgressView: View {
                     summaryCard(
                         eyebrow: "NUTRITION",
                         systemImage: "fork.knife",
-                        value: nutritionSummaryValue,
-                        unit: nutritionSummaryUnit,
+                        value: summary.nutritionValue,
+                        unit: summary.nutritionUnit,
                         subline: "With food logged · all time",
                         sideSubline: "Daily avg · all time",
-                        pillText: nutritionPillText,
+                        pillText: summary.nutritionPill,
                         pillSystemImage: nil,
                         isExpanded: $nutritionExpanded
                     ) {
@@ -468,11 +461,11 @@ struct ProgressView: View {
                     summaryCard(
                         eyebrow: "WORKOUTS",
                         systemImage: "dumbbell",
-                        value: workoutsSummaryValue,
-                        unit: workoutsSummaryUnit,
+                        value: summary.workoutsValue,
+                        unit: summary.workoutsUnit,
                         subline: "Finished workouts",
                         sideSubline: "All time",
-                        pillText: workoutsPillText,
+                        pillText: summary.workoutsPill,
                         pillSystemImage: "trophy.fill",
                         isExpanded: $workoutsExpanded
                     ) {
@@ -953,7 +946,11 @@ struct ProgressView: View {
     @State private var prMemo = PRMemo()
 
     private var personalRecords: [(name: String, estimate: Double, date: Date, weight: Double, reps: Int)] {
-        let signature = "\(sessions.count)|\(sessions.reduce(0) { $0 + $1.exercises.reduce(0) { $0 + $1.sets.count } })|\(sessions.first?.date.timeIntervalSince1970 ?? 0)"
+        // Patch 261: O(1) signature (count + latest; sessions
+        // are reverse-sorted). The old signature reduced over
+        // every exercise/set on every access, defeating the
+        // memo. Same flagged caveat as Dashboard's memo.
+        let signature = "\(sessions.count)|\(sessions.first?.date.timeIntervalSince1970 ?? 0)"
         if prMemo.signature == signature { return prMemo.records }
         let records = computePersonalRecords
         prMemo.signature = signature
@@ -1705,11 +1702,8 @@ private struct StepGoalDetailView: View {
     /// `groupedInteger` (Double version; this Int version lives
     /// here for the step-goal detail view).
     private func grouped(_ value: Int) -> String {
-        let formatter = NumberFormatter()
-        formatter.locale = Locale(identifier: "en-US")
-        formatter.numberStyle = .decimal
-        formatter.maximumFractionDigits = 0
-        return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
+        // Patch 261: shared static formatter (see groupedInteger).
+        groupedInteger(Double(value))
     }
 
     /// The 14 calendar days ending today, oldest first.

@@ -82,126 +82,132 @@ struct NutritionView: View {
 
     private var profile: Profile? { profiles.first }
 
-    private var dayEntries: [FoodEntry] {
-        allEntries.filter { $0.date.isSameDay(as: selectedDate) }
+    /// Patch 261: everything the root renders for the viewed
+    /// day, computed ONCE per body pass. Before, each computed
+    /// property re-scanned the whole food history with
+    /// `isSameDay` (a Calendar call per entry) and re-ran the
+    /// target chain: dayEntries per meal, four macro reduces,
+    /// calorieTop/macroTop/macroRanges/effectiveCalorieCenter
+    /// (each rebuilding the cardio dict + calculation weight),
+    /// hero top/badge/over-under — roughly 25 full scans per
+    /// render. Now: one range-compare pass over the entries
+    /// (day interval, no per-entry Calendar call) accumulating
+    /// entries, per-meal groups, and macro sums together, and
+    /// the target chain evaluated once with shared inputs.
+    /// Values are identical; only recomputation is removed.
+    private struct DaySnapshot {
+        var entries: [FoodEntry] = []
+        var byMeal: [Meal: [FoodEntry]] = [:]
+        var calories: Double = 0
+        var protein: Double = 0
+        var carbs: Double = 0
+        var fat: Double = 0
+        /// Calorie centre (the old `calorieTop` /
+        /// `effectiveCalorieCenter` — they were the same call).
+        var calorieCenter: Double?
+        var calorieRangeTop: Double?
+        var heroCalorieTop: Double?
+        var calorieRangeLow: Double?
+        var macroTop: (protein: Double, carbs: Double, fat: Double)?
+        var macroRanges: (protein: ClosedRange<Int>, carbs: ClosedRange<Int>, fat: ClosedRange<Int>)?
+        var isOverRange: Bool = false
+        var isUnderRange: Bool = false
+        var badgeSpec: (text: String, ink: Color, fill: Color) =
+            ("In range", PlatonColor.volt, PlatonColor.voltSoft)
     }
 
-    private func entries(for meal: Meal) -> [FoodEntry] {
-        dayEntries.filter { $0.meal == meal }
-    }
-
-    private var calories: Double { dayEntries.reduce(0) { $0 + $1.calories } }
-    private var protein: Double { dayEntries.reduce(0) { $0 + $1.protein } }
-    private var carbs: Double { dayEntries.reduce(0) { $0 + $1.carbs } }
-    private var fat: Double { dayEntries.reduce(0) { $0 + $1.fat } }
-
-    /// Logged cardio calories by day, built locally from the app's
-    /// own ActivityLog records (see `groupCardioCaloriesByDay` for
-    /// the cardio-kind rule). Steps are always passed as [:]: this
-    /// build has no step source and must never fake step counts or
-    /// call HealthKit. When an all-set nutrition override is active,
-    /// PlatonTargets returns the override regardless of this dict.
-    private var cardioCaloriesByDay: [Date: Double] {
-        groupCardioCaloriesByDay(activities: activities.map {
-            (date: $0.date, kind: $0.kind, calories: $0.calories)
-        })
-    }
-
-    /// The weight the TDEE and macro math may use: the rolling
-    /// median once at least 3 distinct days in the last 7 carry a
-    /// weigh-in, else nil. The weight entered once at profile setup
-    /// never feeds this math (Dec 6, 2026 decision).
-    private var calculationWeight: Double? {
-        Platon.tdeeWeight(
-            weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
-            endDate: Date()
-        )
-    }
-
-    private var calorieTop: Double? {
-        profile.flatMap {
-            PlatonTargets.calorieCenter(profile: $0, weightLbs: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
+    private var daySnapshot: DaySnapshot {
+        var snap = DaySnapshot()
+        // Range compare instead of isSameDay per entry: the
+        // viewed day's [start, end) interval, computed once.
+        let interval = Calendar.current.dateInterval(of: .day, for: selectedDate)
+        let dayStart = interval?.start ?? Calendar.current.startOfDay(for: selectedDate)
+        let dayEnd = interval?.end
+            ?? Calendar.current.date(byAdding: .day, value: 1, to: dayStart)
+            ?? dayStart
+        for entry in allEntries where entry.date >= dayStart && entry.date < dayEnd {
+            snap.entries.append(entry)
+            snap.byMeal[entry.meal, default: []].append(entry)
+            snap.calories += entry.calories
+            snap.protein += entry.protein
+            snap.carbs += entry.carbs
+            snap.fat += entry.fat
         }
-    }
-
-    /// Top of the calorie target RANGE (centre +/- 50 kcal, the UI
-    /// presentation rule documented in Logic). The hero bar, the over
-    /// badge, and Remaining all measure against the range top, so
-    /// 100% fill is the top of the range — not the centre.
-    private var calorieRangeTop: Double? { calorieTop.map { $0 + 50 } }
-
-    /// The range top the hero actually displays against: only a
-    /// positive, finite top. A non-positive top (degenerate
-    /// profile/override) shows no bar and no over badge instead of
-    /// nonsense ("of -12g", "over" at zero intake); see
-    /// `positiveTargetTop`.
-    private var heroCalorieTop: Double? { positiveTargetTop(calorieRangeTop) }
-    private var macroTop: (protein: Double, carbs: Double, fat: Double)? {
-        profile.flatMap {
-            PlatonTargets.macroTargets(profile: $0, weightLbs: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
+        // Target chain, once, with shared inputs. Logged cardio
+        // calories by day (groupCardioCaloriesByDay owns the
+        // cardio-kind rule); steps always [:] — no step source
+        // in this build, never faked. Calculation weight: the
+        // rolling median once at least 3 distinct days in the
+        // last 7 carry a weigh-in, else nil (Dec 6 decision;
+        // the setup weight never feeds this math).
+        if let profile {
+            let cardioCaloriesByDay = groupCardioCaloriesByDay(activities: activities.map {
+                (date: $0.date, kind: $0.kind, calories: $0.calories)
+            })
+            let calculationWeight = Platon.tdeeWeight(
+                weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
+                endDate: Date()
+            )
+            snap.calorieCenter = PlatonTargets.calorieCenter(
+                profile: profile, weightLbs: calculationWeight,
+                cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
+            snap.macroTop = PlatonTargets.macroTargets(
+                profile: profile, weightLbs: calculationWeight,
+                cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
+            snap.macroRanges = PlatonTargets.macroRanges(
+                profile: profile, weightLbs: calculationWeight,
+                cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
         }
-    }
-
-    /// Full macro ranges for the breakdown's low–high display
-    /// (Patch 99), and the effective calorie centre for the
-    /// fiber target — same inputs as `calorieTop`/`macroTop`.
-    private var macroRanges: (protein: ClosedRange<Int>, carbs: ClosedRange<Int>, fat: ClosedRange<Int>)? {
-        profile.flatMap {
-            PlatonTargets.macroRanges(profile: $0, weightLbs: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
-        }
-    }
-    private var effectiveCalorieCenter: Double? {
-        profile.flatMap {
-            PlatonTargets.calorieCenter(profile: $0, weightLbs: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
-        }
-    }
-
-    /// Patch 120 (N-02/N-12): over/under-range against the hero
-    /// calorie target, shared by the hero-top badge, the Remaining
-    /// headline, and the bar fill color. The range low is the
-    /// calorie centre − 50 (the range top is centre + 50).
-    private var calorieRangeLow: Double? { calorieTop.map { $0 - 50 } }
-
-    private var isCalorieOverRange: Bool {
-        guard let top = heroCalorieTop else { return false }
-        return calories > top
-    }
-
-    private var isCalorieUnderRange: Bool {
-        guard let low = calorieRangeLow, heroCalorieTop != nil else { return false }
-        return calories < low
-    }
-
-    /// Patch 120 (N-02): the hero-top range badge's text and inks.
-    /// Over → "+N" (amber, an overage under half a calorie rounds
-    /// to 0 and reads as in range — no "+0" badge); under the
-    /// range → "−N" (faint on surface-2); in range → "In range"
-    /// (volt). Patch 206 (F228): the shared `PlatonChip`
-    /// uppercase form (trackingCaption) on the soft-fill tokens,
-    /// replacing the local capsule copy.
-    private var heroRangeBadgeSpec: (text: String, ink: Color, fill: Color) {
-        if isCalorieOverRange, let top = heroCalorieTop {
-            let over = cappedInt(calories - top)
+        // Range top = centre + 50, low = centre - 50 (the UI
+        // presentation rule); the hero measures against the
+        // positive/finite top only (positiveTargetTop).
+        snap.calorieRangeTop = snap.calorieCenter.map { $0 + 50 }
+        snap.calorieRangeLow = snap.calorieCenter.map { $0 - 50 }
+        snap.heroCalorieTop = positiveTargetTop(snap.calorieRangeTop)
+        snap.isOverRange = snap.heroCalorieTop.map { snap.calories > $0 } ?? false
+        snap.isUnderRange = snap.heroCalorieTop != nil
+            && (snap.calorieRangeLow.map { snap.calories < $0 } ?? false)
+        // Hero-top range badge (Patch 120 N-02): over -> "+N"
+        // amber (a sub-half-calorie overage rounds to 0 and
+        // reads in range — no "+0"); under -> "-N" faint; in
+        // range -> "In range" volt.
+        if snap.isOverRange, let top = snap.heroCalorieTop {
+            let over = cappedInt(snap.calories - top)
             if over >= 1 {
-                return ("+\(over)", PlatonColor.amber, PlatonColor.amberSoft)
+                snap.badgeSpec = ("+\(over)", PlatonColor.amber, PlatonColor.amberSoft)
             }
+        } else if snap.isUnderRange, let low = snap.calorieRangeLow {
+            snap.badgeSpec = ("\u{2212}\(cappedInt(low - snap.calories))",
+                              PlatonColor.faint, PlatonColor.surfaceSecondary)
         }
-        if isCalorieUnderRange, let low = calorieRangeLow {
-            return ("−\(cappedInt(low - calories))", PlatonColor.faint, PlatonColor.surfaceSecondary)
-        }
-        return ("In range", PlatonColor.volt, PlatonColor.voltSoft)
+        return snap
     }
 
-    private var heroRangeBadge: some View {
+    /// Day entries for action paths (snapshot/save), range
+    /// compare, computed on demand — not per render.
+    private func entries(for meal: Meal) -> [FoodEntry] {
+        let interval = Calendar.current.dateInterval(of: .day, for: selectedDate)
+        let dayStart = interval?.start ?? Calendar.current.startOfDay(for: selectedDate)
+        let dayEnd = interval?.end
+            ?? Calendar.current.date(byAdding: .day, value: 1, to: dayStart)
+            ?? dayStart
+        return allEntries.filter {
+            $0.meal == meal && $0.date >= dayStart && $0.date < dayEnd
+        }
+    }
+
+    private func heroRangeBadge(_ snap: DaySnapshot) -> some View {
         PlatonChip(
-            text: heroRangeBadgeSpec.text,
-            color: heroRangeBadgeSpec.ink,
+            text: snap.badgeSpec.text,
+            color: snap.badgeSpec.ink,
             uppercase: true,
-            background: heroRangeBadgeSpec.fill
+            background: snap.badgeSpec.fill
         )
     }
 
     var body: some View {
+        // Patch 261: one snapshot per body pass (see DaySnapshot).
+        let snap = daySnapshot
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
@@ -211,8 +217,8 @@ struct NutritionView: View {
                     // 93.3) shown only off today.
                     dayPager
                     topControlsRow
-                    calorieHeroCard
-                    mealsCard
+                    calorieHeroCard(snap)
+                    mealsCard(snap)
                 }
                 .padding(PlatonLayout.margin)
                 // Patch 211 (user video, Dec 13, 2026): full
@@ -323,7 +329,7 @@ struct NutritionView: View {
                     )
                     .platonSheetTopChrome(title: "Display Settings")
                 case .breakdown:
-                    FullBreakdownPage(entries: dayEntries, date: selectedDate, calorieTop: heroCalorieTop, macroTop: macroTop, macroRanges: macroRanges, calorieCenter: effectiveCalorieCenter, sex: profile?.sex, ageYears: profile?.ageYears)
+                    FullBreakdownPage(entries: snap.entries, date: selectedDate, calorieTop: snap.heroCalorieTop, macroTop: snap.macroTop, macroRanges: snap.macroRanges, calorieCenter: snap.calorieCenter, sex: profile?.sex, ageYears: profile?.ageYears)
                         .platonSheetTopChrome(title: "Full Breakdown")
                 case .copyMeals:
                     CopyMealsPage(
@@ -339,13 +345,16 @@ struct NutritionView: View {
                         // day's calorie + protein sums for the
                         // trailing `.lm1`/`.lm2` meta.
                         mealCounts: Meal.allCases.map { meal in
-                            let dayEntries = entries(for: meal)
-                            return (
-                                meal,
-                                dayEntries.count,
-                                dayEntries.reduce(0) { $0 + $1.calories },
-                                dayEntries.reduce(0) { $0 + $1.protein }
-                            )
+                            // Patch 261: from the body snapshot,
+                            // one pass for both sums.
+                            let mealEntries = snap.byMeal[meal] ?? []
+                            var calories: Double = 0
+                            var protein: Double = 0
+                            for entry in mealEntries {
+                                calories += entry.calories
+                                protein += entry.protein
+                            }
+                            return (meal, mealEntries.count, calories, protein)
                         },
                         onSelectMeal: { path.append(.createSavedMeal($0)) }
                     )
@@ -478,7 +487,7 @@ struct NutritionView: View {
     /// hero; only placement moved — the segmented control and
     /// Full Breakdown now sit in `topControlsRow` above the card,
     /// and the macro columns moved in from the separate row.
-    private var calorieHeroCard: some View {
+    private func calorieHeroCard(_ snap: DaySnapshot) -> some View {
         PlatonCard {
             VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                 // Patch 120 (N-02): hero-top range badge,
@@ -487,16 +496,16 @@ struct NutritionView: View {
                 // The reference duplicates the overage in the
                 // badge AND the headline; the beside-numeral chip
                 // is gone.
-                if heroCalorieTop != nil {
+                if snap.heroCalorieTop != nil {
                     HStack {
                         Spacer()
-                        heroRangeBadge
+                        heroRangeBadge(snap)
                     }
                     .padding(.bottom, 4)
                 }
                 HStack(alignment: .lastTextBaseline, spacing: 4) {
                     if showConsumed {
-                        Text(calories.macroWholeNumber)
+                        Text(snap.calories.macroWholeNumber)
                             .font(.system(size: PlatonType.hero, weight: .bold))
                             .tracking(PlatonType.trackingHero)
                             .monospacedDigit()
@@ -505,11 +514,11 @@ struct NutritionView: View {
                             // the shared spring as foods are
                             // logged/removed.
                             .contentTransition(.numericText())
-                            .animation(PlatonMotion.spring, value: calories)
+                            .animation(PlatonMotion.spring, value: snap.calories)
                         Text("Kcal")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
-                    } else if let top = heroCalorieTop {
+                    } else if let top = snap.heroCalorieTop {
                         // Remaining headline mirrors Consumed mode
                         // (Patch 99): just the number + small
                         // "Kcal" — no "calories remaining"
@@ -519,20 +528,20 @@ struct NutritionView: View {
                         // is superseded — the chip is gone, see
                         // N-02 above, and the reference duplicates
                         // the overage in the badge and here).
-                        Text((isCalorieOverRange ? calories - top : top - calories).macroWholeNumber)
+                        Text((snap.isOverRange ? snap.calories - top : top - snap.calories).macroWholeNumber)
                             .font(.system(size: PlatonType.hero, weight: .bold))
                             .tracking(PlatonType.trackingHero)
                             .monospacedDigit()
-                            .foregroundStyle(isCalorieOverRange ? PlatonColor.amber : PlatonColor.text)
+                            .foregroundStyle(snap.isOverRange ? PlatonColor.amber : PlatonColor.text)
                             // Patch 100 Delta 3 (beauty #2):
                             // same glide as Consumed mode; the
                             // value tracks `calories`.
                             .contentTransition(.numericText())
-                            .animation(PlatonMotion.spring, value: calories)
+                            .animation(PlatonMotion.spring, value: snap.calories)
                         Text("Kcal")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
-                    } else if calorieRangeTop != nil {
+                    } else if snap.calorieRangeTop != nil {
                         // A target exists but is not positive:
                         // honest about it instead of showing
                         // remaining/over text against it.
@@ -555,16 +564,16 @@ struct NutritionView: View {
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
-                if let top = heroCalorieTop {
+                if let top = snap.heroCalorieTop {
                     // Patch 120 (N-12): the calorie bar turns amber
                     // out of range in EITHER direction — over the
                     // top, or under the range low — not over-only
                     // (Design.swift); otherwise it keeps the
                     // calorie colour.
                     PlatonBar(
-                        value: calories,
+                        value: snap.calories,
                         topOfRange: top,
-                        fillColor: (isCalorieOverRange || isCalorieUnderRange) ? PlatonColor.amber : PlatonColor.calories
+                        fillColor: (snap.isOverRange || snap.isUnderRange) ? PlatonColor.amber : PlatonColor.calories
                     )
                     if showConsumed {
                         // Remaining/over text under the hero
@@ -577,7 +586,7 @@ struct NutritionView: View {
                         // Patch 100: tabular numbers (beauty item 8).
                         // Patch 120 (N-36): 14/500 + 18pt below the
                         // bar (8pt stack gap + 10pt here).
-                        Text(remainingText(consumed: calories, top: top, unit: "Kcal"))
+                        Text(remainingText(consumed: snap.calories, top: top, unit: "Kcal"))
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(PlatonColor.muted)
@@ -591,14 +600,14 @@ struct NutritionView: View {
                     // Patch 120 (N-01): in Remaining mode the
                     // columns show the remaining/over amount; in
                     // Consumed mode they show what was eaten.
-                    MacroColumn(title: "Protein", value: protein, top: positiveTargetTop(macroTop?.protein), color: PlatonColor.protein, showsNoTargetCaption: profile != nil, showsRemaining: !showConsumed)
+                    MacroColumn(title: "Protein", value: snap.protein, top: positiveTargetTop(snap.macroTop?.protein), color: PlatonColor.protein, showsNoTargetCaption: profile != nil, showsRemaining: !showConsumed)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    MacroColumn(title: "Carbs", value: carbs, top: positiveTargetTop(macroTop?.carbs), color: PlatonColor.carbs, showsNoTargetCaption: profile != nil, showsRemaining: !showConsumed)
+                    MacroColumn(title: "Carbs", value: snap.carbs, top: positiveTargetTop(snap.macroTop?.carbs), color: PlatonColor.carbs, showsNoTargetCaption: profile != nil, showsRemaining: !showConsumed)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    MacroColumn(title: "Fat", value: fat, top: positiveTargetTop(macroTop?.fat), color: PlatonColor.fat, showsNoTargetCaption: profile != nil, showsRemaining: !showConsumed)
+                    MacroColumn(title: "Fat", value: snap.fat, top: positiveTargetTop(snap.macroTop?.fat), color: PlatonColor.fat, showsNoTargetCaption: profile != nil, showsRemaining: !showConsumed)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.top, heroCalorieTop == nil ? 0 : 4)
+                .padding(.top, snap.heroCalorieTop == nil ? 0 : 4)
                 if profile == nil, showConsumed {
                     // Reference no-target explainer (Consumed mode;
                     // in Remaining mode it is the headline above).
@@ -652,7 +661,7 @@ struct NutritionView: View {
     /// The header carries the reference `.card-head` 12pt bottom
     /// margin (L452) itself, since it is a custom HStack rather
     /// than the shared section header.
-    private var mealsCard: some View {
+    private func mealsCard(_ snap: DaySnapshot) -> some View {
         PlatonCard {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: PlatonLayout.gapRow) {
@@ -698,14 +707,14 @@ struct NutritionView: View {
                     )
                 }
                 .padding(.bottom, PlatonLayout.gap)
-                if dayEntries.isEmpty {
+                if snap.entries.isEmpty {
                     PlatonEmptyState(message: "No logged foods yet.", compact: true, showsIcon: false)
                 }
                 ForEach(Meal.allCases.indices, id: \.self) { index in
                     if index > 0 {
                         Rectangle().fill(PlatonColor.line).frame(height: 1)
                     }
-                    mealCard(Meal.allCases[index])
+                    mealCard(Meal.allCases[index], entries: snap.byMeal[Meal.allCases[index]] ?? [])
                 }
             }
         }
@@ -828,8 +837,7 @@ struct NutritionView: View {
         }
     }
 
-    private func mealCard(_ meal: Meal) -> some View {
-        let mealEntries = entries(for: meal)
+    private func mealCard(_ meal: Meal, entries mealEntries: [FoodEntry]) -> some View {
         let isExpanded = expandedMeals.contains(meal)
         // V-19 / Patch 67: outer spacing 0 — the head→items gap is
         // exactly the expanded block's 2pt top padding (`.meal-items`
@@ -998,7 +1006,14 @@ struct NutritionView: View {
     /// whether the save succeeded (Patch 150, F102): the Copy
     /// Meals page dismisses only on success.
     private func copyMealsFromDate(source: Date, meals: Set<Meal>, to destination: Date) -> Bool {
-        for entry in allEntries where entry.date.isSameDay(as: source) && meals.contains(entry.meal) {
+        // Patch 261: day-interval range compare, not isSameDay
+        // (a Calendar call) per history entry.
+        let sourceInterval = Calendar.current.dateInterval(of: .day, for: source)
+        let sourceStart = sourceInterval?.start ?? Calendar.current.startOfDay(for: source)
+        let sourceEnd = sourceInterval?.end
+            ?? Calendar.current.date(byAdding: .day, value: 1, to: sourceStart)
+            ?? sourceStart
+        for entry in allEntries where entry.date >= sourceStart && entry.date < sourceEnd && meals.contains(entry.meal) {
             modelContext.insert(FoodEntry(
                 date: destination, meal: entry.meal, foodName: entry.foodName, brand: entry.brand,
                 calories: entry.calories, protein: entry.protein, carbs: entry.carbs,
@@ -3048,6 +3063,18 @@ private struct MealChips: View {
     var showFat: Bool = true
 
     var body: some View {
+        // Patch 261: one pass for all four sums (was four
+        // reduces per meal header per render).
+        var calories: Double = 0
+        var protein: Double = 0
+        var carbs: Double = 0
+        var fat: Double = 0
+        for entry in entries {
+            calories += entry.calories
+            protein += entry.protein
+            carbs += entry.carbs
+            fat += entry.fat
+        }
         // Patch 216 (user, Dec 13, 2026): fixed columns — every
         // Cal pill one width, every macro pill one width,
         // tighter padding — so pills align across meal rows
@@ -3062,16 +3089,16 @@ private struct MealChips: View {
             // shared chip's default (ink at 0.15 opacity) is NOT
             // the reference pairing for any of these four.
             if showCalories {
-                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.calories }.macroWholeNumber) Cal", color: PlatonColor.linkLight, uppercase: false, background: PlatonColor.linkSoft, minWidth: 58, horizontalPadding: 6)
+                PlatonChip(text: "\(calories.macroWholeNumber) Cal", color: PlatonColor.linkLight, uppercase: false, background: PlatonColor.linkSoft, minWidth: 58, horizontalPadding: 6)
             }
             if showProtein {
-                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.protein }.macroWholeNumber) P", color: PlatonColor.protein, uppercase: false, background: PlatonColor.macroProteinSoft, minWidth: 42, horizontalPadding: 6)
+                PlatonChip(text: "\(protein.macroWholeNumber) P", color: PlatonColor.protein, uppercase: false, background: PlatonColor.macroProteinSoft, minWidth: 42, horizontalPadding: 6)
             }
             if showCarbs {
-                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.carbs }.macroWholeNumber) C", color: PlatonColor.carbs, uppercase: false, background: PlatonColor.macroCarbsSoft, minWidth: 42, horizontalPadding: 6)
+                PlatonChip(text: "\(carbs.macroWholeNumber) C", color: PlatonColor.carbs, uppercase: false, background: PlatonColor.macroCarbsSoft, minWidth: 42, horizontalPadding: 6)
             }
             if showFat {
-                PlatonChip(text: "\(entries.reduce(0) { $0 + $1.fat }.macroWholeNumber) F", color: PlatonColor.fat, uppercase: false, background: PlatonColor.macroFatSoft, minWidth: 42, horizontalPadding: 6)
+                PlatonChip(text: "\(fat.macroWholeNumber) F", color: PlatonColor.fat, uppercase: false, background: PlatonColor.macroFatSoft, minWidth: 42, horizontalPadding: 6)
             }
         }
     }
@@ -3368,14 +3395,42 @@ private struct FullBreakdownPage: View {
     var sex: Sex?
     var ageYears: Int?
 
-    private var calories: Double { entries.reduce(0) { $0 + $1.calories } }
-    private var protein: Double { entries.reduce(0) { $0 + $1.protein } }
-    private var carbs: Double { entries.reduce(0) { $0 + $1.carbs } }
-    private var fat: Double { entries.reduce(0) { $0 + $1.fat } }
+    /// Patch 261: macro sums, micro sums, targets, and
+    /// per-nutrient listed counts computed ONCE per body pass.
+    /// Before: four reduces, `dayMicros` re-mapped per row,
+    /// `targets` rebuilt per row, and `listedCount` re-filtered
+    /// the day per nutrient (12 nutrients x several callers).
+    private struct BreakdownSnapshot {
+        var calories: Double = 0
+        var protein: Double = 0
+        var carbs: Double = 0
+        var fat: Double = 0
+        var dayMicros: [MicroKey: Double?] = [:]
+        var targets: [MicroTarget] = []
+        var listedCounts: [MicroKey: Int] = [:]
+    }
 
-    /// Single-day listed sums (nil-never-zero) + DRI targets.
-    private var dayMicros: [MicroKey: Double?] {
-        microDaySums(entries: entries.map {
+    private var breakdownSnapshot: BreakdownSnapshot {
+        var snap = BreakdownSnapshot()
+        for entry in entries {
+            snap.calories += entry.calories
+            snap.protein += entry.protein
+            snap.carbs += entry.carbs
+            snap.fat += entry.fat
+            if entry.fiber != nil { snap.listedCounts[.fiber, default: 0] += 1 }
+            if entry.sugar != nil { snap.listedCounts[.sugar, default: 0] += 1 }
+            if entry.sodium != nil { snap.listedCounts[.sodium, default: 0] += 1 }
+            if entry.cholesterol != nil { snap.listedCounts[.cholesterol, default: 0] += 1 }
+            if entry.vitaminC != nil { snap.listedCounts[.vitaminC, default: 0] += 1 }
+            if entry.vitaminD != nil { snap.listedCounts[.vitaminD, default: 0] += 1 }
+            if entry.vitaminB12 != nil { snap.listedCounts[.vitaminB12, default: 0] += 1 }
+            if entry.calcium != nil { snap.listedCounts[.calcium, default: 0] += 1 }
+            if entry.iron != nil { snap.listedCounts[.iron, default: 0] += 1 }
+            if entry.magnesium != nil { snap.listedCounts[.magnesium, default: 0] += 1 }
+            if entry.potassium != nil { snap.listedCounts[.potassium, default: 0] += 1 }
+            if entry.zinc != nil { snap.listedCounts[.zinc, default: 0] += 1 }
+        }
+        snap.dayMicros = microDaySums(entries: entries.map {
             (fiber: $0.fiber, sugar: $0.sugar, sodium: $0.sodium,
              cholesterol: $0.cholesterol, vitaminC: $0.vitaminC,
              vitaminD: $0.vitaminD, vitaminB12: $0.vitaminB12,
@@ -3383,35 +3438,8 @@ private struct FullBreakdownPage: View {
              magnesium: $0.magnesium, potassium: $0.potassium,
              zinc: $0.zinc)
         })
-    }
-    private var targets: [MicroTarget] {
-        microTargets(sex: sex, ageYears: ageYears, calorieCenter: calorieCenter)
-    }
-    private func target(for key: MicroKey) -> MicroTarget? {
-        targets.first { $0.key == key }
-    }
-
-    /// How many of today's foods list one nutrient (Patch 206,
-    /// W2-13): a sum over fewer than all foods is PARTIAL and
-    /// must read as at-least, never as a complete total
-    /// against the full target.
-    private func listedCount(for key: MicroKey) -> Int {
-        entries.filter { entry in
-            switch key {
-            case .fiber: return entry.fiber != nil
-            case .sugar: return entry.sugar != nil
-            case .sodium: return entry.sodium != nil
-            case .cholesterol: return entry.cholesterol != nil
-            case .vitaminC: return entry.vitaminC != nil
-            case .vitaminD: return entry.vitaminD != nil
-            case .vitaminB12: return entry.vitaminB12 != nil
-            case .calcium: return entry.calcium != nil
-            case .iron: return entry.iron != nil
-            case .magnesium: return entry.magnesium != nil
-            case .potassium: return entry.potassium != nil
-            case .zinc: return entry.zinc != nil
-            }
-        }.count
+        snap.targets = microTargets(sex: sex, ageYears: ageYears, calorieCenter: calorieCenter)
+        return snap
     }
 
     /// Date line per `renderBreakdown` (L32508): Today/Yesterday +
@@ -3424,6 +3452,7 @@ private struct FullBreakdownPage: View {
     }
 
     var body: some View {
+        let snap = breakdownSnapshot
         // Pushed-page chrome: shared `platonPushedPage()`.
         // No Done toolbar item (UM-22): read-only pushed page;
         // the back chevron is the exit.
@@ -3445,7 +3474,7 @@ private struct FullBreakdownPage: View {
             breakdownSection(title: "Calories") {
                 breakdownMetricRow(
                     name: calorieTop == nil ? "Calories Eaten" : "Daily Target",
-                    consumed: calories,
+                    consumed: snap.calories,
                     top: calorieTop,
                     // Patch 120 (N-05): the range display when the
                     // calorie centre is known (centre ± 50); the
@@ -3453,7 +3482,7 @@ private struct FullBreakdownPage: View {
                     rangeLow: calorieCenter.map { $0 - 50 },
                     unit: "cal",
                     fill: PlatonColor.calories,
-                    showWarn: calorieTop.map { calories > $0 } ?? false
+                    showWarn: calorieTop.map { snap.calories > $0 } ?? false
                 )
             }
             breakdownSection(title: "Macronutrients") {
@@ -3463,32 +3492,32 @@ private struct FullBreakdownPage: View {
                     // protein at or above its range low carries
                     // the OK icon (the metric/override branch has
                     // no range low, so it has no OK icon).
-                    breakdownRangeRow(name: "Protein", consumed: protein, range: ranges.protein, unit: "g", fill: PlatonColor.protein, showWarn: false, showOK: protein >= Double(ranges.protein.lowerBound), plusSuffix: true)
+                    breakdownRangeRow(name: "Protein", consumed: snap.protein, range: ranges.protein, unit: "g", fill: PlatonColor.protein, showWarn: false, showOK: snap.protein >= Double(ranges.protein.lowerBound), plusSuffix: true)
                     bdDivider
-                    breakdownRangeRow(name: "Fat", consumed: fat, range: ranges.fat, unit: "g", fill: PlatonColor.fat, showWarn: false)
+                    breakdownRangeRow(name: "Fat", consumed: snap.fat, range: ranges.fat, unit: "g", fill: PlatonColor.fat, showWarn: false)
                     bdDivider
-                    breakdownRangeRow(name: "Carbohydrates", consumed: carbs, range: ranges.carbs, unit: "g", fill: PlatonColor.carbs, showWarn: carbs > Double(ranges.carbs.upperBound))
+                    breakdownRangeRow(name: "Carbohydrates", consumed: snap.carbs, range: ranges.carbs, unit: "g", fill: PlatonColor.carbs, showWarn: snap.carbs > Double(ranges.carbs.upperBound))
                 } else {
-                    breakdownMetricRow(name: "Protein", consumed: protein, top: positiveTargetTop(macroTop?.protein), unit: "g", fill: PlatonColor.protein, showWarn: false)
+                    breakdownMetricRow(name: "Protein", consumed: snap.protein, top: positiveTargetTop(macroTop?.protein), unit: "g", fill: PlatonColor.protein, showWarn: false)
                     bdDivider
-                    breakdownMetricRow(name: "Fat", consumed: fat, top: positiveTargetTop(macroTop?.fat), unit: "g", fill: PlatonColor.fat, showWarn: false)
+                    breakdownMetricRow(name: "Fat", consumed: snap.fat, top: positiveTargetTop(macroTop?.fat), unit: "g", fill: PlatonColor.fat, showWarn: false)
                     bdDivider
-                    breakdownMetricRow(name: "Carbohydrates", consumed: carbs, top: positiveTargetTop(macroTop?.carbs), unit: "g", fill: PlatonColor.carbs, showWarn: positiveTargetTop(macroTop?.carbs).map { carbs > $0 } ?? false)
+                    breakdownMetricRow(name: "Carbohydrates", consumed: snap.carbs, top: positiveTargetTop(macroTop?.carbs), unit: "g", fill: PlatonColor.carbs, showWarn: positiveTargetTop(macroTop?.carbs).map { snap.carbs > $0 } ?? false)
                 }
             }
             breakdownSection(title: "Other Nutrients") {
-                microRows(for: [.fiber, .cholesterol, .sugar])
+                microRows(for: [.fiber, .cholesterol, .sugar], snap: snap)
             }
             breakdownSection(title: "Vitamins") {
-                microRows(for: [.vitaminC, .vitaminD, .vitaminB12])
+                microRows(for: [.vitaminC, .vitaminD, .vitaminB12], snap: snap)
             }
             breakdownSection(title: "Minerals") {
-                microRows(for: [.calcium, .iron, .magnesium, .potassium, .sodium, .zinc])
+                microRows(for: [.calcium, .iron, .magnesium, .potassium, .sodium, .zinc], snap: snap)
             }
             // Honest partial-data caption (Patch 99; Patch 206
             // W2-13 adds partially listed nutrients): it
             // disappears once every nutrient is fully listed.
-            if let caption = partialDataCaption {
+            if let caption = partialDataCaption(snap) {
                 Text(caption)
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
@@ -3628,11 +3657,11 @@ private struct FullBreakdownPage: View {
 
     /// The rows of one micronutrient section, dividers between.
     @ViewBuilder
-    private func microRows(for keys: [MicroKey]) -> some View {
+    private func microRows(for keys: [MicroKey], snap: BreakdownSnapshot) -> some View {
         ForEach(keys, id: \.self) { key in
             if key != keys.first { bdDivider }
-            if let target = target(for: key) {
-                breakdownMicroRow(target: target, consumed: dayMicros[key].flatMap { $0 })
+            if let target = snap.targets.first(where: { $0.key == key }) {
+                breakdownMicroRow(target: target, consumed: snap.dayMicros[key].flatMap { $0 }, listed: snap.listedCounts[key] ?? 0)
             }
         }
     }
@@ -3644,10 +3673,9 @@ private struct FullBreakdownPage: View {
     /// Micro bars use the accent fill (assistant-chosen: no
     /// per-nutrient token exists for these rows).
     @ViewBuilder
-    private func breakdownMicroRow(target: MicroTarget, consumed: Double?) -> some View {
+    private func breakdownMicroRow(target: MicroTarget, consumed: Double?, listed: Int) -> some View {
         // Patch 206 (W2-13): partial coverage reads "≥" plus
         // the coverage caption under the row.
-        let listed = listedCount(for: target.key)
         let isPartial = consumed != nil && listed > 0 && listed < entries.count
         let atLeast = isPartial ? "≥" : ""
         let displayConsumed = consumed.map { $0 * target.consumedDisplayScale }
@@ -3712,11 +3740,11 @@ private struct FullBreakdownPage: View {
     /// some foods listed (their rows read "≥" with a coverage
     /// caption). Nil on an empty day and when every nutrient
     /// is listed by every food.
-    private var partialDataCaption: String? {
+    private func partialDataCaption(_ snap: BreakdownSnapshot) -> String? {
         guard !entries.isEmpty else { return nil }
-        let untracked = targets.filter { dayMicros[$0.key].flatMap { $0 } == nil }.map(\.name)
-        let partial = targets.filter {
-            let listed = listedCount(for: $0.key)
+        let untracked = snap.targets.filter { snap.dayMicros[$0.key].flatMap { $0 } == nil }.map(\.name)
+        let partial = snap.targets.filter {
+            let listed = snap.listedCounts[$0.key] ?? 0
             return listed > 0 && listed < entries.count
         }.map(\.name)
         var parts: [String] = []
