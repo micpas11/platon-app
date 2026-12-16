@@ -755,7 +755,7 @@ enum CSVExportService {
     /// empty. Sorted by date, names before additions, then
     /// `order_index`, for a stable, diffable export.
     static func dayPlanCSV(_ additions: [DayPlanAddition], _ names: [DayPlanName]) -> String {
-        var rows = ["date,kind,name,row_id,exercise_id,sets,rep_range_lower,rep_range_upper,note,is_superset_with_next,order_index"]
+        var rows = ["date,kind,name,row_id,exercise_id,sets,rep_range_lower,rep_range_upper,note,is_superset_with_next,order_index,plan_index"]
         let sortedNames = names.sorted { $0.date < $1.date }
         let sortedAdditions = additions.sorted {
             if $0.date != $1.date { return $0.date < $1.date }
@@ -774,7 +774,7 @@ enum CSVExportService {
                 nameIndex += 1
                 rows.append([
                     isoDate(record.date), "name", record.name,
-                    "", "", "", "", "", "", "", "",
+                    "", "", "", "", "", "", "", "", "",
                 ].map(escape).joined(separator: ","))
             } else {
                 let record = sortedAdditions[additionIndex]
@@ -786,6 +786,12 @@ enum CSVExportService {
                     String(record.repRangeUpper), record.note ?? "",
                     record.isSupersetWithNext ? "true" : "false",
                     String(record.orderIndex),
+                    // Patch 269: append-only column — the
+                    // day-only row's full-plan position
+                    // (empty = append after the template,
+                    // the pre-269 rule). Old files without
+                    // the column import as empty.
+                    record.planIndex.map(String.init) ?? "",
                 ].map(escape).joined(separator: ","))
             }
         }
@@ -3607,6 +3613,12 @@ enum CSVImportService {
                 continue
             }
             let day = startOfDay(date)
+            // Patch 269: optional append-only column; an
+            // absent/empty/out-of-range value reads as nil
+            // (append after the template), never a skip.
+            let planIndex = parseInt(row["plan_index"]).flatMap {
+                (0...10_000).contains($0) ? $0 : nil
+            }
             let rowId = UUID(uuidString: rawText(row, "row_id"))
             let note = optionalString(row, "note")
             let isSuperset = parseBool(row["is_superset_with_next"]) ?? false
@@ -3625,6 +3637,7 @@ enum CSVImportService {
                 pending.note = note
                 pending.isSupersetWithNext = isSuperset
                 pending.orderIndex = orderIndex
+                pending.planIndex = planIndex
                 outcome.counts.updated += 1
             } else if let match = existing.first(where: matches) {
                 outcome.toUpdate.append((existing: match, apply: { record in
@@ -3636,6 +3649,7 @@ enum CSVImportService {
                     record.note = note
                     record.isSupersetWithNext = isSuperset
                     record.orderIndex = orderIndex
+                    record.planIndex = planIndex
                 }))
                 outcome.counts.updated += 1
             } else {
@@ -3643,7 +3657,7 @@ enum CSVImportService {
                     date: day, rowId: rowId ?? UUID(), exerciseId: exerciseId,
                     sets: sets, repRangeLower: repLower, repRangeUpper: repUpper,
                     note: note, isSupersetWithNext: isSuperset,
-                    orderIndex: orderIndex)
+                    orderIndex: orderIndex, planIndex: planIndex)
                 inserted.append(record)
                 outcome.toInsert.append(record)
                 outcome.counts.inserted += 1

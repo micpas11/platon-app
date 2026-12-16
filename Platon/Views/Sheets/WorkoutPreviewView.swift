@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit // Patch 269: drag-lift haptic
 
 /// Workout preview (Patch 68) — the native counterpart of the
 /// reference workout-detail sheet (`woSheet`: v.126
@@ -52,6 +53,18 @@ struct WorkoutPreviewView: View {
     /// row) — never the repeating template. Nil everywhere
     /// except the tab root.
     var onAddDayExercise: ((ExerciseEntry) -> Void)? = nil
+    /// Patch 269: long-press drag reorder + accessibility
+    /// move up/down. Plan rows reorder the day's plan
+    /// (template + day-only positions persist); recorded
+    /// rows reorder the recorded session. Each takes
+    /// (from, to, after) / (index, direction) in its own
+    /// list's indices and returns whether the move saved,
+    /// so a rejected drop snaps back. Nil everywhere except
+    /// the tab root, like the menu actions above.
+    var onMovePlanExercise: ((Int, Int, Bool) -> Bool)? = nil
+    var onStepPlanExercise: ((Int, Int) -> Bool)? = nil
+    var onMoveSessionExercise: ((Int, Int, Bool) -> Bool)? = nil
+    var onStepSessionExercise: ((Int, Int) -> Bool)? = nil
 
     @Environment(\.dismiss) private var dismiss
     /// Patch 206 (F175): the day's outside activities, read
@@ -84,6 +97,9 @@ struct WorkoutPreviewView: View {
     /// replaced it with the reference-style popover
     /// (see `previewMenuOverlay`).
     @State private var menuPlanIndex: Int?
+    /// Patch 269: the row a drag is hovering (drop
+    /// highlight), by reorder key (see `reorderKey`).
+    @State private var dragTargetKey: String?
 
     /// Patch 206 (F147): typed destination bindings,
     /// hoisted out of `body` so the Release compiler
@@ -299,6 +315,58 @@ struct WorkoutPreviewView: View {
         guard let session, session.exercises.indices.contains(index) else { return false }
         if session.exercises[index].isSupersetWithNext { return true }
         return index > 0 && session.exercises[index - 1].isSupersetWithNext
+    }
+
+    /// Patch 269: which list a row reorders in, as a drag
+    /// key. Recorded rows reorder the recorded session (the
+    /// order on screen); every other row reorders the plan.
+    /// A finished day's plan-only rows (added to the plan
+    /// after recording) therefore move within the plan, and
+    /// a drop across the recorded/plan boundary is rejected
+    /// — neither list alone can represent that interleaving,
+    /// so the row snaps back instead of landing somewhere
+    /// the screen cannot show.
+    private func reorderKey(for row: PreviewRow) -> String? {
+        if hasRecordedExercises, let sessionIndex = row.sessionIndex {
+            return "session:\(sessionIndex)"
+        }
+        if let planIndex = row.planIndex {
+            return "plan:\(planIndex)"
+        }
+        return nil
+    }
+
+    /// Patch 269: commit a drag drop on `row`. The payload
+    /// and the target must belong to the same list (see
+    /// `reorderKey`); `after` is the drop's lower-half rule.
+    private func dropReorder(payload: String, on row: PreviewRow, after: Bool) -> Bool {
+        guard payload.hasPrefix("platon-preview-"),
+              let targetKey = reorderKey(for: row) else { return false }
+        let sourceKey = String(payload.dropFirst("platon-preview-".count))
+        let source = sourceKey.split(separator: ":", maxSplits: 1)
+        let target = targetKey.split(separator: ":", maxSplits: 1)
+        guard source.count == 2, target.count == 2,
+              source[0] == target[0],
+              let from = Int(source[1]), let to = Int(target[1])
+        else { return false }
+        dragTargetKey = nil
+        if source[0] == "session" {
+            return onMoveSessionExercise?(from, to, after) ?? false
+        }
+        return onMovePlanExercise?(from, to, after) ?? false
+    }
+
+    /// Patch 269: accessibility move up/down for one row,
+    /// in the row's own list.
+    private func stepReorder(row: PreviewRow, direction: Int) {
+        guard let key = reorderKey(for: row) else { return }
+        let parts = key.split(separator: ":", maxSplits: 1)
+        guard parts.count == 2, let index = Int(parts[1]) else { return }
+        if parts[0] == "session" {
+            _ = onStepSessionExercise?(index, direction)
+        } else {
+            _ = onStepPlanExercise?(index, direction)
+        }
     }
 
     /// Consecutive superset-linked rows share one grouped card
@@ -826,6 +894,48 @@ struct WorkoutPreviewView: View {
         // (Patch 99.10). Nothing when the row has neither.
         .anchorPreference(key: PreviewMenuAnchorKey.self, value: .bounds) { anchor in
             (row.planIndex ?? row.sessionIndex).map { [$0: anchor] } ?? [:]
+        }
+        // Patch 269: long-press lifts the row (system drag
+        // session, the Patch 267 food pattern — scroll and
+        // the row tap/kebab are untouched, only a held press
+        // lifts). Drop on a row inserts before/after it by
+        // drop half, highlighted with the volt outline while
+        // hovered; cancel returns the row. Superset groups
+        // move as a unit, members reorder inside the group
+        // (`ExerciseReorder`, applied by the parent).
+        .overlay {
+            if let key = reorderKey(for: row), dragTargetKey == key {
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                    .stroke(PlatonColor.volt, lineWidth: 2)
+            }
+        }
+        .onDrag {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            return NSItemProvider(
+                object: "platon-preview-\(reorderKey(for: row) ?? "none")" as NSString)
+        } preview: {
+            Text(row.name)
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .foregroundStyle(PlatonColor.text)
+                .lineLimit(1)
+                .padding(10)
+                .background(PlatonColor.surface)
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
+        }
+        .dropDestination(for: String.self) { items, location in
+            guard let payload = items.first else { return false }
+            return dropReorder(payload: payload, on: row, after: location.y > 40)
+        } isTargeted: { targeted in
+            guard let key = reorderKey(for: row) else { return }
+            if targeted {
+                dragTargetKey = key
+            } else if dragTargetKey == key {
+                dragTargetKey = nil
+            }
+        }
+        .accessibilityActions {
+            Button("Move exercise up") { stepReorder(row: row, direction: -1) }
+            Button("Move exercise down") { stepReorder(row: row, direction: 1) }
         }
     }
 

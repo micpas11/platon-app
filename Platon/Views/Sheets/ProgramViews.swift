@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit // Patch 269: drag-lift haptic
 
 // MARK: - Program setup wizard
 //
@@ -2098,6 +2099,9 @@ struct ProgramDayEditorView: View {
     /// swap mode) + its sheet state.
     @State private var swapExerciseIndex: Int?
     @State private var showSwapPicker = false
+    /// Patch 269: the exercise header a drag is hovering
+    /// (drop highlight), by exercise row id.
+    @State private var dragTargetExerciseID: UUID?
 
     private var library: [ExerciseEntry] { ExerciseLibrary.loadAll() }
 
@@ -2200,7 +2204,7 @@ struct ProgramDayEditorView: View {
                         // Done exits back to the kebabs.
                         if isReordering, !exercises.isEmpty {
                             HStack(spacing: 10) {
-                                Text("Use the arrows to reorder the exercises.")
+                                Text("Drag an exercise to reorder, or use the arrows.")
                                     .font(.system(size: PlatonType.sub, weight: .medium))
                                     .foregroundStyle(PlatonColor.muted)
                                 Spacer()
@@ -2421,6 +2425,53 @@ struct ProgramDayEditorView: View {
                     exerciseKebabButton(index: index)
                 }
             }
+            // Patch 269: long-press the header to lift the
+            // exercise (system drag session, the Patch 267
+            // food pattern — scrolling and the steppers below
+            // are untouched, only a held press on the header
+            // lifts). Drop on a header inserts before/after
+            // it by drop half, volt-outlined while hovered;
+            // cancel returns it. Superset groups move as a
+            // unit, members reorder inside the group
+            // (`ExerciseReorder`). Works with or without the
+            // arrow reorder mode.
+            .overlay {
+                if dragTargetExerciseID == exercise.id {
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                        .stroke(PlatonColor.volt, lineWidth: 2)
+                }
+            }
+            .onDrag {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                return NSItemProvider(
+                    object: "platon-editor-exercise:\(exercise.id.uuidString)" as NSString)
+            } preview: {
+                Text(name)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+                    .lineLimit(1)
+                    .padding(10)
+                    .background(PlatonColor.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
+            }
+            .dropDestination(for: String.self) { items, location in
+                guard let key = items.first,
+                      key.hasPrefix("platon-editor-exercise:"),
+                      let draggedID = UUID(uuidString: String(key.dropFirst("platon-editor-exercise:".count))),
+                      let from = exercises.firstIndex(where: { $0.id == draggedID })
+                else { return false }
+                return moveEditorExercise(from: from, to: index, after: location.y > 30)
+            } isTargeted: { targeted in
+                if targeted {
+                    dragTargetExerciseID = exercise.id
+                } else if dragTargetExerciseID == exercise.id {
+                    dragTargetExerciseID = nil
+                }
+            }
+            .accessibilityActions {
+                Button("Move exercise up") { _ = stepEditorExercise(at: index, direction: -1) }
+                Button("Move exercise down") { _ = stepEditorExercise(at: index, direction: 1) }
+            }
             if let note = exercise.note, !note.isEmpty {
                 Text(note)
                     .font(.system(size: PlatonType.sub))
@@ -2589,18 +2640,55 @@ struct ProgramDayEditorView: View {
     }
 
     /// Patch 100.10: moves one exercise a single step earlier
-    /// (-1) or later (+1) and persists immediately. Patch 144
-    /// (F81): the superset links are repaired through the
-    /// shared helper — the moved exercise's link no longer
-    /// travels positionally into a new neighbor.
+    /// (-1) or later (+1) and persists immediately. Patch 269:
+    /// the arrows now follow the shared `ExerciseReorder`
+    /// step rule (a member swaps inside its superset group;
+    /// at the group edge the whole group steps) instead of
+    /// pulling one member out of its group — drag, arrows,
+    /// and accessibility moves all reorder identically.
     private func moveExercise(at index: Int, by offset: Int) {
-        let target = index + offset
-        guard exercises.indices.contains(index), exercises.indices.contains(target) else { return }
+        _ = stepEditorExercise(at: index, direction: offset)
+    }
+
+    /// Patch 269: apply one `ExerciseReorder` permutation
+    /// to the draft and persist it. Checked save: on
+    /// failure the draft rolls back to the pre-drag order
+    /// (the program object itself is rolled back by
+    /// `platonSave`, and `platonSaveChecked` has already
+    /// said so plainly), so the editor never shows an order
+    /// that did not save. The index-addressed menu closes
+    /// so it cannot point at the wrong row afterwards.
+    private func applyEditorReorder(_ result: (order: [Int], linked: [Bool])?) -> Bool {
+        guard let result, result.order.count == exercises.count else { return false }
+        menuExerciseIndex = nil
+        dragTargetExerciseID = nil
         let before = exercises
-        let item = exercises.remove(at: index)
-        exercises.insert(item, at: target)
-        repairSupersetLinks(afterMutationFrom: before)
-        persist()
+        withAnimation(PlatonMotion.spring) {
+            exercises = result.order.enumerated().map { position, oldIndex in
+                var row = before[oldIndex]
+                row.isSupersetWithNext = result.linked[position]
+                return row
+            }
+        }
+        if !persist() {
+            exercises = before
+            return false
+        }
+        return true
+    }
+
+    /// Patch 269: header drag drop (see `exerciseRow`).
+    private func moveEditorExercise(from: Int, to: Int, after: Bool) -> Bool {
+        applyEditorReorder(ExerciseReorder.moved(
+            linkedWithNext: exercises.map(\.isSupersetWithNext),
+            from: from, to: to, after: after))
+    }
+
+    /// Patch 269: accessibility / arrow move, one step.
+    private func stepEditorExercise(at index: Int, direction: Int) -> Bool {
+        applyEditorReorder(ExerciseReorder.stepped(
+            linkedWithNext: exercises.map(\.isSupersetWithNext),
+            index: index, direction: direction))
     }
 
     /// Immediate save (reference `renderPgmEditor`, L43214–43216:
@@ -2623,8 +2711,13 @@ struct ProgramDayEditorView: View {
     /// but it replaces the old explicit-commit safety net.
     /// `exercisesOverride` lets the picker caller persist the
     /// already-updated list in the same action that appends it.
-    private func persist(exercisesOverride: [ProgramExercise]? = nil) {
-        guard loaded else { return }
+    /// Patch 269: returns the checked save's result so the
+    /// reorder handler can roll the draft back on failure.
+    /// Not-loaded reports true (no write was attempted).
+    /// Existing callers ignore the result.
+    @discardableResult
+    private func persist(exercisesOverride: [ProgramExercise]? = nil) -> Bool {
+        guard loaded else { return true }
         let currentExercises = exercisesOverride ?? exercises
         var days = program.days
         let existing = days.first { $0.weekday == weekday }
@@ -2657,7 +2750,7 @@ struct ProgramDayEditorView: View {
             days.append(day)
         }
         program.days = days
-        modelContext.platonSaveChecked()
+        return modelContext.platonSaveChecked()
     }
 }
 

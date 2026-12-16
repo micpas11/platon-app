@@ -708,6 +708,21 @@ struct WorkoutView: View {
                         // this day only, never the template.
                         onAddDayExercise: { entry in
                             addDayExercise(entry, date: date)
+                        },
+                        // Patch 269: long-press drag reorder
+                        // (plan rows move the plan, recorded
+                        // rows move the recorded session).
+                        onMovePlanExercise: { from, to, after in
+                            movePlanExercise(from: from, to: to, after: after, date: date)
+                        },
+                        onStepPlanExercise: { index, direction in
+                            stepPlanExercise(at: index, direction: direction, date: date)
+                        },
+                        onMoveSessionExercise: { from, to, after in
+                            moveSessionExercise(from: from, to: to, after: after, date: date)
+                        },
+                        onStepSessionExercise: { index, direction in
+                            stepSessionExercise(at: index, direction: direction, date: date)
                         }
                     )
                 }
@@ -960,10 +975,10 @@ struct WorkoutView: View {
             // never writes them into the program. The row id
             // survives rebuilds (it is the store record's id),
             // so menu actions keep addressing the same row.
-            let dayOnly = dayAdditions
+            let dayOnlyPairs = dayAdditions
                 .filter { calendar.startOfDay(for: $0.date).isSameDay(as: date) }
                 .sorted { $0.orderIndex < $1.orderIndex }
-                .map { addition in
+                .map { addition -> (planIndex: Int?, row: ProgramExercise) in
                     var row = ProgramExercise(
                         exerciseId: addition.exerciseId,
                         sets: addition.sets,
@@ -974,8 +989,32 @@ struct WorkoutView: View {
                         isDayOnly: true
                     )
                     row.id = addition.rowId
-                    return row
+                    return (addition.planIndex, row)
                 }
+            // Patch 269: a day-only row carrying a full-plan
+            // position (`planIndex`, written by the schedule
+            // sync) rebuilds in that spot — a day-only
+            // exercise dragged between template exercises
+            // stays there. Rows without one (the +New builder,
+            // saved-workout pick, pre-269 records) keep the
+            // old rule: appended after the template in
+            // insertion order. Positioned rows insert in
+            // ascending plan order, which reconstructs the
+            // exact plan they were synced from.
+            func mergedPlan(template: [ProgramExercise]) -> [ProgramExercise] {
+                var result = template
+                let positioned = dayOnlyPairs
+                    .filter { $0.planIndex != nil }
+                    .sorted { ($0.planIndex ?? 0) < ($1.planIndex ?? 0) }
+                for pair in positioned {
+                    let index = min(max(pair.planIndex ?? 0, 0), result.count)
+                    result.insert(pair.row, at: index)
+                }
+                for pair in dayOnlyPairs where pair.planIndex == nil {
+                    result.append(pair.row)
+                }
+                return result
+            }
             // Patch 100: a day-only name (Add Workout pick /
             // +New builder) wins over the template name for
             // this date only, and turns a rest day into a
@@ -987,10 +1026,10 @@ struct WorkoutView: View {
                     date: date,
                     workoutName: dayOnlyName ?? (day.isRest ? "" : day.workoutName),
                     isRest: dayOnlyName == nil && day.isRest,
-                    exercises: day.exercises + dayOnly
+                    exercises: mergedPlan(template: day.exercises)
                 )
             }
-            return WeekDayPlan(date: date, workoutName: dayOnlyName ?? session?.workoutName ?? "", isRest: dayOnlyName == nil && session == nil && weekday == 1, exercises: dayOnly)
+            return WeekDayPlan(date: date, workoutName: dayOnlyName ?? session?.workoutName ?? "", isRest: dayOnlyName == nil && session == nil && weekday == 1, exercises: mergedPlan(template: []))
         }
     }
 
@@ -1003,8 +1042,13 @@ struct WorkoutView: View {
     /// so no merge is needed. Guarded on a built week: an
     /// empty `weekPlans` means "not built yet", never "no
     /// additions", and must not wipe the store.
-    private func syncDayOnlyAdditions() {
-        guard !weekPlans.isEmpty else { return }
+    /// Patch 269: returns the checked save's result so the
+    /// reorder handler can roll the in-memory week back on
+    /// failure (the plain failure alert is
+    /// `platonSaveChecked`'s). Existing callers ignore it.
+    @discardableResult
+    private func syncDayOnlyAdditions() -> Bool {
+        guard !weekPlans.isEmpty else { return true }
         let calendar = Calendar.current
         for plan in weekPlans {
             let dayStart = calendar.startOfDay(for: plan.date)
@@ -1021,11 +1065,15 @@ struct WorkoutView: View {
                     repRangeUpper: row.repRangeUpper,
                     note: row.note,
                     isSupersetWithNext: row.isSupersetWithNext,
-                    orderIndex: offset
+                    orderIndex: offset,
+                    // Patch 269: the row's full-plan
+                    // position, so the next rebuild keeps a
+                    // dragged day-only row where it landed.
+                    planIndex: offset
                 ))
             }
         }
-        modelContext.platonSaveChecked()
+        return modelContext.platonSaveChecked()
     }
 
     /// Persists the current week plans back into the active program,
@@ -1043,12 +1091,18 @@ struct WorkoutView: View {
     /// because it deletes the day-only record in the same
     /// unsaved context (the @Query still shows it) and the
     /// cleared name/rest MUST reach the template.
-    private func savePlanEdits(ignoringDayOnlyNameFor forcedDate: Date? = nil) {
-        guard let program = activeProgram else { return }
+    /// Patch 269: returns the checked save's result (see
+    /// `syncDayOnlyAdditions`). No program / stale-program
+    /// rebuild both report true: nothing was written and the
+    /// rebuilt week already stands, so a caller must not
+    /// roll it back.
+    @discardableResult
+    private func savePlanEdits(ignoringDayOnlyNameFor forcedDate: Date? = nil) -> Bool {
+        guard let program = activeProgram else { return true }
         guard activeProgram?.persistentModelID == builtForProgramID else {
             builtWeekStart = nil
             buildWeekIfNeeded()
-            return
+            return true
         }
         var days = program.days
         for plan in weekPlans {
@@ -1059,12 +1113,23 @@ struct WorkoutView: View {
             // pointed at a day-only row has its link cleared,
             // or the template would carry a dangling link to
             // a row it does not contain.
-            var templateRows = plan.exercises.filter { !$0.isDayOnly }
-            if let lastTemplateIndex = plan.exercises.lastIndex(where: { !$0.isDayOnly }),
-               lastTemplateIndex + 1 < plan.exercises.count,
-               plan.exercises[lastTemplateIndex + 1].isDayOnly,
-               !templateRows.isEmpty {
-                templateRows[templateRows.count - 1].isSupersetWithNext = false
+            // Patch 269: the link repair covers every
+            // template row, not only the last — a superset
+            // group spanning template + day-only rows (now
+            // reachable mid-plan by dragging the group as a
+            // unit) must not leave a template link pointing
+            // at the next template row, which was never in
+            // the group. A template row keeps its link only
+            // when the next plan row is also a template row.
+            var templateRows: [ProgramExercise] = []
+            for (rowIndex, row) in plan.exercises.enumerated() where !row.isDayOnly {
+                var templateRow = row
+                let nextIsTemplate = rowIndex + 1 < plan.exercises.count
+                    && !plan.exercises[rowIndex + 1].isDayOnly
+                if !nextIsTemplate {
+                    templateRow.isSupersetWithNext = false
+                }
+                templateRows.append(templateRow)
             }
             // Patch 206 (F150): a date carrying a day-only name
             // (`DayPlanName`) folded that one-off name/rest into
@@ -1101,7 +1166,7 @@ struct WorkoutView: View {
             }
         }
         program.days = days
-        modelContext.platonSaveChecked()
+        return modelContext.platonSaveChecked()
     }
 
     /// Adds one exercise to a program day from the standalone
@@ -1449,6 +1514,113 @@ struct WorkoutView: View {
         exercises[min(sourceIndex, partnerIndex)].isSupersetWithNext = true
         session.exercises = exercises
         modelContext.platonSaveChecked()
+    }
+
+    // MARK: - Exercise reorder (Patch 269)
+
+    /// Applies one `ExerciseReorder` permutation to the
+    /// day's plan and persists it (template through
+    /// `savePlanEdits`, day-only rows + their full-plan
+    /// positions through `syncDayOnlyAdditions`). Checked
+    /// saves: on failure the in-memory week rolls back to
+    /// the pre-drag order and re-persists it, and
+    /// `platonSaveChecked` has already said so plainly —
+    /// the preview never shows an order that did not save.
+    /// False also means "no move" (dropped in place), so
+    /// the drag snaps back.
+    private func applyPlanReorder(
+        _ result: (order: [Int], linked: [Bool])?, date: Date
+    ) -> Bool {
+        guard let result,
+              let planIndex = weekPlans.firstIndex(where: { $0.date.isSameDay(as: date) }),
+              result.order.count == weekPlans[planIndex].exercises.count
+        else { return false }
+        let before = weekPlans
+        let exercises = weekPlans[planIndex].exercises
+        withAnimation(PlatonMotion.spring) {
+            weekPlans[planIndex].exercises = result.order.enumerated().map { position, oldIndex in
+                var row = exercises[oldIndex]
+                row.isSupersetWithNext = result.linked[position]
+                return row
+            }
+        }
+        let savedPlan = savePlanEdits()
+        let savedDayOnly = syncDayOnlyAdditions()
+        if !savedPlan || !savedDayOnly {
+            weekPlans = before
+            savePlanEdits()
+            syncDayOnlyAdditions()
+            return false
+        }
+        return true
+    }
+
+    /// Patch 269: preview drag on plan rows — the dragged
+    /// exercise's superset group moves as a unit (a member
+    /// dropped on its own group reorders inside it; see
+    /// `ExerciseReorder`).
+    private func movePlanExercise(from: Int, to: Int, after: Bool, date: Date) -> Bool {
+        guard let plan = weekPlans.first(where: { $0.date.isSameDay(as: date) }) else { return false }
+        return applyPlanReorder(
+            ExerciseReorder.moved(
+                linkedWithNext: plan.exercises.map(\.isSupersetWithNext),
+                from: from, to: to, after: after),
+            date: date)
+    }
+
+    /// Patch 269: preview accessibility move up/down on a
+    /// plan row (one step; group-edge steps move the group).
+    private func stepPlanExercise(at index: Int, direction: Int, date: Date) -> Bool {
+        guard let plan = weekPlans.first(where: { $0.date.isSameDay(as: date) }) else { return false }
+        return applyPlanReorder(
+            ExerciseReorder.stepped(
+                linkedWithNext: plan.exercises.map(\.isSupersetWithNext),
+                index: index, direction: direction),
+            date: date)
+    }
+
+    /// Applies one `ExerciseReorder` permutation to the
+    /// recorded session and saves checked. On failure the
+    /// context rollback inside `platonSave` restores the
+    /// session object itself, so the preview re-derives the
+    /// pre-drag order; the plain alert is
+    /// `platonSaveChecked`'s.
+    private func applySessionReorder(
+        _ result: (order: [Int], linked: [Bool])?, date: Date
+    ) -> Bool {
+        guard let result, let session = session(for: date) else { return false }
+        let exercises = session.exercises
+        guard result.order.count == exercises.count else { return false }
+        withAnimation(PlatonMotion.spring) {
+            session.exercises = result.order.enumerated().map { position, oldIndex in
+                var row = exercises[oldIndex]
+                row.isSupersetWithNext = result.linked[position]
+                return row
+            }
+        }
+        return modelContext.platonSaveChecked()
+    }
+
+    /// Patch 269: preview drag on recorded rows (a finished
+    /// workout's list) — same group rule as the plan.
+    private func moveSessionExercise(from: Int, to: Int, after: Bool, date: Date) -> Bool {
+        guard let session = session(for: date) else { return false }
+        return applySessionReorder(
+            ExerciseReorder.moved(
+                linkedWithNext: session.exercises.map(\.isSupersetWithNext),
+                from: from, to: to, after: after),
+            date: date)
+    }
+
+    /// Patch 269: preview accessibility move up/down on a
+    /// recorded row.
+    private func stepSessionExercise(at index: Int, direction: Int, date: Date) -> Bool {
+        guard let session = session(for: date) else { return false }
+        return applySessionReorder(
+            ExerciseReorder.stepped(
+                linkedWithNext: session.exercises.map(\.isSupersetWithNext),
+                index: index, direction: direction),
+            date: date)
     }
 
     /// Deletes one day's scheduled workout. Patch 264: the day
@@ -4674,6 +4846,10 @@ struct LiveWorkoutView: View {
     /// natively and no item in this patch changes the default).
     /// Group keys are the first exercise's id.
     @State private var collapsedExerciseIDs: Set<UUID> = []
+    /// Patch 269: the exercise header a drag is hovering
+    /// (drop highlight), by exercise id — ids survive the
+    /// reorder, indices do not.
+    @State private var dragTargetExerciseID: UUID?
     @State private var collapsedGroupIDs: Set<UUID> = []
     /// Rest-banner visibility, separate from the done-bar state
     /// (W-38): the banner shows when a rest finishes and
@@ -5542,6 +5718,73 @@ struct LiveWorkoutView: View {
         }
         if !inserted { result.append(contentsOf: merged) }
         exercises = result
+    }
+
+    /// Patch 269: apply one `ExerciseReorder` permutation
+    /// to the live list. The new order persists through the
+    /// existing paths: the in-progress snapshot is flushed
+    /// NOW (not coalesced), so leaving and resuming keeps
+    /// it, and Finish saves the session in this order. The
+    /// program template is deliberately NOT rewritten — a
+    /// live reorder is this workout's order (equipment busy,
+    /// performed out of order); the preview / day editor
+    /// reorder the plan itself. Index-addressed overlays
+    /// close first so no menu can point at the wrong
+    /// exercise afterwards, and a collapsed group's key
+    /// (its first member's id) follows a member reorder.
+    private func applyLiveReorder(_ result: (order: [Int], linked: [Bool])?) -> Bool {
+        guard let result, result.order.count == exercises.count else { return false }
+        closeLiveOverlays()
+        swapExerciseIndex = nil
+        supersetSource = nil
+        dragTargetExerciseID = nil
+        let oldGroups = ExerciseReorder.groups(
+            linkedWithNext: exercises.map(\.isSupersetWithNext))
+        let collapsedFirstIDs = oldGroups.compactMap { group -> UUID? in
+            let firstID = exercises[group[0]].id
+            return collapsedGroupIDs.contains(firstID) ? firstID : nil
+        }
+        let current = exercises
+        withAnimation(PlatonMotion.spring) {
+            exercises = result.order.enumerated().map { position, oldIndex in
+                var row = current[oldIndex]
+                row.isSupersetWithNext = result.linked[position]
+                return row
+            }
+        }
+        if !collapsedFirstIDs.isEmpty {
+            var positionOf: [UUID: Int] = [:]
+            for (position, exercise) in exercises.enumerated() {
+                positionOf[exercise.id] = position
+            }
+            for group in oldGroups {
+                let oldFirstID = current[group[0]].id
+                guard collapsedFirstIDs.contains(oldFirstID) else { continue }
+                let newFirst = group.min {
+                    (positionOf[current[$0].id] ?? 0) < (positionOf[current[$1].id] ?? 0)
+                }
+                if let newFirst {
+                    collapsedGroupIDs.remove(oldFirstID)
+                    collapsedGroupIDs.insert(current[newFirst].id)
+                }
+            }
+        }
+        flushPersistInProgressState()
+        return true
+    }
+
+    /// Patch 269: header drag drop (see `exerciseCardHeader`).
+    private func moveLiveExercise(from: Int, to: Int, after: Bool) -> Bool {
+        applyLiveReorder(ExerciseReorder.moved(
+            linkedWithNext: exercises.map(\.isSupersetWithNext),
+            from: from, to: to, after: after))
+    }
+
+    /// Patch 269: accessibility move up/down, one step.
+    private func stepLiveExercise(at index: Int, direction: Int) -> Bool {
+        applyLiveReorder(ExerciseReorder.stepped(
+            linkedWithNext: exercises.map(\.isSupersetWithNext),
+            index: index, direction: direction))
     }
 
     /// `.live-addrow` (W-41/W-43): the "+ Add Exercise" row
@@ -7235,6 +7478,58 @@ struct LiveWorkoutView: View {
                 }
                 .accessibilityLabel(collapsedExerciseIDs.contains(exercise.id) ? "Expand exercise" : "Collapse exercise")
             }
+        }
+        // Patch 269: long-press the header to lift the
+        // exercise (system drag session, the Patch 267 food
+        // pattern: preview, edge auto-scroll, and
+        // cancel-returns are system-owned, so scrolling,
+        // swipe rows, collapse taps, and set entry are
+        // untouched — only a held press on the header lifts,
+        // and the set fields below never start a drag).
+        // Drop on a header inserts before/after it by drop
+        // half; the hovered header carries the volt outline.
+        // A superset group moves as a unit; a member dropped
+        // on its own group reorders inside it
+        // (`ExerciseReorder`).
+        .overlay {
+            if dragTargetExerciseID == exercise.id {
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                    .stroke(PlatonColor.volt, lineWidth: 2)
+            }
+        }
+        .onDrag {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            return NSItemProvider(
+                object: "platon-live-exercise:\(exercise.id.uuidString)" as NSString)
+        } preview: {
+            HStack(spacing: PlatonLayout.gap) {
+                ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 44)
+                Text(exercise.exerciseName)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+                    .lineLimit(1)
+            }
+            .padding(10)
+            .background(PlatonColor.surface)
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
+        }
+        .dropDestination(for: String.self) { items, location in
+            guard let key = items.first,
+                  key.hasPrefix("platon-live-exercise:"),
+                  let draggedID = UUID(uuidString: String(key.dropFirst("platon-live-exercise:".count))),
+                  let from = exercises.firstIndex(where: { $0.id == draggedID })
+            else { return false }
+            return moveLiveExercise(from: from, to: index, after: location.y > 36)
+        } isTargeted: { targeted in
+            if targeted {
+                dragTargetExerciseID = exercise.id
+            } else if dragTargetExerciseID == exercise.id {
+                dragTargetExerciseID = nil
+            }
+        }
+        .accessibilityActions {
+            Button("Move exercise up") { _ = stepLiveExercise(at: index, direction: -1) }
+            Button("Move exercise down") { _ = stepLiveExercise(at: index, direction: 1) }
         }
     }
 

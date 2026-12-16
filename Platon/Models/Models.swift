@@ -1449,8 +1449,20 @@ final class DayPlanAddition {
     var note: String?
     var isSupersetWithNext: Bool
     var orderIndex: Int
+    /// Patch 269: this row's position in the day's FULL plan
+    /// (template rows included), written by the schedule's
+    /// day-only sync so a day-only exercise dragged between
+    /// template exercises rebuilds in that spot instead of
+    /// snapping back after the template. Optional with a nil
+    /// default — existing stores migrate lightweight, and
+    /// nil reads as the old rule (append after the template
+    /// in `orderIndex` order), which is what the +New
+    /// builder and saved-workout pick still write. Last init
+    /// parameter, so existing construction sites keep their
+    /// label order.
+    var planIndex: Int? = nil
 
-    init(date: Date, rowId: UUID = UUID(), exerciseId: String, sets: Int, repRangeLower: Int, repRangeUpper: Int, note: String? = nil, isSupersetWithNext: Bool = false, orderIndex: Int = 0) {
+    init(date: Date, rowId: UUID = UUID(), exerciseId: String, sets: Int, repRangeLower: Int, repRangeUpper: Int, note: String? = nil, isSupersetWithNext: Bool = false, orderIndex: Int = 0, planIndex: Int? = nil) {
         self.date = date
         self.rowId = rowId
         self.exerciseId = exerciseId
@@ -1460,6 +1472,7 @@ final class DayPlanAddition {
         self.note = note
         self.isSupersetWithNext = isSupersetWithNext
         self.orderIndex = orderIndex
+        self.planIndex = planIndex
     }
 }
 
