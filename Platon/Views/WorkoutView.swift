@@ -8651,6 +8651,11 @@ struct SwapExerciseSheet: View {
     var excludedExerciseIds: Set<String> = []
     var onSwap: (ExerciseEntry) -> Void
 
+    /// Patch 260: recorded history feeding the 8-week swap
+    /// ranking. Read here so browse/pick surfaces never pay
+    /// for the query.
+    @Query(sort: \WorkoutSession.date) private var sessions: [WorkoutSession]
+
     init(current: LoggedExercise, excludedExerciseIds: Set<String> = [], onSwap: @escaping (ExerciseEntry) -> Void) {
         self.currentExerciseId = current.exerciseId
         self.currentExerciseName = current.exerciseName
@@ -8684,7 +8689,8 @@ struct SwapExerciseSheet: View {
             onSelect: { entry in onSwap(entry) },
             bottomPadding: 24,
             searchPlaceholder: "Search Exercises (e.g. Squats)",
-            excludedExerciseIds: excludedExerciseIds
+            excludedExerciseIds: excludedExerciseIds,
+            swapHistory: sessions.map { (date: $0.date, exercises: $0.exercises) }
         )
     }
 }
@@ -10152,6 +10158,9 @@ struct ExerciseBrowserView: View {
     /// Patch 206 (F178): exercises already in the workout,
     /// excluded from every list this browser offers.
     var excludedExerciseIds: Set<String>
+    /// Patch 260: recorded history for swap ranking (swap
+    /// mode only; empty elsewhere).
+    var swapHistory: [(date: Date, exercises: [LoggedExercise])]
 
     @State private var query = ""
     @State private var segment: ExerciseBrowserSegment = .all
@@ -10159,6 +10168,9 @@ struct ExerciseBrowserView: View {
     @State private var recommendedExpanded = true
     @State private var otherExpanded = true
     @State private var selectedEntry: ExerciseEntry? = nil
+    /// Patch 260: swap ranking computed once on appear (the
+    /// Patch 259 lesson — never recompute history per render).
+    @State private var swapResult: SwapSuggestionResult? = nil
 
     /// Declaration order is the call-site label order (see the
     /// init-order skill): mode, onSelect, addedIds,
@@ -10176,7 +10188,8 @@ struct ExerciseBrowserView: View {
         bottomPadding: CGFloat = PlatonLayout.bottomClearance,
         showHeader: Bool = true,
         searchPlaceholder: String = "Search exercises",
-        excludedExerciseIds: Set<String> = []
+        excludedExerciseIds: Set<String> = [],
+        swapHistory: [(date: Date, exercises: [LoggedExercise])] = []
     ) {
         self.mode = mode
         self.onSelect = onSelect
@@ -10189,6 +10202,7 @@ struct ExerciseBrowserView: View {
         self.showHeader = showHeader
         self.searchPlaceholder = searchPlaceholder
         self.excludedExerciseIds = excludedExerciseIds
+        self.swapHistory = swapHistory
     }
 
     // MARK: - Data
@@ -10303,12 +10317,41 @@ struct ExerciseBrowserView: View {
         return allEntries.first(where: { $0.id == currentId })?.group.capitalized ?? ""
     }
 
+    /// Patch 260: ranked suggestions (muscle tier +
+    /// equipment + last 8 weeks). Falls back to the raw
+    /// tiers until the on-appear computation lands.
+    private var rankedSuggestions: [SwapSuggestion] {
+        swapResult?.suggestions ?? swapCandidates.map {
+            SwapSuggestion(entry: $0.entry, score: 0, reasons: [])
+        }
+    }
+
     private var recommendedCandidates: [ExerciseEntry] {
-        swapCandidates.filter { $0.tier < 2 }.map(\.entry)
+        Array(rankedSuggestions.prefix(8)).map(\.entry)
     }
 
     private var otherCandidates: [ExerciseEntry] {
-        swapCandidates.filter { $0.tier == 2 }.map(\.entry)
+        Array(rankedSuggestions.dropFirst(8)).map(\.entry)
+    }
+
+    private func swapReasons(for entry: ExerciseEntry) -> [String] {
+        rankedSuggestions.first { $0.entry.id == entry.id }?.reasons ?? []
+    }
+
+    private func computeSwapSuggestions() {
+        guard case .swap(let currentId, _) = mode,
+              let current = allEntries.first(where: { $0.id == currentId })
+        else { return }
+        let primary = current.primaryMuscles.first ?? ""
+        swapResult = swapSuggestions(
+            current: current,
+            candidates: swapCandidates.map {
+                (entry: $0.entry, tier: $0.tier,
+                 secondaryScore: swapScore(for: $0.entry, currentPrimary: primary,
+                                           currentSecondaries: current.secondaryMuscles))
+            },
+            history: swapHistory
+        )
     }
 
     /// Muscle buckets with entries, in bucket order, for this
@@ -10395,6 +10438,7 @@ struct ExerciseBrowserView: View {
                 ExerciseDetailView(entry: entry, dayOptions: dayOptions, onAddToDays: onAddToDays)
             }
         }
+        .onAppear { computeSwapSuggestions() }
     }
 
     /// The reference sheet header: "Select Exercise" + "Choose
@@ -10405,7 +10449,7 @@ struct ExerciseBrowserView: View {
             Text("Select Exercise")
                 .font(.system(size: PlatonType.title, weight: .bold))
                 .foregroundStyle(PlatonColor.text)
-            Text("Choose the exercise you'd like to add.")
+            Text(swapHeaderSubtitle)
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
                 .lineSpacing(3)
@@ -10438,6 +10482,22 @@ struct ExerciseBrowserView: View {
             .frame(minHeight: 44)
         }
         .buttonStyle(.plain)
+    }
+
+    /// Patch 260: swap header explains the ranking honestly —
+    /// stalled framing, 8-week basis, or the plain default
+    /// when there is no history to rank from.
+    private var swapHeaderSubtitle: String {
+        guard case .swap(_, let currentName) = mode else {
+            return "Choose the exercise you'd like to add."
+        }
+        if swapResult?.currentStalled == true {
+            return "Progress on \(currentName) has stalled — a fresh variation can help."
+        }
+        if swapResult?.usedHistory == true {
+            return "Based on your past 8 weeks of training."
+        }
+        return "Choose the exercise you'd like to swap in."
     }
 
     /// Patch 100 (M4): the drill-down back row always reads
@@ -10607,7 +10667,8 @@ struct ExerciseBrowserView: View {
             .disabled(isAdded)
         case .swap:
             Button { onSelect?(entry) } label: {
-                ExRowView(entry: entry, hideSubline: true)
+                ExRowView(entry: entry, hideSubline: true,
+                          reasonChips: swapReasons(for: entry))
             }
             .buttonStyle(.plain)
         }
@@ -11791,6 +11852,8 @@ private struct ExRowView: View {
     /// so construction-site label order is preserved.
     var showAdded: Bool = false
     var hideSubline: Bool = false
+    /// Patch 260: swap reason chips under the name.
+    var reasonChips: [String] = []
 
     var body: some View {
         HStack(spacing: 13) {
@@ -11805,6 +11868,14 @@ private struct ExRowView: View {
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.muted)
                         .padding(.top, 2)
+                }
+                if !reasonChips.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(reasonChips, id: \.self) { reason in
+                            PlatonChip(text: reason, horizontalPadding: 7)
+                        }
+                    }
+                    .padding(.top, 4)
                 }
                 if let swapReason {
                     Text(swapReason)

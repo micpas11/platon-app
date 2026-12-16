@@ -1400,4 +1400,54 @@ final class CombinedEndToEndTests: XCTestCase {
         XCTAssertTrue(entries.contains { $0.name.hasPrefix("Palloff Press") })
         XCTAssertFalse(entries.contains { $0.name.hasPrefix("Pallof Press") })
     }
+
+    /// Patch 260: swap ranking — progressing same-equipment
+    /// candidate beats a stale tier peer; chips explain why;
+    /// stalled current flagged; no history = honest flag.
+    func testSwapSuggestionsRanking() throws {
+        let now = try makeTestDate(year: 2026, month: 12, day: 16)
+        func entry(_ id: String, _ name: String, equipment: String) -> ExerciseEntry {
+            ExerciseEntry(id: id, name: name, group: "CHEST",
+                          primaryMuscles: ["pec major"], secondaryMuscles: [],
+                          equipment: equipment, instructions: ["x"],
+                          videoURL: nil, isVerifiedVideo: false, repRange: nil)
+        }
+        let current = entry("cur", "Current Press", equipment: "Dumbbell, Flat bench")
+        let progressing = entry("prog", "Progressing Press", equipment: "Dumbbell, Flat bench")
+        let stale = entry("stale", "Stale Press", equipment: "Barbell")
+        func session(daysAgo: Int, id: String, weight: Double,
+                     feedback: ExerciseFeedback? = nil) -> (date: Date, exercises: [LoggedExercise]) {
+            (date: now.addingTimeInterval(-Double(daysAgo) * 86400),
+             exercises: [LoggedExercise(exerciseId: id, exerciseName: id,
+                         sets: [LoggedSet(weight: weight, reps: 8, isComplete: true)],
+                         feedback: feedback)])
+        }
+        var history: [(date: Date, exercises: [LoggedExercise])] = [
+            session(daysAgo: 40, id: "prog", weight: 50),
+            session(daysAgo: 7, id: "prog", weight: 60),
+            session(daysAgo: 3, id: "prog", weight: 60, feedback: .tooEasy),
+            session(daysAgo: 50, id: "stale", weight: 100),
+        ]
+        // Current: 4 sessions, no improvement -> stalled.
+        for days in [49, 35, 21, 7] {
+            history.append(session(daysAgo: days, id: "cur", weight: 80))
+        }
+        let result = swapSuggestions(
+            current: current,
+            candidates: [(progressing, 0, 0), (stale, 0, 0)],
+            history: history, now: now)
+        XCTAssertTrue(result.usedHistory)
+        XCTAssertTrue(result.currentStalled)
+        XCTAssertEqual(result.suggestions.first?.entry.id, "prog")
+        XCTAssertTrue(result.suggestions.first?.reasons.contains("Progressing") ?? false)
+        XCTAssertTrue(result.suggestions.first?.reasons.contains("Same equipment") ?? false)
+
+        let noHistory = swapSuggestions(
+            current: current,
+            candidates: [(progressing, 0, 0)],
+            history: [], now: now)
+        XCTAssertFalse(noHistory.usedHistory)
+        XCTAssertFalse(noHistory.currentStalled)
+        XCTAssertTrue(noHistory.suggestions.first?.reasons.contains("New to you") ?? false)
+    }
 }

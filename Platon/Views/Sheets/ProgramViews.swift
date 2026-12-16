@@ -2266,14 +2266,27 @@ struct ProgramDayEditorView: View {
         // every exercise already on the day — including the
         // one being swapped — so a swap can never duplicate.
         .sheet(isPresented: $showSwapPicker) {
-            ProgramExercisePickerView(onAdd: { entry in
-                if let index = swapExerciseIndex, exercises.indices.contains(index) {
-                    exercises[index].exerciseId = entry.id
-                    exercises[index].note = nil
-                    persist()
+            // Patch 260: the shared swap sheet, so plan-editor
+            // swaps get the same 8-week suggestions + reason
+            // chips as live/preview swaps. Exercises already
+            // on the day are excluded, so a swap can never
+            // duplicate (the old picker's Added rule).
+            if let index = swapExerciseIndex, exercises.indices.contains(index),
+               let entry = ExerciseLibrary.loadAll().first(where: { $0.id == exercises[index].exerciseId }) {
+                PlatonSheet {
+                    SwapExerciseSheet(exerciseId: entry.id, exerciseName: entry.name,
+                                      excludedExerciseIds: Set(exercises.map(\.exerciseId))) { replacement in
+                        exercises[index].exerciseId = replacement.id
+                        exercises[index].note = nil
+                        persist()
+                        swapExerciseIndex = nil
+                        showSwapPicker = false
+                    }
                 }
-                swapExerciseIndex = nil
-            }, addedIds: Set(exercises.map(\.exerciseId)))
+                .presentationDetents([.fraction(0.8)])
+                .presentationDragIndicator(.visible)
+                .presentationBackgroundInteraction(.enabled)
+            }
         }
         // Patch 100: the warmup sheet for the footer pills (the
         // preview's warmup rows, shared via

@@ -300,3 +300,157 @@ public func bestWorkingSet(
     }
     return best
 }
+
+// MARK: - Patch 260: swap suggestions from last 8 weeks
+
+/// One ranked swap candidate with plain-English reason chips.
+/// Suggestions only — nothing here ever swaps by itself; the
+/// user taps a row or doesn't (adoption #2, Dec 16, 2026).
+struct SwapSuggestion {
+    var entry: ExerciseEntry
+    var score: Double
+    var reasons: [String]
+}
+
+/// Ranked suggestions plus whether the exercise being swapped
+/// out looks stalled over the window (the reference flow's
+/// plateau framing; its math is server-side, this is ours).
+struct SwapSuggestionResult {
+    var suggestions: [SwapSuggestion]
+    var currentStalled: Bool
+    /// True when any history exists inside the 8-week window,
+    /// so the sheet can honestly say the ranking used it.
+    var usedHistory: Bool
+}
+
+/// Per-exercise performance inside the trailing 8 weeks.
+private struct SwapHistoryStats {
+    var sessionsInWindow = 0
+    var lastDone: Date?
+    var bestRecentHalf = 0.0   // best set score, last 4 weeks
+    var bestPriorHalf = 0.0    // best set score, weeks 5–8
+    var tooEasyCount = 0
+    var tooHardCount = 0
+
+    var isProgressing: Bool {
+        bestPriorHalf > 0 && bestRecentHalf > bestPriorHalf * 1.01
+    }
+    var isStalled: Bool {
+        sessionsInWindow >= 4 && bestPriorHalf > 0
+            && bestRecentHalf <= bestPriorHalf * 1.01
+    }
+}
+
+/// Ranks swap candidates for `current`. Candidates arrive
+/// pre-tiered by muscle match (0 exact primary, 1 shared
+/// parent muscle, 2 same group — the browser's tiers) with
+/// their shared-secondary score; this layers canonical
+/// equipment overlap (Patch 250 tags) and the user's last
+/// 8 weeks on top: logged frequency, progression (best set
+/// score last 4 weeks vs the 4 before), Patch 246 feedback,
+/// recency, and freshness (not done in 6+ weeks ranks as a
+/// fresh variation). History outside 8 weeks only feeds the
+/// "not done in X wks" chip. Deterministic: score desc,
+/// name A–Z on ties.
+func swapSuggestions(
+    current: ExerciseEntry,
+    candidates: [(entry: ExerciseEntry, tier: Int, secondaryScore: Int)],
+    history: [(date: Date, exercises: [LoggedExercise])],
+    now: Date = Date()
+) -> SwapSuggestionResult {
+    let windowStart = now.addingTimeInterval(-56 * 24 * 3600)
+    let halfStart = now.addingTimeInterval(-28 * 24 * 3600)
+    var stats: [String: SwapHistoryStats] = [:]
+    var usedHistory = false
+    for session in history where session.date <= now {
+        for logged in session.exercises {
+            let completed = logged.sets.filter {
+                $0.isComplete && ($0.type == .working || $0.type == .drop)
+            }
+            guard !completed.isEmpty else { continue }
+            var entry = stats[logged.exerciseId] ?? SwapHistoryStats()
+            if entry.lastDone == nil || session.date > entry.lastDone! {
+                entry.lastDone = session.date
+            }
+            if session.date >= windowStart {
+                usedHistory = true
+                entry.sessionsInWindow += 1
+                // Bodyweight sets score by reps; loaded sets by
+                // estimated 1RM. Never mixed for one exercise in
+                // practice, and only compared within itself.
+                let best = completed.map {
+                    $0.weight > 0 ? estimated1RM(weight: $0.weight, reps: $0.reps)
+                                  : Double($0.reps)
+                }.max() ?? 0
+                if session.date >= halfStart {
+                    entry.bestRecentHalf = max(entry.bestRecentHalf, best)
+                } else {
+                    entry.bestPriorHalf = max(entry.bestPriorHalf, best)
+                }
+                switch logged.feedback {
+                case .tooEasy: entry.tooEasyCount += 1
+                case .tooHard: entry.tooHardCount += 1
+                case .justRight, nil: break
+                }
+            }
+            stats[logged.exerciseId] = entry
+        }
+    }
+
+    let currentTags = Set(current.equipmentTagList)
+    let suggestions = candidates.map { candidate -> SwapSuggestion in
+        let entry = candidate.entry
+        let stat = stats[entry.id] ?? SwapHistoryStats()
+        var score: Double
+        switch candidate.tier {
+        case 0: score = 100
+        case 1: score = 70
+        default: score = 35
+        }
+        score += Double(candidate.secondaryScore) * 4
+
+        let sharedTags = currentTags.intersection(entry.equipmentTagList)
+        score += min(Double(sharedTags.count) * 12, 24)
+
+        score += Double(min(stat.sessionsInWindow, 8)) * 3
+        if stat.isProgressing { score += 18 }
+        score += min(Double(stat.tooEasyCount) * 4, 8)
+        score -= min(Double(stat.tooHardCount) * 6, 12)
+
+        var weeksSinceDone: Int?
+        if let lastDone = stat.lastDone {
+            let days = now.timeIntervalSince(lastDone) / 86400
+            if days <= 14 { score += 6 } else if days <= 56 { score += 3 }
+            weeksSinceDone = Int(days / 7)
+            if let weeks = weeksSinceDone, weeks >= 6 { score += 10 }
+        } else {
+            score += 8
+        }
+
+        var reasons: [String] = []
+        if stat.isProgressing { reasons.append("Progressing") }
+        if !sharedTags.isEmpty { reasons.append("Same equipment") }
+        if stat.sessionsInWindow >= 3 {
+            reasons.append("\(stat.sessionsInWindow)× in 8 wks")
+        }
+        if let weeks = weeksSinceDone, weeks >= 6 {
+            reasons.append("Not done in \(weeks) wks")
+        } else if stat.lastDone == nil {
+            reasons.append("New to you")
+        }
+        if stat.tooEasyCount >= 2 { reasons.append("Felt too easy") }
+        if candidate.tier == 0 { reasons.append("Same muscle") }
+
+        return SwapSuggestion(entry: entry, score: score,
+                              reasons: Array(reasons.prefix(3)))
+    }.sorted {
+        if $0.score != $1.score { return $0.score > $1.score }
+        return $0.entry.name.localizedCaseInsensitiveCompare($1.entry.name) == .orderedAscending
+    }
+
+    return SwapSuggestionResult(
+        suggestions: suggestions,
+        currentStalled: stats[current.id]?.isStalled ?? false,
+        usedHistory: usedHistory
+    )
+}
