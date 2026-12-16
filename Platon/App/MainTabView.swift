@@ -183,6 +183,15 @@ struct MainTabView: View {
                     PlatonFloatingTabBar(selection: $selection)
                 }
             }
+            // Patch 271 (ghost round 2): the inset height
+            // change when tabBarHidden flips mid-push/pop (or
+            // the return bar appears) must not animate — an
+            // implicit animation here shifts every tab's
+            // scroll content while the navigation transition
+            // is sliding, which reads as a double-image ghost.
+            // The tab bar's own selection spring is value-scoped
+            // inside the bar and unaffected.
+            .transaction { $0.animation = nil }
         }
         // Patch 91.6: the floating bar stays at the screen bottom
         // UNDER the keyboard while it is open, instead of rising

@@ -565,6 +565,10 @@ struct WorkoutView: View {
             }
             .fullScreenCover(isPresented: $showLiveWorkout) {
                 LiveWorkoutView(workoutName: liveWorkoutName, date: liveWorkoutDate, existingSession: nil, profile: profile, templateExercises: liveWorkoutTemplate, resumeSnapshot: liveResumeSnapshot)
+                    // Patch 271: opaque presentation background so
+                    // nothing behind the cover can show through
+                    // during the slide (ghost round 2).
+                    .presentationBackground(PlatonColor.sheetBg)
             }
             // Patch 183.1 (F125): the Review cover takes the
             // same resume snapshot the fresh cover takes, so a
@@ -579,6 +583,7 @@ struct WorkoutView: View {
             .fullScreenCover(isPresented: reviewDestinationBinding) {
                 if let session = liveSessionToReview {
                     LiveWorkoutView(workoutName: session.workoutName, date: session.date, existingSession: session, profile: profile, templateExercises: liveWorkoutTemplate, resumeSnapshot: liveResumeSnapshot)
+                        .presentationBackground(PlatonColor.sheetBg)
                 }
             }
             // Patch 84 (W-56): the Start-gate check-in sheet.
