@@ -425,6 +425,23 @@ final class WeightLogicTests: XCTestCase {
         XCTAssertTrue(weeklyMedians(weighIns: [], weekStart: .monday).isEmpty)
     }
 
+    // Patch 262: long-range chart buckets — weekly medians with
+    // evidence counts, gap weeks omitted, centre dates inside
+    // their weeks.
+    func testWeeklyWeightBuckets() throws {
+        let weighIns = try threeWeekWeighIns()
+        let buckets = weeklyWeightBuckets(weighIns: weighIns, weekStart: .monday)
+        guard buckets.count == 2 else {
+            XCTFail("Expected 2 buckets, got \(buckets.count)")
+            return
+        }
+        XCTAssertEqual(buckets[0].medianLbs, 149.0, accuracy: 0.001)
+        XCTAssertEqual(buckets[1].medianLbs, 146.5, accuracy: 0.001)
+        XCTAssertTrue(buckets.allSatisfy { $0.loggedDays >= 1 })
+        XCTAssertTrue(buckets.allSatisfy { $0.centreDate >= $0.weekStart })
+        XCTAssertTrue(weeklyWeightBuckets(weighIns: [], weekStart: .monday).isEmpty)
+    }
+
     // Dense set: 30 consecutive days ending Nov 28 2026, weights
     // alternating 150.0 / 150.2. Coverage 30/30 = 1.0 -> 40 points.
     // Longest gap 1 -> 20. Recency 0 -> 20. MAD vs trailing-7 trend

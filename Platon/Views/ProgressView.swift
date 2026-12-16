@@ -1653,6 +1653,8 @@ private struct StepGoalDetailView: View {
     @State private var dayOffset: Int = 0
     @State private var showCountSheet = false
     @State private var showGoalSheet = false
+    /// Patch 262: trend-chart scrub selection.
+    @State private var selectedTrendDate: Date?
     /// Health sync status-note state, mirroring the Settings
     /// health row exactly: false until the toggle is flipped
     /// on, cleared again on flip-off.
@@ -1875,36 +1877,74 @@ private struct StepGoalDetailView: View {
     }
 
     private var trendSection: some View {
-        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+        // Patch 262: snapshot once; weekday-initial X labels,
+        // shared Y axis, goal value annotated on the rule,
+        // scrub callout with the exact count (was: both axes
+        // hidden, first-date/"Today" labels only, no scrub).
+        let values = trendValues
+        let days = trendDays
+        let maxSteps = max(Double(goal), Double(values.map(\.steps).max() ?? 0), 1) * 1.08
+        let scrubIndex: Int? = selectedTrendDate.flatMap { date in
+            days.indices.min(by: {
+                abs(days[$0].timeIntervalSince(date)) < abs(days[$1].timeIntervalSince(date))
+            })
+        }
+        return VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             Text("STEP TREND")
                 .platonEyebrow()
             Text("Last 14 Days")
                 .font(.system(size: PlatonType.title3, weight: .semibold))
             if trendHasEntries {
-                Chart {
-                    ForEach(trendValues) { day in
-                        BarMark(
-                            x: .value("Day", day.date, unit: .day),
-                            y: .value("Steps", Double(day.steps))
-                        )
-                        .foregroundStyle(PlatonColor.accent)
+                ZStack(alignment: (scrubIndex ?? 0) < 7 ? .topTrailing : .topLeading) {
+                    Chart {
+                        ForEach(Array(values.enumerated()), id: \.offset) { index, day in
+                            BarMark(
+                                x: .value("Day", day.date, unit: .day),
+                                y: .value("Steps", Double(day.steps)),
+                                width: .ratio(0.55)
+                            )
+                            .cornerRadius(4)
+                            .foregroundStyle(
+                                day.steps >= goal ? PlatonColor.volt : PlatonColor.accent
+                            )
+                            .opacity(scrubIndex == nil || scrubIndex == index ? 1 : 0.45)
+                        }
+                        RuleMark(y: .value("Goal", Double(goal)))
+                            .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+                            .foregroundStyle(PlatonColor.accent.opacity(0.7))
+                            .annotation(position: .top, alignment: .trailing) {
+                                Text("Goal \(grouped(goal))")
+                                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.muted)
+                            }
+                        if let scrubIndex {
+                            RuleMark(x: .value("Selected day", days[scrubIndex]))
+                                .foregroundStyle(PlatonColor.muted)
+                                .lineStyle(StrokeStyle(lineWidth: 1, dash: [6, 4]))
+                        }
                     }
-                    RuleMark(y: .value("Goal", Double(goal)))
-                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                        .foregroundStyle(PlatonColor.accent)
-                }
-                .chartYScale(domain: 0...trendMax)
-                .chartYAxis(.hidden)
-                .chartXAxis(.hidden)
-                .frame(height: 180)
-                HStack {
-                    Text(trendDays.first?.formatted(.dateTime.month(.abbreviated).day()) ?? "")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-                    Spacer()
-                    Text("Today")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
+                    .chartYScale(domain: 0...maxSteps)
+                    .platonChartYAxis(format: { groupedInteger($0) })
+                    .platonChartWeekdayAxis()
+                    .chartXSelection(value: $selectedTrendDate)
+                    .frame(height: 180)
+
+                    if let scrubIndex {
+                        let day = values[scrubIndex]
+                        PlatonChartCallout(
+                            title: day.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()),
+                            detail: day.steps >= goal
+                                ? "Goal reached"
+                                : "\(grouped(max(0, goal - day.steps))) steps to goal",
+                            rows: [
+                                PlatonChartCalloutRow(
+                                    color: day.steps >= goal ? PlatonColor.volt : PlatonColor.accent,
+                                    label: "Steps",
+                                    value: grouped(day.steps)
+                                )
+                            ]
+                        )
+                    }
                 }
             } else {
                 Text("No steps logged in the last 14 days.")

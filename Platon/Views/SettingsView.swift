@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import Charts
 import UIKit
 import CoreLocation
 
@@ -1124,6 +1125,142 @@ struct SettingsView: View {
 /// Uses the file-scope row helpers (`mesoToggleRow`, `prowRow`,
 /// `setNoteText`) and its own `modelContext` environment, exactly
 /// as the inline arm did.
+/// Patch 262: DEXA body-comp mini-trend — lean mass (volt,
+/// primary) and fat mass (amber, secondary) across scans,
+/// scrub callout with body-fat % when recorded. Renders
+/// nothing below two scans or when neither series has two
+/// points; nil markers are never plotted as zero.
+private struct DexaTrendChartView: View {
+    var results: [DEXAResult]
+    var isMetric: Bool
+
+    @State private var selectedDate: Date?
+
+    private func display(_ lbs: Double) -> Double {
+        isMetric ? lbsToKg(lbs) : lbs
+    }
+    private var unit: String { isMetric ? "kg" : "lb" }
+
+    var body: some View {
+        // Snapshot once per pass, oldest first.
+        let scans = results.sorted { $0.date < $1.date }
+        let lean = scans.compactMap { scan in
+            scan.leanMassLbs.map { (date: scan.date, value: display($0), scan: scan) }
+        }
+        let fat = scans.compactMap { scan in
+            scan.fatMassLbs.map { (date: scan.date, value: display($0), scan: scan) }
+        }
+        if scans.count >= 2, lean.count >= 2 || fat.count >= 2 {
+            let values = (lean + fat).map(\.value)
+            let low = values.min() ?? 0
+            let high = values.max() ?? 1
+            let pad = max((high - low) * 0.2, 2)
+            let domain = max(0, low - pad)...(high + pad)
+            let scrubScan: DEXAResult? = selectedDate.flatMap { date in
+                scans.min(by: {
+                    abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date))
+                })
+            }
+            PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Lean vs fat mass")
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                    ZStack(alignment: .topTrailing) {
+                        Chart {
+                            ForEach(Array(lean.enumerated()), id: \.offset) { _, point in
+                                AreaMark(
+                                    x: .value("Scan", point.date),
+                                    yStart: .value("Base", domain.lowerBound),
+                                    yEnd: .value("Lean", point.value)
+                                )
+                                .interpolationMethod(.monotone)
+                                .foregroundStyle(PlatonChartStyle.areaGradient(PlatonColor.voltMuted))
+                                LineMark(
+                                    x: .value("Scan", point.date),
+                                    y: .value("Lean", point.value)
+                                )
+                                .interpolationMethod(.monotone)
+                                .lineStyle(StrokeStyle(lineWidth: PlatonChartStyle.primaryLineWidth))
+                                .foregroundStyle(PlatonColor.voltMuted)
+                                PointMark(
+                                    x: .value("Scan", point.date),
+                                    y: .value("Lean", point.value)
+                                )
+                                .symbolSize(PlatonChartStyle.endpointDotSize)
+                                .foregroundStyle(PlatonColor.voltMuted)
+                            }
+                            ForEach(Array(fat.enumerated()), id: \.offset) { _, point in
+                                LineMark(
+                                    x: .value("Scan", point.date),
+                                    y: .value("Fat", point.value)
+                                )
+                                .interpolationMethod(.monotone)
+                                .lineStyle(StrokeStyle(lineWidth: PlatonChartStyle.secondaryLineWidth))
+                                .foregroundStyle(PlatonColor.amber)
+                                PointMark(
+                                    x: .value("Scan", point.date),
+                                    y: .value("Fat", point.value)
+                                )
+                                .symbolSize(PlatonChartStyle.endpointDotSize)
+                                .foregroundStyle(PlatonColor.amber)
+                            }
+                            if let scrubScan {
+                                RuleMark(x: .value("Selected scan", scrubScan.date))
+                                    .foregroundStyle(PlatonColor.muted)
+                                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [6, 4]))
+                            }
+                        }
+                        .frame(height: 168)
+                        .chartYScale(domain: domain)
+                        .platonChartYAxis(format: { $0.cleanNumber })
+                        .platonChartMonthAxis()
+                        .chartXSelection(value: $selectedDate)
+
+                        if let scrubScan {
+                            PlatonChartCallout(
+                                title: scrubScan.date.formatted(date: .abbreviated, time: .omitted),
+                                detail: scrubScan.bodyFatPct.map { "\($0.cleanNumber)% body fat" },
+                                rows: [
+                                    scrubScan.leanMassLbs.map {
+                                        PlatonChartCalloutRow(
+                                            color: PlatonColor.voltMuted,
+                                            label: "Lean mass",
+                                            value: "\(display($0).cleanNumber) \(unit)"
+                                        )
+                                    },
+                                    scrubScan.fatMassLbs.map {
+                                        PlatonChartCalloutRow(
+                                            color: PlatonColor.amber,
+                                            label: "Fat mass",
+                                            value: "\(display($0).cleanNumber) \(unit)"
+                                        )
+                                    }
+                                ].compactMap { $0 }
+                            )
+                        }
+                    }
+                    HStack(spacing: 18) {
+                        HStack(spacing: 6) {
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(PlatonColor.voltMuted)
+                                .frame(width: 20, height: 3)
+                            Text("Lean mass")
+                        }
+                        HStack(spacing: 6) {
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(PlatonColor.amber)
+                                .frame(width: 20, height: 3)
+                            Text("Fat mass")
+                        }
+                    }
+                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                }
+            }
+        }
+    }
+}
+
 private struct DexaDetailContent: View {
     @Environment(\.modelContext) private var modelContext
     let profile: Profile
@@ -1256,6 +1393,10 @@ private struct DexaDetailContent: View {
             // No editing affordance: the approved mockup shows
             // none, so editing is an open follow-up (a wrong
             // entry is deleted and re-logged).
+            // Patch 262 (charts rec 8): lean/fat mini-trend
+            // across scans when at least two exist; a single
+            // scan stays a card (no chart).
+            DexaTrendChartView(results: dexaResults, isMetric: profile.unitsWeight == .kilograms)
             setSectionHeading("Past results")
             if dexaResults.isEmpty {
                 PlatonEmptyState(message: "No past results logged yet.", systemImage: "calendar")

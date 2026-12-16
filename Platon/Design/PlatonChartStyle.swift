@@ -1,0 +1,156 @@
+import SwiftUI
+import Charts
+
+// MARK: - Patch 262: one shared chart style (gold rule)
+//
+// Charts review Dec 16, 2026: the three Swift Charts surfaces each
+// spoke their own dialect (gridline weight, axis labels, point
+// symbols on every datum, no line hierarchy). This file is the ONE
+// chart style every chart adopts: shared axis chrome, line widths
+// (primary 2.5 / secondary 1.5), point policy (endpoints +
+// selection only — raw observations may draw as small faint dots),
+// one callout card, one animation for range/metric changes.
+// Animation attaches to the Chart itself, never its container
+// (ghost-transition lessons, Patches 252/257/259).
+
+enum PlatonChartStyle {
+    /// The series that matters (trend, exercise progression).
+    static let primaryLineWidth: CGFloat = 2.5
+    /// Supporting series (DEXA fat line beside lean).
+    static let secondaryLineWidth: CGFloat = 1.5
+    /// Hairline gridlines, one weight everywhere.
+    static let gridLineWidth: CGFloat = 0.5
+    /// Raw-observation dots (weigh-ins): small and faint.
+    static let rawDotSize: CGFloat = 18
+    /// Endpoint dots on the primary line.
+    static let endpointDotSize: CGFloat = 36
+    /// The scrub selection dot.
+    static let selectionDotSize: CGFloat = 72
+    /// Range/metric change animation, chart-scoped only.
+    static let animation = Animation.easeInOut(duration: 0.35)
+
+    /// Soft area gradient under a primary line, in the line's own
+    /// color family (token color at fixed alphas — no per-chart
+    /// retuning).
+    static func areaGradient(_ color: Color) -> LinearGradient {
+        LinearGradient(
+            colors: [color.opacity(0.28), color.opacity(0.04)],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+}
+
+extension View {
+    /// Shared Y axis: leading footnote muted labels, hairline
+    /// gridlines in the `line` token. Pass `format` for grouped /
+    /// clean-number labels; nil keeps Charts' default label.
+    func platonChartYAxis(format: ((Double) -> String)? = nil) -> some View {
+        chartYAxis {
+            AxisMarks(position: .leading) { value in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: PlatonChartStyle.gridLineWidth))
+                    .foregroundStyle(PlatonColor.line)
+                AxisValueLabel {
+                    if let number = value.as(Double.self) {
+                        Text(format?(number) ?? number.cleanNumber)
+                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Shared X axis: footnote muted labels, no gridlines (the
+    /// Y gridlines already carry the reading guide).
+    func platonChartXAxis() -> some View {
+        chartXAxis {
+            AxisMarks { _ in
+                AxisValueLabel()
+                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+        }
+    }
+
+    /// X axis with one narrow weekday initial per day (macro and
+    /// step bars): S M T W T F S, footnote muted.
+    func platonChartWeekdayAxis() -> some View {
+        chartXAxis {
+            AxisMarks(values: .stride(by: .day, count: 1)) { _ in
+                AxisValueLabel(format: .dateTime.weekday(.narrow), centered: true)
+                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+        }
+    }
+
+    /// X axis with abbreviated month labels on a monthly stride
+    /// (exercise / DEXA long ranges).
+    func platonChartMonthAxis() -> some View {
+        chartXAxis {
+            AxisMarks(values: .stride(by: .month, count: 1)) { _ in
+                AxisValueLabel(format: .dateTime.month(.abbreviated), centered: true)
+                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+        }
+    }
+}
+
+/// One row of a chart callout: color dot, label, value.
+struct PlatonChartCalloutRow: Identifiable {
+    let id = UUID()
+    var color: Color
+    var label: String
+    var value: String
+}
+
+/// The ONE scrub callout card: date/title line, optional detail
+/// line (bucket note, target state), then dot/label/value rows.
+/// Callers position it toward the scrub side (leading/trailing)
+/// so it follows the touch instead of pinning one corner.
+struct PlatonChartCallout: View {
+    var title: String
+    var detail: String? = nil
+    var rows: [PlatonChartCalloutRow]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                .foregroundStyle(PlatonColor.muted)
+                .padding(.bottom, detail == nil ? 4 : 1)
+            if let detail {
+                Text(detail)
+                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                    .padding(.bottom, 4)
+            }
+            ForEach(rows) { row in
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill(row.color)
+                        .frame(width: 8, height: 8)
+                    Text(row.label)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                    Spacer()
+                    Text(row.value)
+                        .font(.system(size: PlatonType.sub, weight: .bold))
+                        .monospacedDigit()
+                }
+            }
+        }
+        .padding(.vertical, 9)
+        .padding(.horizontal, 12)
+        .frame(minWidth: 182, alignment: .leading)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
+        .overlay(
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                .stroke(PlatonColor.glassLine, lineWidth: 1)
+        )
+        .platonShadow(.menu)
+    }
+}

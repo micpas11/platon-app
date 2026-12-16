@@ -457,3 +457,24 @@ public func sparklineSample(_ values: [Double], maxPoints: Int = 12) -> [Double]
     }
     return Array(sampled.prefix(maxPoints))
 }
+
+/// One weekly bucket for long-range weight charts (Patch 262,
+/// charts review rec 3): the week's median (daily-averaged first,
+/// exactly the `datedWeeklyMedians` rule), plotted at the week's
+/// centre date so a partial current week sits where its readings
+/// actually are. `loggedDays` is the evidence count the callout
+/// names. Weeks with no weigh-ins are omitted, never zero-filled.
+public typealias WeeklyWeightBucket = (
+    weekStart: Date,
+    centreDate: Date,
+    medianLbs: Double,
+    loggedDays: Int
+)
+
+public func weeklyWeightBuckets(
+    weighIns: [(date: Date, weightLbs: Double)],
+    weekStart: WeekStart
+) -> [WeeklyWeightBucket] {
+    datedWeeklyMedians(weighIns: weighIns, weekStart: weekStart)
+        .map { (weekStart: $0.weekStart, centreDate: $0.centreDate, medianLbs: $0.medianLbs, loggedDays: $0.loggedDays) }
+}
