@@ -633,7 +633,7 @@ struct CheckInFlowView: View {
                 case .adjustment, .keep:
                     HStack(spacing: PlatonLayout.gapRow) {
                         Image(systemName: "target")
-                            .font(.system(size: 20))
+                            .font(.system(size: PlatonType.title2))
                             .foregroundStyle(PlatonColor.accent)
                         Text(recommendationState == .adjustment ? "New Calorie Target" : "Your Calorie Target")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -675,6 +675,8 @@ struct CheckInFlowView: View {
                             Image(systemName: "info.circle")
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.muted)
+                                .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("About this recommendation")
@@ -684,7 +686,7 @@ struct CheckInFlowView: View {
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .lineSpacing(14 * 0.5)
                         .foregroundStyle(PlatonColor.text)
-                        .padding(12)
+                        .padding(PlatonLayout.margin)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(PlatonColor.voltSoft)
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
@@ -1035,7 +1037,7 @@ private struct CheckInManualTargetsSheet: View {
                             Button("Keep editing") { showDiscardAlert = false }
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
-                                .padding(11)
+                                .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                                 .padding(.top, 14)

@@ -895,7 +895,7 @@ struct WorkoutView: View {
                             }
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
-                                .padding(11)
+                                .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                                 .padding(.top, 14)
@@ -915,7 +915,7 @@ struct WorkoutView: View {
                             Button("Cancel") { pendingOverwriteWorkout = nil; showOverwriteWarning = false }
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
-                                .padding(11)
+                                .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                                 .padding(.top, 14)
@@ -945,7 +945,7 @@ struct WorkoutView: View {
                             Button("Cancel") { pendingDeletePlan = nil }
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
-                                .padding(11)
+                                .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                                 .padding(.top, 14)
@@ -2177,7 +2177,7 @@ struct WorkoutView: View {
                                         Text(statusText.uppercased())
                                         if isCompleted {
                                             Image(systemName: "checkmark.circle")
-                                                .font(.system(size: 14))
+                                                .font(.system(size: PlatonType.sub))
                                         }
                                     }
                                     .font(.system(size: PlatonType.footnote, weight: .bold))
@@ -2588,7 +2588,7 @@ struct WorkoutView: View {
                             Spacer()
                             dayMenuCard(plan: plan)
                         }
-                        .padding(.trailing, 16)
+                        .padding(.trailing, PlatonLayout.margin)
                         if lowRow {
                             Spacer().frame(height: max(proxy.size.height - (rect?.maxY ?? proxy.size.height), 8))
                         } else {
@@ -2664,7 +2664,7 @@ struct WorkoutView: View {
                             Spacer()
                             headerMenuCard()
                         }
-                        .padding(.trailing, 16)
+                        .padding(.trailing, PlatonLayout.margin)
                         Spacer()
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2826,7 +2826,7 @@ struct WorkoutView: View {
                                 .padding(.top, 11)
                             }
                             .padding(.vertical, 13)
-                            .padding(.horizontal, 15)
+                            .padding(.horizontal, PlatonLayout.cardPadH)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(PlatonColor.amberSoft)
                             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
@@ -3600,8 +3600,8 @@ struct FatigueCheckInSheet: View {
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .foregroundStyle(selected ? PlatonColor.linkLight : PlatonColor.muted)
                         .frame(maxWidth: .infinity, minHeight: 52)
-                        .padding(.vertical, 14)
-                        .padding(.horizontal, 12)
+                        .padding(.vertical, PlatonLayout.cardPadV)
+                        .padding(.horizontal, PlatonLayout.margin)
                         .background(selected ? PlatonColor.linkSoft : PlatonColor.surface)
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
                         .overlay(
@@ -4125,7 +4125,7 @@ struct AddActivityView: View {
                                 Button("Cancel") { showDeleteActivityConfirm = false }
                                     .font(.system(size: PlatonType.sub, weight: .semibold))
                                     .foregroundStyle(PlatonColor.text)
-                                    .padding(11)
+                                    .padding(PlatonLayout.dialogButtonPad)
                                     .frame(maxWidth: .infinity, minHeight: 44)
                                     .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                                     .padding(.top, 14)
@@ -4210,7 +4210,7 @@ struct AddActivityView: View {
                 .foregroundStyle(PlatonColor.accent)
                 .multilineTextAlignment(.leading)
                 .padding(.vertical, 10)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, PlatonLayout.margin)
                 .frame(maxWidth: .infinity)
                 .background(PlatonColor.surfaceSecondary)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
@@ -4656,7 +4656,7 @@ private struct LiveProgressHeader: View, Equatable {
             HStack(spacing: PlatonLayout.gap) {
                 HStack(spacing: 6) {
                     Image(systemName: "stopwatch")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
                     TimelineView(.periodic(from: Date(), by: 1.0)) { context in
                         Text(elapsedText(since: startTime, now: context.date))
                             .font(.system(size: PlatonType.body, weight: .semibold))
@@ -4672,7 +4672,7 @@ private struct LiveProgressHeader: View, Equatable {
             HStack(spacing: PlatonLayout.gap) {
                 HStack(spacing: 6) {
                     Image(systemName: "stopwatch")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
                     Text("\(mins)m")
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .monospacedDigit()
@@ -5501,7 +5501,7 @@ struct LiveWorkoutView: View {
                     }
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
-                        .padding(11)
+                        .padding(PlatonLayout.dialogButtonPad)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                         .padding(.top, 14)
@@ -5558,7 +5558,7 @@ struct LiveWorkoutView: View {
                     }
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
-                        .padding(11)
+                        .padding(PlatonLayout.dialogButtonPad)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                         .padding(.top, 14)
@@ -5581,7 +5581,7 @@ struct LiveWorkoutView: View {
                     Button("Keep editing") { showEmptyFinishAlert = false }
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
-                        .padding(11)
+                        .padding(PlatonLayout.dialogButtonPad)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                         .padding(.top, 14)
@@ -5605,7 +5605,7 @@ struct LiveWorkoutView: View {
                     Button("Keep editing") { showFinishSaveFailedAlert = false }
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
-                        .padding(11)
+                        .padding(PlatonLayout.dialogButtonPad)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                         .padding(.top, 14)
@@ -6655,7 +6655,7 @@ struct LiveWorkoutView: View {
                             .fill(PlatonColor.linkSoft)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.glassLine, lineWidth: 1))
                             .frame(height: 40)
-                            .padding(.horizontal, 10)
+                            .padding(.horizontal, PlatonLayout.compactPadH)
                             .allowsHitTesting(false)
                     }
                     .frame(maxWidth: .infinity)
@@ -6746,7 +6746,7 @@ struct LiveWorkoutView: View {
                                     Text(fmtRest(restRemaining ?? 0))
                                 }
                             }
-                            .font(.system(size: 30, weight: .bold))
+                            .font(.system(size: PlatonType.hero, weight: .bold))
                             .monospacedDigit()
                             // Patch 206 (F230): ~84pt timer box
                             // (was 126).
@@ -6830,7 +6830,7 @@ struct LiveWorkoutView: View {
                 Spacer()
                 Button { restBannerVisible = false } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
                         .frame(width: 32, height: 32)
                         .background(PlatonColor.surfaceSecondary)
@@ -6848,7 +6848,7 @@ struct LiveWorkoutView: View {
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow).stroke(PlatonColor.volt.opacity(0.45), lineWidth: 1))
             .platonShadow(.menu)
-            .padding(.horizontal, PlatonLayout.cardPadH)
+            .padding(.horizontal, PlatonLayout.margin)
             .padding(.top, 10)
             .task(id: restBannerVisible) {
                 // Reference auto-hide: the done banner hides
@@ -6952,7 +6952,7 @@ struct LiveWorkoutView: View {
         .font(.system(size: PlatonType.caption, weight: .bold))
         .tracking(PlatonType.trackingEyebrow)
         .foregroundStyle(PlatonColor.muted)
-        .padding(.horizontal, 10)
+        .padding(.horizontal, PlatonLayout.compactPadH)
         .padding(.top, 10)
     }
 
@@ -7015,7 +7015,7 @@ struct LiveWorkoutView: View {
                             Image(systemName: "timer")
                                 // Patch 178.2 (H9b): stopwatch
                                 // 17 → 18pt (screenshot estimate).
-                                .font(.system(size: 18))
+                                .font(.system(size: PlatonType.title3))
                             Text(restFootLabel)
                         }
                     }
@@ -7037,7 +7037,11 @@ struct LiveWorkoutView: View {
     /// inline in `supersetGroupCard`.
     private func supersetLetter(at position: Int) -> String {
         let letters = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"]
-        return position < letters.count ? letters[position] : "Z"
+        // Patch 282 (W68): past Z continue AA, AB… instead of
+        // every member reading "Z".
+        return position < letters.count
+            ? letters[position]
+            : letters[(position / letters.count) - 1] + letters[position % letters.count]
     }
 
     /// The ONE shared set table of a superset group (Patch 181,
@@ -7117,7 +7121,7 @@ struct LiveWorkoutView: View {
                             Image(systemName: "timer")
                                 // Patch 178.2 (H9b): stopwatch
                                 // 17 → 18pt (screenshot estimate).
-                                .font(.system(size: 18))
+                                .font(.system(size: PlatonType.title3))
                             Text(restFootLabel)
                         }
                     }
@@ -7172,7 +7176,7 @@ struct LiveWorkoutView: View {
                             .foregroundStyle(PlatonColor.accent)
                     }
                     .padding(.vertical, 6)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, PlatonLayout.margin)
                     .overlay(
                         Capsule()
                             .stroke(PlatonColor.accent, lineWidth: 1.5)
@@ -7269,7 +7273,7 @@ struct LiveWorkoutView: View {
                 Image(systemName: "pencil")
                     // Patch 178.2 (H6): pencil 12 → 16pt (the
                     // ~16pt reference estimate, veto-flagged).
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
                 if let noteText {
                     // H6: the existing-note text stays 16pt —
@@ -7326,7 +7330,7 @@ struct LiveWorkoutView: View {
                 .foregroundStyle(PlatonColor.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 8)
-                .padding(.horizontal, 13)
+                .padding(.horizontal, PlatonLayout.margin)
                 .background(PlatonColor.effortMax.opacity(0.14))
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.effortMax.opacity(0.45), lineWidth: 1))
@@ -7345,7 +7349,7 @@ struct LiveWorkoutView: View {
                     .foregroundStyle(PlatonColor.muted))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 8)
-                .padding(.horizontal, 13)
+                .padding(.horizontal, PlatonLayout.margin)
                 .background(PlatonColor.linkSoft)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.glassLine, lineWidth: 1))
@@ -7778,7 +7782,7 @@ struct LiveWorkoutView: View {
                         exercises[exerciseIndex].sets[setIndex].reps = suggestion.reps
                     } label: {
                         Image(systemName: suggestionUp ? "chevron.up.2" : suggestionDown ? "chevron.down.2" : "equal")
-                            .font(.system(size: 16, weight: .bold))
+                            .font(.system(size: PlatonType.body, weight: .bold))
                             .foregroundStyle(PlatonColor.accent)
                             .frame(width: 24, height: 44)
                     }
@@ -7809,7 +7813,7 @@ struct LiveWorkoutView: View {
         // 50pt reference height while the visible elements keep
         // ~6pt of clearance.
         .padding(.vertical, 3)
-        .padding(.horizontal, 10)
+        .padding(.horizontal, PlatonLayout.compactPadH)
         .frame(minHeight: 50, alignment: .leading)
         // Done + warmup/deload rows keep the surface background
         // (the reference overrides the volt fill there); done
@@ -7964,7 +7968,7 @@ struct LiveWorkoutView: View {
                     .fill(isRunning ? PlatonColor.danger : Color.clear)
                     .overlay(Circle().strokeBorder(isRunning ? PlatonColor.danger : PlatonColor.surface3, lineWidth: 2))
                 Image(systemName: isRunning ? "stop.fill" : "play.fill")
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: PlatonType.sub, weight: .bold))
                     .foregroundStyle(isRunning ? .white : PlatonColor.text)
             }
             .frame(width: 38, height: 38)
@@ -8132,7 +8136,7 @@ struct LiveWorkoutView: View {
                     .fill(PlatonColor.linkSoft)
                     .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.glassLine, lineWidth: 1))
                     .frame(height: 40)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, PlatonLayout.compactPadH)
                     .allowsHitTesting(false)
             }
             .padding(.top, 8)
@@ -8179,7 +8183,7 @@ struct LiveWorkoutView: View {
                     .overlay(Circle().strokeBorder(isDone ? effortColor(set.effort) : PlatonColor.surface3, lineWidth: 2))
                 if isDone {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: PlatonType.body, weight: .bold))
                         .foregroundStyle(.white)
                 }
             }
@@ -8207,11 +8211,13 @@ struct LiveWorkoutView: View {
                     showDeleteSetAlert = true
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.faint)
                         .frame(width: 18, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Delete set")
             } else {
                 Color.clear.frame(width: 18, height: 44)
             }
@@ -8251,7 +8257,7 @@ struct LiveWorkoutView: View {
                             Spacer()
                             liveMenuCard(index: index)
                         }
-                        .padding(.trailing, 16)
+                        .padding(.trailing, PlatonLayout.margin)
                         if lowRow {
                             Spacer().frame(height: max(proxy.size.height - (rect?.maxY ?? proxy.size.height), 8))
                         } else {
@@ -8445,14 +8451,14 @@ struct LiveWorkoutView: View {
                                 // Patch 203: sparkle 24 → 18pt
                                 // (whole-dialog compaction,
                                 // user-directed Dec 13, 2026).
-                                .font(.system(size: 18))
+                                .font(.system(size: PlatonType.title3))
                                 .foregroundStyle(PlatonColor.accent)
                             // Patch 203: footnote 17 → 15pt
                             // regular muted, lineSpacing 8 → 4
                             // (whole-dialog compaction,
                             // user-directed Dec 13, 2026).
                             Text("Your effort score is a key factor in determining progressive overload recommendations.")
-                                .font(.system(size: 15))
+                                .font(.system(size: PlatonType.body))
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineSpacing(4)
                         }
@@ -9345,7 +9351,7 @@ private struct AddExerciseSheet: View {
                         Button("Cancel") { pendingRemoval = nil }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
-                            .padding(11)
+                            .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 14)
@@ -9495,15 +9501,15 @@ private struct NotesHistoryView: View {
                 HStack(spacing: PlatonLayout.gapRow) {
                     TextField("Add a note...", text: $newNoteText, axis: .vertical)
                         .font(.system(size: PlatonType.body))
-                        .padding(.vertical, 12)
-                        .padding(.horizontal, 14)
+                        .padding(.vertical, PlatonLayout.gap)
+                        .padding(.horizontal, PlatonLayout.pillPadH)
                         .background(PlatonColor.surface)
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
                         .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                     Button("Add") { addNote() }
                         .font(.system(size: PlatonType.body, weight: .bold))
-                        .padding(.vertical, 12)
-                        .padding(.horizontal, 18)
+                        .padding(.vertical, PlatonLayout.gap)
+                        .padding(.horizontal, PlatonLayout.cardPadH)
                         .frame(minHeight: 48)
                         .background(PlatonGradient.primaryButton)
                         .foregroundStyle(PlatonColor.buttonInk)
@@ -9560,7 +9566,7 @@ private struct NotesHistoryView: View {
                         }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
-                            .padding(11)
+                            .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 14)
@@ -9659,7 +9665,7 @@ private struct NotesHistoryView: View {
                 TextField("Note", text: $draftText, axis: .vertical)
                     .font(.system(size: PlatonType.body))
                     .padding(.vertical, 11)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, PlatonLayout.margin)
                     .background(PlatonColor.surfaceSecondary)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
                     .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
@@ -9673,8 +9679,8 @@ private struct NotesHistoryView: View {
                 HStack(spacing: PlatonLayout.gapRow) {
                     Button("Save") { saveEdit(at: index) }
                         .font(.system(size: PlatonType.sub, weight: .semibold))
-                        .padding(.vertical, 12)
-                        .padding(.horizontal, 10)
+                        .padding(.vertical, PlatonLayout.gap)
+                        .padding(.horizontal, PlatonLayout.compactPadH)
                         .frame(maxWidth: .infinity, minHeight: 52)
                         .background(PlatonColor.surfaceSecondary)
                         .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
@@ -9685,8 +9691,8 @@ private struct NotesHistoryView: View {
                         draftText = ""
                     }
                     .font(.system(size: PlatonType.sub, weight: .semibold))
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 10)
+                    .padding(.vertical, PlatonLayout.gap)
+                    .padding(.horizontal, PlatonLayout.compactPadH)
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .background(PlatonColor.surfaceSecondary)
                     .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
@@ -9710,8 +9716,8 @@ private struct NotesHistoryView: View {
                         draftText = item.note
                     }
                     .font(.system(size: PlatonType.sub, weight: .semibold))
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 10)
+                    .padding(.vertical, PlatonLayout.gap)
+                    .padding(.horizontal, PlatonLayout.compactPadH)
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .background(PlatonColor.surfaceSecondary)
                     .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
@@ -9721,8 +9727,8 @@ private struct NotesHistoryView: View {
                     }
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .foregroundStyle(PlatonColor.danger)
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 10)
+                    .padding(.vertical, PlatonLayout.gap)
+                    .padding(.horizontal, PlatonLayout.compactPadH)
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .background(PlatonColor.surfaceSecondary)
                     .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
@@ -10490,11 +10496,11 @@ struct DayTargetMuscleChip: View {
                 // (e.g. Rhomboids) fit the 120pt card instead of
                 // clipping.
                 Text(name)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                 Text("\(percent)%")
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: PlatonType.micro, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 2)
@@ -10677,7 +10683,7 @@ private struct LibraryDayChooserView: View {
                                         .frame(width: 25, height: 25)
                                         .overlay(Circle().stroke(PlatonColor.volt, lineWidth: 2))
                                     Image(systemName: "checkmark")
-                                        .font(.system(size: 12, weight: .bold))
+                                        .font(.system(size: PlatonType.footnote, weight: .bold))
                                         .foregroundStyle(PlatonColor.voltInk)
                                 }
                             } else {
@@ -12087,7 +12093,7 @@ struct ExerciseDetailView: View {
                 .monospacedDigit()
                 .foregroundStyle(PlatonColor.text)
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, PlatonLayout.gap)
     }
 
     /// `.pr-card` (W-24): 1.5px amber-65% border, r24, padding
@@ -12097,7 +12103,7 @@ struct ExerciseDetailView: View {
     private func prCard(kind: String, value: String, small: String, label: String, date: Date) -> some View {
         HStack(spacing: 14) {
             Image(systemName: "trophy.fill")
-                .font(.system(size: 26))
+                .font(.system(size: PlatonType.title))
                 .foregroundStyle(PlatonColor.amber)
             VStack(alignment: .leading, spacing: 2) {
                 Text(kind)
@@ -12194,7 +12200,7 @@ struct ExerciseDetailView: View {
                 } label: {
                     HStack(spacing: PlatonLayout.gapRow) {
                         Image(systemName: "pencil")
-                            .font(.system(size: 16))
+                            .font(.system(size: PlatonType.body))
                         Text(note)
                             .italic()
                             .lineLimit(2)
@@ -12569,16 +12575,16 @@ private struct EffOptRow: View {
                 .frame(width: 18, height: 18)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(menuLabel)
-                        .font(.system(size: 15, weight: .heavy))
+                        .font(.system(size: PlatonType.body, weight: .heavy))
                         .tracking(0.64)
                     Text(desc)
-                        .font(.system(size: 13))
+                        .font(.system(size: PlatonType.sub))
                         .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer()
             }
             .padding(.vertical, 6)
-            .padding(.horizontal, 15)
+            .padding(.horizontal, PlatonLayout.cardPadH)
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .background(tint.opacity(fillOpacity))
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
@@ -12774,14 +12780,14 @@ private struct VideoFacadeView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(.top, 13)
-                    .padding(.horizontal, 15)
+                    .padding(.horizontal, PlatonLayout.cardPadH)
                     ZStack {
                         RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                             .fill(Color(red: 1, green: 0, blue: 0.2))
                             .frame(width: 66, height: 46)
                             .shadow(color: .black.opacity(0.45), radius: 26, x: 0, y: 10)
                         Image(systemName: "play.fill")
-                            .font(.system(size: 24))
+                            .font(.system(size: PlatonType.display))
                             .foregroundStyle(.white)
                     }
                     HStack(spacing: 6) {
@@ -12795,7 +12801,7 @@ private struct VideoFacadeView: View {
                             .frame(width: 13, height: 13)
                     }
                     .padding(.vertical, 9)
-                    .padding(.horizontal, 13)
+                    .padding(.horizontal, PlatonLayout.margin)
                     .background(Color.black.opacity(0.72))
                     .clipShape(Capsule())
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)

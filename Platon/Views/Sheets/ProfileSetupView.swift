@@ -364,7 +364,7 @@ struct ProfileSetupView: View {
                         Button("Keep editing") { showStepThreeDiscardAlert = false }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
-                            .padding(11)
+                            .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 14)
@@ -395,7 +395,7 @@ struct ProfileSetupView: View {
                         Button("Keep my targets") { showUseRecommendedConfirm = false }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
-                            .padding(11)
+                            .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 14)
@@ -606,7 +606,7 @@ struct ProfileSetupView: View {
                         // locally here with the wide values.
                         // Patch 206 (F227): names take the shared
                         // text input, not a local copy.
-                        PlatonTextInput(placeholder: "", text: $firstName)
+                        PlatonTextInput(placeholder: "First name", text: $firstName)
                             .frame(width: 170)
                     }
 

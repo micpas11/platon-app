@@ -774,7 +774,7 @@ struct DashboardView: View {
                             .fill(PlatonColor.voltSoft)
                             .frame(width: 28, height: 28)
                         Image(systemName: "calendar")
-                            .font(.system(size: 20))
+                            .font(.system(size: PlatonType.title2))
                             .foregroundStyle(PlatonColor.volt)
                     }
                     VStack(alignment: .leading, spacing: 4) {
@@ -788,7 +788,7 @@ struct DashboardView: View {
                                 .foregroundStyle(PlatonColor.muted)
                         }
                         VStack(alignment: .leading, spacing: 0) {
-                            Text("to next Dexa")
+                            Text("to next DEXA")
                                 .font(.system(size: PlatonType.footnote, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
                             Text("Passed \(date.formatted(date: .abbreviated, time: .omitted))")
@@ -825,7 +825,7 @@ struct DashboardView: View {
                             .fill(PlatonColor.voltSoft)
                             .frame(width: 28, height: 28)
                         Image(systemName: "calendar")
-                            .font(.system(size: 20))
+                            .font(.system(size: PlatonType.title2))
                             .foregroundStyle(PlatonColor.volt)
                     }
                     VStack(alignment: .leading, spacing: 4) {
@@ -841,7 +841,7 @@ struct DashboardView: View {
                             }
                         }
                         VStack(alignment: .leading, spacing: 0) {
-                            Text("to next Dexa")
+                            Text("to next DEXA")
                                 .font(.system(size: PlatonType.footnote, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
                             Text(date.formatted(date: .abbreviated, time: .omitted))
@@ -854,7 +854,7 @@ struct DashboardView: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(days == 0 ? "DEXA is today — open Settings" : "\(days) days to next Dexa, \(date.formatted(date: .abbreviated, time: .omitted)) — open Settings")
+        .accessibilityLabel(days == 0 ? "DEXA is today — open Settings" : "\(days) \(days == 1 ? "day" : "days") to next DEXA, \(date.formatted(date: .abbreviated, time: .omitted)) — open Settings")
     }
 
     // Patch 31 (SH-4): body sections extracted into @ViewBuilder
@@ -1126,7 +1126,7 @@ struct DashboardView: View {
                         PlatonBackToTodayButton { selectedDay = Date(); weekOffset = 0 }
                     }
                     .padding(.vertical, 9)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, PlatonLayout.margin)
                     .background(PlatonColor.linkSoft, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
                     .overlay(
                         RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
@@ -2004,7 +2004,7 @@ private struct DailyWeighInSheet: View {
     private var header: some View {
         HStack(alignment: .top, spacing: PlatonLayout.gap) {
             Image(systemName: "scalemass")
-                .font(.system(size: 24))
+                .font(.system(size: PlatonType.display))
                 .foregroundStyle(PlatonColor.accent)
                 .frame(width: 32, height: 32)
             VStack(alignment: .leading, spacing: 2) {
@@ -2018,7 +2018,7 @@ private struct DailyWeighInSheet: View {
             Spacer()
             Button(action: { dismiss() }) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
                     .frame(width: 36, height: 36)
             }
@@ -2030,7 +2030,7 @@ private struct DailyWeighInSheet: View {
         HStack(spacing: 0) {
             Button(action: { stepWeight(by: -0.1) }) {
                 Image(systemName: "minus")
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(.system(size: PlatonType.title2, weight: .semibold))
                     .foregroundStyle(PlatonColor.accent)
                     .frame(width: 44, height: 44)
             }
@@ -2104,7 +2104,7 @@ private struct DailyWeighInSheet: View {
             Spacer()
             Button(action: { stepWeight(by: 0.1) }) {
                 Image(systemName: "plus")
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(.system(size: PlatonType.title2, weight: .semibold))
                     .foregroundStyle(PlatonColor.accent)
                     .frame(width: 44, height: 44)
             }

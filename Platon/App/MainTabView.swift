@@ -288,7 +288,7 @@ private struct ReturnToWorkoutBar: View {
             Button(action: onReturn) {
                 HStack(spacing: 10) {
                     Image(systemName: "play.fill")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Return to workout")
                             .font(.system(size: PlatonType.sub, weight: .bold))
@@ -306,7 +306,7 @@ private struct ReturnToWorkoutBar: View {
                                 Text("· \(info.doneExercises)/\(info.totalExercises) exercises")
                             }
                         }
-                        .font(.system(size: PlatonType.micro, weight: .semibold))
+                        .font(.system(size: PlatonType.caption, weight: .semibold))
                         .opacity(0.85)
                         .lineLimit(1)
                     }
@@ -319,8 +319,8 @@ private struct ReturnToWorkoutBar: View {
             .accessibilityLabel("Return to \(info.workoutName), \(info.doneExercises) of \(info.totalExercises) exercises done")
             Button(action: onDiscard) {
                 Image(systemName: "trash")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(width: 40, height: 40)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -328,7 +328,7 @@ private struct ReturnToWorkoutBar: View {
         }
         .foregroundStyle(PlatonColor.buttonInk)
         .padding(.vertical, 10)
-        .padding(.leading, 16)
+        .padding(.leading, PlatonLayout.cardPadH)
         .padding(.trailing, 8)
         .background(PlatonColor.volt, in: Capsule())
         .overlay(alignment: .bottom) {
@@ -340,7 +340,7 @@ private struct ReturnToWorkoutBar: View {
                         .frame(width: geo.size.width * CGFloat(info.doneExercises) / CGFloat(info.totalExercises), height: 3)
                 }
                 .frame(height: 3)
-                .padding(.horizontal, 18)
+                .padding(.horizontal, PlatonLayout.cardPadH)
                 .padding(.bottom, 4)
             }
         }
@@ -350,6 +350,10 @@ private struct ReturnToWorkoutBar: View {
 
     private func elapsedText(now: Date) -> String {
         let total = max(0, Int(now.timeIntervalSince(info.startTime)))
+        // Patch 282 (W67/D41): hours once past 60m, never "125m".
+        if total >= 3600 {
+            return "\(total / 3600)h \(String(format: "%02d", (total % 3600) / 60))m"
+        }
         return "\(total / 60)m \(String(format: "%02d", total % 60))s"
     }
 }

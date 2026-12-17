@@ -634,7 +634,7 @@ struct NutritionView: View {
                             // logged/removed.
                             .contentTransition(.numericText())
                             .animation(PlatonMotion.spring, value: snap.calories)
-                        Text("Kcal")
+                        Text("Cal")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
                     } else if let top = snap.heroCalorieTop {
@@ -657,7 +657,7 @@ struct NutritionView: View {
                             // value tracks `calories`.
                             .contentTransition(.numericText())
                             .animation(PlatonMotion.spring, value: snap.calories)
-                        Text("Kcal")
+                        Text("Cal")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
                     } else if snap.calorieRangeTop != nil {
@@ -705,7 +705,7 @@ struct NutritionView: View {
                         // Patch 100: tabular numbers (beauty item 8).
                         // Patch 120 (N-36): 14/500 + 18pt below the
                         // bar (8pt stack gap + 10pt here).
-                        Text(remainingText(consumed: snap.calories, top: top, unit: "Kcal"))
+                        Text(remainingText(consumed: snap.calories, top: top, unit: "Cal"))
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(PlatonColor.muted)
@@ -1633,7 +1633,7 @@ private struct CopyMealsPage: View {
                     .font(.system(size: PlatonType.body, weight: .semibold))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 15)
+            .padding(.horizontal, PlatonLayout.cardPadH)
             .padding(.vertical, 13)
             .background(PlatonColor.linkSoft)
             .foregroundStyle(PlatonColor.accent)
@@ -1860,6 +1860,8 @@ private struct CopyMealsPage: View {
                         .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                         .foregroundStyle(PlatonColor.faint)
                         .frame(width: 32, height: 32)
+                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel((isExpanded ? "Collapse " : "Expand ") + meal.label)
@@ -1902,8 +1904,11 @@ private struct CopyMealsPage: View {
                         }
                     }
                     .frame(width: 27, height: 27)
+                    .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(isSelected ? "Deselect \(meal.label)" : "Select \(meal.label)")
                 .disabled(items.isEmpty)
                 .opacity(items.isEmpty ? PlatonOpacity.disabled : 1)
             }
@@ -2265,7 +2270,7 @@ struct MealItemTile: View {
                 .fill(PlatonColor.bg)
                 .frame(width: PlatonLayout.tileLarge, height: PlatonLayout.tileLarge)
             Text(foodIconEmoji(forName: name))
-                .font(.system(size: 26))
+                .font(.system(size: PlatonType.title))
         }
         .accessibilityHidden(true)
     }
@@ -3099,8 +3104,12 @@ private struct SavedMealsManagePage: View {
                             }
                             Button("Rename") { onRenameRequest(meal) }
                                 .font(.system(size: PlatonType.sub))
+                                .frame(minHeight: PlatonLayout.hitTarget)
+                                .contentShape(Rectangle())
                             Button("Delete", role: .destructive) { mealPendingDelete = meal }
                                 .font(.system(size: PlatonType.sub))
+                                .frame(minHeight: PlatonLayout.hitTarget)
+                                .contentShape(Rectangle())
                         }
                         .padding(.horizontal, PlatonLayout.cardPadH)
                         .padding(.vertical, PlatonLayout.cardPadV)
@@ -3127,7 +3136,7 @@ private struct SavedMealsManagePage: View {
                         Button("Cancel") { mealPendingDelete = nil }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
-                            .padding(11)
+                            .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 14)
@@ -3707,7 +3716,7 @@ private struct FoodDragPreview: View {
             }
         }
         .padding(.vertical, 13)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, PlatonLayout.pillPadH)
         .frame(width: 320, alignment: .leading)
         .background(PlatonColor.surfaceSolid)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
@@ -3853,7 +3862,7 @@ private struct FoodRow: View {
             }
         }
         .padding(.vertical, 13)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, PlatonLayout.pillPadH)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PlatonColor.surfaceSolid)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
@@ -3971,7 +3980,7 @@ private struct DisplayChipPreview: View {
             .font(.system(size: PlatonType.caption, weight: .bold))
             .monospacedDigit()
             .lineLimit(1)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, PlatonLayout.compactPadH)
             .padding(.vertical, 5)
             .frame(minWidth: 46)
             .background(fill)
@@ -4172,7 +4181,7 @@ private struct FullBreakdownPage: View {
         ZStack {
             Circle().fill(PlatonColor.effortMax).frame(width: 17, height: 17)
             Image(systemName: "exclamationmark")
-                .font(.system(size: 10, weight: .bold))
+                .font(.system(size: PlatonType.micro, weight: .bold))
                 .foregroundStyle(PlatonColor.onMax)
         }
         .accessibilityLabel("Over target")
@@ -4187,7 +4196,7 @@ private struct FullBreakdownPage: View {
         ZStack {
             Circle().fill(PlatonColor.volt).frame(width: 17, height: 17)
             Image(systemName: "checkmark")
-                .font(.system(size: 10, weight: .bold))
+                .font(.system(size: PlatonType.micro, weight: .bold))
                 .foregroundStyle(PlatonColor.voltInk)
         }
         .accessibilityLabel("In range")

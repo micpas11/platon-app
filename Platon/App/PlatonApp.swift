@@ -332,7 +332,7 @@ struct LaunchScreenView: View {
                                 .fill(PlatonColor.accent.opacity(0.18))
                                 .frame(width: 140, height: 140)
                             Text("P")
-                                .font(.system(size: 64, weight: .semibold))
+                                .font(.system(size: PlatonType.launchMark, weight: .semibold))
                                 .foregroundStyle(PlatonColor.accent)
                         }
                     }

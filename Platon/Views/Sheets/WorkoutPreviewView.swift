@@ -644,7 +644,7 @@ struct WorkoutPreviewView: View {
                         Button("Cancel") { removePlanIndex = nil }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
-                            .padding(11)
+                            .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 14)
@@ -669,7 +669,7 @@ struct WorkoutPreviewView: View {
                         Button("Cancel") { removeSessionIndex = nil }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
-                            .padding(11)
+                            .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 14)
@@ -721,6 +721,8 @@ struct WorkoutPreviewView: View {
                         Image(systemName: "pencil")
                             .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
                             .foregroundStyle(PlatonColor.faint)
+                            .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Edit workout")
@@ -767,7 +769,8 @@ struct WorkoutPreviewView: View {
                     .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
                     .frame(width: 34, height: 34)
-                    .contentShape(Circle())
+                    .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Add an exercise from the Exercise Library")
@@ -857,7 +860,7 @@ struct WorkoutPreviewView: View {
                                     .tracking(PlatonType.trackingCaption)
                                     .foregroundStyle(PlatonColor.accent)
                                 Image(systemName: "bolt.fill")
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .font(.system(size: PlatonType.caption, weight: .semibold))
                                     .foregroundStyle(PlatonColor.accent)
                             }
                         }
@@ -1229,7 +1232,7 @@ struct WorkoutPreviewView: View {
                                 .monospacedDigit()
                                 .lineLimit(1)
                         }
-                        .padding(.vertical, 12)
+                        .padding(.vertical, PlatonLayout.gap)
                     }
                 }
                 .padding(.top, 14)

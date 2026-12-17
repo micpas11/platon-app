@@ -143,7 +143,7 @@ struct PlatonChartCallout: View {
             }
         }
         .padding(.vertical, 9)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, PlatonLayout.margin)
         .frame(minWidth: 182, alignment: .leading)
         .background(PlatonColor.surfaceSolid)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))

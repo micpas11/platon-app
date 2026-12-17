@@ -625,13 +625,13 @@ struct AnalysisLinkButton: View {
             HStack(spacing: 5) {
                 Text(title)
                 Image(systemName: "arrow.right")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
             }
             .font(.system(size: PlatonType.sub, weight: .semibold))
             .foregroundStyle(PlatonColor.accent)
             .padding(.vertical, 8)
             .padding(.horizontal, 2)
-            .frame(minHeight: 36)
+            .frame(minHeight: PlatonLayout.hitTarget)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(.plain)
@@ -678,7 +678,7 @@ struct AnalysisPRRow: View {
                 Text("\((isMetric ? lbsToKg(record.weight) : record.weight).cleanNumber) \(isMetric ? "kg" : "lb") × \(record.reps)")
                     .font(.system(size: PlatonType.footnote, weight: .bold))
                     .monospacedDigit()
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, PlatonLayout.compactPadH)
                     .padding(.vertical, 4)
                     .background(PlatonColor.voltSoft)
                     .foregroundStyle(PlatonColor.volt)
@@ -687,7 +687,7 @@ struct AnalysisPRRow: View {
                     Text(deltaText(previous: previous))
                         .font(.system(size: PlatonType.footnote, weight: .bold))
                         .monospacedDigit()
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, PlatonLayout.compactPadH)
                         .padding(.vertical, 4)
                         .background(PlatonColor.voltSoft)
                         .foregroundStyle(PlatonColor.volt)
@@ -2032,7 +2032,7 @@ struct AdherenceCalendarView: View {
                                     .stroke(PlatonColor.accent, lineWidth: isSelected ? 2 : 0)
                             )
                         Image(systemName: "star.fill")
-                            .font(.system(size: 8, weight: .bold))
+                            .font(.system(size: PlatonType.micro, weight: .bold))
                             .foregroundStyle(PlatonColor.amber)
                             .frame(height: 10)
                             .opacity(dayState == .allMacrosHit ? 1 : 0)
@@ -2165,11 +2165,13 @@ struct AdherenceCalendarView: View {
                     if monthOffset > minOffset { monthOffset -= 1 }
                 } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(monthOffset > minOffset ? PlatonColor.accent : PlatonColor.faint)
                         .frame(width: 36, height: 36)
                         .background(PlatonColor.surface3)
                         .clipShape(Circle())
+                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(monthOffset <= minOffset)
@@ -2181,11 +2183,13 @@ struct AdherenceCalendarView: View {
                     if monthOffset < 0 { monthOffset += 1 }
                 } label: {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(monthOffset < 0 ? PlatonColor.accent : PlatonColor.faint)
                         .frame(width: 36, height: 36)
                         .background(PlatonColor.surface3)
                         .clipShape(Circle())
+                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(monthOffset >= 0)
@@ -2232,7 +2236,7 @@ struct AdherenceCalendarView: View {
                 .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 0.5))
             if star {
                 Image(systemName: "star.fill")
-                    .font(.system(size: 8, weight: .bold))
+                    .font(.system(size: PlatonType.micro, weight: .bold))
                     .foregroundStyle(PlatonColor.amber)
             }
             Text(label)
@@ -2574,7 +2578,7 @@ struct LastCompletedCardView: View {
                         Text(changePillText)
                             .font(.system(size: PlatonType.footnote, weight: .bold))
                             .monospacedDigit()
-                            .padding(.horizontal, 10)
+                            .padding(.horizontal, PlatonLayout.compactPadH)
                             .padding(.vertical, 4)
                             .background(PlatonColor.voltSoft)
                             .foregroundStyle(PlatonColor.volt)
@@ -2623,7 +2627,7 @@ struct HighlightsLineView: View {
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "trophy.fill")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
                     .foregroundStyle(PlatonColor.amber)
                 Text("Highlights: \(names.joined(separator: ", "))")
                     .font(.system(size: PlatonType.sub, weight: .medium))
@@ -2660,14 +2664,14 @@ struct RecentWorkoutsListView: View {
                     HStack(spacing: 5) {
                         Text(showAll ? "Show less" : "See all")
                         Image(systemName: "arrow.right")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: PlatonType.body, weight: .semibold))
                     }
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                 }
                 .foregroundStyle(PlatonColor.accent)
                 .padding(.vertical, 8)
                 .padding(.horizontal, 2)
-                .frame(minHeight: 36)
+                .frame(minHeight: PlatonLayout.hitTarget)
                 .buttonStyle(.plain)
             }
         }
@@ -2692,7 +2696,7 @@ struct RecentWorkoutRowView: View {
             if prCount > 0 {
                 HStack(spacing: 4) {
                     Image(systemName: "trophy.fill")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.amber)
                     Text("\(prCount)")
                         .font(.system(size: PlatonType.sub, weight: .bold))
@@ -2858,7 +2862,7 @@ struct ExerciseProgressSectionView: View {
                         .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, PlatonLayout.margin)
                 .frame(height: 52)
                 .background(PlatonColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
@@ -2890,11 +2894,11 @@ struct ExerciseProgressSectionView: View {
                                 }
                                 if exercise.exerciseId == selected?.exerciseId {
                                     Image(systemName: "checkmark")
-                                        .font(.system(size: 14, weight: .bold))
+                                        .font(.system(size: PlatonType.sub, weight: .bold))
                                         .foregroundStyle(PlatonColor.accent)
                                 }
                             }
-                            .padding(.horizontal, 12)
+                            .padding(.horizontal, PlatonLayout.margin)
                             .padding(.vertical, 8)
                         }
                         .buttonStyle(.plain)
@@ -2975,7 +2979,7 @@ struct ExerciseProgressSectionView: View {
                                 .foregroundStyle(PlatonColor.amber)
                                 .annotation(position: .top, alignment: .center) {
                                     Image(systemName: "trophy.fill")
-                                        .font(.system(size: 14, weight: .bold))
+                                        .font(.system(size: PlatonType.sub, weight: .bold))
                                         .foregroundStyle(PlatonColor.amber)
                                 }
                             }
@@ -3173,7 +3177,7 @@ struct MuscleFigureBlockView: View {
                 // chevron glyphs are unchanged (was 30pt).
                 Button { weekOffset = min(1, weekOffset + 1) } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
                         .frame(minWidth: 44, minHeight: 44)
                 }
@@ -3182,7 +3186,7 @@ struct MuscleFigureBlockView: View {
                     .font(.system(size: PlatonType.body, weight: .semibold))
                 Button { weekOffset = max(0, weekOffset - 1) } label: {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
                         .frame(minWidth: 44, minHeight: 44)
                 }
@@ -3194,7 +3198,7 @@ struct MuscleFigureBlockView: View {
                 .font(.system(size: PlatonType.sub, weight: .heavy))
                 + Text(" complete")
                     .font(.system(size: PlatonType.sub, weight: .semibold)))
-                .padding(.horizontal, 13)
+                .padding(.horizontal, PlatonLayout.margin)
                 .padding(.vertical, 7)
                 .background(PlatonColor.linkSoft)
                 .foregroundStyle(PlatonColor.linkLight)
@@ -3262,6 +3266,8 @@ struct MuscleFigureBlockView: View {
                             .overlay(
                                 Circle().stroke(PlatonColor.glassLine, lineWidth: 1)
                             )
+                            .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .padding(.top, 2)
@@ -3292,7 +3298,7 @@ struct MuscleFigureBlockView: View {
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }
-                .padding(.vertical, 12)
+                .padding(.vertical, PlatonLayout.gap)
                 .overlay(alignment: .top) {
                     Rectangle()
                         .fill(PlatonColor.line)
@@ -3456,7 +3462,7 @@ private struct VolumeTrendRowView: View {
                     .foregroundStyle(PlatonColor.muted)
             }
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, PlatonLayout.gap)
         .overlay(alignment: .top) {
             Rectangle()
                 .fill(PlatonColor.line)

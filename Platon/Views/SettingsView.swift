@@ -389,7 +389,7 @@ struct SettingsView: View {
                 RoundedRectangle(cornerRadius: 1)
                     .fill(Color.white.opacity(0.22))
                     .frame(height: 1)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, PlatonLayout.pillPadH)
             }
     }
 
@@ -2180,7 +2180,7 @@ private struct DexaResultEntryView: View {
                         Button("Keep editing") { showDexaDiscardAlert = false }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
-                            .padding(11)
+                            .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 14)
@@ -2586,7 +2586,7 @@ private func mesoDateField(_ text: String) -> some View {
         .font(.system(size: PlatonType.body, weight: .semibold))
         .foregroundStyle(PlatonColor.text)
         .padding(.vertical, 10)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, PlatonLayout.margin)
         .background(PlatonColor.surface2)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
         .overlay(
@@ -2624,7 +2624,7 @@ func mesoPctRow(labels: [String], selectedIndex: Int?, onSelect: @escaping (Int)
                     // the 52pt floor governs) — padding after the
                     // frame would render taller instead.
                     .padding(.vertical, PlatonLayout.cardPadV)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, PlatonLayout.margin)
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .background(isSelected ? PlatonColor.linkSoft2 : PlatonColor.surface)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
@@ -2720,7 +2720,7 @@ private struct NutritionDetailPage: View {
                         Button("Keep editing") { showDiscardAlert = false }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
-                            .padding(11)
+                            .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 14)
@@ -2920,7 +2920,9 @@ struct MesocycleDetailView: View {
     /// 4px corner radius. Decorative: the end-date rows above
     /// already state the cycle position in text.
     private var mesoDots: some View {
-        HStack(spacing: 7) {
+        // Patch 282 (W65): dots wrap instead of overflowing
+        // with many hard/deload/extension weeks.
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 20), spacing: 7)], alignment: .leading, spacing: 7) {
             ForEach(0..<(profile.mesocycleHardWeeks + profile.mesocycleDeloadWeeks + max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)), id: \.self) { index in
                 let isDeload = index >= profile.mesocycleHardWeeks
                 let isDone = index < mesoCurrentWeekIndex
@@ -3789,7 +3791,7 @@ struct NutritionTargetsDetailView: View {
                             Button("Cancel") { targetsAlert = nil }
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
-                                .padding(11)
+                                .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                                 .padding(.top, 14)
@@ -3807,7 +3809,7 @@ struct NutritionTargetsDetailView: View {
                             Button("Cancel") { targetsAlert = nil }
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
-                                .padding(11)
+                                .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                                 .padding(.top, 14)

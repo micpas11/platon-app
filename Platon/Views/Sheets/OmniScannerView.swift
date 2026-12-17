@@ -371,7 +371,7 @@ struct OmniScannerPage: View {
                 Button("Look up") { manualLookUp() }
                     .font(.system(size: PlatonType.body, weight: .bold))
                     .foregroundStyle(PlatonColor.accent)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, PlatonLayout.pillPadH)
                     .padding(.vertical, 10)
                     .background(PlatonColor.surface)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))

@@ -34,6 +34,9 @@ enum PlatonType {
     static let footnote: CGFloat = 12
     static let caption: CGFloat = 11
     static let micro: CGFloat = 10
+    /// Patch 282 (QA Section 4): launch-fallback mark only —
+    /// named so no font literal survives outside the scale.
+    static let launchMark: CGFloat = 64
 
     // Tracking per role (Patch 206, F171; see the role rule above).
     static let trackingEyebrow: CGFloat = 0.72
@@ -131,6 +134,20 @@ enum PlatonLayout {
     /// Patch 206 (F224): the one kebab-menu card width
     /// (`PlatonMenuCard` default).
     static let menuWidth: CGFloat = 248
+    /// Patch 282 (QA Section 4): minimum hit target (HIG 44).
+    /// Visual glyphs/circles may stay smaller (iconButtonSize
+    /// 36 is the settled look); the tappable frame reaches 44.
+    static let hitTarget: CGFloat = 44
+    /// Patch 282: pill/chip internal horizontal padding — the
+    /// 14pt every pill already used, named once.
+    static let pillPadH: CGFloat = 14
+    /// Patch 282: compact table/row horizontal padding — the
+    /// 10pt set tables and dense rows already used, named once
+    /// (snapping to margin 12 would squeeze set columns).
+    static let compactPadH: CGFloat = 10
+    /// Patch 282: dialog secondary-button padding — the 11pt
+    /// every dialog button already used, named once.
+    static let dialogButtonPad: CGFloat = 11
 }
 
 /// Patch 100 (beauty #1, "one spring, everywhere"): the ONE
@@ -1474,7 +1491,7 @@ extension View {
         font(.system(size: PlatonType.body, weight: .semibold))
             .foregroundStyle(PlatonColor.text)
             .padding(.vertical, 13)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, PlatonLayout.pillPadH)
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
     }
@@ -1666,7 +1683,7 @@ struct PlatonBackToTodayButton: View {
         Button("Back to today", action: action)
             .font(.system(size: PlatonType.sub, weight: .bold))
             .padding(.vertical, PlatonLayout.gapRow)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, PlatonLayout.pillPadH)
             .frame(minHeight: 36)
             .background(PlatonGradient.primaryButton)
             .foregroundStyle(PlatonColor.buttonInk)
@@ -1762,7 +1779,7 @@ struct PlatonPickerOptionRow<Badge: View>: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "checkmark")
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.system(size: PlatonType.title2, weight: .bold))
                     .foregroundStyle(PlatonColor.accent)
                     .opacity(isSelected ? 1 : 0)
                     .accessibilityHidden(!isSelected)
@@ -1871,12 +1888,12 @@ struct PlatonMenuRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let systemImage {
                     Image(systemName: systemImage)
-                        .font(.system(size: 20))
+                        .font(.system(size: PlatonType.title2))
                         .foregroundStyle(PlatonColor.muted)
                 }
             }
             .padding(.vertical, PlatonLayout.gap)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, PlatonLayout.pillPadH)
             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -2000,7 +2017,7 @@ struct PlatonDayPager: View {
                     .tracking(PlatonType.trackingRow)
                     .foregroundStyle(PlatonColor.text)
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: PlatonType.micro, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
             }
             Text(dateText)
@@ -2025,7 +2042,7 @@ struct PlatonDayPager: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.4)
+        .opacity(enabled ? 1 : PlatonOpacity.disabled)
         .accessibilityLabel(label)
     }
 }
@@ -2674,6 +2691,8 @@ struct PlatonSearchField: View {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(PlatonColor.faint)
+                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
@@ -3729,7 +3748,7 @@ struct PlatonTextInput: View {
             .foregroundStyle(PlatonColor.text)
             .keyboardType(keyboardType)
             .padding(.vertical, 13)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, PlatonLayout.pillPadH)
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
     }
@@ -3879,7 +3898,7 @@ struct PlatonSegmentControl<Value: Hashable>: View {
 
     private var padV: CGFloat { size == .regular ? 8 : 6 }
     private var padH: CGFloat { size == .regular ? PlatonLayout.cardPadH : PlatonLayout.gap }
-    private var segmentMinHeight: CGFloat { size == .regular ? 40 : 32 }
+    private var segmentMinHeight: CGFloat { size == .regular ? PlatonLayout.hitTarget : 40 }
 
     var body: some View {
         HStack(spacing: 2) {
@@ -4082,14 +4101,14 @@ struct PlatonPopDialog<Content: View>: View {
                                 // Patch 177: plain X (effort dialog
                                 // only) — no circled background.
                                 Image(systemName: "xmark")
-                                    .font(.system(size: 20, weight: .semibold))
+                                    .font(.system(size: PlatonType.title2, weight: .semibold))
                                     .foregroundStyle(PlatonColor.text)
                                     .frame(width: 44, height: 44)
                             } else {
                                 Image(systemName: "xmark")
                                     // Patch 67 (V-03): 16×16 SVG,
                                     // stroke 2.4 (was 14pt semibold).
-                                    .font(.system(size: 16, weight: .semibold))
+                                    .font(.system(size: PlatonType.body, weight: .semibold))
                                     .foregroundStyle(PlatonColor.muted)
                                     .frame(width: 32, height: 32)
                                     .background(PlatonColor.surfaceSecondary)
@@ -4150,7 +4169,7 @@ struct PlatonDangerButtonStyle: ButtonStyle {
         configuration.label
             .font(.system(size: PlatonType.sub, weight: .semibold))
             .foregroundStyle(PlatonColor.danger)
-            .padding(11)
+            .padding(PlatonLayout.dialogButtonPad)
             .frame(maxWidth: .infinity, minHeight: 44)
             .overlay(
                 RoundedRectangle(cornerRadius: PlatonLayout.radiusM)

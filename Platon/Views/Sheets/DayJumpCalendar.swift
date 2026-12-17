@@ -90,18 +90,32 @@ struct DayJumpCalendarPopover: View {
                     Image(systemName: "chevron.left")
                         .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
-                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Previous month")
                 Button { stepMonth(1) } label: {
                     Image(systemName: "chevron.right")
                         .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                         .foregroundStyle(canGoForward ? PlatonColor.text : PlatonColor.muted)
-                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
                         .opacity(canGoForward ? 1 : PlatonOpacity.disabled)
                 }
                 .buttonStyle(.plain)
                 .disabled(!canGoForward)
+                .accessibilityLabel("Next month")
+            }
+            // Patch 282 (D47): weekday header, week-start aware.
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 4) {
+                ForEach(0..<7, id: \.self) { offset in
+                    Text(calendar.veryShortWeekdaySymbols[(calendar.firstWeekday - 1 + offset) % 7])
+                        .font(.system(size: PlatonType.caption, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityHidden(true)
+                }
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 4) {
                 ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
@@ -149,6 +163,8 @@ struct DayJumpCalendarPopover: View {
                 .foregroundStyle(isSelected ? PlatonColor.buttonInk : (isDisabled ? PlatonColor.faint : PlatonColor.text))
                 .frame(width: 28, height: 28)
                 .background(isSelected ? PlatonColor.accent : Color.clear, in: Circle())
+                .frame(minHeight: PlatonLayout.hitTarget)
+                .contentShape(Rectangle())
                 .overlay {
                     if isToday, !isSelected {
                         Circle().stroke(PlatonColor.accent, lineWidth: 1.5)

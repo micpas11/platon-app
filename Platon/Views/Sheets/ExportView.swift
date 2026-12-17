@@ -168,7 +168,7 @@ struct ExportView: View {
                                             .stroke(selectedFilenames.contains(section.filename) ? PlatonColor.volt : PlatonColor.surface3, lineWidth: 2)
                                     )
                                 Image(systemName: "checkmark")
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.system(size: PlatonType.sub, weight: .semibold))
                                     .foregroundStyle(selectedFilenames.contains(section.filename) ? PlatonColor.voltInk : .clear)
                             }
                             VStack(alignment: .leading, spacing: 1) {
@@ -318,7 +318,7 @@ struct ExportView: View {
                         Button("Cancel") { cancelPendingImport() }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
-                            .padding(11)
+                            .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 14)

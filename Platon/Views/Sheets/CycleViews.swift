@@ -276,7 +276,7 @@ struct CycleTrackingView: View {
                         Button("Cancel") { pendingDeleteStart = nil }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
-                            .padding(11)
+                            .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 14)
@@ -494,7 +494,7 @@ struct CycleTrackingView: View {
                     // line-height 1.55 (v.126 L2844) — same
                     // 7.7pt as the section body above.
                     .lineSpacing(7.7)
-                    .padding(.leading, 12)
+                    .padding(.leading, PlatonLayout.margin)
                     .overlay(alignment: .leading) {
                         Rectangle()
                             .fill(PlatonColor.cycle)

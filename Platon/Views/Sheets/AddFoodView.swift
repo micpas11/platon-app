@@ -488,7 +488,7 @@ struct AddFoodView: View {
                             Button("Save unit") { saveCustomUnitFromEditor() }
                                 .font(.system(size: PlatonType.body, weight: .bold))
                                 .foregroundStyle(customUnitFormValid ? PlatonColor.accent : PlatonColor.muted)
-                                .padding(.horizontal, 14)
+                                .padding(.horizontal, PlatonLayout.pillPadH)
                                 .padding(.vertical, 10)
                                 .background(PlatonColor.surfaceSecondary)
                                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
@@ -577,11 +577,11 @@ struct AddFoodView: View {
                                     .font(.system(size: PlatonType.body, weight: .bold))
                                     .foregroundStyle(PlatonColor.accent)
                                 Image(systemName: "chevron.down")
-                                    .font(.system(size: 10, weight: .semibold))
+                                    .font(.system(size: PlatonType.micro, weight: .semibold))
                                     .foregroundStyle(PlatonColor.accent)
                                     .opacity(0.75)
                             }
-                            .padding(.horizontal, 14)
+                            .padding(.horizontal, PlatonLayout.pillPadH)
                             .padding(.vertical, 10)
                             .background(PlatonColor.surfaceSecondary)
                             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
@@ -912,7 +912,7 @@ struct AddFoodView: View {
                     .foregroundStyle(PlatonColor.text)
                     .lineLimit(1)
             }
-            .padding(.vertical, 12)
+            .padding(.vertical, PlatonLayout.gap)
         }
     }
 

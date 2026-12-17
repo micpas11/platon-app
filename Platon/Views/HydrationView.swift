@@ -1176,7 +1176,7 @@ private struct HydrationRow: View {
                     .foregroundStyle(PlatonColor.text)
             }
             .padding(.vertical, 13)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, PlatonLayout.pillPadH)
             .frame(maxWidth: .infinity)
             // Surface fill (was the outer row's background): the
             // host clips to the row shape, so the fill must live
@@ -2641,7 +2641,7 @@ private struct BeverageSearchView: View {
                         .fill(PlatonGradient.primaryButton)
                         .frame(width: 26, height: 26)
                     Image(systemName: "plus")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: PlatonType.sub, weight: .bold))
                         .foregroundStyle(PlatonColor.buttonInk)
                 }
                 Text("Create custom drink")

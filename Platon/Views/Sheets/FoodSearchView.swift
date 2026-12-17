@@ -548,6 +548,8 @@ struct FoodSearchView: View {
                     .foregroundStyle(PlatonColor.muted)
                     .accessibilityHidden(true)
             }
+            .frame(minHeight: PlatonLayout.hitTarget)
+            .contentShape(Rectangle())
         }
         .accessibilityLabel("Filter foods")
     }
@@ -1548,7 +1550,7 @@ struct FoodSearchView: View {
                         .fill(PlatonGradient.primaryButton)
                         .frame(width: 26, height: 26)
                     Image(systemName: "plus")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: PlatonType.sub, weight: .bold))
                         .foregroundStyle(PlatonColor.buttonInk)
                 }
                 Text("Create custom food")
@@ -1592,8 +1594,8 @@ struct FoodSearchView: View {
                     .font(.system(size: PlatonType.body))
                     .foregroundStyle(PlatonColor.text)
                     .scrollContentBackground(.hidden)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
+                    .padding(.horizontal, PlatonLayout.pillPadH)
+                    .padding(.vertical, PlatonLayout.gap)
                     .frame(minHeight: 64)
                     .background(PlatonColor.surface)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
@@ -1601,7 +1603,7 @@ struct FoodSearchView: View {
                     Text("e.g. grilled chicken breast")
                         .font(.system(size: PlatonType.body))
                         .foregroundStyle(PlatonColor.muted)
-                        .padding(.horizontal, 18)
+                        .padding(.horizontal, PlatonLayout.cardPadH)
                         .padding(.vertical, 20)
                         .allowsHitTesting(false)
                 }
@@ -1811,13 +1813,15 @@ struct FoodSearchView: View {
                                 removeQueued(id: queued.id)
                             } label: {
                                 Image(systemName: "xmark")
-                                    .font(.system(size: 11, weight: .bold))
+                                    .font(.system(size: PlatonType.caption, weight: .bold))
                                     .foregroundStyle(PlatonColor.accent)
+                                    .frame(width: 32, height: 32)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Remove \(queued.item.name) from selection")
                         }
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, PlatonLayout.margin)
                         .padding(.vertical, 8)
                         .background(PlatonColor.surfaceSecondary)
                         .clipShape(Capsule())
@@ -1995,7 +1999,7 @@ struct FoodSearchView: View {
                                         Text(meal.name)
                                             .font(.system(size: PlatonType.body, weight: .semibold))
                                             .foregroundStyle(PlatonColor.text)
-                                        Text("\(meal.snapshotEntries.count) items")
+                                        Text("\(meal.snapshotEntries.count) \(meal.snapshotEntries.count == 1 ? "item" : "items")")
                                             .font(.system(size: PlatonType.footnote, weight: .medium))
                                             .foregroundStyle(PlatonColor.muted)
                                     }
@@ -2264,17 +2268,21 @@ private struct SearchResultRow: View {
                 // (generic glyphs, no reference artwork);
                 // star badge overlay below unchanged.
                 Text(foodIconEmoji(forName: item.name))
-                    .font(.system(size: 26))
+                    .font(.system(size: PlatonType.title))
                     .accessibilityHidden(true)
             }
+            .frame(minHeight: PlatonLayout.hitTarget)
+            .contentShape(Rectangle())
             .overlay(alignment: .topLeading) {
                 Button(action: onToggleFavorite) {
                     Image(systemName: "star.fill")
-                        .font(.system(size: 13))
+                        .font(.system(size: PlatonType.sub))
                         .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.muted)
                         .frame(width: 24, height: 24)
                         .background(Circle().fill(PlatonColor.surface))
                         .shadow(color: Color.black.opacity(0.18), radius: 4, x: 0, y: 1)
+                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isFavorite ? "Unstar \(item.name)" : "Star \(item.name)")
@@ -2334,6 +2342,8 @@ private struct SearchResultRow: View {
                     Circle()
                         .strokeBorder(PlatonColor.faint, lineWidth: 2)
                         .frame(width: 24, height: 24)
+                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isQueued ? "Remove \(item.name) from selection" : "Add \(item.name) to selection")
@@ -2343,9 +2353,11 @@ private struct SearchResultRow: View {
                     .frame(width: 24, height: 24)
                     .accessibilityHidden(true)
             }
+            .frame(minHeight: PlatonLayout.hitTarget)
+            .contentShape(Rectangle())
         }
         .padding(.top, 11)
-        .padding(.trailing, 12)
+        .padding(.trailing, PlatonLayout.margin)
         .padding(.bottom, 11)
         .padding(.leading, 8)
         // Patch 99.9: the background shape alone carries the
@@ -2514,11 +2526,11 @@ private struct ItemLogSummaryView: View {
                                 .font(.system(size: PlatonType.body, weight: .bold))
                                 .foregroundStyle(PlatonColor.accent)
                             Image(systemName: "chevron.down")
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.system(size: PlatonType.micro, weight: .semibold))
                                 .foregroundStyle(PlatonColor.accent)
                                 .opacity(0.75)
                         }
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, PlatonLayout.pillPadH)
                         .padding(.vertical, 10)
                         .background(PlatonColor.surfaceSecondary)
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
@@ -2671,11 +2683,11 @@ private struct AddSavedMealView: View {
                                 .font(.system(size: PlatonType.body, weight: .bold))
                                 .foregroundStyle(PlatonColor.accent)
                             Image(systemName: "chevron.down")
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.system(size: PlatonType.micro, weight: .semibold))
                                 .foregroundStyle(PlatonColor.accent)
                                 .opacity(0.75)
                         }
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, PlatonLayout.pillPadH)
                         .padding(.vertical, 10)
                         .background(PlatonColor.surfaceSecondary)
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
@@ -2821,6 +2833,8 @@ private struct FoodFormProw: View {
                     .foregroundStyle(.clear)
                     .accessibilityHidden(true)
             }
+            .frame(minHeight: PlatonLayout.hitTarget)
+            .contentShape(Rectangle())
         }
         .padding(.horizontal, PlatonLayout.cardPadH)
         .padding(.vertical, PlatonLayout.cardPadV)

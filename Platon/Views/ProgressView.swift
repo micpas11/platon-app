@@ -418,7 +418,7 @@ struct ProgressView: View {
                                 .foregroundStyle(PlatonColor.accent)
                                 .padding(.vertical, 8)
                                 .padding(.horizontal, 2)
-                                .frame(minHeight: 36)
+                                .frame(minHeight: PlatonLayout.hitTarget)
                             }
                             if let profile {
                                 Text(profile.goal.label)
@@ -878,7 +878,7 @@ struct ProgressView: View {
             )
 
             HStack(spacing: PlatonLayout.gap) {
-                tile(title: "Streak", value: "\(streak) days", subline: nil) {
+                tile(title: "Streak", value: "\(streak) \(streak == 1 ? "day" : "days")", subline: nil) {
                     showStreakPopover = true
                 }
                 tile(title: "Avg Calories", value: averageCalories.map { "\($0.macroWholeNumber) cal" } ?? "—", subline: "Per logged day") {
@@ -3221,7 +3221,7 @@ private struct ProgressEntryFormView: View {
                         Button("Cancel") { showDeleteConfirm = false }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
-                            .padding(11)
+                            .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 14)

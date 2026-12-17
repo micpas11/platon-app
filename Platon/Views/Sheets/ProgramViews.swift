@@ -874,7 +874,7 @@ struct ProgramSetupWizardView: View {
             // Patch 100: full-width field (was the 84pt
             // `PlatonPInput`). `PlatonTextInput` has no fixed
             // width, so it flexes to the full width here.
-            PlatonTextInput(placeholder: "", text: $programName)
+            PlatonTextInput(placeholder: "My Program", text: $programName)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 5)
             if let generation {
@@ -1374,7 +1374,7 @@ struct ProgramsView: View {
                                 }
                                     .font(.system(size: PlatonType.sub, weight: .semibold))
                                     .foregroundStyle(PlatonColor.text)
-                                    .padding(11)
+                                    .padding(PlatonLayout.dialogButtonPad)
                                     .frame(maxWidth: .infinity, minHeight: 44)
                                     .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                                     .padding(.top, 14)
@@ -1765,7 +1765,7 @@ struct ProgramWeekEditorView: View {
                     // show a program name). `PlatonTextInput` has no
                     // fixed width, so it flexes to the full width
                     // here, matching the wizard's field.
-                    PlatonTextInput(placeholder: "", text: $name)
+                    PlatonTextInput(placeholder: "Workout name", text: $name)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 5)
                         .onAppear {
@@ -1949,7 +1949,7 @@ struct TemplateWorkoutPickerView: View {
                     Button("+ New") { showDayEditor = true }
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.accent)
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, PlatonLayout.pillPadH)
                         .frame(minHeight: 44)
                         .background(PlatonColor.surface2)
                         .clipShape(Capsule())
@@ -2222,7 +2222,7 @@ struct ProgramDayEditorView: View {
                                     .font(.system(size: PlatonType.sub, weight: .bold))
                                     .foregroundStyle(PlatonColor.accent)
                                     .frame(minHeight: 44)
-                                    .padding(.horizontal, 12)
+                                    .padding(.horizontal, PlatonLayout.margin)
                                     .contentShape(Rectangle())
                             }
                         }
@@ -2591,6 +2591,8 @@ struct ProgramDayEditorView: View {
                     .frame(width: 36, height: 36)
                     .background(PlatonColor.surface2)
                     .clipShape(Circle())
+                    .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(index == 0)
@@ -2604,6 +2606,8 @@ struct ProgramDayEditorView: View {
                     .frame(width: 36, height: 36)
                     .background(PlatonColor.surface2)
                     .clipShape(Circle())
+                    .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(index == exercises.count - 1)
@@ -2904,7 +2908,7 @@ private struct DayWarmupSheetView: View {
                                 .monospacedDigit()
                                 .lineLimit(1)
                         }
-                        .padding(.vertical, 12)
+                        .padding(.vertical, PlatonLayout.gap)
                     }
                 }
                 .padding(.top, 14)
@@ -3022,7 +3026,7 @@ struct AddWorkoutMenuView: View {
                     Button("+ New") { showBuilder = true }
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.accent)
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, PlatonLayout.pillPadH)
                         .frame(minHeight: 44)
                         .background(PlatonColor.surface2)
                         .clipShape(Capsule())
@@ -3298,7 +3302,7 @@ struct AddWorkoutBuilderView: View {
                                 .font(.system(size: PlatonType.sub, weight: .bold))
                                 .foregroundStyle(PlatonColor.accent)
                                 .frame(minHeight: 44)
-                                .padding(.horizontal, 12)
+                                .padding(.horizontal, PlatonLayout.margin)
                                 .contentShape(Rectangle())
                         }
                     }
@@ -4150,7 +4154,7 @@ struct AccessoryWorkoutsView: View {
                                 }
                                     .font(.system(size: PlatonType.sub, weight: .semibold))
                                     .foregroundStyle(PlatonColor.text)
-                                    .padding(11)
+                                    .padding(PlatonLayout.dialogButtonPad)
                                     .frame(maxWidth: .infinity, minHeight: 44)
                                     .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                                     .padding(.top, 14)
@@ -4489,6 +4493,8 @@ struct AccessoryRoutineEditorView: View {
                     .frame(width: 36, height: 36)
                     .background(PlatonColor.surface2)
                     .clipShape(Circle())
+                    .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             }
