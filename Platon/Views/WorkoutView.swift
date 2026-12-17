@@ -11999,26 +11999,24 @@ struct ExerciseThumbnailView: View {
     /// the bordered fallback exactly as before.
     var showsFallbackBorder: Bool = true
     @State private var image: UIImage?
-    /// Patch 288: true when a supplied frame loaded — it gets
-    /// the B presentation (consistent inset inside the rounded
-    /// tile) plus the volt frame.
-    @State private var hasArtwork = false
 
     var body: some View {
         Group {
             if let image {
-                // Patch 288.1: full-bleed, no inset, no frame
-                // border — the pale image background IS the
-                // tile. The 288 inset + surface + volt stroke
-                // read as a tiny white box floating in the
-                // dark library (user screenshot Dec 17).
-                // scaledToFill with a slight zoom crops the
-                // empty head/foot margins so the figure reads
-                // larger at row size.
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .scaleEffect(hasArtwork ? 1.12 : 1)
+                // Patch 288.2: whole figure, no crop. The
+                // 288.1 scaledToFill + 1.12 zoom cut heads
+                // and feet (user screenshot Dec 17). Frames
+                // are square on a pale blue ground
+                // (~#DCF0FA sampled from the bundled jpgs),
+                // so scaledToFit over that exact tone shows
+                // the full figure with no visible seam and
+                // no white margin box.
+                ZStack {
+                    Color(red: 0.863, green: 0.941, blue: 0.980)
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                }
             } else {
                 // `.exthumb` / `.live-thumb` fallback (W-20/W-31):
                 // surface-2 fill, line border (unless the caller
@@ -12054,7 +12052,6 @@ struct ExerciseThumbnailView: View {
         // legacy/RepDB artwork is wiped, never a fallback.
         guard let artwork = ThumbnailMap.artwork(forExerciseId: requestedId) else {
             image = nil
-            hasArtwork = false
             return
         }
         loadFrame(fileName: artwork.peak, requestedId: requestedId)
@@ -12068,15 +12065,12 @@ struct ExerciseThumbnailView: View {
         // while loading (Patch 93.4).
         if let hit = ExerciseImageCache.cached(fileName: fileName, maxPixel: 256) {
             image = hit
-            hasArtwork = true
             return
         }
         image = nil
-        hasArtwork = false
         ExerciseImageCache.load(fileName: fileName, maxPixel: 256) { loaded in
             guard requestedId == exerciseId else { return }
             image = loaded
-            hasArtwork = loaded != nil
         }
     }
 }
@@ -12106,9 +12100,16 @@ private struct ExercisePhotoView: View {
         Group {
             if let image {
                 ZStack(alignment: .bottomLeading) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .aspectRatio(4 / 3, contentMode: .fill)
+                    // Patch 288.2: square frame fitted whole
+                    // into the 4/3 block over its own pale
+                    // ground — .fill cropped head/feet.
+                    ZStack {
+                        Color(red: 0.863, green: 0.941, blue: 0.980)
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                    }
+                    .aspectRatio(4 / 3, contentMode: .fit)
                         .frame(maxWidth: .infinity)
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                         .overlay(
