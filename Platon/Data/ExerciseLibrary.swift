@@ -19,6 +19,15 @@ public struct ExerciseEntry: Codable, Identifiable, Hashable {
     public var videoURL: String?
     public var isVerifiedVideo: Bool
     public var repRange: String?
+    /// Patch 283 (QA W13): true only for user-created custom
+    /// exercises. Optional so the bundled `exercises.json`
+    /// (which has no such key) still decodes; nil = bundled.
+    public var isCustom: Bool?
+    /// Patch 283 (QA W13): the logging type the user picked
+    /// for a custom exercise, as a `CustomExerciseType` raw
+    /// value. Nil for bundled entries, whose timed/bodyweight
+    /// behaviour keeps coming from the name/equipment rules.
+    public var exerciseType: String?
 
     public init(
         id: String,
@@ -30,7 +39,9 @@ public struct ExerciseEntry: Codable, Identifiable, Hashable {
         instructions: [String],
         videoURL: String?,
         isVerifiedVideo: Bool,
-        repRange: String?
+        repRange: String?,
+        isCustom: Bool? = nil,
+        exerciseType: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -42,6 +53,45 @@ public struct ExerciseEntry: Codable, Identifiable, Hashable {
         self.videoURL = videoURL
         self.isVerifiedVideo = isVerifiedVideo
         self.repRange = repRange
+        self.isCustom = isCustom
+        self.exerciseType = exerciseType
+    }
+
+    /// Patch 283 (QA W13): user-created, not bundled.
+    public var isCustomExercise: Bool { isCustom == true }
+
+    /// Patch 283 (QA W13): the picked logging type, when this
+    /// is a custom exercise that carries one.
+    public var customType: CustomExerciseType? {
+        exerciseType.flatMap(CustomExerciseType.init(rawValue:))
+    }
+}
+
+/// Patch 283 (QA W13): how a custom exercise is logged.
+/// `timed` routes the live workout to the timed-hold row
+/// (stopwatch + seconds) even when the name carries none of
+/// the bundled hold keywords; `bodyweight` is reps-first
+/// (the weight field stays for added load); `weightReps` is
+/// the ordinary weighted row.
+public enum CustomExerciseType: String, CaseIterable, Hashable {
+    case weightReps = "weight-reps"
+    case bodyweight = "bodyweight"
+    case timed = "timed"
+
+    public var label: String {
+        switch self {
+        case .weightReps: return "Weight and reps"
+        case .bodyweight: return "Bodyweight"
+        case .timed: return "Timed"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .weightReps: return "Log a weight and reps for each set."
+        case .bodyweight: return "Log reps. Add a weight only for extra load."
+        case .timed: return "Log each set as a hold, in seconds."
+        }
     }
 }
 
@@ -186,10 +236,212 @@ public enum ExerciseLibrary {
         }
     }
 
-    /// All bundled exercises, in file order. Returns `[]` if the bundle
-    /// resource is missing or undecodable — never crashes.
+    /// All exercises, bundled file order first, then the
+    /// user's custom exercises (Patch 283, QA W13) in creation
+    /// order. Every consumer reads through here — picker,
+    /// program day lists, preview, swap, detail — so a custom
+    /// exercise resolves by id and name everywhere with no
+    /// per-surface wiring. Returns the customs alone if the
+    /// bundle resource is missing — never crashes.
     public static func loadAll() -> [ExerciseEntry] {
-        cachedEntries
+        cachedEntries + customEntries()
+    }
+
+    // MARK: - Custom exercises (Patch 283, QA W13)
+
+    /// UserDefaults key for the custom-exercise store: a JSON
+    /// array of `ExerciseEntry`, on-device only, like the
+    /// other small user stores (`platon.prDecisions`, custom
+    /// food units). A SwiftData model was rejected for this
+    /// patch: `loadAll()` is read synchronously from surfaces
+    /// with no model context, and a model the library cannot
+    /// see would leave program/preview name lookups showing
+    /// the raw custom id. Export All does not carry this key
+    /// yet — flagged as a follow-up, not silently assumed.
+    public static let customExercisesDefaultsKey = "platon.customExercises.v1"
+
+    /// Guards the cache + version below; `loadAll()` is read
+    /// from view bodies and logic helpers alike.
+    private static let customLock = NSLock()
+    private static var cachedCustomEntries: [ExerciseEntry]?
+    private static var customVersionValue = 0
+
+    /// Bumped on every custom create, so long-lived caches
+    /// keyed on the library (the live workout's id lookup)
+    /// can tell their snapshot is stale.
+    public static var customVersion: Int {
+        customLock.lock()
+        defer { customLock.unlock() }
+        return customVersionValue
+    }
+
+    /// The user's custom exercises, creation order. Decoded
+    /// once and cached; a corrupt blob reads as empty rather
+    /// than crashing the library (the blob itself is left in
+    /// place — never overwritten on a failed decode; a create
+    /// after corruption starts from the readable entries).
+    public static func customEntries() -> [ExerciseEntry] {
+        customLock.lock()
+        defer { customLock.unlock() }
+        if let cachedCustomEntries { return cachedCustomEntries }
+        let decoded = decodeCustomEntries(from: .standard)
+        cachedCustomEntries = decoded
+        return decoded
+    }
+
+    private static func decodeCustomEntries(from defaults: UserDefaults) -> [ExerciseEntry] {
+        guard let data = defaults.data(forKey: customExercisesDefaultsKey),
+              let decoded = try? JSONDecoder().decode([ExerciseEntry].self, from: data)
+        else { return [] }
+        // Only well-formed customs ride along: a hand-edited or
+        // half-written row must not strand the picker.
+        return decoded.filter { $0.isCustomExercise && !$0.name.isEmpty }
+    }
+
+    /// Why a create was refused. The form shows these plainly;
+    /// nothing is saved on any of them.
+    public enum CustomExerciseError: Error, Equatable {
+        case emptyName
+        case duplicateName(String)
+        case invalidMuscle
+        case invalidEquipment
+        case saveFailed
+    }
+
+    /// Name comparison key: trimmed, inner whitespace
+    /// collapsed, case- and diacritic-folded, so "  bench
+    /// PRESS " and "Bench Press" are the same exercise.
+    public static func normalizedExerciseName(_ name: String) -> String {
+        name.split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
+    /// The bundled or custom exercise already carrying this
+    /// name, if any — the form's live duplicate check and the
+    /// create guard share this one rule.
+    public static func existingExercise(
+        named name: String,
+        defaults: UserDefaults = .standard
+    ) -> ExerciseEntry? {
+        let key = normalizedExerciseName(name)
+        guard !key.isEmpty else { return nil }
+        let customs = defaults === UserDefaults.standard
+            ? customEntries() : decodeCustomEntries(from: defaults)
+        return (cachedEntries + customs).first {
+            normalizedExerciseName($0.name) == key
+        }
+    }
+
+    /// Primary muscles the create form offers: the canonical
+    /// strength muscles, alphabetical. The non-muscle
+    /// canonical tags (circulation / coordination /
+    /// flexibility and the recovery sentinel) are excluded —
+    /// a custom strength exercise needs a real primary, and
+    /// the group/bucket derivation below keys off it.
+    public static let customExerciseMuscles: [String] = canonicalMuscles
+        .filter { !["circulation", "coordination", "flexibility",
+                    "— (recovery/mobility, not a strength exercise)"].contains($0) }
+        .sorted()
+
+    /// Equipment the create form offers: every canonical tag,
+    /// alphabetical.
+    public static let customExerciseEquipment: [String] = canonicalEquipment.sorted()
+
+    /// Library group for a canonical primary muscle, so the
+    /// custom entry lands in the same Muscle bucket, swap
+    /// tier, and rep-range fallback as a bundled entry for
+    /// that muscle. Mirrors `muscleBucketLabels` in
+    /// WorkoutView; an unmapped muscle falls back to
+    /// FUNCTIONAL (reachable in All/search, no bucket claim).
+    public static func group(forPrimaryMuscle muscle: String) -> String {
+        switch muscle {
+        case "pec major", "serratus": return "CHEST"
+        case "anterior deltoid", "lateral deltoid", "posterior deltoid",
+             "rotator cuff", "shoulders": return "SHOULDERS"
+        case "biceps", "brachialis", "brachioradialis": return "BICEPS"
+        case "triceps": return "TRICEPS"
+        case "forearms", "grip": return "FOREARMS"
+        case "lats", "rhomboids", "spinal erectors", "upper back": return "BACK"
+        case "traps": return "BACK"
+        case "glutes", "gluteus medius": return "GLUTES"
+        case "quadriceps": return "QUADRICEPS"
+        case "adductors": return "LEGS"
+        case "hamstrings": return "HAMSTRINGS"
+        case "calves": return "CALVES"
+        case "rectus abdominis", "obliques", "transverse abdominis",
+             "core", "hip flexors": return "ABS / CORE"
+        case "neck flexors", "neck extensors": return "NECK"
+        default: return "FUNCTIONAL"
+        }
+    }
+
+    /// Creates and persists a custom exercise. Name required;
+    /// a name any bundled or custom exercise already carries
+    /// is refused (`duplicateName`), never silently merged.
+    /// Muscle and equipment must be canonical spellings. The
+    /// id is `custom-<slug>-<8 hex>` so it can never collide
+    /// with a bundled id or a punctuation-variant custom, and
+    /// the thumbnail lookup simply finds no artwork and falls
+    /// back to the equipment glyph. No instructions or video
+    /// are invented: both stay empty and the detail says so.
+    @discardableResult
+    public static func createCustomExercise(
+        name: String,
+        primaryMuscle: String,
+        equipment: String,
+        type: CustomExerciseType,
+        defaults: UserDefaults = .standard
+    ) -> Result<ExerciseEntry, CustomExerciseError> {
+        let trimmed = name.split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+        guard !trimmed.isEmpty else { return .failure(.emptyName) }
+        guard canonicalMuscles.contains(primaryMuscle) else {
+            return .failure(.invalidMuscle)
+        }
+        guard canonicalEquipment.contains(equipment) else {
+            return .failure(.invalidEquipment)
+        }
+        if let existing = existingExercise(named: trimmed, defaults: defaults) {
+            return .failure(.duplicateName(existing.name))
+        }
+        let slug = normalizedExerciseName(trimmed)
+            .map { $0.isLetter || $0.isNumber ? $0 : "-" }
+            .reduce(into: "") { result, character in
+                if character != "-" || result.last != "-" {
+                    result.append(character)
+                }
+            }
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        let suffix = UUID().uuidString.lowercased().prefix(8)
+        let entry = ExerciseEntry(
+            id: "custom-\(slug.isEmpty ? "exercise" : slug)-\(suffix)",
+            name: trimmed,
+            group: group(forPrimaryMuscle: primaryMuscle),
+            primaryMuscles: [primaryMuscle],
+            secondaryMuscles: [],
+            equipment: equipment,
+            instructions: [],
+            videoURL: nil,
+            isVerifiedVideo: false,
+            repRange: nil,
+            isCustom: true,
+            exerciseType: type.rawValue
+        )
+        let existing = defaults === UserDefaults.standard
+            ? customEntries() : decodeCustomEntries(from: defaults)
+        let updated = existing + [entry]
+        guard let data = try? JSONEncoder().encode(updated) else {
+            return .failure(.saveFailed)
+        }
+        defaults.set(data, forKey: customExercisesDefaultsKey)
+        if defaults === UserDefaults.standard {
+            customLock.lock()
+            cachedCustomEntries = updated
+            customVersionValue += 1
+            customLock.unlock()
+        }
+        return .success(entry)
     }
 
     /// Patch 261: entry count WITHOUT the full Codable
@@ -204,8 +456,13 @@ public enum ExerciseLibrary {
     /// per-entry Swift
     /// values are built. Computed once, lazily, on first read;
     /// `loadAll` remains the source of truth for the entries
-    /// themselves.
-    public static let count: Int = {
+    /// themselves. Patch 283 (QA W13): the library card count
+    /// includes custom exercises, so this is the bundled
+    /// count plus the custom count (the custom store is a
+    /// handful of rows, cached after first decode).
+    public static var count: Int { bundledCount + customEntries().count }
+
+    private static let bundledCount: Int = {
         guard let url = Bundle.main.url(forResource: "exercises", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let objects = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
@@ -224,10 +481,12 @@ public enum ExerciseLibrary {
     /// secondary muscles. An empty query returns everything,
     /// alphabetical by name. No result cap: the library is small
     /// (381 entries, Patch 250) and a cap silently hid exercises with no
-    /// indication that the list was incomplete.
+    /// indication that the list was incomplete. Patch 283
+    /// (QA W13): custom exercises search alongside the
+    /// bundled library, same ranking.
     public static func search(_ query: String) -> [ExerciseEntry] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sorted = cachedEntries.sorted {
+        let sorted = loadAll().sorted {
             $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
         guard !trimmed.isEmpty else {

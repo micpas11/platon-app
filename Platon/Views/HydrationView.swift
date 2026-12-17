@@ -1993,17 +1993,15 @@ private struct BeverageSearchView: View {
     @State private var query = ""
     /// The active list filter (Patch 117, F53 drinks parity):
     /// the same four options as the food menu, session-only.
-    /// Patch 121 (F58): it applies to the IDLE (browse) list
-    /// only — typed searches are always unfiltered. The
+    /// Patch 283 (reversing Patch 121, F58): it applies to
+    /// the idle (browse) list AND typed search results. The
     /// control shows on the browse list the moment the picker
-    /// opens (`drinkBrowseHeader`) and hides while searching.
-    /// Patch 117 had it backwards (typed-only, because the
-    /// idle picker had no header to host the control —
-    /// decided Patch 76, H-26); Patch 121 adds the
-    /// title-less browse header row to host it. Under
-    /// Favorites / Custom the browse list shows only the
-    /// matching rows on open; under Smart / All it shows the
-    /// full catalogue, as before.
+    /// opens (`drinkBrowseHeader`, the title-less row Patch
+    /// 121 added) and stays visible on the Results header
+    /// while typing (`drinkResultsHeader`). Under Favorites
+    /// / Custom both lists show only the matching rows;
+    /// under Smart the ranked order stands, under All the
+    /// rows are plain alphabetical.
     @State private var drinkFilter: FoodSearchFilter = .smart
 
     // Patch 238: the picker no longer computes its list
@@ -2033,12 +2031,20 @@ private struct BeverageSearchView: View {
     /// pending — the empty note + create row wait for a
     /// settled search, never showing on a pending one).
     @State private var typedResultsQuery: String?
+    /// Patch 283: whether the settled typed search matched
+    /// anything BEFORE the active filter was applied in
+    /// `computeTypedDrinks`. The stored `typedDrinks` is
+    /// already filtered, so this is what lets the empty
+    /// state tell "the filter hid every match" apart from a
+    /// genuine no-match.
+    @State private var typedHadMatchesBeforeFilter = false
     /// The trimmed query currently debouncing or searching.
     @State private var pendingSearchQuery: String?
     @State private var searchTask: Task<Void, Never>?
     @State private var searchGeneration = 0
-    /// The favorites/customs/history signature the settled
-    /// typed results were computed under (Patch 238), so
+    /// The favorites/customs/history/filter signature the
+    /// settled typed results were computed under (Patch 238;
+    /// filter added Patch 283), so
     /// returning from a pushed page can tell whether a star
     /// toggle or custom edit over there stranded the shown
     /// ordering and a rerun is owed.
@@ -2091,14 +2097,19 @@ private struct BeverageSearchView: View {
 
     /// Whether a typed search for the current text has not
     /// settled yet (debouncing or searching off-main).
+    /// Patch 283: a same-query rerun (filter/star/custom
+    /// change) also counts while it is in flight, so an
+    /// empty list mid-rerun shows the spinner instead of a
+    /// premature no-match note.
     private var isTypedSearchPending: Bool {
-        !trimmedQuery.isEmpty && typedResultsQuery != trimmedQuery
+        !trimmedQuery.isEmpty
+            && (typedResultsQuery != trimmedQuery || pendingSearchQuery == trimmedQuery)
     }
 
     /// The current typed-search inputs as one signature
     /// (see `typedInputsSignature`).
     private var currentTypedInputsSignature: String {
-        "\(favoriteNamesJSON)|\(customSignature)|\(historySignature)"
+        "\(favoriteNamesJSON)|\(customSignature)|\(historySignature)|\(drinkFilter.rawValue)"
     }
 
     /// Search text trimmed, as the reference trims before
@@ -2125,11 +2136,19 @@ private struct BeverageSearchView: View {
     /// rows: restamping `isStarred` from the current
     /// favorites (so a star tap fills instantly, before the
     /// off-main reorder lands) and dropping a custom row
-    /// whose definition was just deleted.
+    /// whose definition was just deleted. Patch 283: typed
+    /// rows are ALSO filtered here at render time (Favorites
+    /// by the just-restamped star, Custom by the custom
+    /// flag, All alphabetical), so a filter change or star
+    /// toggle shows instantly; `computeTypedDrinks` applies
+    /// the same filter before its 100-row cap and the rerun
+    /// backfills deeper matches a moment later. The idle
+    /// list arrives already filtered/sorted from
+    /// `computeIdleDrinks` and passes through untouched.
     private var visibleDrinks: [PickerDrink] {
         let base = trimmedQuery.isEmpty ? idleDrinks : typedDrinks
         let foldedFavorites = foldedFavoriteSet
-        return base.compactMap { row in
+        let stamped = base.compactMap { row -> PickerDrink? in
             var row = row
             if row.isCustom {
                 guard let drink = row.drink,
@@ -2138,6 +2157,31 @@ private struct BeverageSearchView: View {
             row.isStarred = !row.foldedName.isEmpty && foldedFavorites.contains(row.foldedName)
             return row
         }
+        guard !trimmedQuery.isEmpty else { return stamped }
+        switch drinkFilter {
+        case .smart:
+            return stamped
+        case .all:
+            return stamped.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        case .favorites:
+            return stamped.filter(\.isStarred)
+        case .custom:
+            return stamped.filter(\.isCustom)
+        }
+    }
+
+    /// True when typed matches exist but the active
+    /// Favorites/Custom filter hides every one (Patch 283):
+    /// either the stored rows render to nothing under the
+    /// filter, or the settled search matched before
+    /// filtering and stored nothing. The empty state then
+    /// names the filter and offers to clear it, instead of
+    /// claiming no beverage matched.
+    private var typedDrinksAreFilterHidden: Bool {
+        (drinkFilter == .favorites || drinkFilter == .custom)
+            && !trimmedQuery.isEmpty
+            && visibleDrinks.isEmpty
+            && (!typedDrinks.isEmpty || typedHadMatchesBeforeFilter)
     }
 
     /// Log-count boost map for the drink engine (Patch 117):
@@ -2398,6 +2442,7 @@ private struct BeverageSearchView: View {
             pendingSearchQuery = nil
             typedResultsQuery = nil
             typedDrinks = []
+            typedHadMatchesBeforeFilter = false
             return
         }
         guard trimmed != typedResultsQuery, trimmed != pendingSearchQuery else { return }
@@ -2414,10 +2459,11 @@ private struct BeverageSearchView: View {
     /// Re-runs the typed search immediately, without the
     /// debounce (Patch 238), when its inputs change under a
     /// settled/pending query — a star toggle, a custom-drink
-    /// create/edit/delete, or a history change must re-rank
-    /// the shown results exactly as the old per-redraw
-    /// computation did. The previous results stay visible
-    /// (stars restamped) until the new ones land.
+    /// create/edit/delete, a history change, or (Patch 283)
+    /// a filter change must re-rank/re-filter the shown
+    /// results exactly as the old per-redraw computation
+    /// did. The previous results stay visible (stars
+    /// restamped, render-filtered) until the new ones land.
     private func rerunTypedSearchIfNeeded() {
         let trimmed = trimmedQuery
         guard !trimmed.isEmpty else { return }
@@ -2447,18 +2493,21 @@ private struct BeverageSearchView: View {
         let boost = drinkBoostCounts
         let foldedBoost = foldedBoostCounts(boost)
         let customs = customDrinkSnapshots(foldedFavorites: foldedFavorites)
-        let resolved = await Task.detached(priority: .userInitiated) {
+        let filterRawValue = drinkFilter.rawValue
+        let computed = await Task.detached(priority: .userInitiated) {
             Self.computeTypedDrinks(
                 query: query,
                 customRows: customs,
                 favoriteSet: favorites,
                 foldedFavoriteSet: foldedFavorites,
                 boost: boost,
-                foldedBoost: foldedBoost
+                foldedBoost: foldedBoost,
+                filterRawValue: filterRawValue
             )
         }.value
         guard generation == searchGeneration, query == trimmedQuery else { return }
-        typedDrinks = pickerDrinks(from: resolved)
+        typedDrinks = pickerDrinks(from: computed.rows)
+        typedHadMatchesBeforeFilter = computed.hadMatchesBeforeFilter
         typedResultsQuery = query
         typedInputsSignature = inputsSignature
         pendingSearchQuery = nil
@@ -2471,17 +2520,23 @@ private struct BeverageSearchView: View {
     /// customs (Patch 206 W3-9), custom-hides-bundled dedupe
     /// (Patch 91.1), then favorites-first / boost / stable
     /// partition (Patch 206 F154) — with the Patch 238 caps
-    /// (see `DrinkPickerLimits`). Typed searches stay
-    /// unfiltered (Patch 121): the browse filter never
-    /// applies here.
+    /// (see `DrinkPickerLimits`). Patch 283 (reversing
+    /// Patch 121): the active filter applies here too,
+    /// BEFORE the display cap, so Favorites/Custom matches
+    /// past the first 100 ranked rows are backfilled instead
+    /// of lost; All returns plain alphabetical order. Also
+    /// reports whether anything matched before filtering,
+    /// for the filter-aware empty state.
     private nonisolated static func computeTypedDrinks(
         query: String,
         customRows: [ResolvedDrinkRow],
         favoriteSet: Set<String>,
         foldedFavoriteSet: Set<String>,
         boost: [String: Int],
-        foldedBoost: [String: Int]
-    ) -> [ResolvedDrinkRow] {
+        foldedBoost: [String: Int],
+        filterRawValue: String
+    ) -> (rows: [ResolvedDrinkRow], hadMatchesBeforeFilter: Bool) {
+        let filter = FoodSearchFilter(rawValue: filterRawValue) ?? .smart
         let searched = DrinkCatalog.searchDrinks(query, favorites: favoriteSet, boost: boost)
         let q = foldedSearchText(query)
         let matchingCustoms = customRows.filter { row in
@@ -2503,8 +2558,16 @@ private struct BeverageSearchView: View {
         }
         // Dedupe (Patch 91.1): a custom hides the catalogue
         // row of the same name; duplicate customs collapse
-        // to the first in list order.
-        let customNames = Set(rows.filter(\.isCustom).map { $0.name.lowercased() })
+        // to the first in list order. Patch 283: only a
+        // custom that PASSES the active filter hides its
+        // bundled twin (the idle computation's rule) — an
+        // unstarred custom must not hide a starred bundled
+        // row from the Favorites filter.
+        let customNames = Set(
+            rows
+                .filter { $0.isCustom && filter.passesDrink(name: $0.name, isCustom: true, favorites: favoriteSet) }
+                .map { $0.name.lowercased() }
+        )
         let deduped: [ResolvedDrinkRow]
         if customNames.isEmpty {
             deduped = rows
@@ -2520,6 +2583,18 @@ private struct BeverageSearchView: View {
                 return !customNames.contains(key)
             }
         }
+        // Patch 283: the active filter, before the cap.
+        // Smart/All pass everything; All then sorts plain
+        // alphabetical (Patch 280 D22) and caps, with no
+        // favorites/boost partition.
+        let hadMatchesBeforeFilter = !deduped.isEmpty
+        let filtered = deduped.filter {
+            filter.passesDrink(name: $0.name, isCustom: $0.isCustom, favorites: favoriteSet)
+        }
+        if filter == .all {
+            let alphabetical = filtered.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            return (Array(alphabetical.prefix(DrinkPickerLimits.typedDisplayedRows)), hadMatchesBeforeFilter)
+        }
         // Partition (Patch 206 F154 / 206.5): starred rows
         // (boost desc, then pre-sort offset), then unstarred
         // boosted rows (boost desc, then offset), then the
@@ -2528,7 +2603,7 @@ private struct BeverageSearchView: View {
         var starred: [(offset: Int, row: ResolvedDrinkRow, boost: Int)] = []
         var boosted: [(offset: Int, row: ResolvedDrinkRow, boost: Int)] = []
         var rest: [ResolvedDrinkRow] = []
-        for (offset, row) in deduped.enumerated() {
+        for (offset, row) in filtered.enumerated() {
             let rowBoost = foldedBoost[row.foldedName] ?? 0
             if row.isStarred {
                 starred.append((offset: offset, row: row, boost: rowBoost))
@@ -2548,16 +2623,16 @@ private struct BeverageSearchView: View {
         let ordered = starred.sorted(by: headOrder).map(\.row)
             + boosted.sorted(by: headOrder).map(\.row)
             + rest
-        return Array(ordered.prefix(DrinkPickerLimits.typedDisplayedRows))
+        return (Array(ordered.prefix(DrinkPickerLimits.typedDisplayedRows)), hadMatchesBeforeFilter)
     }
 
     /// The drink-picker filter control (Patch 117): the same
     /// Menu as the food menu's `filterControl`, duplicated
     /// locally — the food control is private to its view, and
     /// this picker needs its own binding. Same labels, icons,
-    /// type, and colour. Patch 121 (F58): hosted by the browse
-    /// header only — never on the Results header during a
-    /// search.
+    /// type, and colour. Patch 283 (reversing Patch 121,
+    /// F58): hosted by the browse header AND the Results
+    /// header, so it stays visible while typing.
     private var drinkFilterControl: some View {
         Menu {
             Picker("Filter", selection: $drinkFilter) {
@@ -2581,14 +2656,17 @@ private struct BeverageSearchView: View {
         .accessibilityLabel("Filter beverages")
     }
 
-    /// "Results" header (Patch 117): the existing
-    /// `sectionHeader` row (kept, so its values and stacking
-    /// compensation are unchanged). Patch 121 (F58): the
-    /// filter Menu is GONE from this header — the control
-    /// lives on the browse header only and never shows
-    /// during a search.
+    /// "Results" header (Patch 117): the shared section
+    /// header with the same top padding the old local
+    /// `sectionHeader` helper carried. Patch 283 (reversing
+    /// Patch 121, F58): the filter Menu is back on this
+    /// header at the trailing edge, because the active
+    /// filter now applies to typed results — it must stay
+    /// visible while typing, including over the empty state.
     private var drinkResultsHeader: some View {
-        sectionHeader("Results")
+        PlatonSectionHeader(title: "Results", topPadding: PlatonLayout.gap) {
+            drinkFilterControl
+        }
     }
 
     /// Browse-list header row (Patch 121, F58): the filter
@@ -2672,12 +2750,42 @@ private struct BeverageSearchView: View {
     /// search-plan guidance on the second line. No "search
     /// online" option: drinks are bundled-only, and the
     /// create-custom button below stays the add-custom path.
-    /// Patch 121 (F58): filter-unaware — typed searches are
-    /// never filtered now, so no match always means the
-    /// beverage is not in the catalogue. (Patch 117's
-    /// filter-aware wording is gone with the filtering.)
+    /// Patch 283 (reversing Patch 121, F58): filter-aware —
+    /// when matches exist but the active Favorites/Custom
+    /// filter hides them all, the note names the filter
+    /// instead of claiming no beverage matched, and
+    /// `clearTypedDrinkFilterButton` offers the way out. A
+    /// genuine no-match keeps the original wording.
     private var emptyDrinksNote: String {
-        "No beverages match that search.\nCheck the spelling, or try fewer words."
+        switch drinkFilter {
+        case .favorites where typedDrinksAreFilterHidden:
+            return "No favorite beverages match that search.\nShow all results to see every match."
+        case .custom where typedDrinksAreFilterHidden:
+            return "No custom beverages match that search.\nShow all results to see every match."
+        default:
+            return "No beverages match that search.\nCheck the spelling, or try fewer words."
+        }
+    }
+
+    /// Clear-filter affordance for the filter-hidden empty
+    /// state (Patch 283): one tap back to Smart, which passes
+    /// every match in ranked order (the filter change reruns
+    /// the typed search, backfilling the full list). The
+    /// header filter control stays reachable too; this is
+    /// the in-place shortcut. Food-sheet mirror:
+    /// `clearTypedFilterButton`.
+    private var clearTypedDrinkFilterButton: some View {
+        Button {
+            drinkFilter = .smart
+        } label: {
+            Text("Show all results")
+                .font(.system(size: PlatonType.sub, weight: .semibold))
+                .foregroundStyle(PlatonColor.accent)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Clear filter and show all results")
     }
 
     /// The note under the browse header when the active filter
@@ -2762,7 +2870,11 @@ private struct BeverageSearchView: View {
             // name (Patch 206.5 stamp) — folding again here
             // re-folded every idle catalogue name per redraw.
             let folded = row.foldedName
-            if !trimmedQuery.isEmpty, !folded.isEmpty, logged.contains(folded), seenLoggedNames.insert(folded).inserted {
+            // Patch 283: under All the typed list is one plain
+            // alphabetical list, so the Previously Logged /
+            // Other Results partition dissolves (every row
+            // falls to `rest`, no section headers).
+            if drinkFilter != .all, !trimmedQuery.isEmpty, !folded.isEmpty, logged.contains(folded), seenLoggedNames.insert(folded).inserted {
                 prev.append(row)
             } else {
                 rest.append(row)
@@ -2779,13 +2891,17 @@ private struct BeverageSearchView: View {
             if isIdleLoading || (isTypedSearchPending && drinks.isEmpty) {
                 drinkLoadingSpinner
             } else if drinks.isEmpty {
-                // Patch 121 (F58): the idle list is filtered
-                // now, so an empty idle list means the filter
-                // hid every row — the browse note, not the
-                // search note. A typed empty list here is a
-                // settled genuine no-match (Patch 238: pending
-                // searches take the spinner branch above;
-                // typed results unfiltered).
+                // Patch 121 (F58): the idle list is filtered,
+                // so an empty idle list means the filter hid
+                // every row — the browse note, not the search
+                // note. Patch 283: a typed empty list is a
+                // settled search (pending searches and reruns
+                // take the spinner branch above) that either
+                // genuinely matched nothing or matched only
+                // rows the active filter hides —
+                // `emptyDrinksNote` tells the two apart and
+                // the clear-filter button below covers the
+                // second.
                 // Patch 130 (F62): the empty-state create row
                 // lives here now (moved from the body, where it
                 // sat below this list in the old scrolling
@@ -2801,6 +2917,12 @@ private struct BeverageSearchView: View {
                 // `createCustomDrinkRow`'s doc comment.
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     sheetNote(trimmedQuery.isEmpty ? filterEmptyDrinkNote : emptyDrinksNote)
+                    // Patch 283: the filter hid every typed
+                    // match — offer the way out in place,
+                    // above the create-custom row.
+                    if typedDrinksAreFilterHidden {
+                        clearTypedDrinkFilterButton
+                    }
                     // Patch 206.4 (user verdict, Dec 13, 2026):
                     // the create row shows only after a search —
                     // typed no-match here, bottom of typed
@@ -2861,15 +2983,6 @@ private struct BeverageSearchView: View {
         favoriteNamesJSON = encodeFavoriteDrinkNames(toggleFavoriteDrinkName(favoriteNames, name: name))
     }
 
-    /// Section header (Patch 59, D-01; Patch 206 F222: the
-    /// shared `PlatonSectionHeader` with its `topPadding`
-    /// parameter replacing the local stacking-compensated
-    /// paddings — rendered gaps grow by the component's
-    /// bottom margin, veto-flagged).
-    private func sectionHeader(_ title: String) -> some View {
-        PlatonSectionHeader(title: title, topPadding: PlatonLayout.gap)
-    }
-
     /// Empty note (Patch 59, D-03; Patch 206 F223: the shared
     /// message-only compact `PlatonEmptyState`).
     private func sheetNote(_ text: String) -> some View {
@@ -2913,13 +3026,13 @@ private struct BeverageSearchView: View {
 
                 // Single list (Patch 76, H-26): no section
                 // headers when idle (the "Quick picks" head is a
-                // decided removal). Patch 121 (F58): the filter
-                // control shows on the idle browse list the
-                // moment the picker opens (`drinkBrowseHeader`,
-                // control only, no title), and the plain
-                // "Results" header shows while searching — the
-                // control never appears during a search, and
-                // typed results are unfiltered.
+                // decided removal). Patch 283 (reversing
+                // Patch 121, F58): the filter control shows on
+                // the idle browse list the moment the picker
+                // opens (`drinkBrowseHeader`, control only, no
+                // title) AND on the "Results" header while
+                // searching, because the active filter applies
+                // to typed results too.
                 if trimmedQuery.isEmpty {
                     drinkBrowseHeader
                 } else {
@@ -2976,6 +3089,15 @@ private struct BeverageSearchView: View {
             rerunTypedSearchIfNeeded()
         }
         .onChange(of: historySignature) { _, _ in
+            rerunTypedSearchIfNeeded()
+        }
+        // Patch 283: a filter change under a typed query
+        // reruns the search so the pre-cap filtering in
+        // `computeTypedDrinks` backfills deeper matches; the
+        // render-time filter in `visibleDrinks` already shows
+        // the instant subset meanwhile. Idle recomputes via
+        // `idleKey`, which already carries the filter.
+        .onChange(of: drinkFilter) { _, _ in
             rerunTypedSearchIfNeeded()
         }
         .onAppear {

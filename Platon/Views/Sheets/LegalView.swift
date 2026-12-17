@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Legal drafts, read from the bundled Markdown files in `Legal/`.
-/// Each document is marked Draft. If a file is not bundled yet, the
-/// view says so honestly instead of showing invented text.
+/// Legal documents, read from the bundled Markdown files in
+/// `Legal/`. If a file is not bundled yet, the view says so
+/// honestly instead of showing invented text.
 ///
 /// Pushed page (PATCH24-MENU): no own NavigationStack — the caller
 /// presents this inside its flow's single NavigationStack; the
@@ -30,7 +30,7 @@ struct LegalView: View {
     /// after the first load is the whole refresh policy.
     @State private var didLoad = false
 
-    /// Patch 206 (W5-16): the draft split into markdown blocks.
+    /// Patch 206 (W5-16): the document split into markdown blocks.
     /// `AttributedString(markdown:)` parses inline markup only,
     /// so `#`/`##` heading and `>` quote markers used to show
     /// raw. Block markers are stripped here and each block is
@@ -115,15 +115,9 @@ struct LegalView: View {
 
     var body: some View {
         ScrollView {
-            // Patch 59 (L-02): badge margins 14pt above / 4pt
-            // below — the VStack's 4pt spacing is the below
-            // margin, and the badge's own 14pt top padding is
-            // the above margin (over the 20pt page padding).
+            // Patch 283: no status chip above the document; the
+            // heading is the first block on the page.
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                // Patch 206 (F228/W7-35): the shared chip, not a
-                // bespoke sub-bold capsule.
-                PlatonChip(text: "Draft", color: PlatonColor.accent, background: PlatonColor.linkSoft)
-                    .padding(.top, 14)
                 if text != nil {
                     ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                         blockView(block)
@@ -132,7 +126,7 @@ struct LegalView: View {
                     PlatonEmptyState(
                         icon: "philosopher",
                         title: "Not Bundled Yet",
-                        message: "This draft has not been bundled yet."
+                        message: "This document has not been bundled yet."
                     )
                 }
             }

@@ -1,6 +1,4 @@
-# Privacy Policy — DRAFT
-
-> DRAFT — This is a draft for review. It has not been reviewed by a lawyer.
+# Privacy Policy
 
 ## Overview
 
@@ -95,4 +93,4 @@ change without notice.
 
 ## Contact
 
-Contact details will be added before release. This draft is not final.
+No contact address is published in this build.

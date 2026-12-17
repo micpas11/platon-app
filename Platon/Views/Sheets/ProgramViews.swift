@@ -2842,42 +2842,281 @@ private struct DayOnlyFooterPills: View {
     }
 }
 
-/// The warmup sheet for the footer pills: the preview's
-/// verbatim warmup rows (`.warm-sheet`, v.126), resolved from
-/// the current exercises only. The preview's own sheet is
-/// private to its file, so the rows live here once, shared by
-/// the day editor and the +New builder — no new warmup content
-/// is invented.
+/// Patch 283 (QA W51): the warmup content, shared by the
+/// preview sheet and the day-editor / builder sheet so the
+/// two surfaces can never drift apart again. The old code
+/// was two fixed four-row lists (lower vs everything else),
+/// a hardcoded "About 8 minutes", band pull-aparts whether
+/// or not a band existed, and a lower-body check that
+/// missed the library's LEGS group entirely.
+///
+/// The plan is derived from the day itself:
+/// - Focus (push / pull / legs / upper / full body) comes
+///   from the exercises' groups and primary muscles, with
+///   the workout name only breaking ties. One stray
+///   opposite-category exercise (rear delts on a pull day)
+///   does not flip the day: a category needs a 3-to-1
+///   majority to own a mixed day, otherwise the day reads
+///   upper (push + pull) or full body (upper + lower).
+/// - Lower detection covers LEGS and lower-body variants
+///   by group and by primary muscle (quadriceps,
+///   hamstrings, glutes, calves, adductors, hip flexors).
+/// - Equipment is evidence-based: band work appears only
+///   when the profile equipment tags or the day's own
+///   exercises show a band, and is otherwise substituted
+///   with a no-equipment movement. The cardio opener
+///   names a bike / rower / treadmill only on the same
+///   evidence, falls back to a choice of machines for a
+///   machines-gym profile, and to a brisk walk otherwise.
+/// - Every item carries a dose in sets and reps or time,
+///   and the duration line is summed from the items
+///   (including the ramp-up sets), never hardcoded.
+struct WarmupPlan {
+    var rows: [(String, String)]
+    var subtitle: String
+}
+
+enum WarmupPlanner {
+    private struct Item {
+        var name: String
+        var dose: String
+        var seconds: Int
+    }
+
+    private enum Focus {
+        case push, pull, legs, upper, full, general
+
+        var label: String {
+            switch self {
+            case .push: return "Push focus"
+            case .pull: return "Pull focus"
+            case .legs: return "Legs focus"
+            case .upper: return "Upper-body focus"
+            case .full: return "Full-body focus"
+            case .general: return "General mobility"
+            }
+        }
+    }
+
+    static func plan(exerciseIds: [String], workoutName: String, equipmentProfileTags: String) -> WarmupPlan {
+        let library = ExerciseLibrary.loadAll()
+        let entries = exerciseIds.compactMap { id in library.first { $0.id == id } }
+        let profileTags = Set(equipmentProfileTags.split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            .filter { !$0.isEmpty })
+        let dayEquipment = Set(entries.flatMap(\.equipmentTagList).map { $0.lowercased() })
+        let hasBand = profileTags.contains { $0.contains("band") }
+            || dayEquipment.contains { $0.contains("band") }
+        let focus = focus(entries: entries, workoutName: workoutName)
+        let items = items(focus: focus, entries: entries, profileTags: profileTags,
+                          dayEquipment: dayEquipment, hasBand: hasBand)
+        let minutes = max(1, Int((Double(items.reduce(0) { $0 + $1.seconds }) / 60).rounded()))
+        return WarmupPlan(
+            rows: items.map { ($0.name, $0.dose) },
+            subtitle: "\(focus.label) - about \(minutes) minute\(minutes == 1 ? "" : "s") before your first working set"
+        )
+    }
+
+    // MARK: Focus detection
+
+    private static func focus(entries: [ExerciseEntry], workoutName: String) -> Focus {
+        var push = 0, pull = 0, lower = 0
+        for entry in entries {
+            switch category(entry) {
+            case .push: push += 1
+            case .pull: pull += 1
+            case .legs: lower += 1
+            case .upper, .full, .general: break
+            }
+        }
+        let name = workoutName.lowercased()
+        if push == 0 && pull == 0 && lower == 0 {
+            if name.contains("push") { return .push }
+            if name.contains("pull") { return .pull }
+            if name.contains("leg") || name.contains("lower") { return .legs }
+            if name.contains("upper") { return .upper }
+            if name.contains("full") { return .full }
+            return .general
+        }
+        // An explicit name wins when its category is at
+        // least tied for the plurality (a "Push" day with a
+        // rear-delt row is still a push day).
+        let plurality = max(push, pull, lower)
+        if name.contains("push"), push == plurality { return .push }
+        if name.contains("pull"), pull == plurality { return .pull }
+        if (name.contains("leg") || name.contains("lower")), lower == plurality { return .legs }
+        if name.contains("upper"), lower == 0 { return .upper }
+        if name.contains("full"), lower > 0, push + pull > 0 { return .full }
+
+        let upperCount = push + pull
+        if lower > 0 && upperCount > 0 {
+            if lower >= 3 * upperCount { return .legs }
+            if upperCount < 3 * lower { return .full }
+            // Upper-owned mixed day: fall through to the
+            // push/pull split below.
+        } else if lower > 0 {
+            return .legs
+        }
+        if push > 0 && pull > 0 {
+            if push >= 3 * pull { return .push }
+            if pull >= 3 * push { return .pull }
+            return .upper
+        }
+        return push > 0 ? .push : .pull
+    }
+
+    /// One exercise's category. Group first (LEGS and
+    /// lower-body variants included), primary muscles as
+    /// the fallback for FUNCTIONAL / CARDIO / RECOVERY /
+    /// ABS rows whose group says nothing about the day.
+    private static func category(_ entry: ExerciseEntry) -> Focus {
+        let group = entry.group.uppercased()
+        // Core / neck / recovery rows never set the day's
+        // focus (an abs row's hip-flexor primary would
+        // otherwise read as a legs day).
+        if group.contains("ABS") || group.contains("CORE")
+            || group.contains("NECK") || group.contains("RECOVERY") {
+            return .general
+        }
+        if group.contains("LEG") || group.contains("LOWER") || group.contains("QUAD")
+            || group.contains("HAMSTRING") || group.contains("GLUTE") || group.contains("CALV") {
+            return .legs
+        }
+        if group.contains("CHEST") || group.contains("SHOULDER") || group.contains("TRICEP") {
+            return .push
+        }
+        if group.contains("BACK") || group.contains("BICEP") || group.contains("FOREARM") {
+            return .pull
+        }
+        let muscles = Set(entry.primaryMuscles.map { $0.lowercased() })
+        let lowerMuscles: Set<String> = ["quadriceps", "hamstrings", "glutes", "gluteus medius",
+                                         "calves", "adductors", "hip flexors"]
+        let pushMuscles: Set<String> = ["pec major", "anterior deltoid", "lateral deltoid",
+                                        "triceps", "serratus"]
+        let pullMuscles: Set<String> = ["lats", "rhomboids", "traps", "upper back",
+                                        "posterior deltoid", "biceps", "brachialis",
+                                        "brachioradialis"]
+        if !muscles.isDisjoint(with: lowerMuscles) { return .legs }
+        if !muscles.isDisjoint(with: pushMuscles) { return .push }
+        if !muscles.isDisjoint(with: pullMuscles) { return .pull }
+        return .general
+    }
+
+    // MARK: Routine items
+
+    private static func items(focus: Focus, entries: [ExerciseEntry],
+                              profileTags: Set<String>, dayEquipment: Set<String>,
+                              hasBand: Bool) -> [Item] {
+        var items = [opener(focus: focus, profileTags: profileTags, dayEquipment: dayEquipment)]
+        let armCircles = Item(name: "Arm circles", dose: "1 x 10 each way", seconds: 30)
+        let catCow = Item(name: "Cat-cow", dose: "1 x 8 reps", seconds: 45)
+        // Band work only on positive band evidence; the
+        // substitute needs no equipment at all.
+        func bandOr(_ substitute: Item) -> Item {
+            hasBand
+                ? Item(name: "Band pull-aparts", dose: "2 x 12 reps", seconds: 75)
+                : substitute
+        }
+        let scapSqueezes = Item(name: "Standing scapular squeezes", dose: "2 x 10 reps", seconds: 60)
+
+        switch focus {
+        case .push:
+            items += [armCircles,
+                      bandOr(Item(name: "Scapular push-ups", dose: "2 x 8 reps", seconds: 60)),
+                      catCow,
+                      Item(name: "Wrist circles", dose: "1 x 10 each way", seconds: 30)]
+        case .pull:
+            items += [armCircles, bandOr(scapSqueezes), catCow]
+            if dayEquipment.contains(where: { $0.contains("pull-up bar") || $0.contains("pull up bar") }) {
+                items.append(Item(name: "Dead hang", dose: "2 x 20 sec", seconds: 70))
+            } else {
+                items.append(Item(name: "Overhead lat stretch", dose: "1 x 30 sec each side", seconds: 60))
+            }
+        case .legs:
+            // Activation and mobility follow the day's
+            // dominant lower muscles.
+            let muscles = Set(entries.flatMap(\.primaryMuscles).map { $0.lowercased() })
+            let groups = Set(entries.map { $0.group.uppercased() })
+            let calfLed = groups == ["CALVES"]
+            items.append(Item(name: "Bodyweight squats", dose: "2 x 8 reps", seconds: 75))
+            items.append(Item(name: "Leg swings, front-to-back", dose: "1 x 10 each side", seconds: 60))
+            if muscles.contains("quadriceps") || groups.contains("QUADRICEPS") {
+                items.append(Item(name: "Ankle rocks", dose: "1 x 10 each side", seconds: 50))
+            } else {
+                items.append(Item(name: "Hip openers", dose: "1 x 8 each side", seconds: 50))
+            }
+            if calfLed {
+                items.append(Item(name: "Standing calf raises", dose: "2 x 12 reps", seconds: 75))
+            } else if muscles.isDisjoint(with: ["glutes", "hamstrings", "gluteus medius"]) {
+                items.append(Item(name: "Reverse lunges", dose: "1 x 6 each side", seconds: 60))
+            } else {
+                items.append(Item(name: "Glute bridges", dose: "2 x 10 reps", seconds: 75))
+            }
+        case .upper:
+            items += [armCircles, bandOr(scapSqueezes),
+                      Item(name: "Wall slides", dose: "2 x 8 reps", seconds: 75),
+                      catCow]
+        case .full:
+            items += [catCow,
+                      Item(name: "World's greatest stretch", dose: "1 x 4 each side", seconds: 90),
+                      Item(name: "Bodyweight squats", dose: "1 x 8 reps", seconds: 40),
+                      bandOr(scapSqueezes)]
+        case .general:
+            items += [catCow,
+                      Item(name: "World's greatest stretch", dose: "1 x 4 each side", seconds: 90),
+                      Item(name: "Glute bridges", dose: "2 x 10 reps", seconds: 75),
+                      armCircles]
+        }
+
+        if let first = entries.first {
+            if first.group.uppercased().contains("CARDIO") {
+                items.append(Item(name: "Build-up: \(first.name)", dose: "2 x 1 min", seconds: 150))
+            } else {
+                items.append(Item(name: "Ramp-up sets: \(first.name)", dose: "2 light sets", seconds: 120))
+            }
+        }
+        return items
+    }
+
+    /// The cardio opener names equipment only on evidence
+    /// (the day's exercises, or a machines-gym profile
+    /// offering a choice); otherwise it is a walk, which
+    /// needs nothing.
+    private static func opener(focus: Focus, profileTags: Set<String>,
+                               dayEquipment: Set<String>) -> Item {
+        let name: String
+        if focus == .pull, dayEquipment.contains(where: { $0.contains("rowing") || $0.contains("rower") }) {
+            name = "Easy rower"
+        } else if dayEquipment.contains(where: { $0.contains("bike") }) {
+            name = "Easy bike"
+        } else if dayEquipment.contains(where: { $0.contains("treadmill") }) {
+            name = "Incline walk"
+        } else if profileTags.contains("machine") {
+            name = (focus == .legs || focus == .full || focus == .general)
+                ? "Easy bike or incline walk" : "Easy bike or rower"
+        } else {
+            name = "Brisk walk or marching in place"
+        }
+        return Item(name: name, dose: "3 min", seconds: 180)
+    }
+}
+
+/// The warmup sheet for the footer pills (Patch 283,
+/// QA W51): rows and duration from the shared
+/// `WarmupPlanner` above, resolved from the current
+/// exercises and the profile's equipment tags. The
+/// preview sheet reads the same planner, so both
+/// surfaces show the same routine for the same day.
 private struct DayWarmupSheetView: View {
     var exerciseIds: [String]
     var workoutName: String
 
     @Environment(\.dismiss) private var dismiss
+    @Query private var profiles: [Profile]
 
-    /// Lower-body check (preview `warmupRows`, v.126
-    /// L36766–36768): any item whose group is Quadriceps /
-    /// Hamstrings / Glutes & Hips / Calves (uppercase keys).
-    private var isLowerBodyDay: Bool {
-        let library = ExerciseLibrary.loadAll()
-        let lowerGroups: Set<String> = ["QUADRICEPS", "HAMSTRINGS", "GLUTES", "CALVES"]
-        return exerciseIds.contains { id in
-            guard let entry = library.first(where: { $0.id == id }) else { return false }
-            return lowerGroups.contains(entry.group)
-        }
-    }
-
-    private var warmupRows: [(String, String)] {
-        isLowerBodyDay ? [
-            ("Easy bike or incline walk", "5 min"),
-            ("Bodyweight squats", "10 reps"),
-            ("Leg swings, front-to-back", "10 each side"),
-            ("Ramp-up sets of your first exercise", "2 light sets"),
-        ] : [
-            ("Easy bike or rower", "5 min"),
-            ("Band pull-aparts", "15 reps"),
-            ("Arm circles", "10 each way"),
-            ("Ramp-up sets of your first exercise", "2 light sets"),
-        ]
+    private var warmupPlan: WarmupPlan {
+        WarmupPlanner.plan(exerciseIds: exerciseIds, workoutName: workoutName,
+                           equipmentProfileTags: profiles.first?.equipmentProfileTags ?? "")
     }
 
     var body: some View {
@@ -2888,12 +3127,12 @@ private struct DayWarmupSheetView: View {
                     .tracking(PlatonType.trackingValue)
                     .foregroundStyle(PlatonColor.text)
                     .padding(.top, 22)
-                Text("About 8 minutes before your first working set")
+                Text(warmupPlan.subtitle)
                     .font(.system(size: PlatonType.body, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 4)
                 VStack(spacing: 0) {
-                    ForEach(Array(warmupRows.enumerated()), id: \.offset) { index, row in
+                    ForEach(Array(warmupPlan.rows.enumerated()), id: \.offset) { index, row in
                         if index > 0 {
                             Rectangle().fill(PlatonColor.line).frame(height: 1)
                         }

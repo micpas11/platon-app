@@ -1,6 +1,4 @@
-# Terms of Service — DRAFT
-
-> DRAFT — This is a draft for review. It has not been reviewed by a lawyer.
+# Terms of Service
 
 ## The app
 
@@ -58,4 +56,4 @@ current terms are the ones published with the version you use.
 
 ## Contact
 
-Contact details will be added before release. This draft is not final.
+No contact address is published in this build.

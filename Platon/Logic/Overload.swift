@@ -168,6 +168,15 @@ public func isTimedHold(name: String) -> Bool {
         || text.contains("foam rolling")
 }
 
+/// Patch 283 (QA W13): entry-aware form. A custom exercise
+/// the user marked Timed is a timed hold whatever its name
+/// says; bundled entries (no picked type) keep the name rule
+/// exactly. Pure — the entry carries the type, so this file
+/// still reads no store.
+public func isTimedHold(entry: ExerciseEntry) -> Bool {
+    entry.customType == .timed || isTimedHold(name: entry.name)
+}
+
 /// Default rep range for an exercise, from the researched consensus
 /// (Schoenfeld et al. 2017/2021: hypertrophy is similar across
 /// ~5-30 reps near failure; the ranges below are coaching consensus
@@ -184,7 +193,7 @@ public func isTimedHold(name: String) -> Bool {
 ///
 /// Ranges are inclusive ClosedRanges. Timed holds return nil.
 public func defaultRepRange(for entry: ExerciseEntry) -> ClosedRange<Int>? {
-    if isTimedHold(name: entry.name) { return nil }
+    if isTimedHold(entry: entry) { return nil }
     let group = entry.group
     if group == "CARDIO" || group == "FUNCTIONAL" || group == "RECOVERY" { return nil }
 

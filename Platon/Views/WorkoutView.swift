@@ -4730,14 +4730,41 @@ final class LiveHistoryCache {
 /// per card header and per set row on every render (every
 /// keystroke). First match wins, exactly as
 /// `loadAll().first { $0.id == ... }` behaved.
+/// Patch 283 (QA W13): rebuilt when a custom exercise is
+/// created (`customVersion` moves), so an exercise created
+/// mid-workout resolves in the live view immediately instead
+/// of missing from a launch-time snapshot.
 private enum LiveExerciseLookup {
-    static let byId: [String: ExerciseEntry] = {
-        var map: [String: ExerciseEntry] = [:]
-        for entry in ExerciseLibrary.loadAll() where map[entry.id] == nil {
-            map[entry.id] = entry
+    private static let lock = NSLock()
+    private static var cachedVersion = -1
+    private static var cachedById: [String: ExerciseEntry] = [:]
+
+    static var byId: [String: ExerciseEntry] {
+        lock.lock()
+        defer { lock.unlock() }
+        let version = ExerciseLibrary.customVersion
+        if version != cachedVersion {
+            var map: [String: ExerciseEntry] = [:]
+            for entry in ExerciseLibrary.loadAll() where map[entry.id] == nil {
+                map[entry.id] = entry
+            }
+            cachedById = map
+            cachedVersion = version
         }
-        return map
-    }()
+        return cachedById
+    }
+}
+
+/// Patch 283 (QA W13): timed-hold check for a logged
+/// exercise. The library entry decides when it exists (a
+/// custom exercise marked Timed is a hold whatever its name
+/// says); the name rule alone covers a logged exercise whose
+/// entry is gone.
+private func isTimedHoldExercise(_ exercise: LoggedExercise) -> Bool {
+    if let entry = LiveExerciseLookup.byId[exercise.exerciseId] {
+        return isTimedHold(entry: entry)
+    }
+    return isTimedHold(name: exercise.exerciseName)
 }
 
 struct LiveWorkoutView: View {
@@ -6970,7 +6997,7 @@ struct LiveWorkoutView: View {
         let previous = previousSets(for: exercise, fingerprint: fingerprint)
 
         return Group {
-                setTableHeader(groupLetter: groupLetter, timed: isTimedHold(name: exercise.exerciseName))
+                setTableHeader(groupLetter: groupLetter, timed: isTimedHoldExercise(exercise))
 
                 ForEach(exercise.sets.indices, id: \.self) { setIndex in
                     setRow(exerciseIndex: index, setIndex: setIndex, previous: previous, groupLetter: groupLetter, fingerprint: fingerprint)
@@ -7076,7 +7103,7 @@ struct LiveWorkoutView: View {
             // still render TIME cells (flagged in the
             // companion — no mixed group exists in the
             // current program data).
-            setTableHeader(groupLetter: letters.first, timed: indices.allSatisfy { isTimedHold(name: exercises[$0].exerciseName) })
+            setTableHeader(groupLetter: letters.first, timed: indices.allSatisfy { isTimedHoldExercise(exercises[$0]) })
             ForEach(0..<maxSets, id: \.self) { position in
                 ForEach(indices.indices, id: \.self) { memberPosition in
                     let itemIndex = indices[memberPosition]
@@ -7324,7 +7351,7 @@ struct LiveWorkoutView: View {
         // for max reps" is nonsense for a hold (the same
         // rationale `isTimedHold` states in Overload.swift).
         if currentMesoPhase() == .peak, !exercises[index].sets.isEmpty,
-           !isTimedHold(name: exercises[index].exerciseName) {
+           !isTimedHoldExercise(exercises[index]) {
             Text("AMRAP — push for max reps on this last set.")
                 .font(.system(size: PlatonType.sub, weight: .bold))
                 .foregroundStyle(PlatonColor.text)
@@ -7373,7 +7400,7 @@ struct LiveWorkoutView: View {
         // the 1RM/PR computation below is gated off for them
         // (a hold's "best" is its longest time, shown as
         // Previous, never a poundage PR).
-        let isHold = isTimedHold(name: exercises[exerciseIndex].exerciseName)
+        let isHold = isTimedHoldExercise(exercises[exerciseIndex])
         // Previous best: completed working/drop sets only. An
         // unticked or warmup/deload set never sets the bar.
         let previousBest1RM = isHold ? 0 : (previous
@@ -7688,7 +7715,7 @@ struct LiveWorkoutView: View {
         let isDone = isExerciseDone(exercise)
         // Patch 185: no PR badge for timed holds — a hold's
         // best is its longest time, never a poundage PR.
-        if isDone, !isTimedHold(name: exercise.exerciseName) {
+        if isDone, !isTimedHoldExercise(exercise) {
             let previousBest = previous
                 .filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
                 .map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
@@ -7733,7 +7760,7 @@ struct LiveWorkoutView: View {
         // Patch 185: timed holds branch the row below (play
         // button + time cell instead of weight/reps fields,
         // suggestion chevron, and effort circle).
-        let isHold = isTimedHold(name: exercises[exerciseIndex].exerciseName)
+        let isHold = isTimedHoldExercise(exercises[exerciseIndex])
         // The running stopwatch for THIS row, if any: matched
         // on the set's id, so a stale run (set deleted or
         // swapped) can never render or write into another set.
@@ -8872,7 +8899,7 @@ struct LiveWorkoutView: View {
                         weight: set.weight, reps: set.reps, seconds: set.seconds,
                         previousWeight: prev?.weight, previousReps: prev?.reps,
                         previousSeconds: prev?.seconds,
-                        isHold: isTimedHold(name: exercise.exerciseName)
+                        isHold: isTimedHoldExercise(exercise)
                     )
                 }
                 wrapRows.append(WrapUpExerciseRow(
@@ -9196,6 +9223,239 @@ private struct SupersetPickerSheet: View {
     }
 }
 
+/// Patch 283 (QA W13): the "Create custom exercise" row —
+/// one card, shared by the exercise browser (browse / pick /
+/// swap) and the live workout's Add exercise page, so an
+/// exercise missing from the library is never a dead end on
+/// any of them. Sits at the top of the list, above the
+/// results, search or no search.
+private struct CreateCustomExerciseRow: View {
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 13) {
+                Image(systemName: "plus.circle.fill")
+                    .font(.system(size: 26))
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(width: 60, height: 60)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Create custom exercise")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .tracking(PlatonType.trackingRow)
+                        .foregroundStyle(PlatonColor.text)
+                    Text("Not in the library? Add your own.")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .padding(.top, 2)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                    .foregroundStyle(PlatonColor.faint)
+            }
+            .padding(.vertical, 9)
+            .padding(.horizontal, PlatonLayout.cardPadH)
+            .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
+            .background(PlatonColor.surface)
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Create custom exercise")
+    }
+}
+
+/// Patch 283 (QA W13): create-custom-exercise form, presented
+/// as its own sheet from the browser and the Add exercise
+/// page (both can sit inside a sheet with no navigation
+/// stack, so a push would strand it). Name required and
+/// duplicate-blocked plainly, live, before Create is even
+/// tappable; primary muscle and equipment are canonical
+/// pickers (no free text to drift from the library
+/// vocabulary); type decides how sets log. Nothing is
+/// pre-picked for muscle/equipment — the app does not guess
+/// what the exercise is. On success the host decides what
+/// happens next (add to workout, swap in, open detail).
+private struct CreateCustomExerciseView: View {
+    var initialName: String = ""
+    var onCreated: (ExerciseEntry) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var primaryMuscle: String?
+    @State private var equipment: String?
+    @State private var type: CustomExerciseType = .weightReps
+    @State private var saveError: String?
+
+    init(initialName: String = "", onCreated: @escaping (ExerciseEntry) -> Void) {
+        self.initialName = initialName
+        self.onCreated = onCreated
+        _name = State(initialValue: initialName)
+    }
+
+    private var trimmedName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The exercise already carrying this name, if any — the
+    /// duplicate block, shown as the user types.
+    private var duplicate: ExerciseEntry? {
+        trimmedName.isEmpty ? nil : ExerciseLibrary.existingExercise(named: trimmedName)
+    }
+
+    private var canCreate: Bool {
+        !trimmedName.isEmpty && duplicate == nil
+            && primaryMuscle != nil && equipment != nil
+    }
+
+    var body: some View {
+        PlatonSheetScaffold(title: "Create custom exercise", onDismiss: { dismiss() }) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    Text("It joins your exercise library and can be added to any workout or program, just like a built-in exercise.")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .lineSpacing(3)
+
+                    fieldLabel("Name")
+                    PlatonTextInput(placeholder: "e.g. Cable Y Raise", text: $name)
+                        .frame(minHeight: 44)
+                        .onChange(of: name) { _, newValue in
+                            if newValue.count > 60 {
+                                name = String(newValue.prefix(60))
+                            }
+                            saveError = nil
+                        }
+                    if let duplicate {
+                        Text("An exercise named \(duplicate.name) already exists. Pick a different name.")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.danger)
+                            .lineSpacing(3)
+                    }
+
+                    fieldLabel("Primary muscle")
+                    menuRow(
+                        value: primaryMuscle.map(Self.displayMuscle),
+                        placeholder: "Choose a muscle",
+                        options: ExerciseLibrary.customExerciseMuscles,
+                        optionLabel: Self.displayMuscle
+                    ) { primaryMuscle = $0 }
+
+                    fieldLabel("Equipment")
+                    menuRow(
+                        value: equipment,
+                        placeholder: "Choose equipment",
+                        options: ExerciseLibrary.customExerciseEquipment,
+                        optionLabel: { $0 }
+                    ) { equipment = $0 }
+
+                    fieldLabel("Type")
+                    VStack(spacing: PlatonLayout.gapRow) {
+                        ForEach(CustomExerciseType.allCases, id: \.self) { option in
+                            PlatonOptionRow(
+                                label: option.label,
+                                subtitle: option.detail,
+                                isSelected: type == option
+                            ) { type = option }
+                        }
+                    }
+
+                    if let saveError {
+                        Text(saveError)
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.danger)
+                            .lineSpacing(3)
+                    }
+
+                    Button("Create exercise") { create() }
+                        .platonPrimary()
+                        .disabled(!canCreate)
+                        .padding(.top, 6)
+                    if !canCreate && duplicate == nil {
+                        Text("Add a name, a primary muscle, and equipment to create it.")
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    }
+                }
+                .padding(PlatonLayout.margin)
+                .padding(.bottom, PlatonLayout.bottomClearance)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .presentationDragIndicator(.visible)
+    }
+
+    private func fieldLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: PlatonType.body, weight: .bold))
+            .tracking(PlatonType.trackingRow)
+            .foregroundStyle(PlatonColor.text)
+            .padding(.top, 6)
+    }
+
+    /// Canonical muscle names are stored lowercase; the form
+    /// shows them sentence-cased, the stored value untouched.
+    private static func displayMuscle(_ muscle: String) -> String {
+        muscle.prefix(1).uppercased() + muscle.dropFirst()
+    }
+
+    /// One picker row: current value (or placeholder) +
+    /// chevron, opening the canonical options as a menu.
+    /// 52pt floor, surface card, form-field radius.
+    private func menuRow(
+        value: String?,
+        placeholder: String,
+        options: [String],
+        optionLabel: @escaping (String) -> String,
+        onPick: @escaping (String) -> Void
+    ) -> some View {
+        Menu {
+            ForEach(options, id: \.self) { option in
+                Button(optionLabel(option)) { onPick(option) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(value ?? placeholder)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(value == nil ? PlatonColor.muted : PlatonColor.text)
+                Spacer()
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                    .foregroundStyle(PlatonColor.faint)
+            }
+            .padding(.vertical, 13)
+            .padding(.horizontal, PlatonLayout.cardPadH)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .background(PlatonColor.surface)
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func create() {
+        guard let primaryMuscle, let equipment else { return }
+        switch ExerciseLibrary.createCustomExercise(
+            name: trimmedName,
+            primaryMuscle: primaryMuscle,
+            equipment: equipment,
+            type: type
+        ) {
+        case .success(let entry):
+            onCreated(entry)
+            dismiss()
+        case .failure(.duplicateName(let existingName)):
+            saveError = "An exercise named \(existingName) already exists. Pick a different name."
+        case .failure(.emptyName):
+            saveError = "Give the exercise a name first."
+        case .failure:
+            saveError = "That exercise could not be saved. Try again."
+        }
+    }
+}
+
 private struct AddExerciseSheet: View {
     /// The workout the exercises are being added to, for the
     /// `#lib-mode-note` (W-24). Defaults to "" so other call
@@ -9223,6 +9483,8 @@ private struct AddExerciseSheet: View {
     /// awaiting confirmation — toggling off used to remove
     /// (and overwrite the snapshot) on a single tap.
     @State private var pendingRemoval: ExerciseEntry?
+    /// Patch 283 (QA W13): create-custom-exercise sheet.
+    @State private var showCreateCustom = false
 
     private var results: [ExerciseEntry] {
         ExerciseLibrary.search(query)
@@ -9307,26 +9569,33 @@ private struct AddExerciseSheet: View {
             // so with the keyboard up the list ends at the
             // keyboard as before.
             ScrollView {
-                if results.isEmpty {
-                    // `#lib-empty` (W-24): plain `.sheet-note`.
-                    PlatonEmptyState(message: "No exercises match that search.", compact: true, showsIcon: false)
-                        .padding(.bottom, PlatonLayout.bottomClearance)
-                } else {
-                    LazyVStack(spacing: PlatonLayout.gapRow) {
-                        ForEach(results, id: \.id) { entry in
-                            ExercisePickerRowView(
-                                entry: entry,
-                                isSelected: isSelected(entry),
-                                libAddIsAdded: isSelected(entry),
-                                onLibAdd: { toggle(entry) }
-                            )
-                            .contentShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
-                            .onTapGesture { detailEntry = entry }
-                            .accessibilityAddTraits(.isButton)
-                            .accessibilityLabel("\(entry.name). Open form guide.")
+                VStack(spacing: 0) {
+                    // Patch 283 (QA W13): create-custom row first,
+                    // search or no search — a missing exercise is
+                    // never a dead end here.
+                    CreateCustomExerciseRow { showCreateCustom = true }
+                        .padding(.bottom, PlatonLayout.gapRow)
+                    if results.isEmpty {
+                        // `#lib-empty` (W-24): plain `.sheet-note`.
+                        PlatonEmptyState(message: "No exercises match that search.", compact: true, showsIcon: false)
+                            .padding(.bottom, PlatonLayout.bottomClearance)
+                    } else {
+                        LazyVStack(spacing: PlatonLayout.gapRow) {
+                            ForEach(results, id: \.id) { entry in
+                                ExercisePickerRowView(
+                                    entry: entry,
+                                    isSelected: isSelected(entry),
+                                    libAddIsAdded: isSelected(entry),
+                                    onLibAdd: { toggle(entry) }
+                                )
+                                .contentShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
+                                .onTapGesture { detailEntry = entry }
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityLabel("\(entry.name). Open form guide.")
+                            }
                         }
+                        .padding(.bottom, PlatonLayout.bottomClearance)
                     }
-                    .padding(.bottom, PlatonLayout.bottomClearance)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
@@ -9361,6 +9630,18 @@ private struct AddExerciseSheet: View {
         }
         .navigationDestination(item: $detailEntry) { entry in
             ExerciseDetailView(entry: entry)
+        }
+        // Patch 283 (QA W13): the search text prefills the
+        // name; a created exercise goes straight into this
+        // workout and the search narrows to it, showing its
+        // Added state — no hunting for the new row.
+        .sheet(isPresented: $showCreateCustom) {
+            CreateCustomExerciseView(
+                initialName: query.trimmingCharacters(in: .whitespacesAndNewlines)
+            ) { entry in
+                toggle(entry)
+                query = entry.name
+            }
         }
     }
 }
@@ -10921,6 +11202,12 @@ struct ExerciseBrowserView: View {
     /// Patch 260: swap ranking computed once on appear (the
     /// Patch 259 lesson — never recompute history per render).
     @State private var swapResult: SwapSuggestionResult? = nil
+    /// Patch 283 (QA W13): create-custom-exercise sheet, and
+    /// the entry it made, held until the sheet is gone so the
+    /// follow-on (detail push / pick / swap) never races the
+    /// dismissal.
+    @State private var showCreateCustom = false
+    @State private var pendingCreatedEntry: ExerciseEntry? = nil
 
     /// Declaration order is the call-site label order (see the
     /// init-order skill): mode, onSelect, addedIds,
@@ -11178,14 +11465,42 @@ struct ExerciseBrowserView: View {
                     .padding(.top, 12)
             }
             ScrollView {
-                contentView
-                    .padding(.bottom, bottomPadding)
+                VStack(spacing: 0) {
+                    // Patch 283 (QA W13): create-custom row at
+                    // the top of every mode's list — browse,
+                    // pick, and swap, searching or not.
+                    CreateCustomExerciseRow { showCreateCustom = true }
+                        .padding(.horizontal, horizontalPadding)
+                        .padding(.top, 12)
+                    contentView
+                }
+                .padding(.bottom, bottomPadding)
             }
             .scrollDismissesKeyboard(.interactively)
         }
         .navigationDestination(isPresented: selectedEntryBinding) {
             if let entry = selectedEntry {
                 ExerciseDetailView(entry: entry, dayOptions: dayOptions, onAddToDays: onAddToDays)
+            }
+        }
+        // Patch 283 (QA W13): the search text prefills the
+        // name. Created in browse, the detail opens (with its
+        // Add to workout flow); created in pick/swap, it is
+        // selected on the spot, exactly like tapping its row.
+        .sheet(isPresented: $showCreateCustom, onDismiss: {
+            guard let entry = pendingCreatedEntry else { return }
+            pendingCreatedEntry = nil
+            switch mode {
+            case .browse:
+                selectedEntry = entry
+            case .pick, .swap:
+                onSelect?(entry)
+            }
+        }) {
+            CreateCustomExerciseView(
+                initialName: query.trimmingCharacters(in: .whitespacesAndNewlines)
+            ) { entry in
+                pendingCreatedEntry = entry
             }
         }
         .onAppear { computeSwapSuggestions() }
@@ -11290,8 +11605,14 @@ struct ExerciseBrowserView: View {
             // library, alphabetical, no cap.
             cardList(ExerciseLibrary.search("").filter { entry in modeEntries.contains(entry) })
         case .pick:
-            // The picker list: file order, 40-cap.
-            cardList(Array(modeEntries.prefix(40)))
+            // The picker list: file order, 40-cap. Patch 283
+            // (QA W13): custom exercises lead (alphabetical),
+            // or the 40-cap would bury every one of them past
+            // the bundled file order.
+            let customs = modeEntries.filter(\.isCustomExercise)
+                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            let bundled = modeEntries.filter { !$0.isCustomExercise }
+            cardList(Array((customs + bundled).prefix(40)))
         case .swap:
             swapSections
         }
@@ -11833,7 +12154,7 @@ struct ExerciseDetailView: View {
 
     /// Patch 206 (F177): timed holds render duration, never
     /// "0 lb × 0".
-    private var isHold: Bool { isTimedHold(name: entry.name) }
+    private var isHold: Bool { isTimedHold(entry: entry) }
 
     private func formatHold(_ seconds: Double) -> String {
         let total = Int(seconds)
@@ -12006,6 +12327,17 @@ struct ExerciseDetailView: View {
                             factRow(label: "Equipment", value: entry.equipment)
                             Rectangle().fill(PlatonColor.line).frame(height: 1)
                             factRow(label: "Muscle group", value: entry.group)
+                            // Patch 283 (QA W13): a custom
+                            // exercise names itself and its
+                            // logging type in the facts.
+                            if entry.isCustomExercise {
+                                Rectangle().fill(PlatonColor.line).frame(height: 1)
+                                factRow(label: "Source", value: "Custom exercise")
+                                if let customType = entry.customType {
+                                    Rectangle().fill(PlatonColor.line).frame(height: 1)
+                                    factRow(label: "Type", value: customType.label)
+                                }
+                            }
                         }
                         .padding(.top, 6)
                     }
@@ -12670,7 +13002,10 @@ private struct ExRowView: View {
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .tracking(PlatonType.trackingRow)
                 if !hideSubline {
-                    Text("\(entry.primaryMuscles.first ?? entry.group) · \(entry.equipment)")
+                    // Patch 283 (QA W13): custom exercises say
+                    // so in the subline — the user's own rows
+                    // never pass as bundled library entries.
+                    Text("\(entry.primaryMuscles.first ?? entry.group) · \(entry.equipment)\(entry.isCustomExercise ? " · Custom" : "")")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.muted)

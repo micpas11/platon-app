@@ -49,12 +49,11 @@ enum FoodSearchFilter: String, CaseIterable {
     }
 
     /// Whether `item` passes this filter. Smart and All pass
-    /// everything: Smart is today's ordering, unfiltered, and
-    /// All is the same list without the Smart treatment. (The
-    /// two are kept as separate options because the reference
-    /// offers both; they render identically today.) Favorites
-    /// keeps only foods whose key is starred; Custom keeps
-    /// only user-created foods — source "Custom food", which
+    /// everything: Smart keeps the ranked ordering, and All
+    /// is the same rows in plain alphabetical order (the sort
+    /// lives at each list's render/compute site, Patch 280
+    /// D22). Favorites keeps only foods whose key is starred;
+    /// Custom keeps only user-created foods — source "Custom food", which
     /// no bundled row carries, so the two sets never overlap
     /// by construction.
     func passes(_ item: FoodItem, favorites: Set<String>) -> Bool {
@@ -184,8 +183,10 @@ struct FoodSearchView: View {
 
     @State private var tab: FoodSearchTab = .food
     /// The active list filter (Patch 116, F53). Default Smart
-    /// (today's behaviour). Session-only: it resets every time
-    /// this sheet opens and is never persisted (flagged).
+    /// (ranked, unfiltered). Session-only: it resets every
+    /// time this sheet opens and is never persisted (flagged).
+    /// Patch 283: it applies to the browse lists AND typed
+    /// search results, reversing Patch 121 (F58).
     @State private var listFilter: FoodSearchFilter = .smart
     /// Patch 120 (N-08): the Smart Suggestions switch, shared
     /// with Nutrition's Display Settings (same @AppStorage key).
@@ -442,21 +443,19 @@ struct FoodSearchView: View {
     }
 
     // Patch 116 (F53): the active filter applied to the
-    // BROWSE lists only — paired foods and Recents. Filtering
-    // is render-time only: the search engine is untouched, so
-    // changing the filter never re-runs a search. (The
-    // Describe flow has its own unfiltered list — Patch 117
-    // settled Describe as unfiltered.)
-    // Patch 121 (F58): typed search results are NOT filtered.
-    // The filter control used to sit on the Search Results
-    // header and `filteredResults` hid typed matches that
-    // failed the active filter; the user ordered the control
-    // off the search state entirely ("it shouldn't show
-    // during search") and the filtering off typed results
-    // ("the filter shouldn't apply to the results"). This
-    // supersedes the Dec 9 F53 decision (filter applies to
-    // browse + search) for the search half; the browse scope
-    // stands. Smart/All pass everything; see
+    // browse lists — paired foods and Recents — and, since
+    // Patch 283, to typed search results too. Filtering is
+    // render-time only: the search engine is untouched, so
+    // changing the filter never re-runs a search and the
+    // shown rows update instantly. Patch 283 reverses
+    // Patch 121 (F58), which had taken the filter control
+    // off the search state and left typed results
+    // unfiltered; the user approved filtering typed results
+    // again, with the control visible on the Search Results
+    // header while typing. (The Describe flow keeps its own
+    // unfiltered list — Patch 117 settled Describe as
+    // unfiltered, and Patch 283 does not reopen it.)
+    // Smart/All pass everything; see
     // `FoodSearchFilter.passes`.
     private var filteredPairedItems: [FoodItem] {
         // Patch 261: favorite keys once per list, not per row.
@@ -471,6 +470,55 @@ struct FoodSearchView: View {
         let keys = historyBundle.expandedFavoriteKeys
         let filtered = recentItems.filter { listFilter.passes($0, favorites: keys) }
         return listFilter == .all ? filtered.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending } : filtered
+    }
+
+    /// Typed local results under the active filter (Patch
+    /// 283). Smart passes the ranked list untouched;
+    /// Favorites/Custom keep only passing rows, in ranked
+    /// order; All passes everything in plain alphabetical
+    /// order, with the live rows folded into the same
+    /// alphabetical list (so `visibleTypedLiveResults` is
+    /// empty under All and nothing renders twice). Own
+    /// favorite/custom matches ranked past the 100-row merge
+    /// cap are retained in `results` by `runSearch`, so the
+    /// Favorites/Custom filters cannot lose them to the cap.
+    private var visibleTypedResults: [FoodItem] {
+        switch listFilter {
+        case .smart:
+            return results
+        case .all:
+            return (results + visibleLiveResults).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        case .favorites, .custom:
+            let keys = historyBundle.expandedFavoriteKeys
+            return results.filter { listFilter.passes($0, favorites: keys) }
+        }
+    }
+
+    /// Typed live (Open Food Facts) results under the active
+    /// filter (Patch 283): the segment below the local list,
+    /// filtered the same way. Empty under All, where the
+    /// live rows already ride inside `visibleTypedResults`.
+    private var visibleTypedLiveResults: [FoodItem] {
+        switch listFilter {
+        case .smart:
+            return visibleLiveResults
+        case .all:
+            return []
+        case .favorites, .custom:
+            let keys = historyBundle.expandedFavoriteKeys
+            return visibleLiveResults.filter { listFilter.passes($0, favorites: keys) }
+        }
+    }
+
+    /// True when typed matches exist but the active
+    /// Favorites/Custom filter hides every one (Patch 283):
+    /// the empty state then says so and offers to clear the
+    /// filter, instead of claiming no food was found.
+    private var typedResultsAreFilterHidden: Bool {
+        (listFilter == .favorites || listFilter == .custom)
+            && (!results.isEmpty || !visibleLiveResults.isEmpty)
+            && visibleTypedResults.isEmpty
+            && visibleTypedLiveResults.isEmpty
     }
 
     /// Signature of everything the browse lists read (Patch
@@ -522,12 +570,12 @@ struct FoodSearchView: View {
     /// label shows the ACTIVE filter name + the filter icon, as
     /// in the reference screenshots (which show "Favorites"
     /// with the icon when Favorites is active). One control,
-    /// used on the paired-foods header and the Recents header
-    /// — the browse lists, where the filter applies. Patch 121
-    /// (F58) removed it from the Search Results header: the
-    /// control never shows during a search. The state is
-    /// sheet-wide, so a choice made in one browse place
-    /// applies to the other. The label keeps the old header's
+    /// used on the paired-foods header, the Recents header,
+    /// and — since Patch 283 reversed Patch 121 (F58) — the
+    /// Search Results header, so it stays visible and
+    /// reachable while typing. The state is sheet-wide, so a
+    /// choice made in any one place applies everywhere. The
+    /// label keeps the old header's
     /// exact type and colour (sub/semibold, muted); only the
     /// dead label became a control, so the header geometry is
     /// unchanged.
@@ -558,13 +606,12 @@ struct FoodSearchView: View {
     /// pinned above the results list, outside the ScrollView,
     /// so it stays put while the results scroll. Patch 120
     /// (N-15): the list-head sub "From your food database"
-    /// under the title. Patch 121 (F58): the filter control is
-    /// GONE from this header — the control lives on the browse
-    /// headers only and never shows during a search. The
-    /// header is the plain title + sub; the browse headers
-    /// below keep `filterControl` with the active-filter
-    /// label, so the control is reachable exactly where the
-    /// filter applies.
+    /// under the title. Patch 283 (reversing Patch 121, F58):
+    /// the filter control is back on this header at the
+    /// trailing edge, because the active filter now applies
+    /// to typed results — it must stay visible while typing,
+    /// including over the empty state, so a filter that hides
+    /// every match is never stranded out of reach.
     private var searchResultsHeader: some View {
         HStack(spacing: PlatonLayout.gapRow) {
             VStack(alignment: .leading, spacing: 2) {
@@ -577,6 +624,7 @@ struct FoodSearchView: View {
                     .foregroundStyle(PlatonColor.muted)
             }
             Spacer()
+            filterControl
         }
     }
 
@@ -587,13 +635,40 @@ struct FoodSearchView: View {
     /// rows replace it when they land. Offline or on API
     /// failure the live list stays empty and this state is
     /// exactly the pre-208 one.
-    /// Patch 121 (F58): filter-unaware — typed results are
-    /// never filtered now, so an empty typed list always means
-    /// the food is not in the database, never that the active
-    /// filter hid it. (Patch 117's filter-aware wording is
-    /// gone with the filtering.)
+    /// Patch 283 (reversing Patch 121, F58): filter-aware —
+    /// when matches exist but the active Favorites/Custom
+    /// filter hides them all, the message names the filter
+    /// instead of claiming the food was not found, and
+    /// `clearTypedFilterButton` below offers the way out.
+    /// A genuine no-match keeps the original wording.
     private var emptyResultsMessage: String {
-        "No foods found for \"\(query)\"."
+        switch listFilter {
+        case .favorites where typedResultsAreFilterHidden:
+            return "No favorites match \"\(trimmedQuery)\"."
+        case .custom where typedResultsAreFilterHidden:
+            return "No custom foods match \"\(trimmedQuery)\"."
+        default:
+            return "No foods found for \"\(query)\"."
+        }
+    }
+
+    /// Clear-filter affordance for the filter-hidden empty
+    /// state (Patch 283): one tap back to Smart, which passes
+    /// every match in ranked order. The header filter control
+    /// stays reachable too; this is the in-place shortcut.
+    private var clearTypedFilterButton: some View {
+        Button {
+            listFilter = .smart
+        } label: {
+            Text("Show all results")
+                .font(.system(size: PlatonType.sub, weight: .semibold))
+                .foregroundStyle(PlatonColor.accent)
+                .frame(minHeight: PlatonLayout.hitTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityLabel("Clear filter and show all results")
     }
 
     /// Helpful empty-state guidance (Patch 117, approved search
@@ -1206,14 +1281,16 @@ struct FoodSearchView: View {
                             } else {
                                 recentsList
                             }
-                        } else if results.isEmpty && visibleLiveResults.isEmpty {
+                        } else if visibleTypedResults.isEmpty && visibleTypedLiveResults.isEmpty {
                             // Patch 117: the Search Results header
                             // stays above the empty state.
-                            // Patch 121 (F58): the header carries
-                            // no filter control anymore, and the
-                            // filter cannot empty this branch —
-                            // typed results are unfiltered, so an
-                            // empty list here means no match.
+                            // Patch 283: the header carries the
+                            // filter control, and the active
+                            // filter CAN empty this branch —
+                            // matches may exist but be hidden
+                            // by Favorites/Custom, which the
+                            // message + clear button below say
+                            // plainly.
                             searchResultsHeader
                             // Patch 100 Delta 3 (beauty #11):
                             // avatar form. The custom-food entry
@@ -1226,7 +1303,17 @@ struct FoodSearchView: View {
                             }
                             // Patch 117: helpful empty-state
                             // guidance (approved search plan).
-                            if !isSearchPending { searchEmptyGuidance }
+                            // Patch 283: when the filter hid
+                            // every match, spelling guidance is
+                            // wrong — the clear-filter button
+                            // takes its place.
+                            if !isSearchPending {
+                                if typedResultsAreFilterHidden {
+                                    clearTypedFilterButton
+                                } else {
+                                    searchEmptyGuidance
+                                }
+                            }
                             // No bundled or custom match: a search
                             // for an absent food must not dead-end
                             // — the row below is the entry point.
@@ -1264,9 +1351,9 @@ struct FoodSearchView: View {
                         } else {
                             // Patch 116: the Search Results header
                             // stays pinned above the scrolling
-                            // results. Patch 121 (F58): no filter
-                            // control on it, and the results below
-                            // are unfiltered.
+                            // results. Patch 283: it carries the
+                            // filter control, and the results
+                            // below are filtered by it.
                             searchResultsHeader
                             foodResultsList
                         }
@@ -1907,8 +1994,12 @@ struct FoodSearchView: View {
                 // engine order (favorites, boost, often-logged,
                 // tier) with customs merged by rank. No history
                 // partition demotes a favorite below logged
-                // matches.
-                ForEach(listFilter == .all ? results.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending } : results, id: \.id) { item in
+                // matches. Patch 283: the rows are the typed
+                // results under the active filter
+                // (`visibleTypedResults`) — ranked under
+                // Smart/Favorites/Custom, plain alphabetical
+                // under All.
+                ForEach(visibleTypedResults, id: \.id) { item in
                     foodRow(item, favoriteKeys: favoriteKeys)
                 }
                 // Patch 208: live Open Food Facts rows append
@@ -1920,8 +2011,12 @@ struct FoodSearchView: View {
                 // `visibleLiveResults`. When local is empty
                 // this section IS the list, and the
                 // create-custom row still renders at the
-                // bottom, below.
-                ForEach(visibleLiveResults, id: \.id) { item in
+                // bottom, below. Patch 283: filtered by the
+                // active filter like the local rows; under
+                // All this segment is empty because the live
+                // rows already ride in the alphabetical list
+                // above.
+                ForEach(visibleTypedLiveResults, id: \.id) { item in
                     foodRow(item, favoriteKeys: favoriteKeys)
                 }
                 // Patch 120.1: the "Create custom food" row
@@ -2150,7 +2245,7 @@ struct FoodSearchView: View {
             // replaces its bundled twin in mergeRankedResults.
             let newCustoms = mergeCustomFoods(customs, into: [])
             isSearchPending = false
-            results = orderSearchResults(
+            let merged = orderSearchResults(
                 mergeRankedResults(
                     bundled: found, customs: newCustoms,
                     favorites: favoriteSet, boost: boostCounts, oftenLogged: often,
@@ -2158,6 +2253,21 @@ struct FoodSearchView: View {
                 ),
                 query: searched, favoriteKeys: favoriteSet
             )
+            // Patch 283: the merge caps at 100 rows, so an own
+            // favorite/custom match ranked past the cap would
+            // vanish before the typed Favorites/Custom filter
+            // ever saw it. Retain those own matches past the
+            // cap (small N, own foods only); under Smart they
+            // simply close the list, under All they sort in
+            // alphabetically. Bundled favorites need no such
+            // retention — the engine ranks them first.
+            let mergedIDs = Set(merged.map(\.id))
+            let retainedOwn = newCustoms.filter { item in
+                !mergedIDs.contains(item.id)
+                    && (item.source == "Custom food"
+                        || favoriteSet.contains { foodKeysAreEquivalent($0, item.foodKey) })
+            }
+            results = merged + retainedOwn
         }
     }
 }

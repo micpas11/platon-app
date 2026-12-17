@@ -71,6 +71,9 @@ struct WorkoutPreviewView: View {
     /// here so the preview's Complete predicate matches the
     /// schedule card's (Patch 205) without a new parent input.
     @Query(sort: \ActivityLog.date, order: .reverse) private var activities: [ActivityLog]
+    /// Patch 283 (QA W51): equipment tags for the warmup
+    /// planner (band work only when a band is on record).
+    @Query private var profiles: [Profile]
     @State private var detailEntry: ExerciseEntry?
     @State private var showWarmup = false
     /// Patch 99.11: the `+` picker sheet — the exercise
@@ -400,34 +403,18 @@ struct WorkoutPreviewView: View {
         isCompleted ? "View Workout" : "Start Workout"
     }
 
-    // MARK: - Warmup (verbatim v.126 `wo-warm` action)
+    // MARK: - Warmup (Patch 283, QA W51)
 
-    /// Lower-body check (v.126 L36766–36768): any item whose
-    /// group is Quadriceps / Hamstrings / Glutes & Hips /
-    /// Calves. The native bundle's group taxonomy uses the
-    /// uppercase keys QUADRICEPS / HAMSTRINGS / GLUTES /
-    /// CALVES — the mapping is flagged.
-    private var isLowerBodyDay: Bool {
-        let library = ExerciseLibrary.loadAll()
-        let lowerGroups: Set<String> = ["QUADRICEPS", "HAMSTRINGS", "GLUTES", "CALVES"]
-        return sourceExerciseIds.contains { id in
-            guard let entry = library.first(where: { $0.id == id }) else { return false }
-            return lowerGroups.contains(entry.group)
-        }
-    }
-
-    private var warmupRows: [(String, String)] {
-        isLowerBodyDay ? [
-            ("Easy bike or incline walk", "5 min"),
-            ("Bodyweight squats", "10 reps"),
-            ("Leg swings, front-to-back", "10 each side"),
-            ("Ramp-up sets of your first exercise", "2 light sets"),
-        ] : [
-            ("Easy bike or rower", "5 min"),
-            ("Band pull-aparts", "15 reps"),
-            ("Arm circles", "10 each way"),
-            ("Ramp-up sets of your first exercise", "2 light sets"),
-        ]
+    /// Rows + duration from the shared `WarmupPlanner`
+    /// (ProgramViews.swift): focus from the day's muscles,
+    /// band work only on band evidence, duration summed
+    /// from the items. Fed the rows on screen (recorded
+    /// exercises first on a completed day), not the plan
+    /// alone, so the warmup describes the workout shown.
+    private var warmupPlan: WarmupPlan {
+        WarmupPlanner.plan(exerciseIds: rows.map(\.exerciseId),
+                           workoutName: displayName,
+                           equipmentProfileTags: profiles.first?.equipmentProfileTags ?? "")
     }
 
     // MARK: - Body
@@ -1199,8 +1186,8 @@ struct WorkoutPreviewView: View {
     /// `.sheet-top` chrome via the shared `PlatonSheetScaffold`
     /// (36pt back circle + centred "Warmup" title + spacer).
     /// `.dname` ("Before {name}", title2 20/700, −0.02em,
-    /// margin-top 22) + `.dbrand` (verbatim: "About 8 minutes
-    /// before your first working set", body 16/500 muted,
+    /// margin-top 22) + `.dbrand` (Patch 283: the planner's
+    /// focus + summed duration line, body 16/500 muted,
     /// margin-top 4) + `.facts` list (margin-top 14; rows
     /// 12pt vertical, border-top 1px line, first row none;
     /// fk muted 500, fv 600 tabular, no wrap).
@@ -1212,12 +1199,12 @@ struct WorkoutPreviewView: View {
                     .tracking(PlatonType.trackingValue)
                     .foregroundStyle(PlatonColor.text)
                     .padding(.top, 22)
-                Text("About 8 minutes before your first working set")
+                Text(warmupPlan.subtitle)
                     .font(.system(size: PlatonType.body, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 4)
                 VStack(spacing: 0) {
-                    ForEach(Array(warmupRows.enumerated()), id: \.offset) { index, row in
+                    ForEach(Array(warmupPlan.rows.enumerated()), id: \.offset) { index, row in
                         if index > 0 {
                             Rectangle().fill(PlatonColor.line).frame(height: 1)
                         }

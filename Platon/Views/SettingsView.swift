@@ -258,12 +258,12 @@ struct SettingsView: View {
                 // single-glyph API cannot render; the "!" overlay
                 // is not invented here (device-only to confirm).
                 AnyView(Group {
-                settingsRow(icon: "shield", title: "Privacy Policy", subtitle: "Draft", detail: .legal(.privacy))
-                settingsRow(icon: "doc.text", title: "Terms of Service", subtitle: "Draft", detail: .legal(.terms))
+                settingsRow(icon: "shield", title: "Privacy Policy", detail: .legal(.privacy))
+                settingsRow(icon: "doc.text", title: "Terms of Service", detail: .legal(.terms))
                 // Patch 59 (S-11): row renamed; the detail page
                 // title (LegalView.Document.title) is unchanged —
                 // its wording has no quoted reference value.
-                settingsRow(icon: "heart", title: "Health Disclaimer", subtitle: "Draft", detail: .legal(.health))
+                settingsRow(icon: "heart", title: "Health Disclaimer", detail: .legal(.health))
                 })
                 // Patch 59 (S-13): both footer lines removed —
                 // "All three documents are drafts." and the
@@ -311,7 +311,7 @@ struct SettingsView: View {
     private func settingsRow(
         icon: String,
         title: String,
-        subtitle: String,
+        subtitle: String? = nil,
         showChevron: Bool? = nil,
         detail: SettingsDetail
     ) -> some View {
