@@ -1384,7 +1384,7 @@ private struct DexaDetailContent: View {
                     }
                 }
                 if let dexaDate = profile.dexaDate, daysUntil(from: Date(), to: dexaDate) < 0 {
-                    Text("This DEXA date has passed. Set a new date — the Dashboard shows “DEXA date passed” until you do.")
+                    Text("This DEXA date has passed. Set a new date — the Dashboard shows 'DEXA date passed' until you do.")
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(PlatonColor.danger)
                         .padding(.top, 4)
@@ -2084,7 +2084,7 @@ private struct DexaResultEntryView: View {
                         .foregroundStyle(PlatonColor.accent)
                         .frame(minHeight: 44)
                 }
-                setNoteText("Date and weight are required. Leave any other field blank if it was not recorded — it will show as “not entered”.")
+                setNoteText("Date and weight are required. Leave any other field blank if it was not recorded — it will show as 'not entered'.")
                 DatePicker("Scan date", selection: $entryDate, in: ...Date(), displayedComponents: .date)
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
@@ -2408,7 +2408,7 @@ private struct DexaResultEntryView: View {
                 let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty else { continue }
                 guard let value = dexaParsedDouble(raw) else {
-                    return "\(section.title) · \(field.label): “\(trimmed)” is not a number. Clear the field or enter a number."
+                    return "\(section.title) · \(field.label): '\(trimmed)' is not a number. Clear the field or enter a number."
                 }
                 let label = "\(section.title) · \(field.label)"
                 if Self.dexaPercentKeys.contains(field.key) || Self.dexaPercentileKeys.contains(field.key) {

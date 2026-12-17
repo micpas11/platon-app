@@ -2174,7 +2174,7 @@ private struct MicroSettingsPage: View {
                         Text("Pick up to 4 — turn one off first.")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                     }
-                    Text("Values show only what was listed for logged foods. A nutrient no logged food listed reads “not listed”.")
+                    Text("Values show only what was listed for logged foods. A nutrient no logged food listed reads 'not listed'.")
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(PlatonColor.muted)
                     ForEach(allMicros, id: \.self) { micro in
@@ -2471,7 +2471,7 @@ private struct CheckInPage: View {
                     // check-ins only — an edit always has the
                     // stored verdict.
                     if editingRecord == nil, verdictText == nil {
-                        Text("No verdict can be computed from the evidence above. Saving records this check-in as “No verdict yet” — advisory only, nothing changes automatically.")
+                        Text("No verdict can be computed from the evidence above. Saving records this check-in as 'No verdict yet' — advisory only, nothing changes automatically.")
                             .font(.system(size: PlatonType.sub))
                             .foregroundStyle(PlatonColor.muted)
                     }

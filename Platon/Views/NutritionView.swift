@@ -2,6 +2,12 @@ import SwiftUI
 import SwiftData
 import UIKit
 
+enum PlatonItemCount {
+    static func label(_ count: Int) -> String {
+        count == 1 ? "1 item" : String(count) + " items"
+    }
+}
+
 /// Destinations inside the Nutrition tab's single NavigationStack.
 /// AddFoodView (Worker E) is a pushed page and is pushed here.
 /// FoodSearchView (Worker E) is a FLOW ROOT: it owns its own
@@ -1875,7 +1881,7 @@ private struct CopyMealsPage: View {
                         Text(meal.label)
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
-                        Text(verbatim: items.count == 1 ? "1 item" : "\(items.count) items")
+                        Text(verbatim: PlatonItemCount.label(items.count))
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                             .monospacedDigit()
@@ -2070,7 +2076,7 @@ private struct SaveMealPage: View {
                         .foregroundStyle(PlatonColor.text)
                     // `.ls` singular/plural (L34160 JS): "1 item" /
                     // "N items" — never "item(s)".
-                    Text(verbatim: count(for: rowMeal) == 1 ? "1 item" : "\(count(for: rowMeal)) items")
+                    Text(verbatim: PlatonItemCount.label(count(for: rowMeal)))
                         .font(.system(size: PlatonType.footnote, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }
@@ -3087,7 +3093,7 @@ private struct SavedMealsManagePage: View {
                                 Text(meal.name)
                                     .font(.system(size: PlatonType.body, weight: .semibold))
                                     .foregroundStyle(PlatonColor.text)
-                                Text(verbatim: meal.snapshotEntries.count == 1 ? "1 item" : "\(meal.snapshotEntries.count) items")
+                                Text(verbatim: PlatonItemCount.label(meal.snapshotEntries.count))
                                     .font(.system(size: PlatonType.footnote, weight: .medium))
                                     .foregroundStyle(PlatonColor.muted)
                             }
@@ -3123,7 +3129,7 @@ private struct SavedMealsManagePage: View {
             if let meal = mealPendingDelete {
                 PlatonPopDialog(title: "Delete this saved meal?", onClose: { mealPendingDelete = nil }) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("“\(meal.name)” will be removed. Foods already logged from it are kept.")
+                        Text("'\(meal.name)' will be removed. Foods already logged from it are kept.")
                             .font(.system(size: PlatonType.body))
                             .lineSpacing(16 * 0.55)
                             .padding(.top, 8)
