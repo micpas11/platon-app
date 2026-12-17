@@ -1,0 +1,97 @@
+{
+ "ab-wheel-rollout": {
+  "muscle": "Rectus Abdominis",
+  "peak": "ab-wheel-rollout-peak.jpg",
+  "start": "ab-wheel-rollout-start.jpg"
+ },
+ "air-bike-assault-bike-hiit-area": {
+  "muscle": "Quadriceps",
+  "peak": "air-bike-main.jpg",
+  "start": null
+ },
+ "arnold-press-dumbbell": {
+  "muscle": "Anterior Deltoid",
+  "peak": "arnold-press-peak.jpg",
+  "start": "arnold-press-start.jpg"
+ },
+ "assisted-dip-gravitron": {
+  "muscle": "Triceps",
+  "peak": "assisted-dips-peak.jpg",
+  "start": "assisted-dips-start.jpg"
+ },
+ "assisted-pull-up-gravitron": {
+  "muscle": "Lats",
+  "peak": "assisted-pull-ups-peak.jpg",
+  "start": "assisted-pull-ups-start.jpg"
+ },
+ "back-extension-hyperextension": {
+  "muscle": "Spinal Erectors",
+  "peak": "back-extension-peak.jpg",
+  "start": "back-extension-start.jpg"
+ },
+ "band-assisted-pull-ups": {
+  "muscle": "Lats",
+  "peak": "band-assisted-pull-ups-peak.jpg",
+  "start": "band-assisted-pull-ups-start.jpg"
+ },
+ "banded-hamstring-curls": {
+  "muscle": "Hamstrings",
+  "peak": "banded-standing-curl-peak.jpg",
+  "start": "banded-standing-curl-start.jpg"
+ },
+ "banded-hip-abductions": {
+  "muscle": "Gluteus Medius",
+  "peak": "banded-standing-hip-abduction-peak.jpg",
+  "start": "banded-standing-hip-abduction-start.jpg"
+ },
+ "hyperextensions-glute-focused": {
+  "muscle": "Glutes",
+  "peak": "back-extension-peak.jpg",
+  "start": "back-extension-start.jpg"
+ },
+ "lateral-band-walk-resistance-band": {
+  "muscle": "Gluteus Medius",
+  "peak": "banded-lateral-walk-peak.jpg",
+  "start": "banded-lateral-walk-start.jpg"
+ },
+ "machine-assisted-chin-ups": {
+  "muscle": "Lats",
+  "peak": "assisted-pull-ups-peak.jpg",
+  "start": "assisted-pull-ups-start.jpg"
+ },
+ "mini-band-clamshell": {
+  "muscle": "Gluteus Medius",
+  "peak": "banded-clamshell-peak.jpg",
+  "start": "banded-clamshell-start.jpg"
+ },
+ "mini-band-lateral-walk": {
+  "muscle": "Gluteus Medius",
+  "peak": "banded-lateral-walk-peak.jpg",
+  "start": "banded-lateral-walk-start.jpg"
+ },
+ "pallof-press-cable-band": {
+  "muscle": "Transverse Abdominis",
+  "peak": "banded-pallof-press-peak.jpg",
+  "start": "banded-pallof-press-start.jpg"
+ },
+ "resistance-band-pull-apart": {
+  "muscle": "Posterior Deltoid",
+  "peak": "band-pull-apart-peak.jpg",
+  "start": "band-pull-apart-start.jpg"
+ },
+ "standing-banded-shoulder-press": {
+  "muscle": "Anterior Deltoid",
+  "peak": "banded-overhead-press-peak.jpg",
+  "start": "banded-overhead-press-start.jpg"
+ },
+ "standing-leg-curl-machine": {
+  "muscle": "Hamstrings",
+  "peak": "banded-standing-curl-peak.jpg",
+  "start": "banded-standing-curl-start.jpg"
+ },
+ "swiss-ball-leg-curls": {
+  "muscle": "Hamstrings",
+  "peak": "ball-leg-curl-peak.jpg",
+  "start": "ball-leg-curl-start.jpg"
+ }
+}

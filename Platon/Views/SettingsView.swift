@@ -282,6 +282,7 @@ struct SettingsView: View {
                 // its wording has no quoted reference value.
                 settingsRow(icon: "heart", title: "Health Disclaimer", detail: .legal(.health))
                 })
+
                 // Patch 59 (S-13): both footer lines removed —
                 // "All three documents are drafts." and the
                 // version line. FLAGGED for one-word veto: if the

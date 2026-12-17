@@ -6441,7 +6441,7 @@ struct LiveWorkoutView: View {
         guard let fileName = ThumbnailMap.imageName(forExerciseId: exerciseId) else { return nil }
         let base = (fileName as NSString).deletingPathExtension
         let ext = (fileName as NSString).pathExtension
-        guard let url = Bundle.main.url(forResource: base, withExtension: ext.isEmpty ? nil : ext, subdirectory: "Thumbnails")
+        guard let url = Bundle.main.url(forResource: base, withExtension: ext.isEmpty ? nil : ext, subdirectory: "ExerciseThumbnails")
             ?? Bundle.main.url(forResource: base, withExtension: ext.isEmpty ? nil : ext),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         for maxPixel in [112, 88, 64] {
@@ -11813,13 +11813,18 @@ struct ExerciseLibraryView: View {
     // lives in the detail, unchanged. Back chevron is the exit
     // (UM-22: no Done on pushed pages).
     var body: some View {
-        ExerciseBrowserView(
-            mode: .browse,
-            dayOptions: dayOptions,
-            onAddToDays: onAddToDays,
-            horizontalPadding: 0,
-            showHeader: false
-        )
+        VStack(spacing: 6) {
+            ExerciseBrowserView(
+                mode: .browse,
+                dayOptions: dayOptions,
+                onAddToDays: onAddToDays,
+                horizontalPadding: 0,
+                showHeader: false
+            )
+            // Patch 288: no credit footer — the artwork is
+            // Michael's own character set.
+            Color.clear.frame(height: PlatonLayout.bottomClearance)
+        }
         .padding([.top, .leading, .trailing], PlatonLayout.margin)
         .platonSheetTopChrome(title: "Exercise Library")
         .ignoresSafeArea(.container, edges: .bottom)
@@ -11952,13 +11957,13 @@ private enum ExerciseImageCache {
     static func cached(fileName: String, maxPixel: Int) -> UIImage? {
         cache.object(forKey: "\(fileName)|\(maxPixel)" as NSString)
     }
-    static func load(fileName: String, maxPixel: Int, completion: @escaping (UIImage?) -> Void) {
+    static func load(fileName: String, maxPixel: Int, subdirectory: String = "ExerciseThumbnails", completion: @escaping (UIImage?) -> Void) {
         let key = "\(fileName)|\(maxPixel)" as NSString
         if let hit = cache.object(forKey: key) { completion(hit); return }
         DispatchQueue.global(qos: .userInitiated).async {
             let base = (fileName as NSString).deletingPathExtension
             let ext = (fileName as NSString).pathExtension
-            guard let url = Bundle.main.url(forResource: base, withExtension: ext.isEmpty ? nil : ext, subdirectory: "Thumbnails")
+            guard let url = Bundle.main.url(forResource: base, withExtension: ext.isEmpty ? nil : ext, subdirectory: subdirectory)
                 ?? Bundle.main.url(forResource: base, withExtension: ext.isEmpty ? nil : ext),
                   let source = CGImageSourceCreateWithURL(url as CFURL, nil),
                   let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
@@ -11992,13 +11997,36 @@ struct ExerciseThumbnailView: View {
     /// the bordered fallback exactly as before.
     var showsFallbackBorder: Bool = true
     @State private var image: UIImage?
+    /// Patch 288: true when a supplied frame loaded — it gets
+    /// the B presentation (consistent inset inside the rounded
+    /// tile) plus the volt frame.
+    @State private var hasArtwork = false
 
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
+                if hasArtwork {
+                    // B: crop + rounded + margin — the peak
+                    // frame inset on the card surface so every
+                    // exercise reads at the same scale.
+                    ZStack {
+                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                            .fill(PlatonColor.surfaceSecondary)
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .padding(3)
+                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM - 3))
+                    }
+                    .overlay(
+                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                            .stroke(PlatonColor.volt.opacity(0.45), lineWidth: 1)
+                    )
+                } else {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                }
             } else {
                 // `.exthumb` / `.live-thumb` fallback (W-20/W-31):
                 // surface-2 fill, line border (unless the caller
@@ -12029,13 +12057,18 @@ struct ExerciseThumbnailView: View {
 
     private func load() {
         let requestedId = exerciseId
-        guard let fileName = ThumbnailMap.imageName(forExerciseId: requestedId) else {
-            // Clear (Patch 93.4): swapping to an exercise with
-            // no thumbnail must drop the old photo, not keep
-            // showing it under the new name.
+        // Patch 288: supplied frame only. No frame (or a
+        // missing file) = plain equipment glyph; the old
+        // legacy/RepDB artwork is wiped, never a fallback.
+        guard let artwork = ThumbnailMap.artwork(forExerciseId: requestedId) else {
             image = nil
+            hasArtwork = false
             return
         }
+        loadFrame(fileName: artwork.peak, requestedId: requestedId)
+    }
+
+    private func loadFrame(fileName: String, requestedId: String) {
         // Patch 261: cache hit assigns directly — clearing to
         // nil first flashed the fallback glyph even when the
         // image was already decoded. A miss still clears, so
@@ -12043,11 +12076,15 @@ struct ExerciseThumbnailView: View {
         // while loading (Patch 93.4).
         if let hit = ExerciseImageCache.cached(fileName: fileName, maxPixel: 256) {
             image = hit
+            hasArtwork = true
             return
         }
         image = nil
+        hasArtwork = false
         ExerciseImageCache.load(fileName: fileName, maxPixel: 256) { loaded in
-            if requestedId == exerciseId { image = loaded }
+            guard requestedId == exerciseId else { return }
+            image = loaded
+            hasArtwork = loaded != nil
         }
     }
 }
@@ -12055,7 +12092,7 @@ struct ExerciseThumbnailView: View {
 /// `.exphoto` (W-42, L1356–1357): the exercise's own photo,
 /// 4/3, r20, 1px line border. The image source is the SAME
 /// per-exercise photo `ExerciseThumbnailView` loads
-/// (`ThumbnailMap` → bundled webp); when no photo exists for
+/// (`ThumbnailMap` → bundled jpg); when no photo exists for
 /// the exercise the view renders nothing and the block is
 /// omitted entirely, exactly as the reference omits
 /// `.exphoto` when `ex.img` is absent. Whether the bundled
@@ -12066,37 +12103,91 @@ struct ExerciseThumbnailView: View {
 private struct ExercisePhotoView: View {
     var exerciseId: String
     @State private var image: UIImage?
+    /// Patch 288 (D+E): supplied start/peak pair — peak by
+    /// default, tap toggles start/peak, primary-muscle chip
+    /// overlaid. Single-frame holds render with no toggle;
+    /// exercises with no frame render no photo block at all.
+    @State private var artwork: ThumbnailMap.Artwork?
+    @State private var showingStart = false
 
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .aspectRatio(4 / 3, contentMode: .fill)
-                    .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
-                            .stroke(PlatonColor.line, lineWidth: 1)
-                    )
-                    // `.exphoto` margin-top 20: the 12pt stack
-                    // spacing + 8pt here.
-                    .padding(.top, 8)
+                ZStack(alignment: .bottomLeading) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .aspectRatio(4 / 3, contentMode: .fill)
+                        .frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                                .stroke(artwork == nil ? PlatonColor.line : PlatonColor.volt.opacity(0.45), lineWidth: 1)
+                        )
+                    if let artwork {
+                        HStack(spacing: 6) {
+                            // E: primary-muscle chip (Platón UI
+                            // over the art, character untouched).
+                            Text(artwork.muscle)
+                                .font(.system(size: PlatonType.micro, weight: .semibold))
+                                .foregroundStyle(PlatonColor.voltInk)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(PlatonColor.volt, in: Capsule())
+                            if artwork.start != nil {
+                                // D: Start/Peak state pill; the
+                                // whole photo is the tap target.
+                                Text(showingStart ? "Start" : "Peak")
+                                    .font(.system(size: PlatonType.micro, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.text)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(PlatonColor.surfaceSecondary, in: Capsule())
+                            }
+                        }
+                        .padding(10)
+                    }
+                }
+                // `.exphoto` margin-top 20: the 12pt stack
+                // spacing + 8pt here.
+                .padding(.top, 8)
+                .contentShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                .onTapGesture {
+                    guard let artwork, artwork.start != nil else { return }
+                    showingStart.toggle()
+                    loadFrame(showingStart ? artwork.start : artwork.peak)
+                }
+                .accessibilityLabel(artwork?.start == nil ? "Exercise photo" : "Exercise photo, \(showingStart ? "start" : "peak") position. Tap to toggle start and peak.")
             }
         }
         .onAppear { load() }
+        .onChange(of: exerciseId) { _, _ in load() }
     }
 
-    /// Same load as `ExerciseThumbnailView`: `ThumbnailMap`
-    /// → bundled webp in the Thumbnails subdirectory.
+    /// Supplied peak frame first (Patch 288); no frame =
+    /// no photo block (plain fallback, old art wiped).
     private func load() {
-        guard let fileName = ThumbnailMap.imageName(forExerciseId: exerciseId) else { return }
-        if let hit = ExerciseImageCache.cached(fileName: fileName, maxPixel: 1200) {
-            image = hit
+        showingStart = false
+        guard let supplied = ThumbnailMap.artwork(forExerciseId: exerciseId) else {
+            artwork = nil
+            image = nil
             return
         }
-        ExerciseImageCache.load(fileName: fileName, maxPixel: 1200) { loaded in
-            image = loaded
+        artwork = supplied
+        loadFrame(supplied.peak) { loaded in
+            if !loaded { artwork = nil }
+        }
+    }
+
+    private func loadFrame(_ fileName: String?, subdirectory: String = "ExerciseThumbnails", done: @escaping (Bool) -> Void = { _ in }) {
+        guard let fileName else { done(false); return }
+        if let hit = ExerciseImageCache.cached(fileName: fileName, maxPixel: 1200) {
+            image = hit
+            done(true)
+            return
+        }
+        ExerciseImageCache.load(fileName: fileName, maxPixel: 1200, subdirectory: subdirectory) { loaded in
+            if let loaded { image = loaded }
+            done(loaded != nil)
         }
     }
 }

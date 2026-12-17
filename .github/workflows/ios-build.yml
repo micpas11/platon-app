@@ -78,7 +78,7 @@ jobs:
           PBX=Platon.xcodeproj/project.pbxproj
           echo "foods.sqlite refs: $(grep -c 'foods.sqlite' "$PBX" || true)"
           echo "exercises.json refs: $(grep -c 'exercises.json' "$PBX" || true)"
-          echo "thumbnailMap.json refs: $(grep -c 'thumbnailMap.json' "$PBX" || true)"
+          echo "exerciseThumbnailMap.json refs: $(grep -c 'exerciseThumbnailMap.json' "$PBX" || true)"
           echo "Assets.xcassets refs: $(grep -c 'Assets.xcassets' "$PBX" || true)"
           echo "--- Resources build phase ---"
           grep -A 12 'isa = PBXResourcesBuildPhase' "$PBX" | head -25 || true
@@ -327,18 +327,18 @@ jobs:
           # them explicitly so an IPA can never ship resourceless again;
           # if Xcode already copied them this is a harmless overwrite.
           # Layout matches the Bundle.main lookups: JSONs and
-          # foods.sqlite at the bundle root, Legal/ and Thumbnails/
+          # foods.sqlite at the bundle root, Legal/ and ExerciseThumbnails/
           # folders. Patch 206 (F162): foods.sqlite joins the backup —
           # it was the one critical resource the backup omitted.
           # Patch 206 (W6-9): folder copies use `src/.` into a
           # pre-created destination; plain `cp -R src dest` copies INTO
-          # an existing dest folder, nesting Thumbnails/Thumbnails
-          # (68 MB duplicate) whenever Xcode had already copied them.
+          # an existing dest folder, nesting ExerciseThumbnails/ExerciseThumbnails
+          # (duplicate) whenever Xcode had already copied them.
           cp Platon/Resources/*.json "$APP_DEST/"
           cp Platon/Resources/foods.sqlite "$APP_DEST/foods.sqlite"
-          mkdir -p "$APP_DEST/Legal" "$APP_DEST/Thumbnails"
+          mkdir -p "$APP_DEST/Legal" "$APP_DEST/ExerciseThumbnails"
           cp -R Platon/Resources/Legal/. "$APP_DEST/Legal/"
-          cp -R Platon/Resources/Thumbnails/. "$APP_DEST/Thumbnails/"
+          cp -R Platon/Resources/ExerciseThumbnails/. "$APP_DEST/ExerciseThumbnails/"
           # Best-effort asset catalog compile (app icon + accent color).
           # Never fatal: if Xcode already built Assets.car this overwrites
           # it with an identical one. actool REFUSES to compile app icons
@@ -361,7 +361,7 @@ jobs:
           echo "--- app contents after resource copy ---"
           ls "$APP_DEST"
           test -f "$APP_DEST/exercises.json" || { echo "ERROR: exercises.json missing from .app" >&2; exit 1; }
-          test -f "$APP_DEST/thumbnailMap.json" || { echo "ERROR: thumbnailMap.json missing from .app" >&2; exit 1; }
+          test -f "$APP_DEST/exerciseThumbnailMap.json" || { echo "ERROR: exerciseThumbnailMap.json missing from .app" >&2; exit 1; }
           test -f "$APP_DEST/Assets.car" || { echo "ERROR: Assets.car missing from .app" >&2; exit 1; }
           # Patch 206 (F162): hard gate on the shipped database —
           # present, >100 MB, and really SQLite. An LFS pointer or a
@@ -374,7 +374,7 @@ jobs:
           APP_DB_HEADER="$(head -c 15 "$APP_DEST/foods.sqlite")"
           test "$APP_DB_HEADER" = "SQLite format 3" || { echo "ERROR: shipped foods.sqlite header is not SQLite format 3" >&2; exit 1; }
           # Patch 206 (W6-9): no nested folder duplicates.
-          test ! -e "$APP_DEST/Thumbnails/Thumbnails" || { echo "ERROR: Thumbnails/Thumbnails nesting in .app (68 MB duplicate)" >&2; exit 1; }
+          test ! -e "$APP_DEST/ExerciseThumbnails/ExerciseThumbnails" || { echo "ERROR: ExerciseThumbnails/ExerciseThumbnails nesting in .app (duplicate)" >&2; exit 1; }
           test ! -e "$APP_DEST/Legal/Legal" || { echo "ERROR: Legal/Legal nesting in .app" >&2; exit 1; }
           # Patch 251.2 (Dec 15, 2026): Live Activity
           # extension removed again (Patch 202 state) —

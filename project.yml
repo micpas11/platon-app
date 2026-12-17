@@ -67,12 +67,17 @@ targets:
         buildPhase: resources
       - path: Platon/Resources/foods.sqlite
         buildPhase: resources
-      - path: Platon/Resources/thumbnailMap.json
-        buildPhase: resources
       - path: Platon/Resources/Legal
         type: folder
         buildPhase: resources
-      - path: Platon/Resources/Thumbnails
+      # Patch 288: Michael's own exercise thumbnails +
+      # exerciseThumbnailMap.json. Legacy Thumbnails/ +
+      # thumbnailMap.json and Patch 287 RepDBThumbnails/ +
+      # repdbMap.json are wiped (delete on disk, see fix log);
+      # REGEN REQUIRED for the new paths to reach the project.
+      - path: Platon/Resources/exerciseThumbnailMap.json
+        buildPhase: resources
+      - path: Platon/Resources/ExerciseThumbnails
         type: folder
         buildPhase: resources
     # XcodeGen requires info.path even when the plist contents are fixed:
