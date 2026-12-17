@@ -248,15 +248,20 @@ struct MainTabView: View {
 }
 
 /// Patch 270: lightweight mirror of the in-progress snapshot
-/// for the return bar (name, start, set progress only).
+/// for the return bar (name, start, exercise progress only).
 private struct ReturnBarInfo: Decodable {
     var workoutName: String
     var startTime: Date
     var exercises: [Exercise]
     struct Exercise: Decodable { var sets: [Set] }
     struct Set: Decodable { var isComplete: Bool }
-    var doneSets: Int { exercises.flatMap(\.sets).filter(\.isComplete).count }
-    var totalSets: Int { exercises.flatMap(\.sets).count }
+    // Patch 276: exercises, matching the live header count
+    // (user veto of the set count). Done = has sets and
+    // every set complete, same rule as the header.
+    var doneExercises: Int {
+        exercises.filter { !$0.sets.isEmpty && $0.sets.allSatisfy(\.isComplete) }.count
+    }
+    var totalExercises: Int { exercises.count }
 }
 
 /// Patch 270: decoded-info cache keyed by exact stored JSON
@@ -269,7 +274,7 @@ private final class ReturnBarCache {
 /// Patch 270: the floating return-to-workout bar, modeled on
 /// the reference ActiveWorkoutBar flow: pinned above the tab
 /// bar on every tab while a workout is in progress, elapsed
-/// duration ticking, set-progress fill along the bottom,
+/// duration ticking, exercise-progress fill along the bottom,
 /// tap returns straight into the live workout, trash asks
 /// before discarding. Isolated child view so the 1s elapsed
 /// tick re-renders only this bar (238 lesson).
@@ -297,8 +302,8 @@ private struct ReturnToWorkoutBar: View {
                                 Text(elapsedText(now: context.date))
                                     .monospacedDigit()
                             }
-                            if info.totalSets > 0 {
-                                Text("· \(info.doneSets)/\(info.totalSets) sets")
+                            if info.totalExercises > 0 {
+                                Text("· \(info.doneExercises)/\(info.totalExercises) exercises")
                             }
                         }
                         .font(.system(size: PlatonType.micro, weight: .semibold))
@@ -311,7 +316,7 @@ private struct ReturnToWorkoutBar: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Return to \(info.workoutName), \(info.doneSets) of \(info.totalSets) sets done")
+            .accessibilityLabel("Return to \(info.workoutName), \(info.doneExercises) of \(info.totalExercises) exercises done")
             Button(action: onDiscard) {
                 Image(systemName: "trash")
                     .font(.system(size: 15, weight: .semibold))
@@ -327,12 +332,12 @@ private struct ReturnToWorkoutBar: View {
         .padding(.trailing, 8)
         .background(PlatonColor.volt, in: Capsule())
         .overlay(alignment: .bottom) {
-            // Set-progress fill (reference progressWidth).
-            if info.totalSets > 0 {
+            // Exercise-progress fill (reference progressWidth).
+            if info.totalExercises > 0 {
                 GeometryReader { geo in
                     Capsule()
                         .fill(Color.white.opacity(0.35))
-                        .frame(width: geo.size.width * CGFloat(info.doneSets) / CGFloat(info.totalSets), height: 3)
+                        .frame(width: geo.size.width * CGFloat(info.doneExercises) / CGFloat(info.totalExercises), height: 3)
                 }
                 .frame(height: 3)
                 .padding(.horizontal, 18)

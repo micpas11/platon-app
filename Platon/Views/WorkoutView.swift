@@ -4633,7 +4633,7 @@ private struct LiveProgressHeader: View, Equatable {
                 // no bar, only the count).
                 if totalExercises > 0 {
                     PlatonBar(value: Double(completedExercises), topOfRange: Double(totalExercises), fillColor: PlatonColor.accent, height: 9)
-                        .accessibilityLabel("\(completedExercises) of \(totalExercises) sets complete")
+                        .accessibilityLabel("\(completedExercises) of \(totalExercises) exercises complete")
                 }
                 Text("\(completedExercises)/\(totalExercises)")
                     .font(.system(size: PlatonType.body, weight: .semibold))
@@ -5625,12 +5625,12 @@ struct LiveWorkoutView: View {
             // Patch 265: equatable child — skipped while the
             // counts/start are unchanged (see
             // `LiveProgressHeader`).
-            // Patch 274: header counts SETS (matching the
-            // return-to-workout bar's "2/22 sets"); the old
-            // exercises-only count read 0/8 with sets done.
+            // Patch 276: header counts EXERCISES again (user
+            // veto of Patch 274's set count); the return bar
+            // matches, so both read e.g. 0/8 exercises.
             LiveProgressHeader(
-                completedExercises: completedSets,
-                totalExercises: totalSets,
+                completedExercises: completedExercises,
+                totalExercises: totalExercises,
                 startTime: existingSession == nil ? startTime : nil,
                 reviewDurationMinutes: existingSession?.durationMinutes
             )
@@ -8495,16 +8495,20 @@ struct LiveWorkoutView: View {
         }
     }
 
-    /// The previous session's sets for one exercise, scoped to the
-    /// SAME workout name and to sessions dated on or before the
-    /// current session's day (day granularity: the app dates
-    /// sessions by day), excluding the session under review.
-    /// Only COMPLETED sets: an unticked set is never "last time",
-    /// so it appears neither in the Previous column nor in any
-    /// best/PR computation built on this list. Sessions are
-    /// date-descending, so the first match is the most recent
-    /// qualifying session; an exercise done only in a different
-    /// workout never becomes "last time".
+    /// The previous session's sets for one exercise, preferring
+    /// the SAME workout name and falling back to the most recent
+    /// session under ANY workout name (Patch 276: "Push (+ Abs)"
+    /// on Mon vs "Push" on Thu left PREVIOUS blank even though
+    /// the exercise was done days earlier — a renamed or
+    /// differently-labelled day must not erase last time).
+    /// Sessions dated on or before the current session's day
+    /// (day granularity: the app dates sessions by day),
+    /// excluding the session under review. Only COMPLETED sets:
+    /// an unticked set is never "last time", so it appears
+    /// neither in the Previous column nor in any best/PR
+    /// computation built on this list. Sessions are
+    /// date-descending, so the first match per tier is that
+    /// tier's most recent qualifying session.
     private func previousSets(for exercise: LoggedExercise, fingerprint: Int) -> [LoggedSet] {
         historyEntry(for: exercise, fingerprint: fingerprint).previous
     }
@@ -8546,14 +8550,16 @@ struct LiveWorkoutView: View {
     /// (the header, the body, and the notes row each walked
     /// and decoded history on every keystroke and every
     /// rest tick). The walk preserves both original
-    /// rules exactly, independently: previous = first
-    /// qualifying session (same workout name, on/before
-    /// this day, not the reviewed session, date-descending)
-    /// whose match has completed sets; note = first
-    /// qualifying session whose match has a non-empty
-    /// note, completed sets not required. The two may come
-    /// from different sessions, as before; the walk stops
-    /// once both are found.
+    /// rules, independently, each in two tiers (Patch 276):
+    /// previous = first qualifying session (on/before this
+    /// day, not the reviewed session, date-descending) whose
+    /// match has completed sets, preferring the same workout
+    /// name and falling back to any workout name; note = same
+    /// tiers for a non-empty note, completed sets not
+    /// required. The two may come from different sessions;
+    /// the walk stops once both same-name tiers are found
+    /// (a fallback can still be beaten by an older same-name
+    /// session, so it never stops the walk early).
     private func historyEntry(for exercise: LoggedExercise, fingerprint: Int) -> LiveHistoryCache.Entry {
         if historyCache.fingerprint != fingerprint {
             historyCache.fingerprint = fingerprint
@@ -8563,35 +8569,56 @@ struct LiveWorkoutView: View {
             return cached
         }
         let currentDay = Calendar.current.startOfDay(for: date)
+        // Patch 276 two tiers per result: same workout name
+        // wins; any-name is only a fallback for renamed days.
         var previous: [LoggedSet]?
         var previousFeedback: ExerciseFeedback?
+        var fallbackPrevious: [LoggedSet]?
+        var fallbackFeedback: ExerciseFeedback?
         var note: (date: Date, note: String)?
+        var fallbackNote: (date: Date, note: String)?
         for session in sessions where session.id != existingSession?.id {
             if previous != nil, note != nil { break }
-            guard session.workoutName == workoutName else { continue }
             guard Calendar.current.startOfDay(for: session.date) <= currentDay else { continue }
+            let sameName = session.workoutName == workoutName
+            // A tier already settled needs no more candidates:
+            // same-name results end the walk above; once both
+            // fallbacks exist only same-name sessions can
+            // still improve the result.
+            if !sameName, fallbackPrevious != nil, fallbackNote != nil { continue }
             guard let match = session.exercises.first(where: { $0.exerciseId == exercise.exerciseId }) else { continue }
-            if previous == nil {
-                let completed = match.sets.filter(\.isComplete)
-                // A session with no completed sets for this
-                // exercise must not hide an older session's
-                // real sets: keep looking (original rule).
-                if !completed.isEmpty {
+            let completed = match.sets.filter(\.isComplete)
+            // A session with no completed sets for this
+            // exercise must not hide an older session's
+            // real sets: keep looking (original rule).
+            if !completed.isEmpty {
+                if sameName, previous == nil {
                     previous = completed
                     previousFeedback = match.feedback
+                } else if !sameName, fallbackPrevious == nil {
+                    fallbackPrevious = completed
+                    fallbackFeedback = match.feedback
                 }
             }
-            if note == nil, let matchNote = match.note, !matchNote.isEmpty {
-                note = (session.date, matchNote)
+            if let matchNote = match.note, !matchNote.isEmpty {
+                if sameName, note == nil {
+                    note = (session.date, matchNote)
+                } else if !sameName, fallbackNote == nil {
+                    fallbackNote = (session.date, matchNote)
+                }
             }
         }
-        let entry = LiveHistoryCache.Entry(previous: previous ?? [], note: note, feedback: previousFeedback)
+        let entry = LiveHistoryCache.Entry(
+            previous: previous ?? fallbackPrevious ?? [],
+            note: note ?? fallbackNote,
+            feedback: previous != nil ? previousFeedback : fallbackFeedback)
         historyCache.entries[exercise.exerciseId] = entry
         return entry
     }
 
     /// The most recent recorded note for one exercise, scoped
-    /// the same way as `previousSets` (same workout name, on or
+    /// the same way as `previousSets` (same workout name
+    /// preferred, any name as fallback, on or
     /// before the current session's day, excluding the session
     /// under review) except that completed sets are not
     /// required: a note is a note even if no set was ticked.
