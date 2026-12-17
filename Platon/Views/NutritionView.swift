@@ -196,7 +196,7 @@ struct NutritionView: View {
                 snap.badgeSpec = ("+\(over)", PlatonColor.amber, PlatonColor.amberSoft)
             }
         } else if snap.isUnderRange, let low = snap.calorieRangeLow {
-            snap.badgeSpec = ("\u{2212}\(cappedInt(low - snap.calories))",
+            snap.badgeSpec = ("\(cappedInt(low - snap.calories)) under range",
                               PlatonColor.faint, PlatonColor.surfaceSecondary)
         }
         return snap

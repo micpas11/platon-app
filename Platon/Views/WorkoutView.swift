@@ -4440,6 +4440,9 @@ private struct RestCountdownText: View {
 /// keyboard animation.
 private struct LiveSetDonePillLayer: View {
     var isVisible: Bool
+    /// Patch 274: extra lift while the rest bar sits flush
+    /// above the keyboard, so Done clears SKIP/+15.
+    var extraLift: CGFloat = 0
     var onDone: () -> Void
 
     /// Patch 175: keyboard-overlap state for the floating
@@ -4469,7 +4472,7 @@ private struct LiveSetDonePillLayer: View {
                 }
                 .accessibilityLabel("Done entering set values")
                 .padding(.trailing, PlatonLayout.margin)
-                .offset(y: -(lift + 12))
+                .offset(y: -(lift + extraLift + 12))
                 .transition(.opacity)
                 .animation(PlatonMotion.keyboard, value: lift)
             }
@@ -4521,7 +4524,7 @@ private struct LiveProgressHeader: View, Equatable {
                 // no bar, only the count).
                 if totalExercises > 0 {
                     PlatonBar(value: Double(completedExercises), topOfRange: Double(totalExercises), fillColor: PlatonColor.accent, height: 9)
-                        .accessibilityLabel("\(completedExercises) of \(totalExercises) exercises complete")
+                        .accessibilityLabel("\(completedExercises) of \(totalExercises) sets complete")
                 }
                 Text("\(completedExercises)/\(totalExercises)")
                     .font(.system(size: PlatonType.body, weight: .semibold))
@@ -5075,8 +5078,25 @@ struct LiveWorkoutView: View {
     // confirm dialogs, then 4897 at the rest-bar overlay).
     // Modifier order is unchanged, so behavior is identical.
     private var liveBase: some View {
+            // Patch 274: reader so focusing a set field scrolls
+            // that row into the visible band above keyboard +
+            // rest bar instead of leaving it hidden underneath.
+            ScrollViewReader { scrollProxy in
             ScrollView {
                 liveWorkoutContent
+            }
+            .onChange(of: focusedSetField) { _, key in
+                guard let key else { return }
+                // Row id is the set id; focus key is "<uuid>-w/r".
+                let rowID = String(key.dropLast(2))
+                // Let the keyboard inset settle first, then centre
+                // the row in what remains visible.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        scrollProxy.scrollTo(rowID, anchor: .center)
+                    }
+                }
+            }
             }
             .background(PlatonField())
             // W-28: no `.navigationTitle` — the in-content name
@@ -5266,7 +5286,7 @@ struct LiveWorkoutView: View {
             // whole workout. Same overlay slot, so paint order
             // against the menu/pop/rest overlays is unchanged.
             .overlay {
-                LiveSetDonePillLayer(isVisible: focusedSetField != nil) {
+                LiveSetDonePillLayer(isVisible: focusedSetField != nil, extraLift: restRemaining != nil ? 56 : 0) {
                     focusedSetField = nil
                 }
             }
@@ -5488,9 +5508,12 @@ struct LiveWorkoutView: View {
             // Patch 265: equatable child — skipped while the
             // counts/start are unchanged (see
             // `LiveProgressHeader`).
+            // Patch 274: header counts SETS (matching the
+            // return-to-workout bar's "2/22 sets"); the old
+            // exercises-only count read 0/8 with sets done.
             LiveProgressHeader(
-                completedExercises: completedExercises,
-                totalExercises: totalExercises,
+                completedExercises: completedSets,
+                totalExercises: totalSets,
                 startTime: existingSession == nil ? startTime : nil,
                 reviewDurationMinutes: existingSession?.durationMinutes
             )
@@ -6625,7 +6648,15 @@ struct LiveWorkoutView: View {
                     // under the timer row, Dec 15 screenshot).
                     .padding(.top, 6)
                     .padding(.horizontal, PlatonLayout.margin)
-                    .padding(.bottom, proxy.safeAreaInsets.bottom)
+                    // Patch 274: proxy inset includes the KEYBOARD when up,
+                    // but this overlay's bottom already sits at the keyboard's
+                    // top edge (only the container region is ignored) —
+                    // padding by the full inset double-counted it and
+                    // floated the bar a keyboard-height above the keys,
+                    // hiding the edited row in the gap. Cap at the
+                    // home-indicator inset: flush above keyboard when
+                    // typing, clear of the indicator when not.
+                    .padding(.bottom, min(proxy.safeAreaInsets.bottom, 34))
                     .background(PlatonColor.surfaceSolid)
                     .clipShape(UnevenRoundedRectangle(topLeadingRadius: PlatonLayout.radiusRow, topTrailingRadius: PlatonLayout.radiusRow))
                     .overlay(alignment: .top) {
@@ -6819,6 +6850,7 @@ struct LiveWorkoutView: View {
 
                 ForEach(exercise.sets.indices, id: \.self) { setIndex in
                     setRow(exerciseIndex: index, setIndex: setIndex, previous: previous, groupLetter: groupLetter, fingerprint: fingerprint)
+                        .id(exercise.sets[setIndex].id.uuidString)
                 }
 
                 // (The "+ Add Set" button lives in the
@@ -6922,6 +6954,7 @@ struct LiveWorkoutView: View {
                     let itemIndex = indices[memberPosition]
                     if position < exercises[itemIndex].sets.count {
                         setRow(exerciseIndex: itemIndex, setIndex: position, previous: previousByMember[memberPosition], groupLetter: letters[memberPosition], fingerprint: fingerprint)
+                                .id(exercises[itemIndex].sets[position].id.uuidString)
                     }
                 }
             }
@@ -7713,7 +7746,9 @@ struct LiveWorkoutView: View {
             .foregroundStyle(isDimmed ? PlatonColor.muted : PlatonColor.text)
             .padding(.vertical, 8)
             .padding(.horizontal, 2)
-            .frame(minHeight: 36)
+            // Patch 274: full 44pt field height — at 36 the edited
+            // row read as a tiny line squeezed over the keyboard.
+            .frame(minHeight: 44)
             .frame(maxWidth: .infinity)
             .background(PlatonColor.well)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
