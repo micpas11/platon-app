@@ -1875,7 +1875,7 @@ private struct CopyMealsPage: View {
                         Text(meal.label)
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
-                        Text("\(items.count) \(items.count == 1 ? "item" : "items")")
+                        Text(verbatim: items.count == 1 ? "1 item" : "\(items.count) items")
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                             .monospacedDigit()
@@ -2070,7 +2070,7 @@ private struct SaveMealPage: View {
                         .foregroundStyle(PlatonColor.text)
                     // `.ls` singular/plural (L34160 JS): "1 item" /
                     // "N items" — never "item(s)".
-                    Text("\(count(for: rowMeal)) \(count(for: rowMeal) == 1 ? "item" : "items")")
+                    Text(verbatim: count(for: rowMeal) == 1 ? "1 item" : "\(count(for: rowMeal)) items")
                         .font(.system(size: PlatonType.footnote, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }
@@ -3087,7 +3087,7 @@ private struct SavedMealsManagePage: View {
                                 Text(meal.name)
                                     .font(.system(size: PlatonType.body, weight: .semibold))
                                     .foregroundStyle(PlatonColor.text)
-                                Text(verbatim: "\(meal.snapshotEntries.count) \(meal.snapshotEntries.count == 1 ? "item" : "items")")
+                                Text(verbatim: meal.snapshotEntries.count == 1 ? "1 item" : "\(meal.snapshotEntries.count) items")
                                     .font(.system(size: PlatonType.footnote, weight: .medium))
                                     .foregroundStyle(PlatonColor.muted)
                             }
@@ -3246,7 +3246,7 @@ private struct RecipesPage: View {
                     Text(recipe.name)
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
-                    Text("Makes \(servings) \(servings == 1 ? "serving" : "servings") · \(items.count) \(items.count == 1 ? "ingredient" : "ingredients")")
+                    Text(verbatim: "Makes \(servings) " + (servings == 1 ? "serving" : "servings") + " · \(items.count) " + (items.count == 1 ? "ingredient" : "ingredients"))
                         .font(.system(size: PlatonType.footnote, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }
