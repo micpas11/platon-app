@@ -2074,7 +2074,7 @@ enum CSVImportService {
                 calcium: optionalDouble(row, "calcium_mg"), iron: optionalDouble(row, "iron_mg"),
                 magnesium: optionalDouble(row, "magnesium_mg"), potassium: optionalDouble(row, "potassium_mg"),
                 zinc: optionalDouble(row, "zinc_mg"))
-            entry.sortOrder = optionalDouble(row, "sort_order").map { Int($0) } ?? 0
+            entry.sortOrder = optionalDouble(row, "sort_order") ?? 0
             outcome.toInsert.append(entry)
             outcome.counts.inserted += 1
         }
