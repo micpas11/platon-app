@@ -415,5 +415,6 @@ public func checkInRecommendedCentre(currentCentre: Double, step: Int, weightedA
     let proposed = Int(((currentCentre + Double(step)) / 10).rounded()) * 10
     guard step < 0, let intake = weightedAvgIntake, intake < currentCentre else { return proposed }
     let floorCentre = Int((intake / 10).rounded(.up)) * 10
-    return max(proposed, floorCentre)
+    // Patch 280 (D2): floor never raises above current centre.
+    return min(max(proposed, floorCentre), Int(currentCentre.rounded()))
 }

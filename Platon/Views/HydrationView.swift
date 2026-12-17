@@ -2311,8 +2311,10 @@ private struct BeverageSearchView: View {
         let ordered: [(offset: Int, customIndex: Int?)] =
             starred.sorted(by: headOrder).map { (offset: $0.offset, customIndex: $0.customIndex) }
             + boosted.sorted(by: headOrder).map { (offset: $0.offset, customIndex: $0.customIndex) }
-            + restOffsets.map { (offset: $0, customIndex: nil) }
+            // Patch 280 (D3): own drinks before catalogue rest
+            // so a new custom is visible in idle browse.
             + restCustomIndices.map { (offset: catalogue.rows.count + $0, customIndex: $0) }
+            + restOffsets.map { (offset: $0, customIndex: nil) }
         // Custom names that pass the browse filter hide
         // same-name bundled rows (Patch 91.1) — computed from
         // the customs alone, since every custom is an idle
@@ -2350,7 +2352,8 @@ private struct BeverageSearchView: View {
                 ))
             }
         }
-        return idle
+        // Patch 280 (D22): All = alphabetical, Smart = ranked.
+        return filter == .all ? idle.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending } : idle
     }
 
     /// One bundled row in resolved form. Identity is the
@@ -2485,7 +2488,9 @@ private struct BeverageSearchView: View {
             let haystack = row.name + " " + row.kind + " " + (row.brand ?? "") + " " + (row.category ?? "")
             return q.isEmpty ? haystack.lowercased().contains(query.lowercased()) : foldedSearchText(haystack).contains(q)
         }
-        let rows: [ResolvedDrinkRow] = searched.prefix(DrinkPickerLimits.typedEngineRows).map { drink in
+        // Patch 280 (D4): matching customs lead, never buried
+        // past the display cap behind bundled rows.
+        let rows: [ResolvedDrinkRow] = matchingCustoms + searched.prefix(DrinkPickerLimits.typedEngineRows).map { drink in
             resolvedBundledDrink(
                 rowid: drink.rowid,
                 name: drink.name,
@@ -2495,7 +2500,7 @@ private struct BeverageSearchView: View {
                 foldedName: foldedDrinkName(drink.name),
                 foldedFavoriteSet: foldedFavoriteSet
             )
-        } + matchingCustoms
+        }
         // Dedupe (Patch 91.1): a custom hides the catalogue
         // row of the same name; duplicate customs collapse
         // to the first in list order.
@@ -3457,6 +3462,8 @@ private struct RenameDrinkEntryPage: View {
 }
 
 private struct NewDrinkPage: View {
+    @Query(sort: \CustomDrink.name) private var allCustomDrinks: [CustomDrink]
+    @State private var validationMessage: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     /// Favorites store (Patch 91.16): the same AppStorage key
@@ -3578,7 +3585,7 @@ private struct NewDrinkPage: View {
                             .font(.system(size: PlatonType.title2, weight: .bold))
                             .tracking(PlatonType.trackingValue)
                             .foregroundStyle(PlatonColor.text)
-                        Text(isEditing ? "Update the name, amount, or brand for this drink." : "It joins your beverage list for quick logging.")
+                        Text(validationMessage ?? (isEditing ? "Update the name, amount, or brand for this drink." : "It joins your beverage list for quick logging."))
                             .font(.system(size: PlatonType.body, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     }
@@ -3726,6 +3733,16 @@ private struct NewDrinkPage: View {
         // allowed (H-34 stands); the picker dedupe
         // decides what lists.
         let trimmedName = newDrinkName.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Patch 280 (N6/D6): duplicate/validation actually runs,
+        // with a plain message — duplicates were saved then
+        // hidden by picker dedupe.
+        let otherNames = allCustomDrinks.filter { $0 !== editingDrink }.map(\.name)
+        if let error = customDrinkValidationError(name: trimmedName, amountText: newDrinkAmount, existingNames: otherNames, unit: newDrinkUnit) {
+            validationMessage = error
+            if trimmedName.isEmpty || error.contains("already exists") { nameFocused = true } else { amountFocused = true }
+            return
+        }
+        validationMessage = nil
         guard !trimmedName.isEmpty else {
             nameFocused = true
             return
@@ -3987,9 +4004,8 @@ func newDrinkHasUnsavedChanges(name: String, amountText: String, unit: String) -
 func isDuplicateCustomDrinkName(_ name: String, existingNames: [String]) -> Bool {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     guard !trimmed.isEmpty else { return false }
-    return existingNames.contains {
-        $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == trimmed
-    }
+    // Patch 280: folded match (Café == cafe), like starring.
+    return existingNames.contains { drinkNamesMatchFolded($0, name) }
 }
 
 /// Validation message for custom-drink creation, or nil when the

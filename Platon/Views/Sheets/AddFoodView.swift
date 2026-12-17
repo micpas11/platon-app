@@ -320,11 +320,11 @@ struct AddFoodView: View {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 HStack(alignment: .top, spacing: PlatonLayout.gap) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(food.name)
+                        Text(effectiveFood.name) // Patch 280 (N2): edited identity
                             .font(.system(size: PlatonType.title2, weight: .bold))
                             .tracking(PlatonType.trackingValue)
                             .foregroundStyle(PlatonColor.text)
-                        if let brand = food.brand {
+                        if let brand = effectiveFood.brand {
                             Text(brand)
                                 .font(.system(size: PlatonType.body, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
@@ -1213,13 +1213,13 @@ struct AddFoodView: View {
             }
         } else {
             let entry = FoodEntry(
-                date: date, meal: selectedMeal, foodName: food.name, brand: food.brand,
+                date: date, meal: selectedMeal, foodName: effectiveFood.name, brand: effectiveFood.brand,
                 calories: calories, protein: protein, carbs: carbs, fat: fat,
                 fiber: effectiveFood.fiber.map { $0 * scale },
                 sugar: effectiveFood.sugar.map { $0 * scale },
                 sodium: effectiveFood.sodium.map { $0 * scale },
                 servingAmount: amount, servingUnit: selectedUnit,
-                servingWeightGrams: food.servingWeightGrams,
+                servingWeightGrams: effectiveFood.servingWeightGrams,
                 foodKey: foodKey,
                 cholesterol: effectiveFood.cholesterol.map { $0 * scale },
                 vitaminC: effectiveFood.vitaminC.map { $0 * scale },

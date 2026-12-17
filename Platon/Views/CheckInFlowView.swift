@@ -198,8 +198,12 @@ struct CheckInFlowView: View {
     private var verdictText: String? {
         switch verdict {
         case .keep: return "Keep calories as they are."
-        case .increaseCalories: return "Increase calories by \(abs(appliedDelta)) cal/day."
-        case .decreaseCalories: return "Decrease calories by \(abs(appliedDelta)) cal/day."
+        // Patch 280 (D2): wording follows the ACTUAL signed
+        // delta — the intake floor can flip/zero it.
+        case .increaseCalories, .decreaseCalories:
+            if appliedDelta > 0 { return "Increase calories by \(appliedDelta) cal/day." }
+            if appliedDelta < 0 { return "Decrease calories by \(-appliedDelta) cal/day." }
+            return "Keep calories as they are."
         case .notEnoughData: return nil
         }
     }
@@ -265,9 +269,12 @@ struct CheckInFlowView: View {
         func range(_ window: CheckInWindow) -> String {
             "\(window.start.formatted(.dateTime.month(.abbreviated).day()))–\(window.end.formatted(.dateTime.month(.abbreviated).day()))"
         }
-        var text = "Trend: prior 7 days (\(range(windows.prior))) \(priorMedian.cleanNumber) lb → last 7 days (\(range(windows.current))) \(currentMedian.cleanNumber) lb."
+        let kg = profile?.unitsWeight == .kilograms
+        let unit = kg ? "kg" : "lb"
+        func shown(_ lbs: Double) -> Double { kg ? lbs * 0.45359237 : lbs }
+        var text = "Trend: prior 7 days (\(range(windows.prior))) \(shown(priorMedian).cleanNumber) \(unit) → last 7 days (\(range(windows.current))) \(shown(currentMedian).cleanNumber) \(unit)."
         if let rate = evaluation.ratePerWeek {
-            text += " Rate \(rate >= 0 ? "+" : "")\(rate.cleanNumber) lb/week; target \(target >= 0 ? "+" : "")\(target.cleanNumber) lb/week."
+            text += " Rate \(rate >= 0 ? "+" : "")\(shown(rate).cleanNumber) \(unit)/week; target \(target >= 0 ? "+" : "")\(shown(target).cleanNumber) \(unit)/week."
         }
         if let averageIntake {
             text += " Average intake \(cappedInt(averageIntake)) kcal/day (80%-day weighted)."
@@ -334,7 +341,7 @@ struct CheckInFlowView: View {
     private var recommendationState: RecommendationState {
         if verdict == .notEnoughData { return .noVerdict }
         guard newCentre != nil, currentCentreInt != nil else { return .noTarget }
-        return verdict == .keep ? .keep : .adjustment
+        return (verdict == .keep || appliedDelta == 0) ? .keep : .adjustment // Patch 280: delta-0 is keep, no macro rewrite
     }
 
     // MARK: - Card tiers (Q2 proposal)

@@ -899,6 +899,8 @@ final class CheckInTests: XCTestCase {
         XCTAssertEqual(checkInRecommendedCentre(currentCentre: 1770, step: -300, weightedAvgIntake: 1900), 1470)
         XCTAssertEqual(checkInRecommendedCentre(currentCentre: 1770, step: 200, weightedAvgIntake: 1487), 1970)
         XCTAssertEqual(checkInRecommendedCentre(currentCentre: 1770, step: -300, weightedAvgIntake: nil), 1470)
+        // Patch 280 (D2): floor capped at current centre.
+        XCTAssertEqual(checkInRecommendedCentre(currentCentre: 1773, step: -50, weightedAvgIntake: 1772), 1773)
     }
 
     // Patch 255 (rec 4): days below 80% of the range lower end

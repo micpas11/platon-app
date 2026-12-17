@@ -76,7 +76,8 @@ enum FoodSearchFilter: String, CaseIterable {
         case .smart, .all:
             return true
         case .favorites:
-            return favorites.contains(name)
+            // Patch 280 (D22): folded match, same as starring.
+            return favorites.contains { drinkNamesMatchFolded($0, name) }
         case .custom:
             return isCustom
         }
@@ -208,6 +209,11 @@ struct FoodSearchView: View {
     /// stale and must not publish, even if its query string happens
     /// to match the current query again.
     @State private var searchGeneration = 0
+    /// Patch 280 (N5): true from keystroke until the local search
+    /// for the current query lands. Old rows stay visible (Patch
+    /// 120.2, user call) but untappable, and the empty state
+    /// shows Searching instead of a premature No Results.
+    @State private var isSearchPending = false
     /// Patch 208: live Open Food Facts results for the current
     /// query, ranked and guarded by `OpenFoodFactsService`,
     /// appended directly below the local ranked list in one
@@ -261,6 +267,7 @@ struct FoodSearchView: View {
     /// message instead of silently staying put (Patch 150 kept
     /// the queue; nothing said why).
     @State private var showSaveFailedAlert = false
+    @State private var showEmptyMealAlert = false // Patch 280 (N11)
 
     /// Patch 206 (F185): browse-list cache. `recentItems` /
     /// `pairedItems` ran SQL lookups on EVERY body evaluation.
@@ -454,12 +461,16 @@ struct FoodSearchView: View {
     private var filteredPairedItems: [FoodItem] {
         // Patch 261: favorite keys once per list, not per row.
         let keys = historyBundle.expandedFavoriteKeys
-        return pairedItems.filter { listFilter.passes($0, favorites: keys) }
+        let filtered = pairedItems.filter { listFilter.passes($0, favorites: keys) }
+        // Patch 280 (D22): All = plain alphabetical, Smart =
+        // ranked order — the two are no longer identical.
+        return listFilter == .all ? filtered.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending } : filtered
     }
 
     private var filteredRecentItems: [FoodItem] {
         let keys = historyBundle.expandedFavoriteKeys
-        return recentItems.filter { listFilter.passes($0, favorites: keys) }
+        let filtered = recentItems.filter { listFilter.passes($0, favorites: keys) }
+        return listFilter == .all ? filtered.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending } : filtered
     }
 
     /// Signature of everything the browse lists read (Patch
@@ -943,6 +954,12 @@ struct FoodSearchView: View {
     /// multiplier is removed; the sheet dismisses, as the
     /// relog confirmation did).
     private func logSavedMeal(_ savedMeal: SavedMeal, to targetMeal: Meal) {
+        // Patch 280 (N11): empty/undecodable meal must not
+        // dismiss as a successful log.
+        guard !savedMeal.snapshotEntries.isEmpty else {
+            showEmptyMealAlert = true
+            return
+        }
         for item in savedMeal.snapshotEntries {
             modelContext.insert(FoodEntry(
                 date: date, meal: targetMeal, foodName: item.name, brand: item.brand,
@@ -1009,7 +1026,11 @@ struct FoodSearchView: View {
             AddFoodView(
                 food: item, meal: meal, date: date,
                 onPick: isPickMode ? { queued in
-                    onPickItems?([queued])
+                    // Patch 280 (N3): circle queue rides along;
+                    // detail portion replaces queued same food.
+                    var picked = queuedItems.filter { $0.item.id != queued.item.id }
+                    picked.append(queued)
+                    onPickItems?(picked)
                     dismiss()
                 } : nil,
                 // Patch 99: a single add from this search sheet
@@ -1196,10 +1217,14 @@ struct FoodSearchView: View {
                             // avatar form. The custom-food entry
                             // point below is the existing action
                             // — no destination invented.
-                            PlatonEmptyState(icon: "philosopher", title: "No Results", message: emptyResultsMessage)
+                            if isSearchPending {
+                                PlatonEmptyState(icon: "philosopher", title: "Searching…", message: "Looking for \"\(trimmedQuery)\".")
+                            } else {
+                                PlatonEmptyState(icon: "philosopher", title: "No Results", message: emptyResultsMessage)
+                            }
                             // Patch 117: helpful empty-state
                             // guidance (approved search plan).
-                            searchEmptyGuidance
+                            if !isSearchPending { searchEmptyGuidance }
                             // No bundled or custom match: a search
                             // for an absent food must not dead-end
                             // — the row below is the entry point.
@@ -1229,7 +1254,7 @@ struct FoodSearchView: View {
                             // Patch 128.1: prefill restored —
                             // the row passes the searched name,
                             // as the removed pill did.
-                            createCustomRow(centered: true, prefillName: trimmedQuery)
+                            if !isSearchPending { createCustomRow(centered: true, prefillName: trimmedQuery) }
                             // Patch 99: pin the empty state to the
                             // top — same mid-screen float as the
                             // hint branch above.
@@ -1373,6 +1398,18 @@ struct FoodSearchView: View {
             // stack itself so it shows over the pushed queue
             // summary too, not only the root tabs.
             .overlay {
+                if showEmptyMealAlert {
+                    PlatonPopDialog(title: "Nothing to log", onClose: { showEmptyMealAlert = false }) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("This saved meal has no foods in it, so nothing was logged.")
+                                .font(.system(size: PlatonType.body))
+                                .padding(.top, 8)
+                            Button("OK") { showEmptyMealAlert = false }
+                                .platonPopStart()
+                                .padding(.top, 14)
+                        }
+                    }
+                }
                 if showSaveFailedAlert {
                     PlatonPopDialog(title: "Couldn't save", onClose: { showSaveFailedAlert = false }) {
                         VStack(alignment: .leading, spacing: 0) {
@@ -1867,7 +1904,7 @@ struct FoodSearchView: View {
                 // tier) with customs merged by rank. No history
                 // partition demotes a favorite below logged
                 // matches.
-                ForEach(results, id: \.id) { item in
+                ForEach(listFilter == .all ? results.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending } : results, id: \.id) { item in
                     foodRow(item, favoriteKeys: favoriteKeys)
                 }
                 // Patch 208: live Open Food Facts rows append
@@ -1902,6 +1939,11 @@ struct FoodSearchView: View {
                 createCustomRow(centered: true)
             }
         }
+        // Patch 280 (N5): previous query's rows stay visible
+        // while searching (Patch 120.2) but cannot be tapped
+        // into logging the wrong food.
+        .disabled(isSearchPending)
+        .opacity(isSearchPending ? 0.55 : 1)
     }
 
     private var savedMealsList: some View {
@@ -1977,6 +2019,7 @@ struct FoodSearchView: View {
     /// the pending debounced search so stale searches never pile
     /// up behind typing.
     private func scheduleSearch() {
+        isSearchPending = !trimmedQuery.isEmpty
         searchTask?.cancel()
         // Patch 208: a new keystroke also cancels the in-flight
         // live fetch; its landing guard would discard it anyway,
@@ -1999,12 +2042,14 @@ struct FoodSearchView: View {
     /// and local-only.
     private func runSearch() {
         let searched = trimmedQuery
+        isSearchPending = !searched.isEmpty // Patch 280: Return-key path too
         searchGeneration += 1
         let generation = searchGeneration
         guard !searched.isEmpty else {
             // An empty query shows recents/hint text, never the
             // results list: no search.
             results = []
+            isSearchPending = false
             // Patch 208: live rows clear with the query too.
             liveSearchTask?.cancel()
             liveResults = []
@@ -2100,6 +2145,7 @@ struct FoodSearchView: View {
             // among themselves; an edited database copy
             // replaces its bundled twin in mergeRankedResults.
             let newCustoms = mergeCustomFoods(customs, into: [])
+            isSearchPending = false
             results = orderSearchResults(
                 mergeRankedResults(
                     bundled: found, customs: newCustoms,

@@ -11775,6 +11775,11 @@ struct ExerciseDetailView: View {
     private var historyWeightUnit: String {
         profiles.first?.unitsWeight == .kilograms ? "kg" : "lbs"
     }
+
+    /// Patch 280 (W6): stored pounds convert for kg display.
+    private func historyDisplayWeight(_ pounds: Double) -> Double {
+        historyWeightUnit == "kg" ? pounds * 0.45359237 : pounds
+    }
     @State private var showHistory = false
     @State private var notesHistoryExercise: LoggedExercise?
     @Environment(\.dismiss) private var dismiss
@@ -11883,10 +11888,10 @@ struct ExerciseDetailView: View {
                                 }
                             } else {
                                 if let best = history.bestWeight {
-                                    prCard(kind: "WEIGHT", value: "\(best.weight.cleanNumber) \(historyWeightUnit)", small: "× \(best.reps) reps", label: "Heaviest Lift", date: best.date)
+                                    prCard(kind: "WEIGHT", value: "\(historyDisplayWeight(best.weight).cleanNumber) \(historyWeightUnit)", small: "× \(best.reps) reps", label: "Heaviest Lift", date: best.date)
                                 }
                                 if let best = history.bestVolume {
-                                    prCard(kind: "VOLUME", value: "\(best.volume.cleanNumber) \(historyWeightUnit)", small: "(\(best.weight.cleanNumber) \(historyWeightUnit) × \(best.reps) reps)", label: "Total Lifted", date: best.date)
+                                    prCard(kind: "VOLUME", value: "\(historyDisplayWeight(best.volume).cleanNumber) \(historyWeightUnit)", small: "(\(historyDisplayWeight(best.weight).cleanNumber) \(historyWeightUnit) × \(best.reps) reps)", label: "Total Lifted", date: best.date)
                                 }
                             }
                             if history.countingEmpty {
@@ -12268,7 +12273,7 @@ struct ExerciseDetailView: View {
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            Text(isHold ? (row.set.seconds.map { formatHold($0) } ?? "—") : "\(row.set.weight.cleanNumber) \(historyWeightUnit) x \(row.set.reps)")
+                            Text(isHold ? (row.set.seconds.map { formatHold($0) } ?? "—") : "\(historyDisplayWeight(row.set.weight).cleanNumber) \(historyWeightUnit) x \(row.set.reps)")
                                 .font(.system(size: PlatonType.body, weight: .medium))
                                 .monospacedDigit()
                                 .frame(maxWidth: .infinity, alignment: .center)

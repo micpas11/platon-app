@@ -516,11 +516,17 @@ struct WrapUpView: View {
 
     /// This session's value for one set card: mm:ss for holds
     /// ("—" when no time was recorded), weight × reps otherwise.
+    /// Patch 280 (W6): stored weights are pounds; kg display
+    /// converts instead of relabelling the same number.
+    private func displayWeight(_ pounds: Double) -> Double {
+        weightUnit == "kg" ? pounds * 0.45359237 : pounds
+    }
+
     private func setValueText(_ detail: WrapUpSetDetail) -> String {
         if detail.isHold {
             return detail.seconds.map { fmtMMSS(Int($0)) } ?? "—"
         }
-        return "\(detail.weight.cleanNumber) \(weightUnit) × \(detail.reps)"
+        return "\(displayWeight(detail.weight).cleanNumber) \(weightUnit) × \(detail.reps)"
     }
 
     /// The position-paired previous value for one set card:
@@ -532,7 +538,7 @@ struct WrapUpView: View {
             return fmtMMSS(Int(previousSeconds))
         }
         guard let previousWeight = detail.previousWeight, let previousReps = detail.previousReps else { return "—" }
-        return "\(previousWeight.cleanNumber) × \(previousReps)"
+        return "\(displayWeight(previousWeight).cleanNumber) \(weightUnit) × \(previousReps)"
     }
 
     /// Zero-padded mm:ss ("01:00"), mirroring the live
@@ -686,7 +692,8 @@ struct WrapUpView: View {
         formatter.numberStyle = .decimal
         formatter.maximumFractionDigits = 0
         formatter.roundingMode = .halfUp
-        return (formatter.string(from: NSNumber(value: volume)) ?? "\(cappedInt(volume))") + " \(weightUnit)"
+        let shown = displayWeight(volume)
+        return (formatter.string(from: NSNumber(value: shown)) ?? "\(cappedInt(shown))") + " \(weightUnit)"
     }
 
     /// The comparison chip for one exercise row (Patch 186

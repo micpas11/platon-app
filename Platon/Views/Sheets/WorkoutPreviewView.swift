@@ -631,7 +631,7 @@ struct WorkoutPreviewView: View {
             if let planIndex = removePlanIndex {
                 PlatonPopDialog(title: "Remove this exercise?", onClose: { removePlanIndex = nil }) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("The exercise and all its sets will be removed from this workout.")
+                        Text("The exercise and all its sets will be removed from your plan for this workout going forward. A finished workout you already recorded stays as history.")
                             .font(.system(size: PlatonType.body))
                             .lineSpacing(16 * 0.55)
                             .padding(.top, 8)
@@ -869,6 +869,14 @@ struct WorkoutPreviewView: View {
                             .truncationMode(.tail)
                         sublineText(for: row, hideSets: isSupersetFirst)
                             .monospacedDigit()
+                        // Patch 280 (W3): on a finished day,
+                        // plan-only rows say so — they were
+                        // indistinguishable from recorded.
+                        if hasRecordedExercises {
+                            Text(row.sessionIndex == nil ? "Plan only — not recorded" : "Recorded")
+                                .font(.system(size: PlatonType.caption, weight: .semibold))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -1034,6 +1042,12 @@ struct WorkoutPreviewView: View {
 
     private func previewMenuCard(index: Int) -> some View {
         PlatonMenuCard {
+            // Patch 280 (W2): scope disclosed in the menu.
+            Text(hasRecordedExercises ? "Edits your plan for next time" : "Edits this workout's plan")
+                .font(.system(size: PlatonType.caption, weight: .semibold))
+                .foregroundStyle(PlatonColor.muted)
+                .padding(.horizontal, PlatonLayout.cardPadH)
+                .padding(.vertical, PlatonLayout.gapRow)
             PlatonMenuRow(title: "Swap") {
                 menuPlanIndex = nil
                 swapPlanIndex = index
@@ -1071,6 +1085,11 @@ struct WorkoutPreviewView: View {
     /// (recorded order never moves).
     private func previewSessionMenuCard(sessionIndex: Int) -> some View {
         PlatonMenuCard {
+            Text("Edits this recorded workout")
+                .font(.system(size: PlatonType.caption, weight: .semibold))
+                .foregroundStyle(PlatonColor.muted)
+                .padding(.horizontal, PlatonLayout.cardPadH)
+                .padding(.vertical, PlatonLayout.gapRow)
             PlatonMenuRow(title: "Swap") {
                 menuSessionIndex = nil
                 swapSessionIndex = sessionIndex
