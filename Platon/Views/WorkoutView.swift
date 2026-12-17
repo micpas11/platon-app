@@ -219,7 +219,8 @@ struct WorkoutView: View {
                 weekday: weekday,
                 title: Calendar.current.weekdaySymbols[weekday - 1],
                 subtitle: plan.isRest ? "Rest day" : (plan.workoutName.isEmpty ? "Workout" : plan.workoutName),
-                exerciseCount: plan.exercises.count
+                exerciseCount: plan.exercises.count,
+                isRest: plan.isRest
             )
         }
     }
@@ -10713,6 +10714,20 @@ private struct MuscleArtTile: View {
     /// Corner radius scales with the tile (8pt at 44).
     private var cornerRadius: CGFloat { size * 8 / 44 }
 
+    /// Patch 291: anterior / lateral / posterior deltoid all
+    /// share the one shoulders blueprint tile, so the three
+    /// tiles read as duplicates side by side (Arnold Press,
+    /// Dec 17 video). A small Front / Side / Rear badge on
+    /// the tile tells them apart without inventing new art.
+    private var deltoidBadge: String? {
+        let name = muscleName.lowercased()
+        guard name.contains("delt") else { return nil }
+        if name.contains("anterior") || name.contains("front") { return "FRONT" }
+        if name.contains("lateral") || name.contains("side") { return "SIDE" }
+        if name.contains("posterior") || name.contains("rear") { return "REAR" }
+        return nil
+    }
+
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: cornerRadius)
@@ -10733,6 +10748,21 @@ private struct MuscleArtTile: View {
             }
         }
         .frame(width: tile, height: tile)
+        // Badge as an overlay, NOT a ZStack child with
+        // bottomLeading alignment: that alignment would
+        // also move the zoomed-figure fallback, whose
+        // offset math assumes a centred child.
+        .overlay(alignment: .bottomLeading) {
+            if let deltoidBadge {
+                Text(deltoidBadge)
+                    .font(.system(size: PlatonType.micro, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(Color.black.opacity(0.55), in: Capsule())
+                    .padding(4)
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
     }
 
@@ -10929,6 +10959,10 @@ struct LibraryDayOption: Hashable {
     var title: String
     var subtitle: String
     var exerciseCount: Int
+    /// Patch 291: rest days are listed but not selectable in
+    /// the Add-to-workout chooser — picking Sunday silently
+    /// converted it into a training day (Dec 17 video).
+    var isRest: Bool = false
 }
 
 /// Day chooser for the Library "Add to workout" flow (Patch
@@ -10947,7 +10981,9 @@ private struct LibraryDayChooserView: View {
     /// Picked days, in week order (the order `days` lists
     /// them), for the add and the confirmation.
     private var pickedWeekdays: [Int] {
-        days.map(\.weekday).filter { selectedWeekdays.contains($0) }
+        // Patch 291: rest days can never be picked, even if a
+        // stale selection somehow contains one.
+        days.filter { !$0.isRest }.map(\.weekday).filter { selectedWeekdays.contains($0) }
     }
 
     var body: some View {
@@ -10956,6 +10992,7 @@ private struct LibraryDayChooserView: View {
                 ForEach(days, id: \.weekday) { day in
                     let isSelected = selectedWeekdays.contains(day.weekday)
                     Button {
+                        guard !day.isRest else { return }
                         if isSelected {
                             selectedWeekdays.remove(day.weekday)
                         } else {
@@ -10966,7 +11003,15 @@ private struct LibraryDayChooserView: View {
                             // Settings `.theme-check` (25x25):
                             // surface-3 ring unselected, volt
                             // fill + volt-ink check selected.
-                            if isSelected {
+                            // Patch 291: a rest day shows a moon
+                            // instead of the check circle — it
+                            // cannot be picked.
+                            if day.isRest {
+                                Image(systemName: "moon.zzz.fill")
+                                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.muted)
+                                    .frame(width: 25, height: 25)
+                            } else if isSelected {
                                 ZStack {
                                     Circle()
                                         .fill(PlatonColor.volt)
@@ -10998,8 +11043,13 @@ private struct LibraryDayChooserView: View {
                         .padding(PlatonLayout.margin)
                         .background(isSelected ? PlatonColor.surface2 : PlatonColor.surface)
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                        // Patch 291: rest row reads as
+                        // unavailable, not tappable.
+                        .opacity(day.isRest ? 0.55 : 1)
                     }
                     .buttonStyle(.plain)
+                    .disabled(day.isRest)
+                    .accessibilityLabel(day.isRest ? "\(day.title), rest day, not selectable" : "\(day.title), \(day.subtitle)")
                 }
                 // Food-queue pill pattern ("Log items (N)"):
                 // in-flow, only once a day is picked.
@@ -12088,11 +12138,10 @@ struct ExerciseThumbnailView: View {
 /// photo that does not exist.
 private struct ExercisePhotoView: View {
     var exerciseId: String
-    @State private var image: UIImage?
     /// Patch 288 (D+E): supplied start/peak pair — peak by
-    /// default, tap toggles start/peak, primary-muscle chip
-    /// overlaid. Single-frame holds render with no toggle;
-    /// exercises with no frame render no photo block at all.
+    /// default, primary-muscle chip overlaid. Single-frame
+    /// holds render with no toggle; exercises with no frame
+    /// render no photo block at all.
     /// Patch 290: artwork is read synchronously from the map,
     /// NOT loaded into @State from onAppear. The old body
     /// rendered an empty Group until the image arrived, so
@@ -12101,15 +12150,56 @@ private struct ExercisePhotoView: View {
     /// the YouTube card (user screenshot Dec 17) even though
     /// its frames are bundled and its library thumbnail
     /// showed. Now the block renders (pale ground + chips)
-    /// whenever artwork exists, and .task loads the frame.
+    /// whenever artwork exists, and .task loads the frames.
+    /// Patch 291: with both frames loaded the photo
+    /// auto-animates — Start and Peak crossfade in a loop
+    /// (~1.2s per position, user request Dec 17: "flips
+    /// between the two so it kind of looks animated"). Tap
+    /// pauses / resumes. Reduce Motion disables the loop and
+    /// tap toggles the frame manually instead. The loop
+    /// stops when the photo scrolls offscreen, the app
+    /// leaves the foreground, or the page is left. Library
+    /// thumbnails stay static peak (ExerciseThumbnailView
+    /// untouched).
     private var artwork: ThumbnailMap.Artwork? {
         ThumbnailMap.artwork(forExerciseId: exerciseId)
     }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var peakImage: UIImage?
+    @State private var startImage: UIImage?
     @State private var showingStart = false
-    /// Set when the bundled frame fails to decode, so a
+    @State private var isPaused = false
+    @State private var isOnScreen = true
+    /// Set when the bundled peak frame fails to decode, so a
     /// broken file omits the block instead of leaving an
     /// empty pale box.
     @State private var loadFailed = false
+
+    /// Both frames decoded: the pair can animate / toggle.
+    private var hasPair: Bool { peakImage != nil && startImage != nil }
+
+    /// Loop identity: any change cancels the running loop
+    /// task and starts a fresh one (or none, when a guard
+    /// below refuses).
+    private struct LoopKey: Hashable {
+        var exerciseId: String
+        var hasPair: Bool
+        var isPaused: Bool
+        var isOnScreen: Bool
+        var reduceMotion: Bool
+        var isActive: Bool
+    }
+    private var loopKey: LoopKey {
+        LoopKey(
+            exerciseId: exerciseId,
+            hasPair: hasPair,
+            isPaused: isPaused,
+            isOnScreen: isOnScreen,
+            reduceMotion: reduceMotion,
+            isActive: scenePhase == .active
+        )
+    }
 
     var body: some View {
         Group {
@@ -12118,14 +12208,24 @@ private struct ExercisePhotoView: View {
                     // Patch 288.2: square frame fitted whole
                     // into the 4/3 block over its own pale
                     // ground — .fill cropped head/feet.
+                    // Patch 291: both frames stacked, opacity
+                    // crossfades between them.
                     ZStack {
                         Color(red: 0.863, green: 0.941, blue: 0.980)
-                        if let image {
-                            Image(uiImage: image)
+                        if let peakImage {
+                            Image(uiImage: peakImage)
                                 .resizable()
                                 .scaledToFit()
+                                .opacity(showingStart ? 0 : 1)
+                        }
+                        if let startImage {
+                            Image(uiImage: startImage)
+                                .resizable()
+                                .scaledToFit()
+                                .opacity(showingStart ? 1 : 0)
                         }
                     }
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: showingStart)
                     .aspectRatio(4 / 3, contentMode: .fit)
                         .frame(maxWidth: .infinity)
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
@@ -12145,50 +12245,129 @@ private struct ExercisePhotoView: View {
                         if artwork.start != nil {
                             // D: Start/Peak state pill; the
                             // whole photo is the tap target.
-                            Text(showingStart ? "Start" : "Peak")
-                                .font(.system(size: PlatonType.micro, weight: .semibold))
-                                .foregroundStyle(PlatonColor.text)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(PlatonColor.surfaceSecondary, in: Capsule())
+                            // Patch 291: dark scrim + white
+                            // text — the old surfaceSecondary
+                            // pill washed out on the pale
+                            // photo ground (Dec 17 video).
+                            // The pause/play glyph names the
+                            // tap action while animating.
+                            HStack(spacing: 4) {
+                                if !reduceMotion {
+                                    Image(systemName: isPaused ? "play.fill" : "pause.fill")
+                                        .font(.system(size: PlatonType.micro, weight: .bold))
+                                }
+                                Text(showingStart ? "Start" : "Peak")
+                                    .font(.system(size: PlatonType.micro, weight: .semibold))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.black.opacity(0.55), in: Capsule())
                         }
                     }
                     .padding(10)
                 }
                 .contentShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                 .onTapGesture {
-                    guard artwork.start != nil else { return }
-                    showingStart.toggle()
-                    loadFrame(showingStart ? artwork.start : artwork.peak)
+                    guard hasPair else { return }
+                    if reduceMotion {
+                        // No loop to pause: tap flips the
+                        // frame by hand, as before Patch 291.
+                        showingStart.toggle()
+                    } else {
+                        isPaused.toggle()
+                    }
                 }
-                .accessibilityLabel(artwork.start == nil ? "Exercise photo" : "Exercise photo, \(showingStart ? "start" : "peak") position. Tap to toggle start and peak.")
+                .accessibilityLabel(accessibilityText)
+                .modifier(PhotoVisibilityModifier(isOnScreen: $isOnScreen))
             }
         }
         .task(id: exerciseId) { load() }
+        .task(id: loopKey) { await runLoop() }
     }
 
-    /// Supplied peak frame first (Patch 288); no frame =
-    /// no photo block (plain fallback, old art wiped).
+    private var accessibilityText: String {
+        guard artwork?.start != nil else { return "Exercise photo" }
+        let position = showingStart ? "start" : "peak"
+        if reduceMotion {
+            return "Exercise photo, \(position) position. Tap to toggle start and peak."
+        }
+        return isPaused
+            ? "Exercise photo, \(position) position, paused. Tap to resume animation."
+            : "Exercise photo, \(position) position, animating between start and peak. Tap to pause."
+    }
+
+    /// Patch 291: the Start<->Peak loop. Runs only with a
+    /// decoded pair, unpaused, on screen, app active, and
+    /// Reduce Motion off; every one of those is in the
+    /// task id, so changing any of them cancels this task.
+    /// ~1.2s per position, crossfade 0.45s.
+    private func runLoop() async {
+        guard hasPair, !isPaused, isOnScreen, !reduceMotion, scenePhase == .active else { return }
+        while !Task.isCancelled {
+            do {
+                try await Task.sleep(nanoseconds: 1_200_000_000)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            showingStart.toggle()
+        }
+    }
+
+    /// Supplied frames (Patch 288); peak first, start second.
+    /// No peak frame = no photo block (plain fallback, old
+    /// art wiped). A start frame that fails to decode just
+    /// leaves a static peak photo.
     private func load() {
         showingStart = false
+        isPaused = false
         loadFailed = false
-        image = nil
+        peakImage = nil
+        startImage = nil
         guard let artwork else { return }
         loadFrame(artwork.peak) { loaded in
-            if !loaded { loadFailed = true }
+            if let loaded {
+                peakImage = loaded
+            } else {
+                loadFailed = true
+            }
+        }
+        if let start = artwork.start {
+            loadFrame(start) { loaded in
+                startImage = loaded
+            }
         }
     }
 
-    private func loadFrame(_ fileName: String?, subdirectory: String = "ExerciseThumbnails", done: @escaping (Bool) -> Void = { _ in }) {
-        guard let fileName else { done(false); return }
+    private func loadFrame(_ fileName: String, done: @escaping (UIImage?) -> Void) {
         if let hit = ExerciseImageCache.cached(fileName: fileName, maxPixel: 1200) {
-            image = hit
-            done(true)
+            done(hit)
             return
         }
-        ExerciseImageCache.load(fileName: fileName, maxPixel: 1200, subdirectory: subdirectory) { loaded in
-            if let loaded { image = loaded }
-            done(loaded != nil)
+        ExerciseImageCache.load(fileName: fileName, maxPixel: 1200) { loaded in
+            done(loaded)
+        }
+    }
+}
+
+/// Patch 291: reports whether the exercise photo is inside
+/// the scroll viewport, so its Start/Peak loop stops
+/// offscreen. `onScrollVisibilityChange` is iOS 18+; on
+/// iOS 17 the loop still stops on disappear / background /
+/// pause, just not on scroll-away within the page.
+private struct PhotoVisibilityModifier: ViewModifier {
+    @Binding var isOnScreen: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollVisibilityChange(threshold: 0.1) { visible in
+                isOnScreen = visible
+            }
+        } else {
+            content
+                .onAppear { isOnScreen = true }
+                .onDisappear { isOnScreen = false }
         }
     }
 }
@@ -12491,7 +12670,27 @@ struct ExerciseDetailView: View {
                     }
                 }
                 .padding(PlatonLayout.margin)
+                // Patch 291: extra top clearance so the
+                // segment control sits clear of the header
+                // fade below at rest.
+                .padding(.top, 14)
                 .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        // Patch 291 (Dec 17 video): scrolled content hard-
+        // clipped against the transparent title row — rows
+        // half-cut under the back circle / title. A short
+        // opaque-to-clear fade at the scroll viewport's top
+        // lets content slide under the header and dissolve
+        // instead. Detail-scoped; the shared chrome bar is
+        // untouched (no grey box, Patch 100.6).
+        .overlay(alignment: .top) {
+            LinearGradient(
+                colors: [PlatonColor.bg, PlatonColor.bg.opacity(0)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 28)
+            .allowsHitTesting(false)
         }
         .platonSheetTopChrome(title: entry.name)
         .navigationDestination(isPresented: notesHistoryBinding) {
