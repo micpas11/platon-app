@@ -168,7 +168,7 @@ struct OmniScannerPage: View {
                         PhotosPicker(selection: $galleryItem, matching: .images) {
                             Text("Choose a photo instead")
                         }
-                        .platonSecondary()
+                        .buttonStyle(PlatonButtonStyle(isPrimary: false))
                     }
                 } else {
                     cameraSurface

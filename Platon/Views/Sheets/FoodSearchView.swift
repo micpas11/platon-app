@@ -2351,10 +2351,9 @@ private struct SearchResultRow: View {
                 Circle()
                     .strokeBorder(PlatonColor.faint, lineWidth: 2)
                     .frame(width: 24, height: 24)
+                    .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                     .accessibilityHidden(true)
             }
-            .frame(minHeight: PlatonLayout.hitTarget)
-            .contentShape(Rectangle())
         }
         .padding(.top, 11)
         .padding(.trailing, PlatonLayout.margin)
@@ -2819,19 +2818,21 @@ private struct FoodFormProw: View {
                 PlatonPInput(placeholder: placeholder, text: $text, keyboardType: keyboardType)
                     .focused(focus)
             }
-            if let unitSuffix {
-                Text(unitSuffix)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .foregroundStyle(PlatonColor.muted)
-            } else if keyboardType != .default {
-                // Patch 230 (user, Dec 14, 2026): numeric rows
-                // without a suffix (Calories) reserve the same
-                // slot invisibly, so every field box aligns
-                // with the "g" rows below it.
-                Text("g")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .foregroundStyle(.clear)
-                    .accessibilityHidden(true)
+            Group {
+                if let unitSuffix {
+                    Text(unitSuffix)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                } else if keyboardType != .default {
+                    // Patch 230 (user, Dec 14, 2026): numeric rows
+                    // without a suffix (Calories) reserve the same
+                    // slot invisibly, so every field box aligns
+                    // with the "g" rows below it.
+                    Text("g")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(.clear)
+                        .accessibilityHidden(true)
+                }
             }
             .frame(minHeight: PlatonLayout.hitTarget)
             .contentShape(Rectangle())

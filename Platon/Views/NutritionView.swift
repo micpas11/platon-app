@@ -3087,7 +3087,7 @@ private struct SavedMealsManagePage: View {
                                 Text(meal.name)
                                     .font(.system(size: PlatonType.body, weight: .semibold))
                                     .foregroundStyle(PlatonColor.text)
-                                Text("\(meal.snapshotEntries.count) \(meal.snapshotEntries.count == 1 ? "item" : "items")")
+                                Text(verbatim: "\(meal.snapshotEntries.count) \(meal.snapshotEntries.count == 1 ? "item" : "items")")
                                     .font(.system(size: PlatonType.footnote, weight: .medium))
                                     .foregroundStyle(PlatonColor.muted)
                             }
