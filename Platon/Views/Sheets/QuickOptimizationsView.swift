@@ -91,7 +91,9 @@ struct QuickOptimizationsView: View {
     /// outside the start gate (Progress Reviews), where no
     /// "Start Workout" footer exists.
     var onStartWorkout: (() -> Void)? = nil
-    var onDecision: (OptimizationRow, Bool) -> Void
+    /// Patch 279 (QA W9): returns whether the decision
+    /// took effect (Confirm applied / Keep recorded).
+    var onDecision: (OptimizationRow, Bool) -> Bool
 
     /// Recorded sessions, read-only (fallback for the `.qb` best
     /// line only). The view never writes sessions.
@@ -104,6 +106,7 @@ struct QuickOptimizationsView: View {
     /// depends on the decision, so the outcome is stored
     /// alongside the decided key.
     @State private var decisionOutcomes: [String: Bool] = [:]
+    @State private var failedDecisions: Set<String> = []
 
     /// Best completed working/drop set per exercise, over this
     /// workout's own recorded sessions only (other workout
@@ -229,7 +232,11 @@ struct QuickOptimizationsView: View {
                                         // distinct notes below.
                                         HStack(spacing: 10) {
                                             Button("Confirm") {
-                                                onDecision(row, true)
+                                                guard onDecision(row, true) else {
+                                                    failedDecisions.insert(row.decisionKey)
+                                                    return
+                                                }
+                                                failedDecisions.remove(row.decisionKey)
                                                 decided.insert(row.decisionKey)
                                                 decisionOutcomes[row.decisionKey] = true
                                                 // Patch 145 (F83): record into the
@@ -248,7 +255,7 @@ struct QuickOptimizationsView: View {
                                             .foregroundStyle(PlatonColor.buttonInk)
                                             .clipShape(Capsule())
                                             Button("Keep as is") {
-                                                onDecision(row, false)
+                                                _ = onDecision(row, false)
                                                 decided.insert(row.decisionKey)
                                                 decisionOutcomes[row.decisionKey] = false
                                                 // Patch 145 (F83): record into the
@@ -271,6 +278,12 @@ struct QuickOptimizationsView: View {
                                         .disabled(isRowDecided(row))
                                         .opacity(isRowDecided(row) ? PlatonOpacity.disabled : 1)
                                         .padding(.top, 12)
+                                    }
+                                    if failedDecisions.contains(row.decisionKey) {
+                                        Text("Couldn't apply this change — it is not in your plan. The exercise may no longer be in your active program.")
+                                            .font(.system(size: PlatonType.sub, weight: .bold))
+                                            .foregroundStyle(PlatonColor.danger)
+                                            .padding(.top, 12)
                                     }
                                     if let outcome = rowOutcome(row) {
                                         // `.qo-done-note` (W-52,
@@ -641,8 +654,7 @@ func applyOptimizationChange(_ change: OptimizationChange, row: OptimizationRow,
     // and report not-applied so the block stays unconsumed.
     guard days[dayIndex].exercises[exerciseIndex] != before else { return false }
     program.days = days
-    context.platonSaveChecked()
-    return true
+    return context.platonSaveChecked()
 }
 
 // MARK: - Per-row decisions (reference `PR_DECISIONS`, L42692/L43359/L43384/L43389)

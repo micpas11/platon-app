@@ -1072,7 +1072,7 @@ struct FoodSearchView: View {
                         // Patch 150 (F102): the editor dismisses
                         // only when this save succeeds (see
                         // `editorSaveButton` in NutritionView).
-                        return modelContext.platonSave()
+                        return modelContext.platonSaveChecked()
                     }
                 )
             } else {
@@ -1726,7 +1726,9 @@ struct FoodSearchView: View {
         } else {
             for record in equivalents { modelContext.delete(record) }
         }
-        _ = modelContext.platonSave()
+        if !modelContext.platonSave() {
+            showSaveFailedAlert = true
+        }
     }
 
     /// One result row: tap the food to open Add Food (confirm
@@ -2987,7 +2989,7 @@ private struct QuickLogPage: View {
         // dismiss as if the entry logged — the form
         // stays open with its values, so it can be
         // retried.
-        guard modelContext.platonSave() else { return }
+        guard modelContext.platonSaveChecked() else { return }
         dismiss()
     }
 
@@ -3387,7 +3389,7 @@ struct CustomFoodPage: View {
     private func deleteCustomFood() {
         guard let editing, editing.modelContext != nil else { return }
         modelContext.delete(editing)
-        guard modelContext.platonSave() else { return }
+        guard modelContext.platonSaveChecked() else { return }
         onDeleted?()
         dismiss()
     }
@@ -3458,7 +3460,7 @@ struct CustomFoodPage: View {
             editing.sugar = sugarListed
             editing.sodium = sodiumListed
             editing.barcode = trimmedBarcode.isEmpty ? nil : trimmedBarcode
-            guard modelContext.platonSave() else { return }
+            guard modelContext.platonSaveChecked() else { return }
             onEdited?(editing)
             dismiss()
             return
@@ -3509,7 +3511,7 @@ struct CustomFoodPage: View {
         // values, so it can be retried. Patch 206 (F153): the
         // failed save rolls back, so the retry cannot insert a
         // duplicate custom food or entry.
-        guard modelContext.platonSave() else { return }
+        guard modelContext.platonSaveChecked() else { return }
         // H-32 mirror (Patch 91.15): from the no-result search
         // entry, a non-logging save hands the record to
         // `onCreated` instead of dismissing, so the parent

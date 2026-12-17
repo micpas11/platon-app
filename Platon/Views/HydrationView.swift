@@ -476,14 +476,14 @@ struct HydrationView: View {
                                 // pill with blue text — not the solid
                                 // blue pill this was. Opens the goal
                                 // dialog (an overlay, not a push).
-                                Button { showingGoalDialog = true } label: {
+                                Button { if profile != nil { showingGoalDialog = true } } label: {
                                     // Patch 206 (F228, W3-11): the
                                     // shared chip (same caption-bold
                                     // 9/4 capsule, link-soft fill)
                                     // inside a 44pt hit target; the
                                     // visual chip is smaller than
                                     // the old 32pt pill — veto-flagged.
-                                    PlatonChip(text: "Goal \(snap.goalOz.cleanNumber) oz/day · Edit", color: PlatonColor.accent, background: PlatonColor.linkSoft)
+                                    PlatonChip(text: profile == nil ? "Goal \(snap.goalOz.cleanNumber) oz/day" : "Goal \(snap.goalOz.cleanNumber) oz/day · Edit", color: PlatonColor.accent, background: PlatonColor.linkSoft)
                                         .frame(minHeight: 44)
                                         .contentShape(Rectangle())
                                 }
@@ -1829,11 +1829,11 @@ private struct BeverageDetailPage: View {
         guard let oz = typedOz else { return }
         if let entry {
             entry.amountOz = oz
-            modelContext.platonSaveChecked()
+            guard modelContext.platonSaveChecked() else { return }
             dismiss()
         } else {
             modelContext.insert(HydrationEntry(date: hydrationLogDate(for: date), drinkName: effectiveDrinkName, amountOz: oz, isCustomDrink: isCustom))
-            modelContext.platonSaveChecked()
+            guard modelContext.platonSaveChecked() else { return }
             if let onLogged {
                 onLogged()
             } else {
@@ -2687,7 +2687,8 @@ private struct BeverageSearchView: View {
         case .custom:
             return "No custom beverages yet."
         case .smart, .all:
-            return ""
+            // Patch 279 (QA D28): never a blank empty state.
+            return "No beverages to show yet. Search above, or create a custom drink."
         }
     }
 
@@ -3330,8 +3331,9 @@ private struct HydrationGoalDialog: View {
                             // Reference rounds to 1 decimal
                             // (`saveHydGoal`: Math.round(v*10)/10).
                             profile.hydrationGoalOz = (value * 10).rounded() / 10
-                            modelContext.platonSaveChecked()
-                            onDismiss()
+                            if modelContext.platonSaveChecked() {
+                                onDismiss()
+                            }
                         } else {
                             // Invalid input: show the range
                             // message (Patch 142, F104) AND
@@ -3778,7 +3780,7 @@ private struct NewDrinkPage: View {
             drink.name = trimmedName
             drink.defaultAmountOz = amountOz
             drink.brand = trimmedBrand.isEmpty ? nil : trimmedBrand
-            modelContext.platonSaveChecked()
+            guard modelContext.platonSaveChecked() else { return }
             favoriteNamesJSON = encodeFavoriteDrinkNames(migrateFavoriteDrinkName(decodeFavoriteDrinkNames(favoriteNamesJSON), from: oldName, to: trimmedName))
             if let onSaved {
                 onSaved(oldName, trimmedName, amountOz)
@@ -3787,7 +3789,7 @@ private struct NewDrinkPage: View {
             }
         } else {
             modelContext.insert(CustomDrink(name: trimmedName, defaultAmountOz: amountOz, brand: trimmedBrand.isEmpty ? nil : trimmedBrand))
-            modelContext.platonSaveChecked()
+            guard modelContext.platonSaveChecked() else { return }
             // Post-create navigation (H-32): the path
             // replacement IS the navigation — calling
             // dismiss() as well would pop the detail

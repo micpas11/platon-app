@@ -1046,6 +1046,9 @@ final class WorkoutSession {
     /// reads as "nothing removed". Only Review-mode removals
     /// write here; fresh workouts never touch it.
     var removedExerciseIdsData: Data? = nil
+    /// Patch 279 (QA W1): accessory routine session.
+    /// Optional/nil-default for migration; nil = main.
+    var isAccessoryWorkout: Bool? = nil
 
     var removedExerciseIds: [String] {
         get {
@@ -1069,10 +1072,11 @@ final class WorkoutSession {
 
     init(date: Date = Date(), workoutName: String, isOutsideWorkout: Bool = false,
          durationMinutes: Int? = nil, exercises: [LoggedExercise] = [],
-         removedExerciseIds: [String] = []) {
+         removedExerciseIds: [String] = [], isAccessoryWorkout: Bool? = nil) {
         self.date = date
         self.workoutName = workoutName
         self.isOutsideWorkout = isOutsideWorkout
+        self.isAccessoryWorkout = isAccessoryWorkout
         self.durationMinutes = durationMinutes
         self.exercisesData = JSONStore.encode(exercises)
         // Patch 206 (F213): CSV import restores Patch 204

@@ -870,9 +870,13 @@ enum CSVExportService {
     /// Transient/live keys (in-progress workout, rest
     /// deadline, migration/seed flags, debug switches) are
     /// deliberately excluded.
+    // Patch 279 (QA S3): solar latitude/longitude/stored are
+    // deliberately NOT backed up — precise location never
+    // leaves the device (Settings privacy promise). Old
+    // exports carrying those rows have them skipped on
+    // import by the allowlist check.
     static let appStorageBackupKeys: [String] = [
-        "platonAppearance", "platonSolarLatitude",
-        "platonSolarLongitude", "platonSolarLocationStored",
+        "platonAppearance",
         "nutrition.display.showConsumed",
         "nutrition.display.showCalChip",
         "nutrition.display.showProteinChip",

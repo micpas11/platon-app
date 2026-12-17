@@ -3632,6 +3632,7 @@ struct ProgressReviewsView: View {
     /// the sheet within the process lifetime and relaunch; the
     /// dict itself drives re-renders.
     @State private var decidedOutcomes: [String: Bool] = [:]
+    @State private var failedOutcomes: Set<String> = []
 
     // No active program = no program: never fall back to the
     // first library-only program. With no active program the
@@ -3830,6 +3831,12 @@ struct ProgressReviewsView: View {
                 .opacity(decided != nil ? PlatonOpacity.disabled : 1)
                 .padding(.top, 12)
             }
+            if failedOutcomes.contains(key) {
+                Text("Couldn't apply this change — it is not in your plan. The exercise may no longer be in your active program.")
+                    .font(.system(size: PlatonType.sub, weight: .bold))
+                    .foregroundStyle(PlatonColor.danger)
+                    .padding(.top, 12)
+            }
             if let confirmed = decided {
                 Text(confirmed ? "Confirmed — this change is in your plan." : "Kept as is — your plan is unchanged.")
                     .font(.system(size: PlatonType.sub, weight: .bold))
@@ -3862,12 +3869,20 @@ struct ProgressReviewsView: View {
     /// into the UserDefaults-backed `PR_DECISIONS` store
     /// (Patch 145 persistence).
     private func decide(row: OptimizationRow, name: String, count: Int, weekday: Int?, confirmed: Bool) {
-        if confirmed, let change = row.change {
-            if applyOptimizationChange(change, row: row, workoutName: name, program: activeProgram, context: modelContext, weekday: weekday) {
-                markReviewConsumed(workoutName: name, count: count)
+        let key = "\(name)|\(count)|\(row.exerciseId)"
+        if confirmed {
+            // Patch 279 (QA W9): record Confirmed only when
+            // the change actually applied and saved.
+            guard let change = row.change,
+                  applyOptimizationChange(change, row: row, workoutName: name, program: activeProgram, context: modelContext, weekday: weekday)
+            else {
+                failedOutcomes.insert(key)
+                return
             }
+            markReviewConsumed(workoutName: name, count: count)
+            failedOutcomes.remove(key)
         }
-        decidedOutcomes["\(name)|\(count)|\(row.exerciseId)"] = confirmed
+        decidedOutcomes[key] = confirmed
         recordPRDecision(workoutName: name, count: count, exerciseId: row.exerciseId, confirmed: confirmed)
     }
 

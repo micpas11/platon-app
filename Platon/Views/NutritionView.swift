@@ -1247,7 +1247,7 @@ struct NutritionView: View {
         }
         // Patch 150 (F102): the result reaches the Copy Meals
         // page, which dismisses only when it is true.
-        return modelContext.platonSave()
+        return modelContext.platonSaveChecked()
     }
 
     /// Patch 149 definition (F99) — stated once, honored by
@@ -1410,7 +1410,7 @@ struct NutritionView: View {
         modelContext.insert(SavedMeal(name: trimmedName, snapshotEntries: items))
         // Patch 206 (F153): a failed save rolls the insert back,
         // so retrying cannot duplicate the meal.
-        return modelContext.platonSave()
+        return modelContext.platonSaveChecked()
     }
 
     /// Deletes a saved meal template. Entries already logged from it
@@ -1420,7 +1420,7 @@ struct NutritionView: View {
         // Patch 150 (F102): the delete rides the shared save
         // path. Patch 206 (F153): a failed save rolls back,
         // restoring the row.
-        _ = modelContext.platonSave()
+        modelContext.platonSaveChecked()
     }
 
     /// Renames a saved meal. A trimmed-empty name is rejected by the
@@ -1435,7 +1435,7 @@ struct NutritionView: View {
         guard !isDuplicateSavedMealName(trimmedName, existingNames: otherNames) else { return false }
         meal.name = trimmedName
         // Patch 206 (F153): a failed save rolls the rename back.
-        return modelContext.platonSave()
+        return modelContext.platonSaveChecked()
     }
 
     /// Logs a recipe to a meal (Patch 265). A recipe's
@@ -1484,7 +1484,7 @@ struct NutritionView: View {
                 zinc: item.zinc.map { $0 * scale }
             ))
         }
-        return modelContext.platonSave()
+        return modelContext.platonSaveChecked()
     }
 }
 

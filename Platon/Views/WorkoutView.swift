@@ -64,6 +64,7 @@ struct WorkoutView: View {
     @State private var qoCheckInBuildingCount: Int = 0
     @State private var qoPendingStartDate: Date?
     @State private var liveWorkoutName = ""
+    @State private var liveIsAccessory = false
     @State private var liveWorkoutDate: Date = Date()
     @State private var liveWorkoutTemplate: [LoggedExercise] = []
     @State private var liveSessionToReview: WorkoutSession?
@@ -77,7 +78,7 @@ struct WorkoutView: View {
     /// Nil = no start is pending. The stored snapshot is
     /// read live from `inProgressSnapshot` when the dialog
     /// acts, so no snapshot is duplicated here.
-    @State private var pendingOverwriteWorkout: (name: String, date: Date, template: [LoggedExercise])?
+    @State private var pendingOverwriteWorkout: (name: String, date: Date, template: [LoggedExercise], isAccessory: Bool)?
     /// Patch 183.3 (F124): whether the overwrite warning is
     /// up. Cleared, with the pending open, on every dismiss
     /// path (Resume / Discard / Cancel / scrim / X).
@@ -485,6 +486,7 @@ struct WorkoutView: View {
                     pendingAccessoryRoutine = nil
                     let library = ExerciseLibrary.loadAll()
                     liveWorkoutName = routine.name.isEmpty ? "Accessory workout" : routine.name
+                    liveIsAccessory = true
                     liveWorkoutDate = Date()
                     liveWorkoutTemplate = routine.exercises.map { item in
                         LoggedExercise(
@@ -502,7 +504,8 @@ struct WorkoutView: View {
                          && snapshot.workoutName == liveWorkoutName) {
                         pendingOverwriteWorkout = (name: liveWorkoutName,
                                                    date: liveWorkoutDate,
-                                                   template: liveWorkoutTemplate)
+                                                   template: liveWorkoutTemplate,
+                                                   isAccessory: true)
                         showOverwriteWarning = true
                     } else {
                         liveResumeSnapshot = nil
@@ -604,7 +607,7 @@ struct WorkoutView: View {
                 if !isShowing { expandedDay = nil; editingActivity = nil }
             }
             .fullScreenCover(isPresented: $showLiveWorkout) {
-                LiveWorkoutView(workoutName: liveWorkoutName, date: liveWorkoutDate, existingSession: nil, profile: profile, templateExercises: liveWorkoutTemplate, resumeSnapshot: liveResumeSnapshot)
+                LiveWorkoutView(workoutName: liveWorkoutName, date: liveWorkoutDate, existingSession: nil, profile: profile, templateExercises: liveWorkoutTemplate, resumeSnapshot: liveResumeSnapshot, isAccessory: liveIsAccessory)
                     // Patch 271: opaque presentation background so
                     // nothing behind the cover can show through
                     // during the slide (ghost round 2).
@@ -660,12 +663,16 @@ struct WorkoutView: View {
                         // presented while unconsumed still
                         // apply in this visit, mirroring the
                         // Reviews list's in-visit exception.
-                        if confirmed, let change = row.change {
+                        if confirmed {
+                            guard let change = row.change else { return false }
                             let count = sessions.filter { $0.workoutName == workoutName }.count
                             if applyOptimizationChange(change, row: row, workoutName: workoutName, program: activeProgram, context: modelContext, weekday: Calendar.current.component(.weekday, from: qoDate)) {
                                 markReviewConsumed(workoutName: workoutName, count: count)
+                                return true
                             }
+                            return false
                         }
+                        return true
                     }
                 }
             }
@@ -900,6 +907,7 @@ struct WorkoutView: View {
                                 liveWorkoutName = pending.name
                                 liveWorkoutDate = pending.date
                                 liveWorkoutTemplate = pending.template
+                                liveIsAccessory = pending.isAccessory
                                 showLiveWorkout = true
                             }
                             .platonPopStart()
@@ -956,7 +964,9 @@ struct WorkoutView: View {
     /// the plan count. Falls back to the only record when
     /// every same-day session is empty.
     private func session(for date: Date) -> WorkoutSession? {
-        let sameDay = sessions.filter { $0.date.isSameDay(as: date) }
+        // Patch 279 (QA W1): accessory sessions never mask
+        // the day's main workout.
+        let sameDay = sessions.filter { $0.date.isSameDay(as: date) && $0.isAccessoryWorkout != true }
         return sameDay.first(where: { !$0.exercises.isEmpty }) ?? sameDay.first
     }
 
@@ -1770,6 +1780,7 @@ struct WorkoutView: View {
             liveWorkoutTemplate = []
         }
         liveWorkoutName = snapshot.workoutName
+        liveIsAccessory = snapshot.isAccessory
         liveResumeSnapshot = snapshot
         // Patch 206 (F149): a snapshot taken while editing a
         // recorded workout in Review reopens AS Review — the
@@ -1901,11 +1912,12 @@ struct WorkoutView: View {
         // are untouched.
         if let snapshot = inProgressSnapshot,
            !(snapshot.date.isSameDay(as: date) && snapshot.workoutName == pendingName) {
-            pendingOverwriteWorkout = (name: pendingName, date: pendingDate, template: pendingTemplate)
+            pendingOverwriteWorkout = (name: pendingName, date: pendingDate, template: pendingTemplate, isAccessory: false)
             showOverwriteWarning = true
             return
         }
         liveWorkoutName = pendingName
+        liveIsAccessory = false
         liveWorkoutDate = pendingDate
         liveWorkoutTemplate = pendingTemplate
         // Patch 206 (F148): a snapshot matching this workout
@@ -4492,6 +4504,7 @@ struct InProgressWorkoutSnapshot: Codable, Equatable {
     /// Optional with a nil default, so snapshots written
     /// before this field existed still decode.
     var reviewedSessionDate: Date? = nil
+    var isAccessory: Bool = false
 }
 
 /// Decode a snapshot JSON string ("" = none, or corrupt = none).
@@ -4755,6 +4768,7 @@ struct LiveWorkoutView: View {
     /// (nil = fresh start / review). Seeding prefers it over
     /// the template when it matches this workout's day + name.
     var resumeSnapshot: InProgressWorkoutSnapshot? = nil
+    var isAccessory: Bool = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -5086,7 +5100,8 @@ struct LiveWorkoutView: View {
         let snapshot = InProgressWorkoutSnapshot(
             workoutName: workoutName, date: date, startTime: startTime,
             restSeconds: restSeconds, exercises: exercises,
-            reviewedSessionDate: existingSession?.date
+            reviewedSessionDate: existingSession?.date,
+            isAccessory: isAccessory
         )
         inProgressWorkoutJSON = encodeInProgressSnapshot(snapshot)
     }
@@ -8885,15 +8900,16 @@ struct LiveWorkoutView: View {
             existingSession.durationMinutes = duration
             justFinishedSession = existingSession
         } else {
-            // Patch 100 (M28): one session per day — a fresh
-            // workout started over an existing (even empty)
-            // same-day record UPDATES that record instead of
-            // inserting a duplicate, and every other same-day
-            // record is deleted. Only the finished date is
-            // deduped; pre-existing duplicate pairs on other
-            // dates persist until that date is finished.
-            let sameDay = sessions.filter { $0.date.isSameDay(as: date) }
-            if let existing = sameDay.first(where: { !$0.exercises.isEmpty }) ?? sameDay.first {
+            // Patch 279 (QA W1): a fresh finish reuses only
+            // a same-day record with the SAME workout name
+            // (or an empty placeholder). A different workout
+            // that day — e.g. an accessory routine after the
+            // main session — is inserted alongside, never
+            // overwriting or deleting the recorded session.
+            let sameDay = sessions.filter { $0.date.isSameDay(as: date) && $0.isAccessoryWorkout != true }
+            if !isAccessory, let existing = sameDay.first(where: {
+                $0.workoutName == workoutName && !$0.exercises.isEmpty
+            }) ?? sameDay.first(where: { $0.exercises.isEmpty }) {
                 // Patch 206 (F218): a fresh finish reusing the
                 // same-day record resets its identity fields —
                 // the old workout name, outside flag, and
@@ -8906,13 +8922,11 @@ struct LiveWorkoutView: View {
                 existing.durationMinutes = duration
                 justFinishedSession = existing
                 reusedSession = existing
-                for duplicate in sameDay where duplicate !== existing {
-                    modelContext.delete(duplicate)
-                }
             } else {
                 let session = WorkoutSession(
                     date: date, workoutName: workoutName,
-                    durationMinutes: duration, exercises: exercises
+                    durationMinutes: duration, exercises: exercises,
+                    isAccessoryWorkout: isAccessory ? true : nil
                 )
                 modelContext.insert(session)
                 justFinishedSession = session
@@ -9443,6 +9457,7 @@ private struct NotesHistoryView: View {
     @State private var pendingDeleteIndex: Int?
     @State private var showDeleteAlert = false
     @State private var newNoteText = ""
+    @State private var noteSaveMessage: String?
     /// Notes added during this sheet visit, newest first.
     /// There is no standalone notes store: a note added here
     /// lives in the live exercise (via `onAddNote`) or in the
@@ -9510,6 +9525,11 @@ private struct NotesHistoryView: View {
                         .disabled(newNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .opacity(newNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? PlatonOpacity.disabled : 1)
                 }
+                if let noteSaveMessage {
+                    Text(noteSaveMessage)
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.danger)
+                }
                 if notes.isEmpty, visibleLocalNotes.isEmpty {
                     // Patch 100 Delta 3 (beauty #11): avatar
                     // form; the note composer above is the
@@ -9574,9 +9594,11 @@ private struct NotesHistoryView: View {
     private func addNote() {
         let trimmed = newNoteText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        noteSaveMessage = nil
         if let onAddNote {
             onAddNote(trimmed)
         } else {
+            var saved = false
             // Newest recorded session holding this exercise,
             // whether or not it already has a note (the
             // recorded-notes list alone would miss a
@@ -9587,8 +9609,15 @@ private struct NotesHistoryView: View {
                 let existing = exercises[exIndex].note
                 exercises[exIndex].note = existing.map { "\(trimmed)\n\($0)" } ?? trimmed
                 session.exercises = exercises
-                modelContext.platonSaveChecked()
+                saved = modelContext.platonSaveChecked()
                 break
+            }
+            // Patch 279 (QA W15): no recorded session (or a
+            // failed save) means the note has no home — say
+            // so and keep the text, never fake a saved card.
+            guard saved else {
+                noteSaveMessage = "This note couldn't be saved yet — notes attach to a recorded session for this exercise. Finish a workout with it first, then add the note."
+                return
             }
         }
         localAddedNotes.insert((Date(), trimmed), at: 0)

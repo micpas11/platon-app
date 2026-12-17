@@ -53,6 +53,8 @@ struct ExportView: View {
     /// runs where every file failed or was unknown.
     @State private var showImporter = false
     @State private var isImporting = false
+    /// Patch 279 (QA S2): stored so leaving mid-preparation cancels it.
+    @State private var importTask: Task<Void, Never>?
     @State private var importSummaryText = ""
     @State private var showImportSummary = false
     @State private var importErrorText = ""
@@ -127,14 +129,15 @@ struct ExportView: View {
                 // the footer below. Exactly one Export All
                 // button exists on this page.
                 Button("Export All") {
-                    selectedFilenames = Set(exportSections.map(\.filename))
+                    // Patch 279 (QA S18): no select-all side
+                    // effect — Share Selected count survives.
                     shareMergedExport()
                 }
                 .platonPrimary()
                 // Patch 265 (P0-6): no export while an import
                 // waits on review — it would export the
                 // unsaved, unconfirmed data.
-                .disabled(isExporting || pendingImport != nil)
+                .disabled(isExporting || isImporting || pendingImport != nil)
 
                 // Patch 67 (V-81): each section is a `.set-row`
                 // BUTTON (min-height 56, 14/16, r18) with `.tn`
@@ -186,7 +189,7 @@ struct ExportView: View {
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                     }
                     .buttonStyle(.plain)
-                    .disabled(isExporting || pendingImport != nil)
+                    .disabled(isExporting || isImporting || pendingImport != nil)
                 }
 
                 // Patch 103: Share Selected shares only the
@@ -213,8 +216,8 @@ struct ExportView: View {
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                 }
                 .buttonStyle(.plain)
-                .disabled(selectedFilenames.isEmpty || isExporting || pendingImport != nil)
-                .opacity(selectedFilenames.isEmpty || isExporting || pendingImport != nil ? PlatonOpacity.disabled : 1)
+                .disabled(selectedFilenames.isEmpty || isExporting || isImporting || pendingImport != nil)
+                .opacity(selectedFilenames.isEmpty || isExporting || isImporting || pendingImport != nil ? PlatonOpacity.disabled : 1)
 
                 if isExporting {
                     HStack(spacing: PlatonLayout.gapRow) {
@@ -261,6 +264,16 @@ struct ExportView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(isImporting || pendingImport != nil)
+
+                if isImporting {
+                    HStack(spacing: PlatonLayout.gapRow) {
+                        ProgressView()
+                        Text("Preparing import…")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.margin)
@@ -338,10 +351,14 @@ struct ExportView: View {
             } else if showImportSummary {
                 PlatonPopDialog(title: "Import complete", onClose: { showImportSummary = false }) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(importSummaryText)
-                            .font(.system(size: PlatonType.body))
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, 8)
+                        ScrollView {
+                            Text(importSummaryText)
+                                .font(.system(size: PlatonType.body))
+                                .lineSpacing(16 * 0.55)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxHeight: 300)
+                        .padding(.top, 8)
                         Button("OK") { showImportSummary = false }
                             .platonPopStart()
                             .padding(.top, 14)
@@ -350,10 +367,14 @@ struct ExportView: View {
             } else if showImportError {
                 PlatonPopDialog(title: "Import failed", onClose: { showImportError = false }) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(importErrorText)
-                            .font(.system(size: PlatonType.body))
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, 8)
+                        ScrollView {
+                            Text(importErrorText)
+                                .font(.system(size: PlatonType.body))
+                                .lineSpacing(16 * 0.55)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxHeight: 300)
+                        .padding(.top, 8)
                         Button("OK") { showImportError = false }
                             .platonPopStart()
                             .padding(.top, 14)
@@ -374,7 +395,9 @@ struct ExportView: View {
         // so no later save elsewhere can persist an
         // unconfirmed import.
         .onDisappear {
-            if pendingImport != nil {
+            // Patch 279 (QA S2): also mid-preparation.
+            if pendingImport != nil || isImporting {
+                importTask?.cancel()
                 pendingImport = nil
                 modelContext.rollback()
                 modelContext.autosaveEnabled = true
@@ -561,9 +584,16 @@ struct ExportView: View {
         // second tap while the sheet is up is ignored, and
         // there is no SwiftUI sheet binding anywhere in the
         // presentation path (see `presentShareSheet`).
-        guard !isExporting, !sections.isEmpty else { return }
+        guard !isExporting, !isImporting, pendingImport == nil, !sections.isEmpty else { return }
         isExporting = true
-        let files = sections.map { ($0.filename, $0.buildCSV()) }
+        Task { @MainActor in
+            await Task.yield()
+            let files = sections.map { ($0.filename, $0.buildCSV()) }
+            writeAndShareSections(files: files, sections: sections)
+        }
+    }
+
+    private func writeAndShareSections(files: [(String, String)], sections: [ExportSection]) {
         Task.detached {
             var urls: [URL] = []
             var wroteAll = true
@@ -608,11 +638,12 @@ struct ExportView: View {
         // Same re-entrancy protection as `shareSections`: the
         // guard is the only one, and `isExporting` stays true
         // until the activity controller's completion fires.
-        guard !isExporting else { return }
+        guard !isExporting, !isImporting, pendingImport == nil else { return }
         isExporting = true
-        let files = exportSections.map { ($0.filename, $0.buildCSV()) }
-        let allSections = exportSections
-        Task {
+        Task { @MainActor in
+            await Task.yield()
+            let files = exportSections.map { ($0.filename, $0.buildCSV()) }
+            let allSections = exportSections
             // Patch 206 (W6-16): merged join + file write off
             // the main actor, into a unique temp directory.
             let merged = await CSVExportService.mergedCSVOffMain(files)
@@ -1037,7 +1068,7 @@ struct ExportView: View {
             importErrorText = "No files could be picked: \(error.localizedDescription)"
             showImportError = true
         case .success(let urls):
-            Task { await importFiles(urls) }
+            importTask = Task { await importFiles(urls) }
         }
     }
 
@@ -1055,8 +1086,14 @@ struct ExportView: View {
     /// reported on its own line and never blocks the rest.
     @MainActor
     private func importFiles(_ urls: [URL]) async {
-        guard !urls.isEmpty else { return }
+        guard !urls.isEmpty, !isImporting else { return }
         isImporting = true
+        // Patch 279 (QA S2): autosave off BEFORE any insert/
+        // update is applied, not after preparation — nothing
+        // unreviewed can persist on backgrounding. Restored
+        // in the no-change branches below, or by confirm/
+        // cancel/onDisappear for the pending branch.
+        modelContext.autosaveEnabled = false
         defer { isImporting = false }
         var lines: [String] = []
         var failedLines: [String] = []
@@ -1074,6 +1111,7 @@ struct ExportView: View {
             dailyCheckInRaw: dailyCheckInHistoryRaw
         )
         for url in urls {
+            if Task.isCancelled { return }
             let filename = url.lastPathComponent
             let accessing = url.startAccessingSecurityScopedResource()
             defer { if accessing { url.stopAccessingSecurityScopedResource() } }
@@ -1095,6 +1133,7 @@ struct ExportView: View {
                 failedLines.append("\(filename): could not be parsed — \(error.localizedDescription)")
                 continue
             }
+            if Task.isCancelled { return }
             if let chunks = mergedChunks {
                 for chunk in chunks {
                     switch chunk {
@@ -1123,6 +1162,7 @@ struct ExportView: View {
                 failedLines.append("\(filename): could not be parsed — \(error.localizedDescription)")
                 continue
             }
+            if Task.isCancelled { return }
             guard let counts = importRows(rows, filename: filename, state: &state) else {
                 failedLines.append("\(filename): skipped — unknown file name.")
                 continue
@@ -1149,7 +1189,6 @@ struct ExportView: View {
         }
         let allLines = lines + failedLines
         if didChange || defaultsChanged {
-            modelContext.autosaveEnabled = false
             pendingImport = PendingImport(
                 previewText: Self.importPreviewText(
                     entries: previewEntries, failedLines: failedLines),
@@ -1158,11 +1197,15 @@ struct ExportView: View {
                 pendingDefaults: state.pendingDefaults,
                 pendingDailyCheckIns: state.pendingDailyCheckIns)
         } else if lines.isEmpty {
+            modelContext.rollback()
+            modelContext.autosaveEnabled = true
             importErrorText = allLines.isEmpty
                 ? "No files were selected."
                 : allLines.joined(separator: "\n")
             showImportError = true
         } else {
+            modelContext.rollback()
+            modelContext.autosaveEnabled = true
             importSummaryText = allLines.joined(separator: "\n")
             showImportSummary = true
         }

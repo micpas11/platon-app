@@ -216,6 +216,13 @@ struct OmniScannerPage: View {
             onPhoto: { data in
                 processPhoto(data: data)
             },
+            onPhotoError: {
+                // Patch 279 (QA N8): capture failure releases
+                // the phase machine with a plain message.
+                phase = .idle
+                status = mode.statusIdle
+                message = "That photo could not be captured. Try again."
+            },
             onDenied: { denialMessage in
                 cameraDenied = true
                 message = denialMessage
@@ -261,6 +268,17 @@ struct OmniScannerPage: View {
                     phase = .capturing
                     status = "Capturing…"
                     captureRequest += 1
+                    let request = captureRequest
+                    // Patch 279 (QA N8): watchdog — a capture
+                    // that never delivers re-arms the shutter.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(6))
+                        if phase == .capturing, captureRequest == request {
+                            phase = .idle
+                            status = mode.statusIdle
+                            message = "That photo could not be captured. Try again."
+                        }
+                    }
                 } label: {
                     Circle()
                         .stroke(PlatonColor.text, lineWidth: 4)
@@ -489,10 +507,9 @@ struct OmniScannerPage: View {
             // clearing its looking-up flag, wedging later
             // manual lookups (a candidate for the Dec 13
             // "no results" manual lookup).
-            guard generation == lookupGeneration else {
-                if phase == .checking { phase = .idle }
-                return
-            }
+            // Patch 279 (QA N19): a superseded lookup must
+            // not touch phase — the newer lookup owns it.
+            guard generation == lookupGeneration else { return }
             switch result {
             case .success(let item):
                 selectFound(item, generation: generation)
@@ -522,14 +539,21 @@ struct OmniScannerPage: View {
     /// Barcode mode decodes a code from the photo on-device;
     /// label mode OCRs it; meal mode only stages it.
     private func processPhoto(data: Data) {
-        guard phase == .idle || phase == .capturing else { return }
+        guard phase == .idle || phase == .capturing else {
+            // Patch 279 (QA N18): never silently drop a pick.
+            message = "Wait for the current scan to finish, then pick that photo again."
+            return
+        }
+        lookupGeneration += 1
+        let generation = lookupGeneration
+        let photoMode = mode
         guard let image = UIImage(data: data), let cgImage = image.cgImage else {
             phase = .idle
             message = "That photo could not be read. Try again."
             return
         }
         stagedPhoto = image
-        switch mode {
+        switch photoMode {
         case .meal:
             phase = .staging
             status = "Photo staged. Describe the meal below."
@@ -539,6 +563,7 @@ struct OmniScannerPage: View {
             status = "Reading barcode from photo…"
             Task { @MainActor in
                 let code = await OmniVision.decodeBarcode(in: cgImage)
+                guard generation == lookupGeneration, mode == photoMode else { return }
                 if let code {
                     barcodeText = code
                     phase = .idle
@@ -554,6 +579,7 @@ struct OmniScannerPage: View {
             status = "Reading the label on this device…"
             Task { @MainActor in
                 let lines = await OmniVision.recognizeText(in: cgImage)
+                guard generation == lookupGeneration, mode == photoMode else { return }
                 let prefill = LabelOCRParser.parse(lines: lines)
                 if prefill == LabelPrefill() {
                     labelPrefill = nil
@@ -612,10 +638,11 @@ private struct OmniCameraView: UIViewRepresentable {
     var captureRequest: Int
     var onCode: (String) -> Void
     var onPhoto: (Data) -> Void
+    var onPhotoError: () -> Void
     var onDenied: (String) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onCode: onCode, onPhoto: onPhoto, onDenied: onDenied)
+        Coordinator(onCode: onCode, onPhoto: onPhoto, onPhotoError: onPhotoError, onDenied: onDenied)
     }
 
     func makeUIView(context: Context) -> OmniPreviewView {
@@ -632,6 +659,7 @@ private struct OmniCameraView: UIViewRepresentable {
         // stale view copy.
         context.coordinator.onCode = onCode
         context.coordinator.onPhoto = onPhoto
+        context.coordinator.onPhotoError = onPhotoError
         context.coordinator.onDenied = onDenied
         context.coordinator.apply(isActive: isActive, torchOn: torchOn, captureRequest: captureRequest)
     }
@@ -648,6 +676,7 @@ private struct OmniCameraView: UIViewRepresentable {
         // (see there).
         var onCode: (String) -> Void
         var onPhoto: (Data) -> Void
+        var onPhotoError: () -> Void
         var onDenied: (String) -> Void
         /// Patch 241: last code delivered this activation —
         /// metadata output fires per frame; the same barcode
@@ -664,9 +693,11 @@ private struct OmniCameraView: UIViewRepresentable {
 
         init(onCode: @escaping (String) -> Void,
              onPhoto: @escaping (Data) -> Void,
+             onPhotoError: @escaping () -> Void,
              onDenied: @escaping (String) -> Void) {
             self.onCode = onCode
             self.onPhoto = onPhoto
+            self.onPhotoError = onPhotoError
             self.onDenied = onDenied
         }
 
@@ -733,9 +764,12 @@ private struct OmniCameraView: UIViewRepresentable {
         }
 
         private func capturePhoto() {
-            guard let photoOutput, session?.isRunning == true else { return }
+            guard let photoOutput, session?.isRunning == true else {
+                reportPhotoError()
+                return
+            }
             let settings = AVCapturePhotoSettings()
-            settings.flashMode = wantsTorch ? .on : .off
+            settings.flashMode = (wantsTorch && photoOutput.supportedFlashModes.contains(.on)) ? .on : .off
             photoOutput.capturePhoto(with: settings, delegate: self)
         }
 
@@ -751,6 +785,13 @@ private struct OmniCameraView: UIViewRepresentable {
             device = nil
             DispatchQueue.global(qos: .userInitiated).async {
                 running.stopRunning()
+            }
+        }
+
+        private func reportPhotoError() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !cancelled else { return }
+                onPhotoError()
             }
         }
 
@@ -831,8 +872,12 @@ private struct OmniCameraView: UIViewRepresentable {
             didFinishProcessingPhoto photo: AVCapturePhoto,
             error: Error?
         ) {
-            guard !cancelled, error == nil,
-                  let data = photo.fileDataRepresentation() else { return }
+            guard !cancelled else { return }
+            guard error == nil,
+                  let data = photo.fileDataRepresentation() else {
+                reportPhotoError()
+                return
+            }
             DispatchQueue.main.async { [weak self] in
                 guard let self, !cancelled else { return }
                 onPhoto(data)
@@ -849,37 +894,54 @@ private final class OmniPreviewView: UIView {
 // MARK: - On-device Vision (barcode decode + label OCR)
 
 enum OmniVision {
+    /// Patch 279 (QA N8): resume exactly once — completion,
+    /// throw, or both can never hang or double-resume.
+    private final class ResumeOnce<T>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<T, Never>?
+        init(_ continuation: CheckedContinuation<T, Never>) {
+            self.continuation = continuation
+        }
+        func resume(returning value: T) {
+            lock.lock()
+            let pending = continuation
+            continuation = nil
+            lock.unlock()
+            pending?.resume(returning: value)
+        }
+    }
+
     static func decodeBarcode(in cgImage: CGImage) async -> String? {
         await withCheckedContinuation { continuation in
+            let once = ResumeOnce(continuation)
             let request = VNDetectBarcodesRequest { request, _ in
                 let code = (request.results as? [VNBarcodeObservation])?
                     .compactMap(\.payloadStringValue)
                     .first { !$0.isEmpty }
-                continuation.resume(returning: code)
+                once.resume(returning: code)
             }
             let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
             DispatchQueue.global(qos: .userInitiated).async {
-                try? handler.perform([request])
+                do { try handler.perform([request]) }
+                catch { once.resume(returning: nil) }
             }
         }
     }
 
     static func recognizeText(in cgImage: CGImage) async -> [String] {
         await withCheckedContinuation { continuation in
+            let once = ResumeOnce(continuation)
             let request = VNRecognizeTextRequest { request, _ in
                 let lines = (request.results as? [VNRecognizedTextObservation])?
                     .compactMap { $0.topCandidates(1).first?.string } ?? []
-                continuation.resume(returning: lines)
+                once.resume(returning: lines)
             }
             request.recognitionLevel = .accurate
             request.usesLanguageCorrection = false
             let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
             DispatchQueue.global(qos: .userInitiated).async {
-                do {
-                    try handler.perform([request])
-                } catch {
-                    continuation.resume(returning: [])
-                }
+                do { try handler.perform([request]) }
+                catch { once.resume(returning: []) }
             }
         }
     }
@@ -1005,28 +1067,39 @@ struct DescribeVoiceButton: View {
 @MainActor
 private final class VoiceRecorder: ObservableObject {
     @Published var isRecording = false
+    /// Patch 279 (QA N1): true from the first tap until
+    /// recording starts or fails — a second tap while the
+    /// permission prompts are pending must not queue a
+    /// second start() (double installTap crashes).
+    @Published var isStarting = false
     @Published var showsError = false
     var errorMessage = ""
 
     private let audioEngine = AVAudioEngine()
     private var recognitionTask: SFSpeechRecognitionTask?
     private var baseText = ""
+    private var startGeneration = 0
 
     func toggle(currentText: String, onTranscript: @escaping (String) -> Void) {
         if isRecording {
             stop()
             return
         }
+        guard !isStarting else { return }
+        isStarting = true
+        startGeneration += 1
+        let generation = startGeneration
         baseText = currentText.trimmingCharacters(in: .whitespacesAndNewlines)
         SFSpeechRecognizer.requestAuthorization { [weak self] status in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, generation == self.startGeneration else { return }
                 guard status == .authorized else {
                     self.fail("Speech recognition is off. Allow it in Settings to describe by voice.")
                     return
                 }
                 AVAudioApplication.requestRecordPermission { granted in
                     Task { @MainActor in
+                        guard generation == self.startGeneration else { return }
                         guard granted else {
                             self.fail("Microphone access is off. Allow it in Settings to describe by voice.")
                             return
@@ -1039,6 +1112,7 @@ private final class VoiceRecorder: ObservableObject {
     }
 
     private func start(onTranscript: @escaping (String) -> Void) {
+        guard !isRecording else { isStarting = false; return }
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
               recognizer.isAvailable else {
             fail("Voice recognition is not available right now.")
@@ -1054,6 +1128,11 @@ private final class VoiceRecorder: ObservableObject {
 
         let inputNode = audioEngine.inputNode
         let format = inputNode.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            fail("The microphone could not start.")
+            return
+        }
+        inputNode.removeTap(onBus: 0)
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             request.append(buffer)
         }
@@ -1068,10 +1147,12 @@ private final class VoiceRecorder: ObservableObject {
             fail("The microphone could not start.")
             return
         }
+        isStarting = false
         isRecording = true
+        let generation = startGeneration
         recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, generation == self.startGeneration else { return }
                 if let result {
                     let spoken = result.bestTranscription.formattedString
                     onTranscript(self.baseText.isEmpty ? spoken : self.baseText + " " + spoken)
@@ -1083,6 +1164,8 @@ private final class VoiceRecorder: ObservableObject {
     }
 
     func stop() {
+        startGeneration += 1
+        isStarting = false
         guard isRecording else { return }
         isRecording = false
         audioEngine.stop()
@@ -1093,6 +1176,7 @@ private final class VoiceRecorder: ObservableObject {
     }
 
     private func fail(_ message: String) {
+        isStarting = false
         errorMessage = message
         showsError = true
     }
