@@ -872,10 +872,21 @@ struct WeightChartView: View {
         if rangedEntries.isEmpty {
             // Patch 206 (W4-21): empty IN RANGE gets the empty
             // state too, not a bare chart with legend/pills.
-            PlatonEmptyState(
-                message: weighIns.isEmpty ? "No weigh-ins yet." : "No weigh-ins in this range.",
-                compact: true, showsIcon: false
-            )
+            // Patch 281 (QA D11): the range pills stay, so an
+            // empty 14d is not a dead end — All is one tap.
+            VStack(spacing: PlatonLayout.gap) {
+                PlatonEmptyState(
+                    message: weighIns.isEmpty ? "No weigh-ins yet." : "No weigh-ins in this range.",
+                    compact: true, showsIcon: false
+                )
+                if !weighIns.isEmpty {
+                    PlatonSegmentControl(
+                        options: ["14d", "30d", "6mo", "All"],
+                        selection: $range
+                    )
+                    .onChange(of: range) { _, _ in selectedDate = nil }
+                }
+            }
         } else {
             PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
                 VStack(alignment: .leading, spacing: 0) {

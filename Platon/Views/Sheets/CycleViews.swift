@@ -417,7 +417,7 @@ struct CycleTrackingView: View {
         VStack(alignment: .leading, spacing: 0) {
             cycleSetNote("No period logged yet. Log one from the daily weigh-in — \"Period started? → Log it\" — or set your last period start in Settings → Cycle tracking, and your phase guidance will show here.")
                 .padding(.top, 18)
-            cycleSetNote("On hormonal birth control or don't get a period? Pregnancy and postpartum support is coming in a later release.")
+            cycleSetNote("On hormonal birth control or don't get a period? Pregnancy and postpartum tracking is not available in this build.")
                 .padding(.top, 12)
         }
     }
@@ -793,7 +793,7 @@ struct CycleTrackingView: View {
     private var cycleTrailingNotes: some View {
         VStack(alignment: .leading, spacing: 0) {
             cycleSetNote("Discreet mode hides the phase from your Dashboard. Tracking and logging keep working.")
-            cycleSetNote("On hormonal birth control or don't get a period? Pregnancy and postpartum support is coming in a later release.")
+            cycleSetNote("On hormonal birth control or don't get a period? Pregnancy and postpartum tracking is not available in this build.")
                 .padding(.top, 12)
             cycleSetNote("This guidance is general information about training, nutrition and the scale across the cycle — it is not medical advice. Anything that worries you about your cycle belongs with your doctor.")
                 .padding(.top, 8)

@@ -58,4 +58,4 @@ current terms are the ones published with the version you use.
 
 ## Contact
 
-[contact email to be added]
+Contact details will be added before release. This draft is not final.

@@ -263,7 +263,7 @@ struct SettingsView: View {
                 // Patch 59 (S-11): row renamed; the detail page
                 // title (LegalView.Document.title) is unchanged —
                 // its wording has no quoted reference value.
-                settingsRow(icon: "heart", title: "Health & Fitness Disclaimer", subtitle: "Draft", detail: .legal(.health))
+                settingsRow(icon: "heart", title: "Health Disclaimer", subtitle: "Draft", detail: .legal(.health))
                 })
                 // Patch 59 (S-13): both footer lines removed —
                 // "All three documents are drafts." and the

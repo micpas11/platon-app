@@ -35,11 +35,11 @@ struct PhilosopherStubView: View {
     /// question on that topic; Ask still runs the keyword match.
     private static let topicChips: [(label: String, question: String)] = [
         ("Training", "How should I train for muscle growth?"),
-        ("Nutrition", "protein"),
-        ("Cardio", "cardio"),
-        ("Hydration", "hydration"),
-        ("Motivation", "motivation"),
-        ("Form", "form"),
+        ("Nutrition", "How much protein should I eat?"),
+        ("Cardio", "How does cardio help?"),
+        ("Hydration", "How much water should I drink?"),
+        ("Motivation", "How do I stay motivated?"),
+        ("Form", "How do I check my form?"),
     ]
 
     var body: some View {
@@ -55,7 +55,7 @@ struct PhilosopherStubView: View {
                     // Patch 31 (UM-32): the shared chip, not a
                     // hand-rolled capsule.
                     // Patch 206 (F228): chip look, 44pt hit height.
-                    Button { question = chip.question } label: {
+                    Button { question = chip.question; answerQuestion() } label: {
                         PlatonChip(text: chip.label)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
@@ -99,8 +99,20 @@ struct PhilosopherStubView: View {
     }
 
     private func answerQuestion() {
-        let lowered = question.lowercased()
-        for entry in Self.answers where entry.keywords.contains(where: lowered.contains) {
+        // Patch 281 (QA D42/W35): blank Ask prompts instead
+        // of generic fallback; keywords match whole words
+        // (or word prefixes for stems like "motivat"), so
+        // substrings inside other words stop misrouting.
+        let words = question.lowercased()
+            .split(whereSeparator: { !$0.isLetter })
+            .map(String.init)
+        guard !words.isEmpty else {
+            answer = "Ask a question above, or tap a topic — training, protein, sleep, plateaus, motivation, hydration, soreness, cardio, form, or creatine."
+            return
+        }
+        for entry in Self.answers where entry.keywords.contains(where: { keyword in
+            words.contains { $0 == keyword || $0.hasPrefix(keyword) }
+        }) {
             answer = entry.answer
             return
         }

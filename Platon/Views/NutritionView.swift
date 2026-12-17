@@ -3082,7 +3082,7 @@ private struct SavedMealsManagePage: View {
                                 Text(meal.name)
                                     .font(.system(size: PlatonType.body, weight: .semibold))
                                     .foregroundStyle(PlatonColor.text)
-                                Text("\(meal.snapshotEntries.count) items")
+                                Text("\(meal.snapshotEntries.count) \(meal.snapshotEntries.count == 1 ? \"item\" : \"items\")")
                                     .font(.system(size: PlatonType.footnote, weight: .medium))
                                     .foregroundStyle(PlatonColor.muted)
                             }
@@ -3212,7 +3212,7 @@ private struct RecipesPage: View {
         VStack(spacing: PlatonLayout.gap) {
             if recipes.isEmpty {
                 PlatonEmptyState(
-                    message: "No recipes yet. Recipes you import will show up here, ready to log to a meal.",
+                    message: "No recipes yet. Recipes arrive by CSV import (Settings > Export > Import) and will show up here, ready to log to a meal. Recipes cannot be created in the app yet.",
                     compact: true, showsIcon: false
                 )
             } else {

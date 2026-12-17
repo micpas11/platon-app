@@ -40,4 +40,4 @@ clinician–patient relationship with anyone.
 
 ## Contact
 
-[contact email to be added]
+Contact details will be added before release. This draft is not final.

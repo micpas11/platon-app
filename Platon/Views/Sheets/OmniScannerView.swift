@@ -63,7 +63,7 @@ enum OmniScanMode: String, CaseIterable, Hashable {
         switch self {
         case .barcode: return "Barcode"
         case .label: return "Label"
-        case .meal: return "Meal"
+        case .meal: return "Describe"
         }
     }
 
@@ -71,7 +71,7 @@ enum OmniScanMode: String, CaseIterable, Hashable {
         switch self {
         case .barcode: return "Point the camera at the barcode."
         case .label: return "Frame the nutrition label, then tap the shutter."
-        case .meal: return "Take a photo of the meal, then describe it."
+        case .meal: return "Describe the meal and matches come from the food database."
         }
     }
 }
@@ -147,10 +147,29 @@ struct OmniScannerPage: View {
                     status = newMode.statusIdle
                 }
 
-                if cameraDenied {
-                    Text(message ?? "Camera access is off. Allow camera access in Settings to scan, or use the options below.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
+                // Patch 281 (QA N17/N16): Describe mode has no
+                // camera — the photo was staged and discarded,
+                // a placebo. Camera-denied keeps the gallery
+                // and a real Settings link instead of hiding
+                // every option.
+                if mode == .meal {
+                    EmptyView()
+                } else if cameraDenied {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                        Text(message ?? "Camera access is off. Allow camera access in Settings to scan, or pick a photo below.")
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                        Button("Open Settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                UIApplication.shared.open(url)
+                            }
+                        }
+                        .platonSecondary()
+                        PhotosPicker(selection: $galleryItem, matching: .images) {
+                            Text("Choose a photo instead")
+                        }
+                        .platonSecondary()
+                    }
                 } else {
                     cameraSurface
                     cameraControls
@@ -387,7 +406,7 @@ struct OmniScannerPage: View {
 
     private var mealBody: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            Text("Platón does not analyze meal photos yet, and the photo never leaves this device. Describe the meal and matches come from the food database.")
+            Text("Type or say what you ate. Matches come from the food database on this device — no photo is taken or analyzed.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
             HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
@@ -555,9 +574,12 @@ struct OmniScannerPage: View {
         stagedPhoto = image
         switch photoMode {
         case .meal:
-            phase = .staging
-            status = "Photo staged. Describe the meal below."
-            message = nil
+            // Patch 281: Describe takes no photo; a gallery
+            // pick landing here says so instead of staging
+            // a picture that goes nowhere.
+            phase = .idle
+            status = mode.statusIdle
+            message = "Describe mode does not use photos. Type or say the meal below."
         case .barcode:
             phase = .checking
             status = "Reading barcode from photo…"

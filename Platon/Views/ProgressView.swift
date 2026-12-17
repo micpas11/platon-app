@@ -75,7 +75,6 @@ struct ProgressView: View {
     @State private var weightExpanded = false
     @State private var nutritionExpanded = false
     @State private var workoutsExpanded = false
-    @State private var recoveryExpanded = false
     @State private var path: [ProgressPage] = []
     /// Patch 206 (W4-27): marks a pushed page so root `onAppear`
     /// can tell a pop (keep section state) from a tab return
@@ -569,12 +568,12 @@ struct ProgressView: View {
                         .padding(.top, 4)
                     }
 
-                    // Recovery: only when Health sync is enabled.
-                    if profile?.healthSyncEnabled == true {
-                        // Patch 265: AnyView section boundary
-                        // (see the summary cards above).
-                        AnyView(recoverySection)
-                    }
+                    // Patch 281 (QA D7): Recovery placeholder
+                    // card removed — HealthKit is dormant
+                    // (paid account), so Sleep/HR/HRV/Steps
+                    // tiles could only ever show "—". Daily
+                    // check-in trend below is the real
+                    // recovery signal in this build.
 
                     // Patch 275: daily check-in trend
                     // (soreness + sleep hours, last 30 entries).
@@ -587,7 +586,7 @@ struct ProgressView: View {
                     // newest first.
                     PlatonSectionHeader(title: "Check-ins")
                     if checkIns.isEmpty {
-                        PlatonEmptyState(message: "No check-ins yet.", compact: true, showsIcon: false)
+                        PlatonEmptyState(message: "No check-ins yet. Weekly check-ins start from the Dashboard row when one is due.", compact: true, showsIcon: false)
                     } else {
                         VStack(spacing: 14) {
                             ForEach(checkIns) { record in
@@ -678,7 +677,6 @@ struct ProgressView: View {
                     weightExpanded = false
                     nutritionExpanded = false
                     workoutsExpanded = false
-                    recoveryExpanded = false
                     weightRange = "14d"
                     macroChartMetric = .calories
                     macroWeekOffset = 0
@@ -1096,127 +1094,6 @@ struct ProgressView: View {
             }
         }
         .buttonStyle(.plain)
-    }
-
-    /// Recovery (main tab, `.pg-sec` card + `.pg-tiles.c2`):
-    /// the section is a card (head: 25pt heart icon, name,
-    /// "From Apple Health, when connected" subline) with a
-    /// 2-column grid of `.pg-tile`s below it. The enable
-    /// row / switch below the tiles is unchanged (see
-    /// below): it writes the same stored flag the Settings
-    /// Apple Health row owns. Gating is unchanged: this
-    /// section renders only when Health sync is on.
-    /// Patch 111 (F49): collapsed by default — the header
-    /// toggles the grid + Apple Health row, like the
-    /// summary cards above and the Drinks log.
-    private var recoverySection: some View {
-        PlatonCard {
-            VStack(alignment: .leading, spacing: 0) {
-                // Patch 111 (F49): the whole header row toggles.
-                // No sibling buttons on this header — the only
-                // action is the toggle itself.
-                Button {
-                    recoveryExpanded.toggle()
-                } label: {
-                    HStack(spacing: PlatonLayout.gapRow) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
-                                .fill(PlatonColor.linkSoft)
-                                .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
-                                        .stroke(PlatonColor.glassLine, lineWidth: 1)
-                                )
-                            Image(systemName: "heart.fill")
-                                .font(.system(size: PlatonLayout.tileStandardGlyph))
-                                .foregroundStyle(PlatonColor.accent)
-                        }
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("RECOVERY")
-                                .platonEyebrow()
-                            Text("From Apple Health, when connected")
-                                .font(.system(size: PlatonType.footnote, weight: .medium))
-                                .lineSpacing(12 * 0.3)
-                                .foregroundStyle(PlatonColor.muted)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: recoveryExpanded ? "chevron.up" : "chevron.down")
-                            // Patch 112 (F50): 17pt/medium, matching
-                            // the summary-card chevrons.
-                            .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
-                            .foregroundStyle(PlatonColor.faint)
-                    }
-                }
-                .buttonStyle(.plain)
-                .contentShape(Rectangle())
-                .accessibilityValue(recoveryExpanded ? "Expanded" : "Collapsed")
-                if recoveryExpanded {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: PlatonLayout.gap), count: 2), spacing: PlatonLayout.gap) {
-                        recoveryTile(title: "Sleep", value: "—")
-                        recoveryTile(title: "Resting HR", value: "—")
-                        recoveryTile(title: "HRV", value: "—")
-                        recoveryTile(title: "Steps", value: "—")
-                    }
-                    .padding(.top, 12)
-                    // Enable row (D24, `.pg-sync`): the switch writes the
-                    // same stored flag the Settings Apple Health row owns
-                    // (write + save, no authorization request here — the
-                    // Settings row owns authorization; this build imports
-                    // no Health data either way). Gating is unchanged:
-                    // this section renders only when Health sync is on.
-                    HStack(spacing: 15) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
-                                .fill(PlatonColor.surfaceSecondary)
-                                .frame(width: PlatonLayout.tileLarge, height: PlatonLayout.tileLarge)
-                            Image(systemName: "heart.fill")
-                                .font(.system(size: PlatonType.title2))
-                                .foregroundStyle(PlatonColor.danger)
-                        }
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Apple Health")
-                                .font(.system(size: PlatonType.body, weight: .bold))
-                            Text("Sleep, resting heart rate, HRV, and steps")
-                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                .foregroundStyle(PlatonColor.muted)
-                        }
-                        // Patch 93.4: no toggle here. The section only
-                        // renders while sync is ON, so the switch could
-                        // only ever turn sync OFF — and flipping it off
-                        // unmounted the section (and the switch) with
-                        // no way back from this tab. Sync is managed
-                        // in Settings, where the control already
-                        // exists; this header stays a label.
-                        Spacer()
-                    }
-                    .padding(.top, 12)
-                }
-            }
-        }
-    }
-
-    /// `.pg-tile` (L2078–2082): flat surface-2 tile, label
-    /// 12/600 muted, value 20/700 (5pt top margin), subline
-    /// 12/500 faint (3pt top margin). The previous 14/600
-    /// values matched the analysis-sheet `.pg-mtile`, not
-    /// the main-tab tile.
-    private func recoveryTile(title: String, value: String) -> some View {
-        PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title)
-                    .font(.system(size: PlatonType.footnote, weight: .semibold))
-                    .foregroundStyle(PlatonColor.muted)
-                Text(value)
-                    .font(.system(size: PlatonType.title2, weight: .bold))
-                    .monospacedDigit()
-                    .padding(.top, 5)
-                Text("Health sync is on, but no data has been imported in this build.")
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
-                    .padding(.top, 3)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
     }
 
     private func tile(title: String, value: String, subline: String?, action: @escaping () -> Void) -> some View {
@@ -3210,7 +3087,7 @@ private struct ProgressEntryFormView: View {
                 selection: $method
             ) { $0 == .visual ? "Visual" : "Measurements" }
             if isFemale {
-                Text("Comparison images show a male physique — a women's set is coming.")
+                Text("Comparison images show a male physique. A women's set is not available in this build.")
                     .font(.system(size: PlatonType.footnote, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
             }

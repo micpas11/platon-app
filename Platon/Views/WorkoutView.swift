@@ -389,7 +389,7 @@ struct WorkoutView: View {
                                         .font(.system(size: PlatonType.body, weight: .bold))
                                         .tracking(PlatonType.trackingRow)
                                         .foregroundStyle(PlatonColor.text)
-                                    Text("\(ExerciseLibrary.count) exercises · form guides, videos & history")
+                                    Text("\(ExerciseLibrary.count) exercises · form guides & history")
                                         .font(.system(size: PlatonType.sub, weight: .medium))
                                         .foregroundStyle(PlatonColor.muted)
                                 }
@@ -2334,28 +2334,14 @@ struct WorkoutView: View {
                                     .accessibilityHint("Edit activity")
                                 }
                             }
-                            if profile?.healthSyncEnabled == true {
-                                // "Synced activities" area (renderWk
-                                // synced area, L34867): rendered only
-                                // when Apple Health sync is enabled
-                                // (the existing `healthSyncEnabled`
-                                // flag). The note is the
-                                // no-synced-activities state.
-                                Text("Synced activities")
-                                    .font(.system(size: PlatonType.sub, weight: .medium))
-                                    .foregroundStyle(PlatonColor.muted)
-                                    .padding(.top, 14)
-                                    .padding(.bottom, 4)
-                                Rectangle()
-                                    .fill(PlatonColor.line)
-                                    .frame(height: 1)
-                                    .padding(.top, 16)
-                                Text("No synced activities — Apple Health sync needs the iPhone app")
-                                    .font(.system(size: PlatonType.sub))
-                                    .foregroundStyle(PlatonColor.muted)
-                                    .lineSpacing(3)
-                                    .padding(.top, 15)
-                            }
+                            // Patch 281 (QA W24): "Synced
+                            // activities" placeholder removed —
+                            // HealthKit is dormant, so it could
+                            // only ever claim sync needs the
+                            // iPhone app (this is the iPhone
+                            // app). Logged activities above are
+                            // the real list.
+
                             // Action sets and order (JS L34848–34861,
                             // one matching `.wk-actions` pair): a
                             // completed day offers Review + Add
@@ -11266,7 +11252,15 @@ struct ExerciseBrowserView: View {
 
     @ViewBuilder
     private var contentView: some View {
-        if let bucket = drillBucket {
+        // Patch 281 (QA W12): search works inside a
+        // Muscle/Health drill-down too — results are the
+        // bucket's entries matching the query, not the
+        // whole bucket ignoring what was typed.
+        if isSearching, let bucket = drillBucket {
+            let bucketIds = Set(bucketEntries(bucket).map(\.id))
+            cardList(searchResults.filter { bucketIds.contains($0.id) },
+                     emptyText: "No exercises in this group match that search.")
+        } else if let bucket = drillBucket {
             cardList(bucketEntries(bucket), emptyText: "No exercises in this group yet.")
         } else if isSearching {
             cardList(searchResults, emptyText: "No exercises match that search.")
@@ -11937,9 +11931,9 @@ struct ExerciseDetailView: View {
                             // constructed or invented.
                             PlatonCard {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text("Video available — unverified")
+                                    Text("No verified video yet")
                                         .font(.system(size: PlatonType.body, weight: .semibold))
-                                    Text("A video link exists for this exercise but it has not been verified yet.")
+                                    Text("Platón only links videos it has verified, and this exercise does not have one yet. The instructions below are the guide.")
                                         .font(.system(size: PlatonType.sub))
                                         .foregroundStyle(PlatonColor.muted)
                                 }
