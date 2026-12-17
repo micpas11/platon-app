@@ -3,6 +3,7 @@ import SwiftData
 import Charts
 import UIKit
 import CoreLocation
+import EventKit
 
 /// Settings is a list of rows. Each row summarizes its current state;
 /// tapping it PUSHES its detail page in the single NavigationStack
@@ -33,6 +34,7 @@ struct SettingsView: View {
     @Query private var profiles: [Profile]
     @Query private var cycleStates: [CycleState]
     @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
+    @Query private var programs: [TrainingProgram]
 
     /// The 7-day rolling median weight for DISPLAY (profile row,
     /// profile screen): present once any weigh-in falls in the last
@@ -238,6 +240,13 @@ struct SettingsView: View {
                         detail: .cycle)
                     }
 
+
+                    // Patch 286: workout calendar export.
+                    settingsRow(
+                        icon: "calendar.badge.plus",
+                        title: "Workout calendar",
+                        subtitle: calendarSummary,
+                    detail: .calendar)
 
                     settingsRow(
                         icon: "square.and.arrow.down",
@@ -504,7 +513,7 @@ struct SettingsView: View {
                     .padding(.bottom, PlatonLayout.margin)
             }
             .platonSheetTopChrome(title: detail.title)
-        case .appearance, .dexa, .checkin, .preferences, .health, .cycle, .equipment:
+        case .appearance, .dexa, .checkin, .preferences, .health, .cycle, .equipment, .calendar:
             // Patch 31 (SM-12): every SettingsDetail case is
             // enumerated explicitly — no `default:` arm. These six
             // save-on-change pages share the generic pushed chrome:
@@ -796,6 +805,9 @@ struct SettingsView: View {
                 }
                 .padding(.top, 6)
             }
+        case .calendar:
+            // Patch 286: own struct (picker + export state).
+            WorkoutCalendarDetailView(programs: programs)
         case .equipment:
             // Patch 285: own struct (checklist state is all
             // derived from the profile; every tap auto-saves).
@@ -965,6 +977,13 @@ struct SettingsView: View {
 
     /// Patch 285: Equipment & injuries row subtitle — the
     /// profile state in one line, honest when unset.
+    private var calendarSummary: String {
+        guard let active = programs.first(where: { $0.isActive }) else {
+            return "No active program"
+        }
+        return "Add \(active.name) to your calendar"
+    }
+
     private func equipmentSummary(_ profile: Profile) -> String {
         let tags = equipmentProfileTags(fromRaw: profile.equipmentProfileTags)
         let injuries = injuryParts(fromRaw: profile.injuryAreasRaw)
@@ -2802,7 +2821,7 @@ private struct EquipmentProfileDetailView: View {
 }
 
 private enum SettingsDetail: Identifiable, Hashable {
-    case profile, appearance, mesocycle, dexa, checkin, preferences, health, peloton, cycle, nutrition, export, cycleLog, equipment
+    case profile, appearance, mesocycle, dexa, checkin, preferences, health, peloton, cycle, nutrition, export, cycleLog, equipment, calendar
     case legal(LegalView.Document)
 
     var id: Self { self }
@@ -2822,6 +2841,7 @@ private enum SettingsDetail: Identifiable, Hashable {
         case .export: return "Export your data"
         case .cycleLog: return "Cycle"
         case .equipment: return "Equipment & injuries"
+        case .calendar: return "Workout calendar"
         case .legal(let document): return document.title
         }
     }
@@ -4206,5 +4226,167 @@ struct NutritionTargetsDetailView: View {
         savedMessage = "Override cleared — the recommendation is used again."
         onSaved?()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+}
+
+// MARK: - Patch 286: workout calendar export
+
+/// Settings → Workout calendar. Adds the active program's
+/// upcoming workouts to iOS Calendar (write-only EventKit,
+/// permission asked only on the explicit tap, result always
+/// stated plainly) or shares the same events as an .ics file
+/// (no permission needed). Nothing is added silently, and
+/// re-adding creates duplicates — write-only access cannot
+/// read the calendar back to check, and the page says so.
+private struct WorkoutCalendarDetailView: View {
+    var programs: [TrainingProgram]
+
+    @State private var weeks = 4
+    @State private var startTime = Calendar.current.date(
+        bySettingHour: 17, minute: 0, second: 0, of: Date()) ?? Date()
+    @State private var durationMinutes = 60
+    @State private var message: String?
+    @State private var confirmAdd = false
+    @State private var isAdding = false
+
+    private var activeProgram: TrainingProgram? {
+        programs.first(where: { $0.isActive })
+    }
+
+    private var events: [CalendarWorkoutEvent] {
+        guard let program = activeProgram else { return [] }
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: startTime)
+        let names = Dictionary(
+            ExerciseLibrary.loadAll().map { ($0.id, $0.name) },
+            uniquingKeysWith: { first, _ in first })
+        return calendarWorkoutEvents(
+            days: program.days.map {
+                CalendarScheduleDay(
+                    weekday: $0.weekday, workoutName: $0.workoutName,
+                    isRest: $0.isRest,
+                    detailLines: $0.exercises.map {
+                        "\(names[$0.exerciseId] ?? $0.exerciseId) — \($0.sets) sets"
+                    })
+            },
+            programName: program.name, weeks: weeks,
+            hour: parts.hour ?? 17, minute: parts.minute ?? 0,
+            durationMinutes: durationMinutes)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            setSectionHeading("Workout calendar", isFirst: true)
+            if let program = activeProgram {
+                setNoteText("Put \(program.name) on your calendar. Pick how far ahead, what time workouts start, and how long they run — then add them to iOS Calendar or share an .ics file. Nothing is added until you tap.")
+                Text("How far ahead")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                mesoPctRow(labels: ["4 weeks", "8 weeks", "12 weeks"],
+                           selectedIndex: [4, 8, 12].firstIndex(of: weeks),
+                           onSelect: { weeks = [4, 8, 12][$0] })
+                DatePicker("Workout start time", selection: $startTime,
+                           displayedComponents: .hourAndMinute)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                Text("Length")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                mesoPctRow(labels: ["45 min", "60 min", "90 min"],
+                           selectedIndex: [45, 60, 90].firstIndex(of: durationMinutes),
+                           onSelect: { durationMinutes = [45, 60, 90][$0] })
+                setNoteText(events.isEmpty
+                    ? "No upcoming training days in this range."
+                    : "\(events.count) workouts, first \(events[0].start.formatted(date: .abbreviated, time: .shortened)), last \(events[events.count - 1].start.formatted(date: .abbreviated, time: .shortened)). Rest days are skipped.")
+                Button(isAdding ? "Adding…" : "Add to iOS Calendar") {
+                    confirmAdd = true
+                }
+                .platonPrimary()
+                .disabled(events.isEmpty || isAdding)
+                Button("Share .ics file") { shareICS() }
+                    .platonSecondary()
+                    .disabled(events.isEmpty)
+                setNoteText("Adding asks iOS for write-only calendar permission — Platón can add these workouts but cannot read your calendar. Adding twice creates duplicates; delete the old set in Calendar first if you re-add.")
+                if let message {
+                    Text(message)
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                }
+            } else {
+                setNoteText("No active program yet. Pick or build a program on the Workout tab, then come back to put it on your calendar.")
+            }
+        }
+        .confirmationDialog(
+            "Add \(events.count) workouts to iOS Calendar?",
+            isPresented: $confirmAdd, titleVisibility: .visible
+        ) {
+            Button("Add \(events.count) workouts") { addToCalendar() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Platón will ask for write-only calendar permission. It cannot read your calendar, and adding again later creates duplicates.")
+        }
+    }
+
+    private func addToCalendar() {
+        let toAdd = events
+        guard !toAdd.isEmpty else { return }
+        isAdding = true
+        message = nil
+        let store = EKEventStore()
+        store.requestWriteOnlyAccessToEvents { granted, error in
+            Task { @MainActor in
+                isAdding = false
+                guard granted else {
+                    message = error == nil
+                        ? "Calendar permission was not granted, so nothing was added. You can allow it in iOS Settings → Platón → Calendars, or share the .ics file instead."
+                        : "Calendar permission failed (\(error!.localizedDescription)), so nothing was added. The .ics file still works."
+                    return
+                }
+                guard let calendar = store.defaultCalendarForNewEvents else {
+                    message = "No default calendar is set in iOS Calendar, so nothing was added. The .ics file still works."
+                    return
+                }
+                var added = 0
+                do {
+                    for item in toAdd {
+                        let event = EKEvent(eventStore: store)
+                        event.title = item.title
+                        event.startDate = item.start
+                        event.endDate = item.end
+                        event.notes = item.notes
+                        event.calendar = calendar
+                        try store.save(event, span: .thisEvent, commit: false)
+                        added += 1
+                    }
+                    try store.commit()
+                    message = "Added \(added) workouts to \(calendar.title)."
+                } catch {
+                    store.reset()
+                    message = "Adding stopped after \(added) of \(toAdd.count) workouts (\(error.localizedDescription)). Check Calendar before trying again — a retry can duplicate the ones that landed."
+                }
+            }
+        }
+    }
+
+    private func shareICS() {
+        let text = icsCalendar(events: events)
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("platon-workouts.ics")
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            message = "Could not write the .ics file (\(error.localizedDescription)). Nothing was shared."
+            return
+        }
+        // UIKit presentation, Patch 122 pattern: no SwiftUI sheet.
+        let controller = UIActivityViewController(
+            activityItems: [url], applicationActivities: nil)
+        let scenes = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+        guard let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow),
+              var top = window.rootViewController else {
+            message = "Could not open the share sheet. Nothing was shared."
+            return
+        }
+        while let presented = top.presentedViewController { top = presented }
+        top.present(controller, animated: true)
     }
 }

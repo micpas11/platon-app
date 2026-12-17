@@ -127,3 +127,60 @@ public func isPeriodDay(date: Date, starts: [Date], averageLength: Int?) -> Bool
     }
     return false
 }
+
+// MARK: - Patch 286: cycle trend + prediction window
+//
+// Plain arithmetic on logged starts only. The window is the
+// shortest-to-longest logged interval added to the latest start
+// (rolled forward whole average cycles when stale, matching
+// predictedNextStart) — a range from the user's own history,
+// never a medical claim. Nil below 2 starts.
+
+public struct CycleTrend: Equatable {
+    public var intervalsDays: [Int]
+    public var averageDays: Int
+    public var shortestDays: Int
+    public var longestDays: Int
+    public var predictedEarliest: Date
+    public var predictedLatest: Date
+
+    public init(intervalsDays: [Int], averageDays: Int, shortestDays: Int,
+                longestDays: Int, predictedEarliest: Date, predictedLatest: Date) {
+        self.intervalsDays = intervalsDays
+        self.averageDays = averageDays
+        self.shortestDays = shortestDays
+        self.longestDays = longestDays
+        self.predictedEarliest = predictedEarliest
+        self.predictedLatest = predictedLatest
+    }
+}
+
+public func cycleTrend(starts: [Date], today: Date = Date()) -> CycleTrend? {
+    guard starts.count >= 2,
+          let average = averageCycleLengthDays(starts: starts),
+          let latest = starts.map({ cycleCalendar.startOfDay(for: $0) }).max()
+    else { return nil }
+    let sorted = starts.map { cycleCalendar.startOfDay(for: $0) }.sorted()
+    var intervals: [Int] = []
+    for index in 1..<sorted.count {
+        intervals.append(cycleDaysBetween(sorted[index - 1], sorted[index]))
+    }
+    guard let shortest = intervals.min(), let longest = intervals.max(),
+          shortest > 0 else { return nil }
+    // Roll the whole window forward by average cycles until its
+    // latest edge is today or later, so a missed log never leaves
+    // the prediction sitting in the past.
+    let todayStart = cycleCalendar.startOfDay(for: today)
+    var base = latest
+    while let edge = cycleCalendar.date(byAdding: .day, value: longest, to: base),
+          edge < todayStart,
+          let next = cycleCalendar.date(byAdding: .day, value: average, to: base) {
+        base = next
+    }
+    guard let earliest = cycleCalendar.date(byAdding: .day, value: shortest, to: base),
+          let latestEdge = cycleCalendar.date(byAdding: .day, value: longest, to: base)
+    else { return nil }
+    return CycleTrend(intervalsDays: intervals, averageDays: average,
+                      shortestDays: shortest, longestDays: longest,
+                      predictedEarliest: earliest, predictedLatest: latestEdge)
+}

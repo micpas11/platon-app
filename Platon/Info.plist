@@ -33,6 +33,8 @@
 	<string>1</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>Platón adds your scheduled workouts to your calendar only when you tap Add in Settings. It cannot read your calendar.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Platón uses the camera to scan food barcodes and take progress photos. Photos and video never leave your device.</string>
 	<key>NSHealthShareUsageDescription</key>

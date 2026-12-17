@@ -102,6 +102,11 @@ targets:
         # Patch 225: voice input in Describe (on-device only).
         NSMicrophoneUsageDescription: "Platón uses the microphone only when you describe a meal by voice. Recognition runs on this device; audio never leaves it."
         NSSpeechRecognitionUsageDescription: "Platón turns your spoken meal description into text on this device. Audio never leaves it."
+        # Patch 286: write-only calendar access for workout
+        # calendar export. Declared here (info.properties is
+        # what regeneration writes); REGEN REQUIRED, and CI
+        # injects + gates it in the shipped IPA.
+        NSCalendarsWriteOnlyAccessUsageDescription: "Platón adds your scheduled workouts to your calendar only when you tap Add in Settings. It cannot read your calendar."
         NSLocationWhenInUseUsageDescription: "Platón uses your location only to work out sunrise and sunset for the System appearance. Your location stays on this device and is never sent anywhere."
         # Patch 265 (P1-18): HealthKit usage strings declared
         # HERE ONLY (info.properties is what regeneration

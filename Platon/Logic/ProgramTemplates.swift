@@ -1037,3 +1037,105 @@ func generateProgram(answers: ProgramAnswers, entries: [ExerciseEntry], split: S
 func blankProgram() -> [ProgramDay] {
     (1...7).map { ProgramDay(weekday: $0, workoutName: "", isRest: true) }
 }
+
+// MARK: - Patch 286: workout calendar export (pure logic)
+//
+// Expands the active program's weekly schedule into dated events
+// and renders them as an .ics file. Foundation only — the
+// EventKit write and the share sheet live in SettingsView, and
+// both run only from an explicit tap (never silent).
+
+public struct CalendarScheduleDay: Equatable {
+    public var weekday: Int          // Calendar numbering 1 = Sunday
+    public var workoutName: String
+    public var isRest: Bool
+    public var detailLines: [String]
+
+    public init(weekday: Int, workoutName: String, isRest: Bool,
+                detailLines: [String] = []) {
+        self.weekday = weekday
+        self.workoutName = workoutName
+        self.isRest = isRest
+        self.detailLines = detailLines
+    }
+}
+
+public struct CalendarWorkoutEvent: Equatable {
+    public var title: String
+    public var start: Date
+    public var end: Date
+    public var notes: String
+
+    public init(title: String, start: Date, end: Date, notes: String) {
+        self.title = title
+        self.start = start
+        self.end = end
+        self.notes = notes
+    }
+}
+
+/// Dated events for the next `weeks` weeks at `hour:minute`,
+/// `durationMinutes` long. Rest days and events already past are
+/// skipped. `now` is injectable for tests.
+public func calendarWorkoutEvents(
+    days: [CalendarScheduleDay], programName: String, weeks: Int,
+    hour: Int, minute: Int, durationMinutes: Int,
+    now: Date = Date(), calendar: Calendar = .current
+) -> [CalendarWorkoutEvent] {
+    guard weeks > 0, durationMinutes > 0 else { return [] }
+    let training = days.filter { !$0.isRest && !$0.workoutName.isEmpty }
+    guard !training.isEmpty else { return [] }
+    var events: [CalendarWorkoutEvent] = []
+    let today = calendar.startOfDay(for: now)
+    for offset in 0..<(weeks * 7) {
+        guard let day = calendar.date(byAdding: .day, value: offset, to: today) else { continue }
+        let weekday = calendar.component(.weekday, from: day)
+        guard let scheduleDay = training.first(where: { $0.weekday == weekday }),
+              let start = calendar.date(bySettingHour: hour, minute: minute,
+                                        second: 0, of: day),
+              start > now,
+              let end = calendar.date(byAdding: .minute, value: durationMinutes, to: start)
+        else { continue }
+        var notes = "Platón — \(programName)"
+        if !scheduleDay.detailLines.isEmpty {
+            notes += "\n" + scheduleDay.detailLines.joined(separator: "\n")
+        }
+        events.append(CalendarWorkoutEvent(
+            title: scheduleDay.workoutName, start: start, end: end, notes: notes))
+    }
+    return events
+}
+
+/// RFC 5545 text escaping for SUMMARY/DESCRIPTION values.
+public func icsEscaped(_ text: String) -> String {
+    text.replacingOccurrences(of: "\\", with: "\\\\")
+        .replacingOccurrences(of: ";", with: "\\;")
+        .replacingOccurrences(of: ",", with: "\\,")
+        .replacingOccurrences(of: "\r\n", with: "\\n")
+        .replacingOccurrences(of: "\n", with: "\\n")
+}
+
+/// A complete .ics calendar. Times are UTC (Z-suffixed) so the
+/// file lands at the right local time wherever it is imported.
+public func icsCalendar(events: [CalendarWorkoutEvent], stamp: Date = Date()) -> String {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = TimeZone(secondsFromGMT: 0)
+    formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+    var lines = ["BEGIN:VCALENDAR", "VERSION:2.0",
+                 "PRODID:-//Platon//Workout Calendar//EN", "CALSCALE:GREGORIAN"]
+    for (index, event) in events.enumerated() {
+        lines += [
+            "BEGIN:VEVENT",
+            "UID:platon-workout-\(Int(event.start.timeIntervalSince1970))-\(index)@platon.app",
+            "DTSTAMP:\(formatter.string(from: stamp))",
+            "DTSTART:\(formatter.string(from: event.start))",
+            "DTEND:\(formatter.string(from: event.end))",
+            "SUMMARY:\(icsEscaped(event.title))",
+            "DESCRIPTION:\(icsEscaped(event.notes))",
+            "END:VEVENT",
+        ]
+    }
+    lines.append("END:VCALENDAR")
+    return lines.joined(separator: "\r\n") + "\r\n"
+}

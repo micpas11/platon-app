@@ -1735,4 +1735,51 @@ final class CombinedEndToEndTests: XCTestCase {
         ]
         XCTAssertTrue(mealAudit(entries: clean, targets: targets, dayIsComplete: true).isEmpty)
     }
+
+    // Patch 286: calendar export expansion + ICS, cycle trend.
+    func testCalendarWorkoutEventsAndICS() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        // Thursday 2026-12-17 12:00 UTC.
+        let now = calendar.date(from: DateComponents(
+            year: 2026, month: 12, day: 17, hour: 12))!
+        let days = [
+            CalendarScheduleDay(weekday: 5, workoutName: "Push, Heavy; Day",
+                                isRest: false, detailLines: ["Bench — 4 sets"]),
+            CalendarScheduleDay(weekday: 6, workoutName: "Rest", isRest: true),
+            CalendarScheduleDay(weekday: 2, workoutName: "Pull", isRest: false),
+        ]
+        let events = calendarWorkoutEvents(
+            days: days, programName: "Test", weeks: 2, hour: 17, minute: 0,
+            durationMinutes: 60, now: now, calendar: calendar)
+        // Thu 17 + Mon 21 + Thu 24 + Mon 28; rest Fridays skipped.
+        XCTAssertEqual(events.count, 4)
+        XCTAssertEqual(events.first?.title, "Push, Heavy; Day")
+        let ics = icsCalendar(events: events, stamp: now)
+        XCTAssertTrue(ics.hasPrefix("BEGIN:VCALENDAR\r\n"))
+        XCTAssertTrue(ics.contains("SUMMARY:Push\\, Heavy\\; Day"))
+        XCTAssertTrue(ics.contains("DTSTART:20261217T170000Z"))
+        XCTAssertTrue(ics.hasSuffix("END:VCALENDAR\r\n"))
+        // Past start time today is skipped.
+        let late = calendarWorkoutEvents(
+            days: days, programName: "Test", weeks: 1, hour: 9, minute: 0,
+            durationMinutes: 60, now: now, calendar: calendar)
+        XCTAssertEqual(late.map(\.title), ["Pull"])
+    }
+
+    func testCycleTrendWindow() {
+        let calendar = Calendar(identifier: .gregorian)
+        func day(_ y: Int, _ m: Int, _ d: Int) -> Date {
+            calendar.date(from: DateComponents(year: y, month: m, day: d))!
+        }
+        let starts = [day(2026, 10, 1), day(2026, 10, 29), day(2026, 11, 24)]
+        let trend = cycleTrend(starts: starts, today: day(2026, 12, 1))
+        XCTAssertEqual(trend?.intervalsDays, [28, 26])
+        XCTAssertEqual(trend?.averageDays, 27)
+        XCTAssertEqual(trend?.shortestDays, 26)
+        XCTAssertEqual(trend?.longestDays, 28)
+        XCTAssertEqual(trend?.predictedEarliest, day(2026, 12, 20))
+        XCTAssertEqual(trend?.predictedLatest, day(2026, 12, 22))
+        XCTAssertNil(cycleTrend(starts: [day(2026, 11, 24)], today: day(2026, 12, 1)))
+    }
 }

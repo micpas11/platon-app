@@ -402,6 +402,7 @@ struct CycleTrackingView: View {
     private func calendarPanel(starts: [Date]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             cycleCalendarBlock(starts: starts)
+            cycleTrendBlock(starts: starts)
             cycleHistoryBlock(starts: starts)
         }
     }
@@ -678,6 +679,40 @@ struct CycleTrackingView: View {
     /// for a mistyped start, and removing them would strand
     /// it. The helper note below the rows is existing copy,
     /// kept for the same reason.
+    /// Patch 286: plain trend from logged starts — recent
+    /// cycle lengths, average/shortest/longest, and the next
+    /// predicted window as a range. Arithmetic on the user's
+    /// own logs only; no medical claims.
+    @ViewBuilder
+    private func cycleTrendBlock(starts: [Date]) -> some View {
+        if let trend = cycleTrend(starts: starts) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Cycle trend")
+                    .font(.system(size: PlatonType.title3, weight: .bold))
+                    .tracking(PlatonType.trackingCardTitle)
+                    .foregroundStyle(PlatonColor.text)
+                    .padding(.top, 26)
+                Text("Recent cycles: " + trend.intervalsDays.suffix(6).map { "\($0) days" }.joined(separator: ", "))
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.text)
+                    .padding(.top, 12)
+                Text("Average \(trend.averageDays) days · shortest \(trend.shortestDays) · longest \(trend.longestDays), from \(starts.count) logged periods.")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                    .padding(.top, 6)
+                Text(trend.predictedEarliest == trend.predictedLatest
+                    ? "Next period predicted around \(cycleShortDateFormatter.string(from: trend.predictedEarliest)) — a prediction from your logged cycles, never certain."
+                    : "Next period predicted between \(cycleShortDateFormatter.string(from: trend.predictedEarliest)) and \(cycleShortDateFormatter.string(from: trend.predictedLatest)) — a range from your shortest and longest logged cycles, never certain.")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                    .padding(.top, 6)
+            }
+        } else {
+            cycleSetNote("Log a second period start and your cycle trend — average, shortest, longest, and a predicted window — will show here.")
+                .padding(.top, 26)
+        }
+    }
+
     private func cycleHistoryBlock(starts: [Date]) -> some View {
         let ordered = starts.sorted(by: >)
         return VStack(alignment: .leading, spacing: 0) {
