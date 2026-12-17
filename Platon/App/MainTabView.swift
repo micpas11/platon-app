@@ -129,6 +129,12 @@ struct MainTabView: View {
         .onReceive(NotificationCenter.default.publisher(for: .platonOpenNutritionTab)) { _ in
             selectTabWithoutCrossFade(1)
         }
+        // Patch 284: the check-in flow's visual prompt posts
+        // this after dismissing itself; select Progress
+        // (tag 4) — ProgressView pushes Progress Entries.
+        .onReceive(NotificationCenter.default.publisher(for: .platonOpenProgressPhotos)) { _ in
+            selectTabWithoutCrossFade(4)
+        }
         // Patch 80: re-assert on every foreground return, matching
         // the Dashboard's greeting re-check. Never prompts.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in

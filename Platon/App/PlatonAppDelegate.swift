@@ -70,4 +70,9 @@ extension Notification.Name {
     /// Patch 195 cannot see a symbol defined only in a file
     /// that patch added.
     static let platonOpenRestWorkout = Notification.Name("platon.openRestWorkout")
+    /// Posted by the check-in flow's visual check-in prompt
+    /// (Patch 284) after the flow dismisses itself.
+    /// MainTabView selects Progress; ProgressView pushes
+    /// Progress Entries.
+    static let platonOpenProgressPhotos = Notification.Name("platon.openProgressPhotos")
 }

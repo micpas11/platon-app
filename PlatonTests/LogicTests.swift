@@ -1605,4 +1605,65 @@ final class CombinedEndToEndTests: XCTestCase {
         XCTAssertEqual(counts[pr.persistentModelID], 1)
         XCTAssertEqual(counts[tie.persistentModelID], 0)
     }
+
+    // Patch 284: visual check-in due window + slot resolver.
+    func testVisualCheckInDue() throws {
+        let end = try makeTestDate(year: 2026, month: 12, day: 17)
+        XCTAssertTrue(visualCheckInDue(photoSetDates: [], windowEnd: end))
+        XCTAssertFalse(visualCheckInDue(
+            photoSetDates: [try addingDays(end, -6)], windowEnd: end))
+        XCTAssertTrue(visualCheckInDue(
+            photoSetDates: [try addingDays(end, -7)], windowEnd: end))
+        // A set after the window does not satisfy this week.
+        XCTAssertTrue(visualCheckInDue(
+            photoSetDates: [try addingDays(end, 1)], windowEnd: end))
+    }
+
+    func testProgressPhotoFilenameSlots() {
+        // Named slots win over position: Side-only set.
+        XCTAssertEqual(progressPhotoFilename(
+            slot: "Side", filenames: ["a.jpg"], slotsRaw: "Side"), "a.jpg")
+        XCTAssertNil(progressPhotoFilename(
+            slot: "Front", filenames: ["a.jpg"], slotsRaw: "Side"))
+        // Legacy empty slots = Front/Side/Back order.
+        XCTAssertEqual(progressPhotoFilename(
+            slot: "Back", filenames: ["a.jpg", "b.jpg", "c.jpg"], slotsRaw: ""), "c.jpg")
+        XCTAssertNil(progressPhotoFilename(
+            slot: "Back", filenames: ["a.jpg"], slotsRaw: ""))
+    }
+
+    // Patch 284: meal audit flags.
+    func testMealAuditFlags() {
+        let targets = MealAuditTargets(
+            calorieCenter: 1800, calorieRangeLow: 1750, calorieRangeTop: 1850,
+            proteinLow: 150, proteinTop: 180, carbsTop: 220, fatTop: 60)
+        let entries = [
+            MealAuditEntry(meal: .breakfast, name: "Eggs",
+                           calories: 400, protein: 30, carbs: 5, fat: 28),
+            MealAuditEntry(meal: .dinner, name: "Feast",
+                           calories: 1400, protein: 40, carbs: 100, fat: 50),
+            MealAuditEntry(meal: .dinner, name: "Feast",
+                           calories: 1400, protein: 40, carbs: 100, fat: 50),
+        ]
+        let kinds = mealAudit(entries: entries, targets: targets, dayIsComplete: true).map(\.kind)
+        XCTAssertTrue(kinds.contains(.missingMeal))       // no lunch
+        XCTAssertTrue(kinds.contains(.caloriesOverRange)) // 3200 > 1850
+        XCTAssertTrue(kinds.contains(.proteinLow))        // 110 < 150
+        XCTAssertTrue(kinds.contains(.outlierEntry))      // 1400 > 60% of 1800
+        XCTAssertTrue(kinds.contains(.possibleDuplicate))
+        // Today: under-range/protein-low/missing stay "yet"-only
+        // kinds — missing still flags, protein-low does not.
+        let todayKinds = mealAudit(entries: entries, targets: targets, dayIsComplete: false).map(\.kind)
+        XCTAssertFalse(todayKinds.contains(.proteinLow))
+        XCTAssertTrue(todayKinds.contains(.missingMeal))
+        // Empty day + consistent day.
+        XCTAssertEqual(mealAudit(entries: [], targets: targets, dayIsComplete: true).first?.kind,
+                       .nothingLogged)
+        let clean = [
+            MealAuditEntry(meal: .breakfast, name: "A", calories: 600, protein: 55, carbs: 60, fat: 15),
+            MealAuditEntry(meal: .lunch, name: "B", calories: 600, protein: 55, carbs: 60, fat: 15),
+            MealAuditEntry(meal: .dinner, name: "C", calories: 600, protein: 55, carbs: 60, fat: 15),
+        ]
+        XCTAssertTrue(mealAudit(entries: clean, targets: targets, dayIsComplete: true).isEmpty)
+    }
 }

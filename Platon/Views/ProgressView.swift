@@ -732,6 +732,11 @@ struct ProgressView: View {
                 tabBarHidden.wrappedValue = !path.isEmpty
             }
             .onAppear { tabBarHidden.wrappedValue = !path.isEmpty }
+            // Patch 284: the weekly check-in's visual prompt
+            // lands here (MainTabView selects this tab first).
+            .onReceive(NotificationCenter.default.publisher(for: .platonOpenProgressPhotos)) { _ in
+                if path.last != .progressEntries { path.append(.progressEntries) }
+            }
         }
     }
 
@@ -2698,6 +2703,15 @@ private struct ProgressEntriesListView: View {
             }
             .buttonStyle(.plain)
 
+            // Patch 284: weekly visual check-in prompt +
+            // Front/Side/Back compare (separate structs,
+            // Patch 100.8 view-depth).
+            AnyView(VisualCheckInPromptCard(
+                photoSets: photoSets, onCreate: { onOpenForm(nil) }))
+            if photoSets.filter({ !$0.photoFilenames.isEmpty }).count >= 2 {
+                AnyView(ProgressPhotoCompareCard(photoSets: photoSets))
+            }
+
             // Patch 275: tape/body-fat trend summary.
             if let trend = progressTrendText {
                 PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
@@ -3649,5 +3663,142 @@ private struct DailyCheckInTrendCard: View {
                 color: PlatonColor.muted, label: "Effort", value: entry.effort.capitalized))
         }
         return rows
+    }
+}
+
+// MARK: - Visual check-in (Patch 284)
+
+/// Weekly visual check-in prompt on the Progress Entries
+/// page: shown when no photo set falls in the trailing
+/// 7 days (the check-in window rule, `visualCheckInDue`).
+/// Tapping opens the existing Add Progress form — Front /
+/// Side / Back slots already live there. Advisory only.
+private struct VisualCheckInPromptCard: View {
+    var photoSets: [ProgressPhotoSet]
+    var onCreate: () -> Void
+
+    var body: some View {
+        if visualCheckInDue(photoSetDates: photoSets.map(\.date), windowEnd: Date()) {
+            PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
+                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+                    HStack(spacing: PlatonLayout.gap) {
+                        Image(systemName: "camera")
+                            .foregroundStyle(PlatonColor.accent)
+                        Text("Visual check-in due")
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .foregroundStyle(PlatonColor.text)
+                    }
+                    Text(photoSets.isEmpty
+                        ? "No progress photos yet. Add Front, Side, and Back photos so you can compare week to week."
+                        : "No photo set in the last 7 days. Add this week's Front, Side, and Back photos.")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                    Button("Add this week's photos") { onCreate() }
+                        .platonPrimary()
+                }
+            }
+        }
+    }
+}
+
+/// Front/Side/Back compare (Patch 284): pick any two photo
+/// sets and one slot; the two photos sit side by side with
+/// their dates, days apart, and recorded body-fat estimates
+/// when present. A set missing the chosen slot says so
+/// plainly instead of showing another angle. Defaults:
+/// earliest vs latest set, Front.
+private struct ProgressPhotoCompareCard: View {
+    var photoSets: [ProgressPhotoSet]
+
+    @State private var slot = "Front"
+    @State private var earlierID: PersistentIdentifier?
+    @State private var laterID: PersistentIdentifier?
+
+    private var datedSets: [ProgressPhotoSet] {
+        photoSets.filter { !$0.photoFilenames.isEmpty }
+            .sorted { $0.date < $1.date }
+    }
+    private var earlier: ProgressPhotoSet? {
+        datedSets.first { $0.persistentModelID == earlierID } ?? datedSets.first
+    }
+    private var later: ProgressPhotoSet? {
+        datedSets.first { $0.persistentModelID == laterID } ?? datedSets.last
+    }
+
+    var body: some View {
+        PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                Text("Compare")
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .foregroundStyle(PlatonColor.text)
+                PlatonSegmentControl(options: ["Front", "Side", "Back"], selection: $slot) { $0 }
+                HStack(alignment: .top, spacing: PlatonLayout.gap) {
+                    compareColumn(set: earlier, selection: $earlierID)
+                    compareColumn(set: later, selection: $laterID)
+                }
+                if let earlier, let later {
+                    let days = Calendar.current.dateComponents(
+                        [.day],
+                        from: Calendar.current.startOfDay(for: earlier.date),
+                        to: Calendar.current.startOfDay(for: later.date)).day ?? 0
+                    Text(days == 0
+                        ? "Same day — pick two different dates to compare."
+                        : "\(abs(days)) day\(abs(days) == 1 ? "" : "s") apart")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func compareColumn(
+        set: ProgressPhotoSet?,
+        selection: Binding<PersistentIdentifier?>
+    ) -> some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+            Menu {
+                ForEach(datedSets) { candidate in
+                    Button(candidate.date.formatted(date: .abbreviated, time: .omitted)) {
+                        selection.wrappedValue = candidate.persistentModelID
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(set?.date.formatted(date: .abbreviated, time: .omitted) ?? "—")
+                        .font(.system(size: PlatonType.sub, weight: .bold))
+                        .foregroundStyle(PlatonColor.text)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: PlatonType.caption, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+                .frame(minHeight: 44)
+            }
+            .accessibilityLabel("Compare date, \(set?.date.formatted(date: .abbreviated, time: .omitted) ?? "none")")
+            if let set,
+               let filename = progressPhotoFilename(
+                   slot: slot, filenames: set.photoFilenames,
+                   slotsRaw: set.photoSlotsRaw) {
+                ProgressEntryPhotoView(filename: filename)
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
+                        .fill(PlatonColor.surfaceSecondary)
+                    VStack(spacing: 6) {
+                        Image(systemName: "camera")
+                        Text("No \(slot) photo")
+                            .font(.system(size: PlatonType.caption, weight: .semibold))
+                    }
+                    .foregroundStyle(PlatonColor.muted)
+                }
+                .aspectRatio(3 / 3.3, contentMode: .fit)
+            }
+            if let bodyFatPct = set?.bodyFatPct {
+                Text("Body fat \(bodyFatPct.cleanNumber)%")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 }

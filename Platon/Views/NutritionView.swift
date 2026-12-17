@@ -28,6 +28,8 @@ private enum NutritionPage: Hashable {
     // saved meals. By persistent id, looked up from the @Query.
     case recipes
     case logRecipe(PersistentIdentifier)
+    // Patch 284: meal audit for the selected day.
+    case mealAudit
 }
 
 /// Non-invalidating frame holder (Patch 236).
@@ -300,6 +302,7 @@ struct NutritionView: View {
                     topControlsRow
                     calorieHeroCard(snap)
                     mealsCard(snap)
+                    mealAuditCard(snap)
                 }
                 .padding(PlatonLayout.margin)
                 // Patch 211 (user video, Dec 13, 2026): full
@@ -520,6 +523,13 @@ struct NutritionView: View {
                         PlatonEmptyState(message: "This recipe no longer exists.", systemImage: "tray")
                             .platonSheetTopChrome(title: "Log recipe")
                     }
+                case .mealAudit:
+                    MealAuditPage(
+                        date: selectedDate,
+                        flags: mealAuditFlags(snap),
+                        onFix: { flag in fixMealAuditFlag(flag, snap: snap) }
+                    )
+                    .platonSheetTopChrome(title: "Meal Audit")
                 }
             }
             // Patch 120 (N-03): the Copy action is a custom
@@ -751,6 +761,84 @@ struct NutritionView: View {
     /// their existing behavior: the picker is the same
     /// @AppStorage-backed control that used to sit inside the hero
     /// card, and the button pushes the same Full Breakdown page.
+
+    // MARK: - Meal audit (Patch 284)
+
+    /// Flags for the viewed day from the body snapshot: the
+    /// same entries and target chain the hero/meals render,
+    /// so the audit can never disagree with the numbers on
+    /// screen. Protein low bound: the macro range low, or
+    /// 70% of a picked-own top (the Progress analysis rule);
+    /// no target = no target flags, log-only checks remain.
+    private func mealAuditFlags(_ snap: DaySnapshot) -> [MealAuditFlag] {
+        let proteinLow = snap.macroRanges.map { Double($0.protein.lowerBound) }
+            ?? snap.macroTop.map { ($0.protein * 0.7).rounded() }
+        return mealAudit(
+            entries: snap.entries.map {
+                MealAuditEntry(meal: $0.meal, name: $0.foodName,
+                               calories: $0.calories, protein: $0.protein,
+                               carbs: $0.carbs, fat: $0.fat)
+            },
+            targets: MealAuditTargets(
+                calorieCenter: snap.calorieCenter,
+                calorieRangeLow: snap.calorieRangeLow,
+                calorieRangeTop: snap.calorieRangeTop,
+                proteinLow: proteinLow,
+                proteinTop: snap.macroTop?.protein,
+                carbsTop: snap.macroTop?.carbs,
+                fatTop: snap.macroTop?.fat),
+            dayIsComplete: Calendar.current.startOfDay(for: selectedDate)
+                < Calendar.current.startOfDay(for: Date()))
+    }
+
+    /// Tap-to-fix: an entry flag opens that entry's edit
+    /// page, a meal flag opens Add Food for the meal, a
+    /// day-level flag opens the Full Breakdown. Nothing is
+    /// changed by the audit itself.
+    private func fixMealAuditFlag(_ flag: MealAuditFlag, snap: DaySnapshot) {
+        if let name = flag.entryName,
+           let entry = snap.entries.first(where: {
+               $0.foodName == name && (flag.meal == nil || $0.meal == flag.meal)
+           }) {
+            path.append(.editEntry(entry.persistentModelID))
+        } else if let meal = flag.meal {
+            searchMeal = meal
+        } else {
+            path.append(.breakdown)
+        }
+    }
+
+    /// Root summary card: flag count for the viewed day, or
+    /// the all-clear. Tap opens the full audit page.
+    private func mealAuditCard(_ snap: DaySnapshot) -> some View {
+        let flags = mealAuditFlags(snap)
+        return Button { path.append(.mealAudit) } label: {
+            PlatonCard {
+                HStack(spacing: PlatonLayout.gap) {
+                    Image(systemName: flags.isEmpty ? "checkmark.circle" : "exclamationmark.circle")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(flags.isEmpty ? PlatonColor.accent : PlatonColor.amber)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Meal Audit")
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .foregroundStyle(PlatonColor.text)
+                        Text(flags.isEmpty
+                            ? "Logged meals look consistent with your targets."
+                            : "\(flags.count) thing\(flags.count == 1 ? "" : "s") to check — tap to review.")
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
+                        .foregroundStyle(PlatonColor.faint)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Meal Audit, \(flags.count) flags")
+    }
+
     private var topControlsRow: some View {
         HStack(spacing: PlatonLayout.gap) {
             // D17: `.seg` pill control (shared PlatonSegmentControl),
@@ -4462,4 +4550,66 @@ func isDuplicateSavedMealName(_ name: String, existingNames: [String]) -> Bool {
 func positiveTargetTop(_ top: Double?) -> Double? {
     guard let top, top > 0, top.isFinite else { return nil }
     return top
+}
+
+/// Meal Audit page (Patch 284): every flag for the viewed
+/// day with the logged numbers behind it. Tapping a flag
+/// goes to its fix path (edit entry / add food / breakdown);
+/// the audit itself changes nothing. Separate struct, never
+/// inline in the destination switch (Patch 100.8).
+private struct MealAuditPage: View {
+    var date: Date
+    var flags: [MealAuditFlag]
+    var onFix: (MealAuditFlag) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            Text(date.formatted(date: .abbreviated, time: .omitted))
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+            if flags.isEmpty {
+                PlatonCard {
+                    HStack(spacing: PlatonLayout.gap) {
+                        Image(systemName: "checkmark.circle")
+                            .foregroundStyle(PlatonColor.accent)
+                        Text("Nothing to flag. Logged meals look consistent with your targets.")
+                            .font(.system(size: PlatonType.body, weight: .medium))
+                            .foregroundStyle(PlatonColor.text)
+                    }
+                }
+            } else {
+                ForEach(Array(flags.enumerated()), id: \.offset) { _, flag in
+                    Button { onFix(flag) } label: {
+                        PlatonCard {
+                            HStack(alignment: .top, spacing: PlatonLayout.gap) {
+                                Image(systemName: "exclamationmark.circle")
+                                    .foregroundStyle(PlatonColor.amber)
+                                    .padding(.top, 2)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(flag.title)
+                                        .font(.system(size: PlatonType.body, weight: .bold))
+                                        .foregroundStyle(PlatonColor.text)
+                                    Text(flag.detail)
+                                        .font(.system(size: PlatonType.sub, weight: .medium))
+                                        .foregroundStyle(PlatonColor.muted)
+                                        .multilineTextAlignment(.leading)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
+                                    .foregroundStyle(PlatonColor.faint)
+                                    .padding(.top, 2)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(flag.title). \(flag.detail)")
+                }
+            }
+            Text("Flags compare your logged entries with your targets. Nothing is changed automatically — tap a flag to fix it yourself.")
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+        }
+        .platonPushedPage()
+    }
 }

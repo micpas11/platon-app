@@ -78,6 +78,8 @@ struct CheckInFlowView: View {
     /// uses: recording never inserts a second record for the
     /// same week.
     @Query private var storedCheckIns: [CheckInRecord]
+    /// Patch 284: photo sets for the visual check-in prompt.
+    @Query private var photoSets: [ProgressPhotoSet]
 
     @State private var step: CheckInFlowStep = .summary
     @State private var expandedCards: Set<Int> = []
@@ -85,6 +87,9 @@ struct CheckInFlowView: View {
     /// Patch 255 (rec 6): the manual path records on SAVE, once.
     @State private var manualRecorded = false
     @State private var showConfidenceInfo = false
+    /// Patch 284: visual prompt dismissed for this flow only;
+    /// it returns next check-in if still due.
+    @State private var visualPromptDismissed = false
 
     // MARK: - Snapshot (Patch 259: computed once)
     //
@@ -536,6 +541,8 @@ struct CheckInFlowView: View {
                     explainerText: tdeeExplainer.text
                 )
 
+                visualCheckInPrompt
+
                 Button("See recommendation") { step = .recommendation }
                     .platonPrimary()
                     .padding(.top, 6)
@@ -546,6 +553,51 @@ struct CheckInFlowView: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: "Weekly check-in", onBack: { dismiss() }) { EmptyView() }
+    }
+
+
+    /// Patch 284: weekly visual check-in prompt, tied to
+    /// this check-in's window (due day anchor, Patch 255.1).
+    /// Advisory: recording the check-in never waits on
+    /// photos. "Add photos" dismisses the flow and lands on
+    /// Progress Entries (notification pattern, like Review
+    /// Food Logs); nothing is recorded by leaving.
+    @ViewBuilder
+    private var visualCheckInPrompt: some View {
+        if !visualPromptDismissed,
+           visualCheckInDue(photoSetDates: photoSets.map(\.date),
+                            windowEnd: windowEndDate ?? Date()) {
+            PlatonCard {
+                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+                    HStack(spacing: PlatonLayout.gap) {
+                        Image(systemName: "camera")
+                            .foregroundStyle(PlatonColor.accent)
+                        Text("Visual check-in")
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .foregroundStyle(PlatonColor.text)
+                        Spacer()
+                        Button { visualPromptDismissed = true } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.muted)
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Dismiss visual check-in prompt")
+                    }
+                    Text(photoSets.isEmpty
+                        ? "No progress photos yet. Add Front, Side, and Back photos to compare week to week."
+                        : "No photo set this check-in week. Add Front, Side, and Back photos to compare with last week.")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                    Button("Add photos") {
+                        dismiss()
+                        NotificationCenter.default.post(name: .platonOpenProgressPhotos, object: nil)
+                    }
+                    .platonSecondary()
+                }
+            }
+        }
     }
 
     private func toggleCard(_ index: Int) {
