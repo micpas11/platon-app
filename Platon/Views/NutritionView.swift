@@ -826,9 +826,8 @@ struct NutritionView: View {
                     )
                 }
                 .padding(.bottom, PlatonLayout.gap)
-                if snap.entries.isEmpty {
-                    PlatonEmptyState(message: "No logged foods yet.", compact: true, showsIcon: false)
-                }
+                // Patch 278: no "No logged foods yet." line — an
+                // empty Meals card already says it (user Dec 17).
                 ForEach(Meal.allCases.indices, id: \.self) { index in
                     if index > 0 {
                         Rectangle().fill(PlatonColor.line).frame(height: 1)
@@ -1075,9 +1074,11 @@ struct NutritionView: View {
                 // D25: expanded items padding 2/0/10, row gap 9;
                 // the extra "N cal total" line is removed.
                 VStack(alignment: .leading, spacing: 9) {
-                    if mealEntries.isEmpty {
-                        PlatonEmptyState(message: "Nothing logged yet.", compact: true, showsIcon: false)
-                    } else {
+                    // Patch 278: same-surface sweep — expanded
+                    // empty meal drops its "Nothing logged yet."
+                    // line too; the empty section is obvious and
+                    // stays a drop target (Patch 267).
+                    if !mealEntries.isEmpty {
                         ForEach(mealEntries) { entry in
                             FoodRow(entry: entry) {
                                 path.append(.editEntry(entry.persistentModelID))
