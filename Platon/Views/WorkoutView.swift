@@ -4846,6 +4846,12 @@ struct LiveWorkoutView: View {
     @State private var setTypeSetIndex: Int?
     @State private var effortExerciseIndex: Int?
     @State private var effortSetIndex: Int?
+    /// Patch 277: previous-session ghost values for the set
+    /// whose effort dialog is open. Ticking (rating effort)
+    /// accepts them into any field still blank; until then
+    /// they are display-only placeholders, never logged.
+    @State private var effortGhostWeight: Double?
+    @State private var effortGhostReps: Int?
     @State private var showRestPicker = false
     /// Timed-hold stopwatch + edit-time sheet (Patch 185).
     /// `holdTimerRun` is the single running count-up run, if
@@ -7763,8 +7769,8 @@ struct LiveWorkoutView: View {
                 holdPlayButton(exerciseIndex: exerciseIndex, setIndex: setIndex, isRunning: isTimingThisRow)
                 holdTimeCell(exerciseIndex: exerciseIndex, setIndex: setIndex, runStart: isTimingThisRow ? holdTimerRun?.start : nil, previousSet: previousSet)
             } else {
-                setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex)
-                setFieldCell(kind: .reps, exerciseIndex: exerciseIndex, setIndex: setIndex)
+                setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.weight > 0 ? $0.weight.cleanNumber : nil })
+                setFieldCell(kind: .reps, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.reps > 0 ? String($0.reps) : nil })
                 if showSuggestion, let suggestion {
                     Button {
                         exercises[exerciseIndex].sets[setIndex].weight = suggestion.weight
@@ -7782,7 +7788,7 @@ struct LiveWorkoutView: View {
                     // slot so fields/effort/delete never shift.
                     Color.clear.frame(width: 24, height: 44)
                 }
-                effortCircleButton(exerciseIndex: exerciseIndex, setIndex: setIndex)
+                effortCircleButton(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet)
             }
             deleteCell(exerciseIndex: exerciseIndex, setIndex: setIndex)
         }
@@ -7828,7 +7834,7 @@ struct LiveWorkoutView: View {
     /// suggestion indicator no longer overlays the field
     /// (Patch 178): it renders once per row, between the REPS
     /// field and the effort circle.
-    private func setFieldCell(kind: SetFieldKind, exerciseIndex: Int, setIndex: Int) -> some View {
+    private func setFieldCell(kind: SetFieldKind, exerciseIndex: Int, setIndex: Int, ghost: String? = nil) -> some View {
         let setId = exercises[exerciseIndex].sets[setIndex].id
         let key = "\(setId.uuidString)-\(kind == .weight ? "w" : "r")"
         let isWeight = kind == .weight
@@ -7864,7 +7870,11 @@ struct LiveWorkoutView: View {
                 }
             }
         )
-        let field = TextField("–", text: binding)
+        // Patch 277: blank field shows last session's value
+        // grayed as the placeholder (45 / 6), not a dash.
+        // Typing replaces it; the stored value stays 0
+        // until typed or accepted by ticking the set.
+        let field = TextField(ghost ?? "–", text: binding)
             .keyboardType(isWeight ? .decimalPad : .numberPad)
             .font(.system(size: PlatonType.body, weight: .semibold))
             .monospacedDigit()
@@ -7986,6 +7996,13 @@ struct LiveWorkoutView: View {
                     Text(fmtRestShort(Int(seconds)))
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .monospacedDigit()
+                } else if let ghost = previousSet?.seconds, ghost > 0 {
+                    // Patch 277: previous hold grayed until
+                    // timed/edited; never stored as logged.
+                    Text(fmtRestShort(Int(ghost)))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(PlatonColor.muted)
                 } else {
                     Text("–")
                         .font(.system(size: PlatonType.body, weight: .semibold))
@@ -8145,13 +8162,15 @@ struct LiveWorkoutView: View {
     /// effort class, defaulting to Max when done without a
     /// rating). Tapping opens the effort popup — it is the
     /// only completion control, matching the reference.
-    private func effortCircleButton(exerciseIndex: Int, setIndex: Int) -> some View {
+    private func effortCircleButton(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet? = nil) -> some View {
         let set = exercises[exerciseIndex].sets[setIndex]
         let isDone = set.isComplete
         return Button {
             closeLiveOverlays()
             effortExerciseIndex = exerciseIndex
             effortSetIndex = setIndex
+            effortGhostWeight = previousSet.flatMap { $0.weight > 0 ? $0.weight : nil }
+            effortGhostReps = previousSet.flatMap { $0.reps > 0 ? $0.reps : nil }
         } label: {
             ZStack {
                 Circle()
@@ -8477,6 +8496,15 @@ struct LiveWorkoutView: View {
     private func applyEffort(_ newEffort: Effort?, exerciseIndex: Int, setIndex: Int) {
         exercises[exerciseIndex].sets[setIndex].effort = newEffort
         if newEffort != nil {
+            // Patch 277: ticking accepts the grayed previous
+            // values into fields still blank (bodyweight
+            // weight 0 stays 0 — no ghost weight exists).
+            if exercises[exerciseIndex].sets[setIndex].weight == 0, let ghost = effortGhostWeight {
+                exercises[exerciseIndex].sets[setIndex].weight = ghost
+            }
+            if exercises[exerciseIndex].sets[setIndex].reps == 0, let ghost = effortGhostReps {
+                exercises[exerciseIndex].sets[setIndex].reps = ghost
+            }
             // Patch 175: rating completes the set — typing ends
             // even when a rest is already running and no new
             // rest starts.
