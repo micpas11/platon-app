@@ -480,14 +480,14 @@ public func progressPhotoFilename(
 /// One logged entry as the audit reads it (values copied
 /// from the stored FoodEntry; never recomputed).
 public struct MealAuditEntry {
-    public let meal: Meal
+    let meal: Meal
     public let name: String
     public let calories: Double
     public let protein: Double
     public let carbs: Double
     public let fat: Double
 
-    public init(meal: Meal, name: String, calories: Double,
+    init(meal: Meal, name: String, calories: Double,
                 protein: Double, carbs: Double, fat: Double) {
         self.meal = meal
         self.name = name
@@ -545,10 +545,10 @@ public struct MealAuditFlag: Equatable {
     public let kind: MealAuditFlagKind
     public let title: String
     public let detail: String
-    public let meal: Meal?
+    let meal: Meal?
     public let entryName: String?
 
-    public init(kind: MealAuditFlagKind, title: String, detail: String,
+    init(kind: MealAuditFlagKind, title: String, detail: String,
                 meal: Meal?, entryName: String?) {
         self.kind = kind
         self.title = title
