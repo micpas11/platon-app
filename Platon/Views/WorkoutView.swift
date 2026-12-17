@@ -12093,21 +12093,38 @@ private struct ExercisePhotoView: View {
     /// default, tap toggles start/peak, primary-muscle chip
     /// overlaid. Single-frame holds render with no toggle;
     /// exercises with no frame render no photo block at all.
-    @State private var artwork: ThumbnailMap.Artwork?
+    /// Patch 290: artwork is read synchronously from the map,
+    /// NOT loaded into @State from onAppear. The old body
+    /// rendered an empty Group until the image arrived, so
+    /// onAppear had no rendered content to fire on and the
+    /// load never started — Arnold Press detail showed only
+    /// the YouTube card (user screenshot Dec 17) even though
+    /// its frames are bundled and its library thumbnail
+    /// showed. Now the block renders (pale ground + chips)
+    /// whenever artwork exists, and .task loads the frame.
+    private var artwork: ThumbnailMap.Artwork? {
+        ThumbnailMap.artwork(forExerciseId: exerciseId)
+    }
     @State private var showingStart = false
+    /// Set when the bundled frame fails to decode, so a
+    /// broken file omits the block instead of leaving an
+    /// empty pale box.
+    @State private var loadFailed = false
 
     var body: some View {
         Group {
-            if let image {
+            if let artwork, !loadFailed {
                 ZStack(alignment: .bottomLeading) {
                     // Patch 288.2: square frame fitted whole
                     // into the 4/3 block over its own pale
                     // ground — .fill cropped head/feet.
                     ZStack {
                         Color(red: 0.863, green: 0.941, blue: 0.980)
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
+                        if let image {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFit()
+                        }
                     }
                     .aspectRatio(4 / 3, contentMode: .fit)
                         .frame(maxWidth: .infinity)
@@ -12116,58 +12133,49 @@ private struct ExercisePhotoView: View {
                             RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
                                 .stroke(PlatonColor.line.opacity(0.5), lineWidth: 1)
                         )
-                    if let artwork {
-                        HStack(spacing: 6) {
-                            // E: primary-muscle chip (Platón UI
-                            // over the art, character untouched).
-                            Text(artwork.muscle)
+                    HStack(spacing: 6) {
+                        // E: primary-muscle chip (Platón UI
+                        // over the art, character untouched).
+                        Text(artwork.muscle)
+                            .font(.system(size: PlatonType.micro, weight: .semibold))
+                            .foregroundStyle(PlatonColor.voltInk)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(PlatonColor.volt, in: Capsule())
+                        if artwork.start != nil {
+                            // D: Start/Peak state pill; the
+                            // whole photo is the tap target.
+                            Text(showingStart ? "Start" : "Peak")
                                 .font(.system(size: PlatonType.micro, weight: .semibold))
-                                .foregroundStyle(PlatonColor.voltInk)
+                                .foregroundStyle(PlatonColor.text)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
-                                .background(PlatonColor.volt, in: Capsule())
-                            if artwork.start != nil {
-                                // D: Start/Peak state pill; the
-                                // whole photo is the tap target.
-                                Text(showingStart ? "Start" : "Peak")
-                                    .font(.system(size: PlatonType.micro, weight: .semibold))
-                                    .foregroundStyle(PlatonColor.text)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(PlatonColor.surfaceSecondary, in: Capsule())
-                            }
+                                .background(PlatonColor.surfaceSecondary, in: Capsule())
                         }
-                        .padding(10)
                     }
+                    .padding(10)
                 }
-                // `.exphoto` margin-top 20: the 12pt stack
-                // spacing + 8pt here.
-                .padding(.top, 8)
                 .contentShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                 .onTapGesture {
-                    guard let artwork, artwork.start != nil else { return }
+                    guard artwork.start != nil else { return }
                     showingStart.toggle()
                     loadFrame(showingStart ? artwork.start : artwork.peak)
                 }
-                .accessibilityLabel(artwork?.start == nil ? "Exercise photo" : "Exercise photo, \(showingStart ? "start" : "peak") position. Tap to toggle start and peak.")
+                .accessibilityLabel(artwork.start == nil ? "Exercise photo" : "Exercise photo, \(showingStart ? "start" : "peak") position. Tap to toggle start and peak.")
             }
         }
-        .onAppear { load() }
-        .onChange(of: exerciseId) { _, _ in load() }
+        .task(id: exerciseId) { load() }
     }
 
     /// Supplied peak frame first (Patch 288); no frame =
     /// no photo block (plain fallback, old art wiped).
     private func load() {
         showingStart = false
-        guard let supplied = ThumbnailMap.artwork(forExerciseId: exerciseId) else {
-            artwork = nil
-            image = nil
-            return
-        }
-        artwork = supplied
-        loadFrame(supplied.peak) { loaded in
-            if !loaded { artwork = nil }
+        loadFailed = false
+        image = nil
+        guard let artwork else { return }
+        loadFrame(artwork.peak) { loaded in
+            if !loaded { loadFailed = true }
         }
     }
 
@@ -12357,7 +12365,6 @@ struct ExerciseDetailView: View {
                         // `tip` or `ph` field — never invent tip
                         // text or captions (W-42 data gap,
                         // flagged in the report).
-                        ExercisePhotoView(exerciseId: entry.id)
                         // Form Guide: video link only when verified.
                         if entry.isVerifiedVideo, let videoURL = entry.videoURL, let url = URL(string: videoURL) {
                             // `.vidfacade` (W-22): 16/9 r20
@@ -12397,6 +12404,11 @@ struct ExerciseDetailView: View {
                         // tiles' own "Target Muscles" heading is
                         // suppressed so the heading does not
                         // duplicate.
+                        // Patch 290: start/peak photo block
+                        // below the video, above Muscle
+                        // Groups (user Dec 17: detail showed
+                        // only the YouTube card).
+                        ExercisePhotoView(exerciseId: entry.id)
                         sectionHeading("Muscle Groups")
                         TargetMusclesView(entry: entry, showsHeading: false)
                         // `h3.wo-sec` "Exercise Instructions" +
@@ -12443,7 +12455,7 @@ struct ExerciseDetailView: View {
                         VStack(spacing: 0) {
                             factRow(label: "Equipment", value: entry.equipment)
                             Rectangle().fill(PlatonColor.line).frame(height: 1)
-                            factRow(label: "Muscle group", value: entry.group)
+                            factRow(label: "Muscle group", value: entry.group.capitalized)
                             // Patch 283 (QA W13): a custom
                             // exercise names itself and its
                             // logging type in the facts.
@@ -13124,7 +13136,7 @@ private struct ExRowView: View {
                     // Patch 283 (QA W13): custom exercises say
                     // so in the subline — the user's own rows
                     // never pass as bundled library entries.
-                    Text("\(entry.primaryMuscles.first ?? entry.group) · \(entry.equipment)\(entry.isCustomExercise ? " · Custom" : "")")
+                    Text("\(entry.primaryMuscles.first ?? entry.group.capitalized) · \(entry.equipment)\(entry.isCustomExercise ? " · Custom" : "")")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.muted)
