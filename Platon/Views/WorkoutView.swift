@@ -9112,7 +9112,7 @@ private struct SetTypeBadgeButton: View {
 /// `.swap-reason` line.
 private struct ExercisePickerRowView: View {
     var entry: ExerciseEntry
-    var minHeight: CGFloat = 80
+    var minHeight: CGFloat = 94
     var swapReason: String? = nil
     var isSelected: Bool = false
     var libAddIsAdded: Bool? = nil
@@ -11890,10 +11890,12 @@ private struct EquipmentGlyphView: View {
     var kind: ThumbnailGlyph
 
     var body: some View {
-        // Stroke 1.9 units at the 26/24 render scale.
+        // Patch 288.1: smaller, quieter glyph — the fallback
+        // tile is a placeholder, not a feature. Stroke scales
+        // with the 20pt render size.
         EquipmentGlyphShape(kind: kind)
-            .stroke(PlatonColor.accent, style: StrokeStyle(lineWidth: 1.9 * 26 / 24, lineCap: .round, lineJoin: .round))
-            .frame(width: 26, height: 26)
+            .stroke(PlatonColor.muted.opacity(0.75), style: StrokeStyle(lineWidth: 1.9 * 20 / 24, lineCap: .round, lineJoin: .round))
+            .frame(width: 20, height: 20)
     }
 }
 
@@ -12005,28 +12007,18 @@ struct ExerciseThumbnailView: View {
     var body: some View {
         Group {
             if let image {
-                if hasArtwork {
-                    // B: crop + rounded + margin — the peak
-                    // frame inset on the card surface so every
-                    // exercise reads at the same scale.
-                    ZStack {
-                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
-                            .fill(PlatonColor.surfaceSecondary)
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .padding(3)
-                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM - 3))
-                    }
-                    .overlay(
-                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
-                            .stroke(PlatonColor.volt.opacity(0.45), lineWidth: 1)
-                    )
-                } else {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                }
+                // Patch 288.1: full-bleed, no inset, no frame
+                // border — the pale image background IS the
+                // tile. The 288 inset + surface + volt stroke
+                // read as a tiny white box floating in the
+                // dark library (user screenshot Dec 17).
+                // scaledToFill with a slight zoom crops the
+                // empty head/foot margins so the figure reads
+                // larger at row size.
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .scaleEffect(hasArtwork ? 1.12 : 1)
             } else {
                 // `.exthumb` / `.live-thumb` fallback (W-20/W-31):
                 // surface-2 fill, line border (unless the caller
@@ -12035,18 +12027,18 @@ struct ExerciseThumbnailView: View {
                 // the single generic dumbbell. The old amber
                 // circle is gone.
                 ZStack {
-                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusMD)
                         .fill(PlatonColor.surfaceSecondary)
                         .overlay(
-                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
-                                .stroke(PlatonColor.line, lineWidth: showsFallbackBorder ? 1 : 0)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusMD)
+                                .stroke(PlatonColor.line.opacity(0.5), lineWidth: showsFallbackBorder ? 1 : 0)
                         )
                     EquipmentGlyphView(kind: thumbnailGlyph(forEquipment: ExerciseLibrary.loadAll().first { $0.id == exerciseId }?.equipment ?? ""))
                 }
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
         .onAppear { load() }
         // Patch 93.4: reload when the exercise changes. Swapping
         // an exercise mutates `exerciseId` in place at the same
@@ -12121,7 +12113,7 @@ private struct ExercisePhotoView: View {
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                         .overlay(
                             RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
-                                .stroke(artwork == nil ? PlatonColor.line : PlatonColor.volt.opacity(0.45), lineWidth: 1)
+                                .stroke(PlatonColor.line.opacity(0.5), lineWidth: 1)
                         )
                     if let artwork {
                         HStack(spacing: 6) {
@@ -13096,7 +13088,7 @@ private struct EffOptRow: View {
 /// rows. Local — no shared card row carries this shape.
 private struct ExRowView: View {
     var entry: ExerciseEntry
-    var minHeight: CGFloat = 80
+    var minHeight: CGFloat = 94
     var swapReason: String? = nil
     var isSelected: Bool = false
     var showChevron: Bool = false
@@ -13120,7 +13112,9 @@ private struct ExRowView: View {
 
     var body: some View {
         HStack(spacing: 13) {
-            ExerciseThumbnailView(exerciseId: entry.id, size: 60)
+            // Patch 288.1: 76pt tile (was 60) — figure
+            // readable at library row size.
+            ExerciseThumbnailView(exerciseId: entry.id, size: 76)
             VStack(alignment: .leading, spacing: 0) {
                 Text(entry.name)
                     .font(.system(size: PlatonType.body, weight: .semibold))
