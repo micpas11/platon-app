@@ -91,6 +91,24 @@ public func microAverage(
     ]
 }
 
+/// Patch 275: all twelve micros (the four Full-Breakdown
+/// rows join Progress trends). Same listed-mean rule.
+public func microAverageAll(
+    entries: [(fiber: Double?, sugar: Double?, sodium: Double?, calcium: Double?, iron: Double?, potassium: Double?, vitaminC: Double?, vitaminD: Double?, cholesterol: Double?, magnesium: Double?, zinc: Double?, vitaminB12: Double?)],
+    loggedDays: Int
+) -> [MicroKey: Double?] {
+    var result = microAverage(
+        entries: entries.map { (fiber: $0.fiber, sugar: $0.sugar, sodium: $0.sodium,
+            calcium: $0.calcium, iron: $0.iron, potassium: $0.potassium,
+            vitaminC: $0.vitaminC, vitaminD: $0.vitaminD) },
+        loggedDays: loggedDays)
+    result[.cholesterol] = microListedMean(entries.map { $0.cholesterol }, loggedDays: loggedDays)
+    result[.magnesium] = microListedMean(entries.map { $0.magnesium }, loggedDays: loggedDays)
+    result[.zinc] = microListedMean(entries.map { $0.zinc }, loggedDays: loggedDays)
+    result[.vitaminB12] = microListedMean(entries.map { $0.vitaminB12 }, loggedDays: loggedDays)
+    return result
+}
+
 // MARK: - MicroTargets (Patch 99, relocated in 99.2)
 //
 // NOTE (99.2): this section lived in its own file,

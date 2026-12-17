@@ -58,7 +58,6 @@ private struct DashboardGreetingHeader<Trailing: View>: View {
 }
 
 struct DashboardView: View {
-    @AppStorage(PlatonGhostDebug.opaqueCardsKey) private var ghostOpaqueCards = false
     @Environment(\.modelContext) private var modelContext
     // Patch 265: fetchLimit 1 — only `profiles.first` /
     // `cycleStates.first` (the singletons) are read here.
@@ -524,7 +523,7 @@ struct DashboardView: View {
     private var tdeeUsedBlend: Bool {
         guard let profile,
               let sex = profile.sex,
-              let age = profile.ageYears,
+              let age = profile.effectiveAgeYears,
               let height = profile.heightInches,
               let weight = calculationWeight else { return false }
         let bmr = bmrMifflin(sex: sex, ageYears: age, heightInches: height, weightLbs: weight)
@@ -919,7 +918,7 @@ struct DashboardView: View {
                         .frame(width: 44, height: 44)
                         .background {
                             Circle()
-                                .fill(ghostOpaqueCards ? AnyShapeStyle(PlatonColor.surfaceSolid) : AnyShapeStyle(Material.ultraThin))
+                                .fill(AnyShapeStyle(Material.ultraThin))
                         }
                         .background {
                             PlatonCardBackground()

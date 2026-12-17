@@ -230,11 +230,6 @@ struct SettingsView: View {
                         detail: .cycle)
                     }
 
-                    settingsRow(
-                        icon: "waveform.path.ecg",
-                        title: "Ghost test",
-                        subtitle: "Diagnostic switches for transition ghosting",
-                    detail: .ghostDebug)
 
                     settingsRow(
                         icon: "square.and.arrow.down",
@@ -501,8 +496,6 @@ struct SettingsView: View {
                     .padding(.bottom, PlatonLayout.margin)
             }
             .platonSheetTopChrome(title: detail.title)
-        case .ghostDebug:
-            GhostDebugDetailPage()
         case .appearance, .dexa, .checkin, .preferences, .health, .cycle:
             // Patch 31 (SM-12): every SettingsDetail case is
             // enumerated explicitly — no `default:` arm. These six
@@ -811,6 +804,10 @@ struct SettingsView: View {
                             }
                         }
                         .platonMesoSwitch()
+                        // Patch 275: toggle disabled while dormant
+                        // — it cannot sync, so it must not look
+                        // like a working switch.
+                        .disabled(HealthKitService.dormantReason != nil)
                         // Patch 265 (P1-18): honest dormant copy,
                         // sourced from the service gate itself so
                         // the words cannot drift from the code.
@@ -903,7 +900,7 @@ struct SettingsView: View {
                 setNoteText(cycleStatusNote(profile))
                     .padding(.top, 4)
             }
-        case .profile, .export, .legal, .cycleLog, .peloton, .mesocycle, .nutrition, .ghostDebug:
+        case .profile, .export, .legal, .cycleLog, .peloton, .mesocycle, .nutrition:
             // Handled by their own detailDestination branches
             // (.mesocycle renders the shared detail view there;
             // this arm only keeps this switch exhaustive).
@@ -927,7 +924,7 @@ struct SettingsView: View {
     private func profileSummary(_ profile: Profile) -> String {
         var parts: [String] = []
         if let sex = profile.sex { parts.append(sex == .female ? "Female" : "Male") }
-        if let age = profile.ageYears { parts.append("\(age) years") }
+        if let age = profile.effectiveAgeYears { parts.append("\(age) years") }
         // Display only: stored values stay in inches/pounds.
         if let height = profile.heightInches {
             if profile.unitsLength == .centimeters {
@@ -1779,6 +1776,11 @@ private struct DexaDetailContent: View {
     private func dexaResultDetail(_ result: DEXAResult) -> some View {
         let neighbors = dexaNeighbors(for: result)
         let isBaseline = neighbors.previous == nil
+        // Patch 275: deltas beyond the core rows.
+        func delta(_ current: Double?, _ previous: Double?, _ baseline: Double?, _ decimals: Int, _ unit: String) -> String? {
+            dexaDeltaText(current: current, previous: previous, baseline: baseline,
+                          decimals: decimals, unit: unit, isBaseline: isBaseline)
+        }
         return VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             dexaDetailGroup(title: "Core") {
                 dexaDetailRow(
@@ -1797,7 +1799,7 @@ private struct DexaDetailContent: View {
                     label: "Lean mass", value: dexaDisplayMass(result.leanMassLbs), decimals: 1, unit: dexaMassUnit,
                     delta: dexaDeltaText(current: dexaDisplayMass(result.leanMassLbs), previous: dexaDisplayMass(neighbors.previous?.leanMassLbs), baseline: dexaDisplayMass(neighbors.baseline?.leanMassLbs), decimals: 1, unit: dexaMassUnit, isBaseline: isBaseline)
                 )
-                dexaDetailRow(label: "Visceral fat", value: dexaDisplayMass(result.visceralFatLbs), decimals: 2, unit: dexaMassUnit)
+                dexaDetailRow(label: "Visceral fat", value: dexaDisplayMass(result.visceralFatLbs), decimals: 2, unit: dexaMassUnit, delta: delta(dexaDisplayMass(result.visceralFatLbs), dexaDisplayMass(neighbors.previous?.visceralFatLbs), dexaDisplayMass(neighbors.baseline?.visceralFatLbs), 2, dexaMassUnit))
             }
             dexaRegionGroup(
                 title: "Arms",
@@ -1821,19 +1823,19 @@ private struct DexaDetailContent: View {
                 leanLeftLbs: result.legsLeanLeftLbs, leanRightLbs: result.legsLeanRightLbs
             )
             dexaDetailGroup(title: "Indices") {
-                dexaDetailRow(label: "ALMI", value: result.almi, decimals: 2, unit: "kg/m²")
-                dexaDetailRow(label: "FFMI", value: result.ffmi, decimals: 1, unit: "kg/m²")
+                dexaDetailRow(label: "ALMI", value: result.almi, decimals: 2, unit: "kg/m²", delta: delta(result.almi, neighbors.previous?.almi, neighbors.baseline?.almi, 2, "kg/m²"))
+                dexaDetailRow(label: "FFMI", value: result.ffmi, decimals: 1, unit: "kg/m²", delta: delta(result.ffmi, neighbors.previous?.ffmi, neighbors.baseline?.ffmi, 1, "kg/m²"))
             }
             dexaDetailGroup(title: "Android–Gynoid") {
-                dexaDetailRow(label: "A/G ratio", value: result.agRatio, decimals: 2, unit: "")
-                dexaDetailRow(label: "Android fat", value: result.androidFatPct, decimals: 1, unit: "%")
-                dexaDetailRow(label: "Gynoid fat", value: result.gynoidFatPct, decimals: 1, unit: "%")
+                dexaDetailRow(label: "A/G ratio", value: result.agRatio, decimals: 2, unit: "", delta: delta(result.agRatio, neighbors.previous?.agRatio, neighbors.baseline?.agRatio, 2, ""))
+                dexaDetailRow(label: "Android fat", value: result.androidFatPct, decimals: 1, unit: "%", delta: delta(result.androidFatPct, neighbors.previous?.androidFatPct, neighbors.baseline?.androidFatPct, 1, "pts"))
+                dexaDetailRow(label: "Gynoid fat", value: result.gynoidFatPct, decimals: 1, unit: "%", delta: delta(result.gynoidFatPct, neighbors.previous?.gynoidFatPct, neighbors.baseline?.gynoidFatPct, 1, "pts"))
             }
             dexaDetailGroup(title: "Bone") {
-                dexaDetailRow(label: "Bone mineral content", value: dexaDisplayMass(result.boneMineralLbs), decimals: 1, unit: dexaMassUnit)
+                dexaDetailRow(label: "Bone mineral content", value: dexaDisplayMass(result.boneMineralLbs), decimals: 1, unit: dexaMassUnit, delta: delta(dexaDisplayMass(result.boneMineralLbs), dexaDisplayMass(neighbors.previous?.boneMineralLbs), dexaDisplayMass(neighbors.baseline?.boneMineralLbs), 1, dexaMassUnit))
                 dexaDetailRow(label: "T-Score", value: result.tScore, decimals: 2, unit: "")
                 dexaDetailRow(label: "Z-Score", value: result.zScore, decimals: 2, unit: "")
-                dexaDetailRow(label: "Total BMD", value: result.totalBMD, decimals: 3, unit: "g/cm²")
+                dexaDetailRow(label: "Total BMD", value: result.totalBMD, decimals: 3, unit: "g/cm²", delta: delta(result.totalBMD, neighbors.previous?.totalBMD, neighbors.baseline?.totalBMD, 3, "g/cm²"))
                 dexaDetailRow(label: "Total BMD percentile", value: result.totalBMDPercentile, decimals: 0, unit: "%")
                 dexaDetailRow(label: "Trunk BMD", value: result.trunkBMD, decimals: 3, unit: "g/cm²")
                 dexaDetailRow(label: "Trunk BMD percentile", value: result.trunkBMDPercentile, decimals: 0, unit: "%")
@@ -2637,7 +2639,7 @@ func mesoPctRow(labels: [String], selectedIndex: Int?, onSelect: @escaping (Int)
 }
 
 private enum SettingsDetail: Identifiable, Hashable {
-    case profile, appearance, mesocycle, dexa, checkin, preferences, health, peloton, cycle, nutrition, export, cycleLog, ghostDebug
+    case profile, appearance, mesocycle, dexa, checkin, preferences, health, peloton, cycle, nutrition, export, cycleLog
     case legal(LegalView.Document)
 
     var id: Self { self }
@@ -2656,33 +2658,8 @@ private enum SettingsDetail: Identifiable, Hashable {
         case .nutrition: return "Nutrition targets"
         case .export: return "Export your data"
         case .cycleLog: return "Cycle"
-        case .ghostDebug: return "Ghost test"
         case .legal(let document): return document.title
         }
-    }
-}
-
-/// Patch 273 (ghost round 4): diagnostic A/B page. Two live
-/// switches, both off = current look. Flip ONE, go test the
-/// same motion, report; then the other; then both. Temporary —
-/// removed once the cause is proven.
-private struct GhostDebugDetailPage: View {
-    @AppStorage(PlatonGhostDebug.shadowsOffKey) private var shadowsOff = false
-    @AppStorage(PlatonGhostDebug.opaqueCardsKey) private var opaqueCards = false
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                setSectionHeading("Ghost test", isFirst: true)
-                setNoteText("Both off is the normal look. Turn on ONE switch, then repeat the exact motion that ghosts (push, pop, scroll, tab switch). Tell Muse which combination you tried and whether the double image changed.")
-                mesoToggleRow(label: "A · Card shadows off", isOn: $shadowsOff)
-                mesoToggleRow(label: "B · Opaque cards", isOn: $opaqueCards)
-                setNoteText("Order: A only, then B only, then A + B together. Turn both off to return to normal.")
-            }
-            .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
-        }
-        .platonSheetTopChrome(title: "Ghost test")
     }
 }
 

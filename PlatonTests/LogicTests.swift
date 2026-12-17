@@ -811,6 +811,41 @@ final class MesocycleTests: XCTestCase {
             mesocycleCheckInConditionKey(day: dec15, soreness: 5, sleep: "Poor"))
     }
 
+    // Patch 275: dated history, readiness, joined rule.
+    func testDailyCheckInHistoryNoOverwrite() {
+        var raw = upsertingDailyCheckIn(raw: "", entry: DailyCheckInEntry(
+            dayKey: "2026-12-15", soreness: 4, sleepQuality: "Poor", sleepHours: 5.5, effort: "max"))
+        raw = upsertingDailyCheckIn(raw: raw, entry: DailyCheckInEntry(
+            dayKey: "2026-12-16", soreness: 2, sleepQuality: "Good", sleepHours: 8, effort: "ideal"))
+        XCTAssertEqual(dailyCheckInHistory(from: raw).count, 2)
+        // Re-answering one day replaces only that day.
+        raw = upsertingDailyCheckIn(raw: raw, entry: DailyCheckInEntry(
+            dayKey: "2026-12-16", soreness: 3, sleepQuality: "Fair", sleepHours: 6.5, effort: ""))
+        let history = dailyCheckInHistory(from: raw)
+        XCTAssertEqual(history.count, 2)
+        XCTAssertEqual(history.first?.soreness, 4)
+        XCTAssertEqual(history.last?.soreness, 3)
+        XCTAssertEqual(dailyCheckInHistory(from: "garbage").count, 0)
+    }
+
+    func testDailyReadinessAndJoinedFatigueRule() {
+        let low = DailyCheckInEntry(dayKey: "2026-12-16", soreness: 4,
+            sleepQuality: "Fair", sleepHours: 5.5, effort: "max")
+        XCTAssertEqual(dailyReadiness(for: low), .low)
+        XCTAssertNotNil(dailyReadinessText(for: low))
+        // Under 6h counts as poor sleep for the deload rule.
+        XCTAssertEqual(fatigueSuggestion(entry: low, inDeloadWeek: false), .bringDeloadForward)
+        let ready = DailyCheckInEntry(dayKey: "2026-12-16", soreness: 1,
+            sleepQuality: "Good", sleepHours: 8, effort: "easy")
+        XCTAssertEqual(dailyReadiness(for: ready), .ready)
+        XCTAssertNil(dailyReadinessText(for: ready))
+        XCTAssertNil(fatigueSuggestion(entry: ready, inDeloadWeek: false))
+        // Max effort + high soreness + under 7h fires too.
+        let maxed = DailyCheckInEntry(dayKey: "2026-12-16", soreness: 5,
+            sleepQuality: "Good", sleepHours: 6.5, effort: "max")
+        XCTAssertEqual(fatigueSuggestion(entry: maxed, inDeloadWeek: true), .extendDeload)
+    }
+
     // Patch 253: a check-in day counts toward the streak set.
     func testTaskCompletedDaysIncludesMesocycleCheckIn() {
         let calendar = Calendar(identifier: .gregorian)

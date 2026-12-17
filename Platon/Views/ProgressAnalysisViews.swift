@@ -2306,11 +2306,13 @@ struct AnalysisMicroTile: View {
         // is days with food totalling > 0 cal (all time, labelled
         // in the footer).
         let past = foodEntries.filter { $0.date.dayStart <= Date().dayStart }
-        return microAverage(
+        return microAverageAll(
             entries: past.map { entry in
                 (fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
                  calcium: entry.calcium, iron: entry.iron, potassium: entry.potassium,
-                 vitaminC: entry.vitaminC, vitaminD: entry.vitaminD)
+                 vitaminC: entry.vitaminC, vitaminD: entry.vitaminD,
+                 cholesterol: entry.cholesterol, magnesium: entry.magnesium,
+                 zinc: entry.zinc, vitaminB12: entry.vitaminB12)
             },
             loggedDays: microLoggedDaysCount
         )
@@ -2368,12 +2370,14 @@ struct AnalysisMicroTile: View {
             "Fiber": MicroKey.fiber, "Sodium": MicroKey.sodium, "Sugar": MicroKey.sugar,
             "Calcium": MicroKey.calcium, "Iron": MicroKey.iron, "Potassium": MicroKey.potassium,
             "Vitamin C": MicroKey.vitaminC, "Vitamin D": MicroKey.vitaminD,
+            "Cholesterol": MicroKey.cholesterol, "Magnesium": MicroKey.magnesium,
+            "Zinc": MicroKey.zinc, "Vitamin B12": MicroKey.vitaminB12,
         ][micro]
         let value = key.flatMap { averages[$0] } ?? nil
         let unit: String = {
             switch micro {
-            case "Sodium", "Calcium", "Iron", "Potassium", "Vitamin C": return "mg"
-            case "Vitamin D": return "mcg"
+            case "Sodium", "Calcium", "Iron", "Potassium", "Vitamin C", "Cholesterol", "Magnesium", "Zinc": return "mg"
+            case "Vitamin D", "Vitamin B12": return "mcg"
             default: return "g"
             }
         }()

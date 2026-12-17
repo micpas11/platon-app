@@ -1792,6 +1792,9 @@ struct ProfileSetupView: View {
         // never wipe a stored age if this function is ever called
         // without validation.
         if let age = parsedAgeValue, (1...120).contains(age) {
+            // Patch 275: re-anchor only when age actually
+            // changes, so effective age increments yearly.
+            if profile.ageYears != age { profile.ageRecordedAt = Date() }
             profile.ageYears = age
         }
         if useMetricLength {

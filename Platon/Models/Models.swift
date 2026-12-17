@@ -639,6 +639,25 @@ final class Profile {
     /// the Daily Step Goal page; read by the Progress tab's
     /// Steps row and the step trend.
     var dailyStepGoal: Int = 9000
+    /// Patch 275 dead-end fixes, all defaulted for migration:
+    /// wizard equipment tags / injury areas (comma-joined),
+    /// when `ageYears` was recorded (age increments from it),
+    /// and the preferred rest duration in seconds.
+    var equipmentProfileTags: String = ""
+    var injuryAreasRaw: String = ""
+    var ageRecordedAt: Date? = nil
+    var restSecondsPreference: Int = 90
+
+    /// Age today: recorded age plus whole years since it was
+    /// recorded (profile creation as the fallback anchor for
+    /// profiles predating the anchor). Nil stays nil.
+    var effectiveAgeYears: Int? {
+        guard let ageYears else { return nil }
+        let anchor = ageRecordedAt ?? createdAt
+        let years = Calendar(identifier: .gregorian)
+            .dateComponents([.year], from: anchor, to: Date()).year ?? 0
+        return ageYears + max(0, years)
+    }
 
     init(firstName: String = "", sex: Sex? = nil, ageYears: Int? = nil,
          heightInches: Double? = nil, weightLbs: Double? = nil,
@@ -664,7 +683,9 @@ final class Profile {
          customProteinTop: Double? = nil, customCarbsTop: Double? = nil,
          customFatTop: Double? = nil, mesocycleDeloadExtensionWeeks: Int? = nil,
          pelotonEnabled: Bool = false, pelotonAccountEmail: String? = nil,
-         pelotonLastSyncAt: Date? = nil, dailyStepGoal: Int = 9000) {
+         pelotonLastSyncAt: Date? = nil, dailyStepGoal: Int = 9000,
+         equipmentProfileTags: String = "", injuryAreasRaw: String = "",
+         ageRecordedAt: Date? = nil, restSecondsPreference: Int = 90) {
         self.firstName = firstName
         self.sex = sex
         self.ageYears = ageYears
@@ -704,6 +725,10 @@ final class Profile {
         self.pelotonAccountEmail = pelotonAccountEmail
         self.pelotonLastSyncAt = pelotonLastSyncAt
         self.dailyStepGoal = dailyStepGoal
+        self.equipmentProfileTags = equipmentProfileTags
+        self.injuryAreasRaw = injuryAreasRaw
+        self.ageRecordedAt = ageRecordedAt
+        self.restSecondsPreference = restSecondsPreference
     }
 }
 
@@ -1310,6 +1335,10 @@ final class ProgressPhotoSet {
     /// migrate without a custom migration plan; nil means the
     /// entry predates estimates (or none was recorded).
     var bodyFatPct: Double?
+    /// Patch 275: Front/Side/Back slot per photo filename
+    /// (comma-joined slot names aligned with photoFilenames;
+    /// empty = legacy order). Defaulted for migration.
+    var photoSlotsRaw: String = ""
 
     // Patch 261: DecodedJSONCache, like SavedMeal above.
     var photoFilenames: [String] {
@@ -1348,11 +1377,12 @@ final class ProgressPhotoSet {
 
     init(date: Date = Date(), photoFilenames: [String] = [],
          tapeMeasurements: [TapeMeasurement] = [],
-         bodyFatPct: Double? = nil) {
+         bodyFatPct: Double? = nil, photoSlotsRaw: String = "") {
         self.date = date
         self.photoFilenamesData = JSONStore.encode(photoFilenames)
         self.tapeData = JSONStore.encode(tapeMeasurements)
         self.bodyFatPct = bodyFatPct
+        self.photoSlotsRaw = photoSlotsRaw
         DecodedJSONCache.prime(owner: self, field: "photoFilenames",
                                data: photoFilenamesData, value: photoFilenames)
         DecodedJSONCache.prime(owner: self, field: "tapeMeasurements",

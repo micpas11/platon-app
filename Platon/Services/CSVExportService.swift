@@ -39,6 +39,9 @@ enum CSVExportService {
         // compiling unchanged).
         dayPlanAdditions: [DayPlanAddition] = [],
         dayPlanNames: [DayPlanName] = [],
+        // Patch 275: daily check-in history (appended;
+        // defaulted so existing call sites keep compiling).
+        dailyCheckIns: [DailyCheckInEntry] = [],
         // Patch 206 (F183/W6-11): UserDefaults user data
         // (custom food units, last-used servings, favorite
         // drink names). Defaults to the standard defaults so
@@ -54,6 +57,7 @@ enum CSVExportService {
             ExportFile(filename: "tape-measurements.csv", csv: tapeCSV(photoSets)),
             ExportFile(filename: "activities.csv", csv: activitiesCSV(activities)),
             ExportFile(filename: "check-ins.csv", csv: checkInsCSV(checkIns)),
+            ExportFile(filename: dailyCheckInsFilename, csv: dailyCheckInsCSV(dailyCheckIns)),
             ExportFile(filename: "cycle-starts.csv", csv: cycleStartsCSV(cycleStates)),
             ExportFile(filename: "profile-targets.csv", csv: profileCSV(profiles)),
             ExportFile(filename: "custom-foods.csv", csv: customFoodsCSV(customFoods)),
@@ -134,7 +138,7 @@ enum CSVExportService {
         // Patch 100: 9 micro columns appended after food_key
         // (append-only, so older exports still parse — import
         // reads by header name).
-        var rows = ["date,meal,food,brand,calories,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,serving_amount,serving_unit,serving_weight_grams,is_custom,food_key,cholesterol_mg,vitamin_c_mg,vitamin_d_mcg,vitamin_b12_mcg,calcium_mg,iron_mg,magnesium_mg,potassium_mg,zinc_mg"]
+        var rows = ["date,meal,food,brand,calories,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,serving_amount,serving_unit,serving_weight_grams,is_custom,food_key,cholesterol_mg,vitamin_c_mg,vitamin_d_mcg,vitamin_b12_mcg,calcium_mg,iron_mg,magnesium_mg,potassium_mg,zinc_mg,sort_order"]
         for entry in entries.sorted(by: { $0.date < $1.date }) {
             rows.append([
                 isoDate(entry.date),
@@ -163,6 +167,8 @@ enum CSVExportService {
                 optionalNumber(entry.magnesium),
                 optionalNumber(entry.potassium),
                 optionalNumber(entry.zinc),
+                // Patch 275: drag order rides the backup.
+                String(entry.sortOrder),
             ].map(escape).joined(separator: ","))
         }
         return rows.joined(separator: "\n")
@@ -264,7 +270,7 @@ enum CSVExportService {
     /// crash. `body_fat_pct`
     /// repeats the set's stored body-fat estimate on every row.
     static func tapeCSV(_ photoSets: [ProgressPhotoSet]) -> String {
-        var rows = ["date,site,first,second,unit,photo_filenames,body_fat_pct"]
+        var rows = ["date,site,first,second,unit,photo_filenames,body_fat_pct,photo_slots"]
         for set in photoSets.sorted(by: { $0.date < $1.date }) {
             let filenames = set.photoFilenames.joined(separator: ";")
             let bodyFat = set.bodyFatPct.map(number) ?? ""
@@ -274,6 +280,7 @@ enum CSVExportService {
                     "", "", "", "",
                     filenames,
                     bodyFat,
+                    set.photoSlotsRaw,
                 ].map(escape).joined(separator: ","))
             }
             for tape in set.tapeMeasurements {
@@ -285,6 +292,7 @@ enum CSVExportService {
                     tape.unit,
                     filenames,
                     bodyFat,
+                    set.photoSlotsRaw,
                 ].map(escape).joined(separator: ","))
             }
         }
@@ -349,6 +357,25 @@ enum CSVExportService {
         return rows.joined(separator: "\n")
     }
 
+    /// Patch 275: daily check-in section filename.
+    static let dailyCheckInsFilename = "daily-check-ins.csv"
+
+    /// Daily soreness/sleep/effort history, one row per day.
+    /// Blank answers export blank — nothing invented.
+    static func dailyCheckInsCSV(_ entries: [DailyCheckInEntry]) -> String {
+        var rows = ["date,soreness,sleep_quality,sleep_hours,effort"]
+        for entry in entries.sorted(by: { $0.dayKey < $1.dayKey }) {
+            rows.append([
+                entry.dayKey,
+                entry.soreness > 0 ? String(entry.soreness) : "",
+                entry.sleepQuality,
+                entry.sleepHours.map { number($0) } ?? "",
+                entry.effort,
+            ].map(escape).joined(separator: ","))
+        }
+        return rows.joined(separator: "\n")
+    }
+
     /// Logged period starts, one row per start. The state's current
     /// average cycle length repeats on each of its rows.
     static func cycleStartsCSV(_ cycleStates: [CycleState]) -> String {
@@ -373,7 +400,7 @@ enum CSVExportService {
         // so older exports (without them) still parse — import
         // reads by header name and an absent column leaves the
         // stored value untouched.
-        var rows = ["first_name,sex,age_years,height_inches,weight_lbs,goal,pace_lbs_per_week,activity_level,units_weight,units_length,units_distance,week_start,check_in_weekday,hydration_goal_oz,custom_calorie_center,custom_protein_top,custom_carbs_top,custom_fat_top,mesocycle_enabled,mesocycle_hard_weeks,mesocycle_deload_reps_pct,mesocycle_deload_sets_pct,mesocycle_deload_weight_pct,dexa_enabled,dexa_date,cycle_tracking_enabled,cycle_discreet_mode,health_sync_enabled,created_at,mesocycle_start_date,mesocycle_deload_extension_weeks,mesocycle_deload_weeks,daily_step_goal,mesocycle_ramp_enabled,mesocycle_ramp_start_reps_pct,mesocycle_ramp_end_reps_pct"]
+        var rows = ["first_name,sex,age_years,height_inches,weight_lbs,goal,pace_lbs_per_week,activity_level,units_weight,units_length,units_distance,week_start,check_in_weekday,hydration_goal_oz,custom_calorie_center,custom_protein_top,custom_carbs_top,custom_fat_top,mesocycle_enabled,mesocycle_hard_weeks,mesocycle_deload_reps_pct,mesocycle_deload_sets_pct,mesocycle_deload_weight_pct,dexa_enabled,dexa_date,cycle_tracking_enabled,cycle_discreet_mode,health_sync_enabled,created_at,mesocycle_start_date,mesocycle_deload_extension_weeks,mesocycle_deload_weeks,daily_step_goal,mesocycle_ramp_enabled,mesocycle_ramp_start_reps_pct,mesocycle_ramp_end_reps_pct,peloton_enabled,peloton_account_email,peloton_last_sync_at,equipment_profile_tags,injury_areas,age_recorded_at,rest_seconds_preference"]
         for profile in profiles.sorted(by: { $0.createdAt < $1.createdAt }) {
             rows.append([
                 profile.firstName,
@@ -415,6 +442,14 @@ enum CSVExportService {
                 profile.mesocycleRampEnabled ? "true" : "false",
                 number(profile.mesocycleRampStartRepsPct),
                 number(profile.mesocycleRampEndRepsPct),
+                // Patch 275: Peloton + wizard/rest/age fields.
+                profile.pelotonEnabled ? "true" : "false",
+                profile.pelotonAccountEmail ?? "",
+                optionalDate(profile.pelotonLastSyncAt),
+                profile.equipmentProfileTags,
+                profile.injuryAreasRaw,
+                optionalDate(profile.ageRecordedAt),
+                String(profile.restSecondsPreference),
             ].map(escape).joined(separator: ","))
         }
         return rows.joined(separator: "\n")
@@ -830,6 +865,33 @@ enum CSVExportService {
     static let lastUsedAmountsDefaultsKey = "platon.lastUsedAmounts.v1"
     static let favoriteDrinkNamesDefaultsKey = "platonFavoriteDrinkNames"
     static let liveFoodCacheDefaultsKey = "platon.liveFoodCache.v1"
+    /// Patch 275: AppStorage/settings keys that ride the
+    /// backup as `app_storage` rows (unit = value type).
+    /// Transient/live keys (in-progress workout, rest
+    /// deadline, migration/seed flags, debug switches) are
+    /// deliberately excluded.
+    static let appStorageBackupKeys: [String] = [
+        "platonAppearance", "platonSolarLatitude",
+        "platonSolarLongitude", "platonSolarLocationStored",
+        "nutrition.display.showConsumed",
+        "nutrition.display.showCalChip",
+        "nutrition.display.showProteinChip",
+        "nutrition.display.showCarbsChip",
+        "nutrition.display.showFatChip",
+        "nutrition.display.smartSuggestions",
+        "progress.selectedMicros",
+        "platon.weighInReminderEnabled",
+        "platon.weighInReminderMinutes",
+        "platon.fatigue.soreness", "platon.fatigue.sleep",
+        "platon.fatigue.sleepHrs", "platon.fatigue.effort",
+        "platon.fatigue.checkInDays", "platon.fatigue.history",
+        "platon.fatigue.appliedCondition",
+        "platon.fatigue.dismissedCondition",
+        "platon.fatigue.appliedSuggestion",
+        "platon.fatigue.readinessAppliedDay",
+        "platon.fatigue.readinessDismissedDay",
+        "platon.prDecisions", "platon.reviewConsumedBlockKeys",
+    ]
 
     /// One row per stored record: `kind,key,unit,value`.
     /// - `custom_food_unit`: key = foodKey, unit = unit name,
@@ -908,6 +970,33 @@ enum CSVExportService {
                   let json = String(data: data, encoding: .utf8) else { continue }
             rows.append(["live_food", foodKey, "", json]
                 .map(escape).joined(separator: ","))
+        }
+        // Patch 275: settings/AppStorage backup rows.
+        for key in appStorageBackupKeys {
+            guard let value = defaults.object(forKey: key) else { continue }
+            switch value {
+            case let text as String:
+                rows.append(["app_storage", key, "string", text]
+                    .map(escape).joined(separator: ","))
+            case let data as Data:
+                rows.append(["app_storage", key, "data",
+                             data.base64EncodedString()]
+                    .map(escape).joined(separator: ","))
+            case let number as NSNumber:
+                // Bool is an NSNumber subclass; CF type check
+                // keeps true/false distinct from 1/0.
+                if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                    rows.append(["app_storage", key, "bool",
+                                 number.boolValue ? "true" : "false"]
+                        .map(escape).joined(separator: ","))
+                } else {
+                    rows.append(["app_storage", key, "number",
+                                 number.stringValue]
+                        .map(escape).joined(separator: ","))
+                }
+            default:
+                continue
+            }
         }
         return rows.joined(separator: "\n")
     }
@@ -1985,6 +2074,7 @@ enum CSVImportService {
                 calcium: optionalDouble(row, "calcium_mg"), iron: optionalDouble(row, "iron_mg"),
                 magnesium: optionalDouble(row, "magnesium_mg"), potassium: optionalDouble(row, "potassium_mg"),
                 zinc: optionalDouble(row, "zinc_mg"))
+            entry.sortOrder = optionalDouble(row, "sort_order").map { Int($0) } ?? 0
             outcome.toInsert.append(entry)
             outcome.counts.inserted += 1
         }
@@ -2349,6 +2439,8 @@ enum CSVImportService {
         /// The set's body-fat estimate (Patch 102): first
         /// non-empty `body_fat_pct` value in the group wins.
         var bodyFatPct: Double?
+        /// Patch 275: Front/Side/Back slots, first non-empty wins.
+        var photoSlotsRaw: String = ""
         /// Patch 265 (P1-14): progress-photo filename
         /// references from `photo_filenames`, unioned across
         /// the group's rows in first-seen order.
@@ -2403,6 +2495,10 @@ enum CSVImportService {
             // Patch 265 (P1-14): photo references, captured
             // before the site guard so a photo-only set's
             // placeholder row carries them.
+            if groups[groupIndex].photoSlotsRaw.isEmpty,
+               let slots = nonEmptyString(row, "photo_slots") {
+                groups[groupIndex].photoSlotsRaw = slots
+            }
             for ref in photoFilenameRefs(row["photo_filenames"])
             where !groups[groupIndex].photoFilenames.contains(ref) {
                 groups[groupIndex].photoFilenames.append(ref)
@@ -2467,11 +2563,15 @@ enum CSVImportService {
                     mergedFilenames.append(ref)
                     changed = true
                 }
+                let mergedSlots = group.photoSlotsRaw.isEmpty
+                    ? match.photoSlotsRaw : group.photoSlotsRaw
+                if mergedSlots != match.photoSlotsRaw { changed = true }
                 if changed {
                     outcome.toUpdate.append((existing: match, apply: { set in
                         set.tapeMeasurements = merged
                         set.bodyFatPct = newBodyFatPct
                         set.photoFilenames = mergedFilenames
+                        set.photoSlotsRaw = mergedSlots
                     }))
                     outcome.counts.updated += 1
                 }
@@ -2482,7 +2582,8 @@ enum CSVImportService {
                 let set = ProgressPhotoSet(date: group.firstDate,
                                            photoFilenames: group.photoFilenames,
                                            tapeMeasurements: group.measurements,
-                                           bodyFatPct: group.bodyFatPct)
+                                           bodyFatPct: group.bodyFatPct,
+                                           photoSlotsRaw: group.photoSlotsRaw)
                 outcome.toInsert.append(set)
                 outcome.counts.inserted += 1
             }
@@ -2697,6 +2798,65 @@ enum CSVImportService {
         return outcome
     }
 
+    // MARK: Daily check-ins (Patch 275, prepared merge)
+
+    /// Prepared daily-check-in merge: the merged history raw
+    /// string, applied by the caller only after the import
+    /// review gate confirms (same pattern as UserDefaults).
+    struct DailyCheckInImport {
+        var mergedRaw: String
+        var counts = ImportCounts()
+        func apply() {
+            UserDefaults.standard.set(mergedRaw, forKey: dailyCheckInHistoryStorageKey)
+            // Keep the streak day list in step with history.
+            let existing = UserDefaults.standard.string(forKey: mesocycleCheckInDaysStorageKey) ?? ""
+            var raw = existing
+            for entry in dailyCheckInHistory(from: mergedRaw) {
+                if let date = entry.date {
+                    raw = recordingMesocycleCheckIn(raw: raw, on: date)
+                }
+            }
+            UserDefaults.standard.set(raw, forKey: mesocycleCheckInDaysStorageKey)
+        }
+    }
+
+    static func prepareDailyCheckInImport(
+        _ rows: [[String: String]], existingRaw: String
+    ) -> DailyCheckInImport {
+        var result = DailyCheckInImport(mergedRaw: existingRaw)
+        var entries = dailyCheckInHistory(from: existingRaw)
+        for row in rows {
+            let dayKey = rawText(row, "date")
+            let probe = DailyCheckInEntry(dayKey: dayKey)
+            guard probe.date != nil else {
+                result.counts.skipped += 1
+                continue
+            }
+            let sorenessText = rawText(row, "soreness")
+            let soreness = sorenessText.isEmpty ? 0 : Int(sorenessText)
+            let hoursText = rawText(row, "sleep_hours")
+            let hours = hoursText.isEmpty ? nil : Double(hoursText)
+            guard let soreness, (0...5).contains(soreness),
+                  hoursText.isEmpty || (hours != nil && (0...24).contains(hours!)) else {
+                result.counts.skipped += 1
+                continue
+            }
+            let entry = DailyCheckInEntry(
+                dayKey: dayKey, soreness: soreness,
+                sleepQuality: rawText(row, "sleep_quality"),
+                sleepHours: hours, effort: rawText(row, "effort"))
+            if entries.contains(where: { $0.dayKey == dayKey }) {
+                result.counts.updated += 1
+            } else {
+                result.counts.inserted += 1
+            }
+            entries.removeAll { $0.dayKey == dayKey }
+            entries.append(entry)
+        }
+        result.mergedRaw = encodedDailyCheckInHistory(entries)
+        return result
+    }
+
     // MARK: Cycle starts (merged into the single CycleState)
 
     static func importCycleStarts(_ rows: [[String: String]], existing: [CycleState]) -> ImportOutcome<CycleState> {
@@ -2819,6 +2979,14 @@ enum CSVImportService {
             let mesocycleRampEnabled = try validatedBool(row, "mesocycle_ramp_enabled")
             let mesocycleRampStartRepsPct = try validatedDouble(row, "mesocycle_ramp_start_reps_pct")
             let mesocycleRampEndRepsPct = try validatedDouble(row, "mesocycle_ramp_end_reps_pct")
+            // Patch 275: Peloton + wizard/rest/age columns.
+            let pelotonEnabled = try validatedBool(row, "peloton_enabled")
+            let pelotonAccountEmail = nonEmptyString(row, "peloton_account_email")
+            let pelotonLastSyncAt = try validatedDate(row, "peloton_last_sync_at")
+            let equipmentProfileTags = nonEmptyString(row, "equipment_profile_tags")
+            let injuryAreas = nonEmptyString(row, "injury_areas")
+            let ageRecordedAt = try validatedDate(row, "age_recorded_at")
+            let restSecondsPreference = try validatedInt(row, "rest_seconds_preference")
             // Patch 206 (W6-14, incl. F145's import half):
             // range-check every numeric field before applying
             // any of it. The exporter cannot produce these
@@ -2860,6 +3028,7 @@ enum CSVImportService {
             try requireSaneInt(dailyStepGoal, 0...200_000, "daily_step_goal")
             try requireSane(mesocycleRampStartRepsPct, 0...2, "mesocycle_ramp_start_reps_pct")
             try requireSane(mesocycleRampEndRepsPct, 0...2, "mesocycle_ramp_end_reps_pct")
+            try requireSaneInt(restSecondsPreference, 0...3600, "rest_seconds_preference")
             // Empty columns leave the existing value untouched:
             // the exporter writes empty for "never set", which
             // cannot mean "clear this". Only non-empty, valid
@@ -2904,6 +3073,13 @@ enum CSVImportService {
                 if let mesocycleRampEnabled { profile.mesocycleRampEnabled = mesocycleRampEnabled }
                 if let mesocycleRampStartRepsPct { profile.mesocycleRampStartRepsPct = mesocycleRampStartRepsPct }
                 if let mesocycleRampEndRepsPct { profile.mesocycleRampEndRepsPct = mesocycleRampEndRepsPct }
+                if let pelotonEnabled { profile.pelotonEnabled = pelotonEnabled }
+                if let pelotonAccountEmail { profile.pelotonAccountEmail = pelotonAccountEmail }
+                if let pelotonLastSyncAt { profile.pelotonLastSyncAt = pelotonLastSyncAt }
+                if let equipmentProfileTags { profile.equipmentProfileTags = equipmentProfileTags }
+                if let injuryAreas { profile.injuryAreasRaw = injuryAreas }
+                if let ageRecordedAt { profile.ageRecordedAt = ageRecordedAt }
+                if let restSecondsPreference { profile.restSecondsPreference = restSecondsPreference }
                 // Patch 154 (G11): restore `createdAt` onto an
                 // existing profile too, not only on the
                 // fresh-insert path below, so ordering by
@@ -3788,6 +3964,8 @@ enum CSVImportService {
         // Patch 265 (P0-2): quarantine copies to restore on
         // apply, keyed so a repeated row counts once.
         var quarantineRestores: [String: Data] = [:]
+        // Patch 275: settings/AppStorage rows to restore.
+        var appStorageRestores: [(key: String, value: Any)] = []
 
         for row in rows {
             let kind = rawText(row, "kind")
@@ -3890,6 +4068,31 @@ enum CSVImportService {
                 }
                 quarantineRestores[key] = data
                 counts.inserted += 1
+            case "app_storage":
+                // Patch 275: allowlisted keys only, typed value.
+                guard CSVExportService.appStorageBackupKeys.contains(key),
+                      let raw = row["value"] else {
+                    counts.skipped += 1
+                    continue
+                }
+                let restored: Any?
+                switch unit {
+                case "string": restored = raw
+                case "bool": restored = raw == "true" ? true : (raw == "false" ? false : nil)
+                case "number": restored = Double(raw)
+                case "data": restored = Data(base64Encoded: raw)
+                default: restored = nil
+                }
+                guard let restored else {
+                    counts.skipped += 1
+                    continue
+                }
+                if defaults.object(forKey: key) != nil {
+                    counts.updated += 1
+                } else {
+                    counts.inserted += 1
+                }
+                appStorageRestores.append((key: key, value: restored))
             default:
                 counts.skipped += 1
             }
@@ -3900,6 +4103,7 @@ enum CSVImportService {
         let mergedFavoriteDrinks = favoriteDrinks
         let mergedLiveCache = LiveFoodCache.capped(liveCache)
         let mergedQuarantineRestores = quarantineRestores
+        let mergedAppStorageRestores = appStorageRestores
         return UserDefaultsImport(counts: counts) {
             if let data = try? JSONEncoder().encode(mergedCustomUnits) {
                 defaults.set(data, forKey: CSVExportService.customFoodUnitsDefaultsKey)
@@ -3916,6 +4120,9 @@ enum CSVImportService {
             }
             for (key, data) in mergedQuarantineRestores {
                 BlobQuarantine.restore(key: key, data: data, defaults: defaults)
+            }
+            for restore in mergedAppStorageRestores {
+                defaults.set(restore.value, forKey: restore.key)
             }
         }
     }

@@ -368,3 +368,148 @@ public func mesocycleIsActive(
 public func mesocycleCheckInConditionKey(day: Date, soreness: Int, sleep: String) -> String {
     "\(mesocycleCheckInDayKey(for: day))|\(soreness)|\(sleep)"
 }
+
+// MARK: - Daily check-in history + readiness (Patch 275)
+//
+// User Dec 17, 2026 chose "wire it properly": answers used to
+// overwrite daily in AppStorage (sleep hours + effort read by
+// nothing). Now each day is one entry in a dated series
+// (JSON in AppStorage, same no-schema-change pattern as the
+// check-in days list), feeding the readiness suggestion, the
+// Progress trend, and Export/Import. Re-answering the SAME day
+// replaces that day only; earlier days are never overwritten.
+
+/// AppStorage key holding the JSON-encoded [DailyCheckInEntry].
+public let dailyCheckInHistoryStorageKey = "platon.fatigue.history"
+
+/// One day's daily check-in answers. Blank answers stay blank:
+/// soreness 0, empty quality/effort, nil hours — nothing guessed.
+public struct DailyCheckInEntry: Codable, Equatable, Identifiable {
+    public var dayKey: String
+    public var soreness: Int
+    public var sleepQuality: String
+    public var sleepHours: Double?
+    public var effort: String
+
+    public var id: String { dayKey }
+
+    public init(dayKey: String, soreness: Int = 0, sleepQuality: String = "",
+                sleepHours: Double? = nil, effort: String = "") {
+        self.dayKey = dayKey
+        self.soreness = min(5, max(0, soreness))
+        self.sleepQuality = sleepQuality
+        self.sleepHours = sleepHours.map { min(24, max(0, $0)) }
+        self.effort = effort
+    }
+
+    /// Start-of-day date for the day key, nil if impossible.
+    public var date: Date? {
+        mesocycleCheckInDates(from: dayKey).first
+    }
+}
+
+/// Decoded history, sorted by day, deduped by day (last wins),
+/// impossible day keys dropped. Corrupt JSON decodes to empty —
+/// callers that write must use `upsertingDailyCheckIn`, which
+/// preserves a corrupt original via the quarantine path in the
+/// view layer before overwriting (Patch 265 rule).
+public func dailyCheckInHistory(from raw: String) -> [DailyCheckInEntry] {
+    guard let data = raw.data(using: .utf8),
+          let decoded = try? JSONDecoder().decode([DailyCheckInEntry].self, from: data)
+    else { return [] }
+    var byDay: [String: DailyCheckInEntry] = [:]
+    for entry in decoded where entry.date != nil {
+        byDay[entry.dayKey] = entry
+    }
+    return byDay.values.sorted { $0.dayKey < $1.dayKey }
+}
+
+public func encodedDailyCheckInHistory(_ entries: [DailyCheckInEntry]) -> String {
+    var byDay: [String: DailyCheckInEntry] = [:]
+    for entry in entries where entry.date != nil { byDay[entry.dayKey] = entry }
+    let sorted = byDay.values.sorted { $0.dayKey < $1.dayKey }
+    guard let data = try? JSONEncoder().encode(sorted),
+          let raw = String(data: data, encoding: .utf8) else { return "[]" }
+    return raw
+}
+
+/// History with `entry` recorded: same day replaces, other
+/// days untouched (the no-overwrite rule).
+public func upsertingDailyCheckIn(raw: String, entry: DailyCheckInEntry) -> String {
+    var entries = dailyCheckInHistory(from: raw)
+    entries.removeAll { $0.dayKey == entry.dayKey }
+    entries.append(entry)
+    return encodedDailyCheckInHistory(entries)
+}
+
+public func dailyCheckInEntry(from raw: String, on day: Date) -> DailyCheckInEntry? {
+    let key = mesocycleCheckInDayKey(for: day)
+    return dailyCheckInHistory(from: raw).first { $0.dayKey == key }
+}
+
+/// Readiness from one day's answers (Patch 275). Scoring:
+/// soreness 4–5 = 2, 3 = 1; sleep Poor = 2, Fair = 1;
+/// hours <6 = 2, <7 = 1; Max effort with soreness ≥3 = 1.
+/// Low ≥4, caution ≥2, else ready. Blank answers score 0.
+public enum DailyReadiness: String, Equatable {
+    case ready
+    case caution
+    case low
+}
+
+public func dailyReadiness(for entry: DailyCheckInEntry) -> DailyReadiness {
+    var score = 0
+    if entry.soreness >= 4 { score += 2 } else if entry.soreness == 3 { score += 1 }
+    if entry.sleepQuality == "Poor" { score += 2 } else if entry.sleepQuality == "Fair" { score += 1 }
+    if let hours = entry.sleepHours {
+        if hours < 6 { score += 2 } else if hours < 7 { score += 1 }
+    }
+    if entry.effort == "max", entry.soreness >= 3 { score += 1 }
+    if score >= 4 { return .low }
+    if score >= 2 { return .caution }
+    return .ready
+}
+
+/// Plain-English readiness line naming the actual answers.
+public func dailyReadinessText(for entry: DailyCheckInEntry) -> String? {
+    let readiness = dailyReadiness(for: entry)
+    guard readiness != .ready else { return nil }
+    var parts: [String] = []
+    if entry.soreness > 0 { parts.append("soreness \(entry.soreness)/5") }
+    if !entry.sleepQuality.isEmpty { parts.append("sleep \(entry.sleepQuality.lowercased())") }
+    if let hours = entry.sleepHours {
+        parts.append("\(hours == hours.rounded() ? String(Int(hours)) : String(hours))h sleep")
+    }
+    if entry.effort == "max" { parts.append("last session max effort") }
+    let lead = parts.isEmpty ? "Readiness is down" : parts.joined(separator: ", ").capitalizedFirst
+    return readiness == .low
+        ? "\(lead) — consider −1 set per exercise and holding weights today."
+        : "\(lead) — consider −1 set per exercise today."
+}
+
+private extension String {
+    var capitalizedFirst: String {
+        guard let first else { return self }
+        return first.uppercased() + dropFirst()
+    }
+}
+
+/// Fatigue rule with sleep hours + effort joined (Patch 275):
+/// under 6h counts as poor sleep even if quality wasn't marked
+/// Poor; Max effort + high soreness + under 7h also fires.
+/// The original 4-argument rule above is unchanged.
+public func fatigueSuggestion(entry: DailyCheckInEntry, inDeloadWeek: Bool, isPrestart: Bool = false) -> FatigueSuggestion? {
+    guard !isPrestart, entry.soreness >= 4 else { return nil }
+    let shortSleep = entry.sleepHours.map { $0 < 6 } ?? false
+    let maxEffortShortSleep = entry.effort == "max" && (entry.sleepHours.map { $0 < 7 } ?? false)
+    guard entry.sleepQuality == "Poor" || shortSleep || maxEffortShortSleep else { return nil }
+    return inDeloadWeek ? .extendDeload : .bringDeloadForward
+}
+
+/// Condition identity including hours/effort (Patch 275), so
+/// re-answering today with different hours/effort re-offers
+/// Apply/Dismiss instead of matching the old condition.
+public func dailyCheckInConditionKey(entry: DailyCheckInEntry) -> String {
+    let hours = entry.sleepHours.map { String($0) } ?? ""
+    return "\(entry.dayKey)|\(entry.soreness)|\(entry.sleepQuality)|\(hours)|\(entry.effort)"
+}

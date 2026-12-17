@@ -143,6 +143,8 @@ struct WorkoutView: View {
     @State private var showReviews = false
     @State private var showEvolves = false
     @State private var showAccessory = false
+    /// Patch 275: accessory routine to launch on sheet dismiss.
+    @State private var pendingAccessoryRoutine: AccessoryRoutine?
     @State private var editingProgram: TrainingProgram?
     @State private var editingWeekday: Int = 2
     /// Originating date the day editor was opened from on
@@ -182,6 +184,11 @@ struct WorkoutView: View {
     @AppStorage("platon.fatigue.dismissedCondition") private var fatigueDismissedCondition = ""
     @AppStorage("platon.fatigue.appliedCondition") private var fatigueAppliedCondition = ""
     @AppStorage("platon.fatigue.appliedSuggestion") private var fatigueAppliedSuggestionRaw = ""
+    /// Patch 275: dated daily check-in history + readiness
+    /// Apply/Dismiss (day-key scoped, tap-to-apply only).
+    @AppStorage(dailyCheckInHistoryStorageKey) private var dailyCheckInHistoryRaw = ""
+    @AppStorage("platon.fatigue.readinessAppliedDay") private var readinessAppliedDay = ""
+    @AppStorage("platon.fatigue.readinessDismissedDay") private var readinessDismissedDay = ""
     /// Day whose assignments the tap-to-swap reorder panel (W-08)
     /// swaps with. Set together with `showReorder` from the menu.
     @State private var reorderDay: WeekDayPlan?
@@ -471,8 +478,41 @@ struct WorkoutView: View {
             .sheet(isPresented: $showEvolves, onDismiss: { expandedDay = nil }) {
                 PlanEvolvesView()
             }
-            .sheet(isPresented: $showAccessory, onDismiss: { expandedDay = nil }) {
-                AccessoryWorkoutsView()
+            .sheet(isPresented: $showAccessory, onDismiss: {
+                expandedDay = nil
+                // Patch 275: launch the picked routine live.
+                if let routine = pendingAccessoryRoutine {
+                    pendingAccessoryRoutine = nil
+                    let library = ExerciseLibrary.loadAll()
+                    liveWorkoutName = routine.name.isEmpty ? "Accessory workout" : routine.name
+                    liveWorkoutDate = Date()
+                    liveWorkoutTemplate = routine.exercises.map { item in
+                        LoggedExercise(
+                            exerciseId: item.exerciseId,
+                            exerciseName: library.first { $0.id == item.exerciseId }?.name ?? item.exerciseId,
+                            sets: Array(repeating: LoggedSet(), count: max(1, item.sets)),
+                            note: item.note,
+                            isSupersetWithNext: item.isSupersetWithNext)
+                    }
+                    // Patch 275: same overwrite warning as a
+                    // normal fresh start — never silently
+                    // replace a saved unfinished workout.
+                    if let snapshot = inProgressSnapshot,
+                       !(snapshot.date.isSameDay(as: liveWorkoutDate)
+                         && snapshot.workoutName == liveWorkoutName) {
+                        pendingOverwriteWorkout = (name: liveWorkoutName,
+                                                   date: liveWorkoutDate,
+                                                   template: liveWorkoutTemplate)
+                        showOverwriteWarning = true
+                    } else {
+                        liveResumeSnapshot = nil
+                        showLiveWorkout = true
+                    }
+                }
+            }) {
+                AccessoryWorkoutsView { routine in
+                    pendingAccessoryRoutine = routine
+                }
             }
             // Patch 100: Add Workout menu as a partial sheet
             // (the reference partial-sheet height: the same
@@ -1900,13 +1940,21 @@ struct WorkoutView: View {
         let setsPct = profile?.mesocycleDeloadSetsPct ?? 1
         return plan.exercises.map { programExercise in
             let name = library.first { $0.id == programExercise.exerciseId }?.name ?? programExercise.exerciseId
-            let setCount = isDeloadWeek
+            let baseSetCount = isDeloadWeek
                 ? deloadSetCount(programSets: programExercise.sets, setsPct: setsPct)
                 : max(1, programExercise.sets)
+            // Patch 275: an applied readiness suggestion drops
+            // one set per exercise for TODAY's workout only
+            // (never silent — Apply tap in the mesocycle card).
+            let setCount = (readinessAppliedDay == mesocycleCheckInDayKey(for: Date())
+                && Calendar.current.isDateInToday(plan.date))
+                ? max(1, baseSetCount - 1) : baseSetCount
             return LoggedExercise(
                 exerciseId: programExercise.exerciseId,
                 exerciseName: name,
                 sets: Array(repeating: LoggedSet(), count: setCount),
+                // Patch 275: program/QO note reaches live card.
+                note: programExercise.note,
                 isSupersetWithNext: programExercise.isSupersetWithNext
             )
         }
@@ -2747,8 +2795,8 @@ struct WorkoutView: View {
                     // Apply/Dismiss in shared primary/secondary
                     // geometry (Patch 206, F166).
                     if let suggestion = todaysFatigueSuggestion(profile: profile) {
-                        let conditionKey = mesocycleCheckInConditionKey(day: Date(), soreness: fatigueSoreness, sleep: fatigueSleep)
-                        if fatigueAppliedCondition == conditionKey {
+                        let conditionKey = todaysDailyCheckInEntry.map(dailyCheckInConditionKey) ?? mesocycleCheckInConditionKey(day: Date(), soreness: fatigueSoreness, sleep: fatigueSleep)
+                        if fatigueAppliedCondition == conditionKey || fatigueAppliedCondition == mesocycleCheckInConditionKey(day: Date(), soreness: fatigueSoreness, sleep: fatigueSleep) {
                             // Applied notice: `<p class="foot">`
                             // with inline margin-top 12.
                             Text(appliedFatigueMessage(for: FatigueSuggestion(rawValue: fatigueAppliedSuggestionRaw) ?? suggestion))
@@ -2756,7 +2804,7 @@ struct WorkoutView: View {
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineSpacing(3)
                                 .padding(.top, 12)
-                        } else if fatigueDismissedCondition != conditionKey {
+                        } else if fatigueDismissedCondition != conditionKey && fatigueDismissedCondition != mesocycleCheckInConditionKey(day: Date(), soreness: fatigueSoreness, sleep: fatigueSleep) {
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(fatigueSuggestionText(for: suggestion, soreness: fatigueSoreness))
                                     .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -2781,6 +2829,44 @@ struct WorkoutView: View {
                             }
                             .padding(.vertical, 13)
                             .padding(.horizontal, 15)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(PlatonColor.amberSoft)
+                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                                    .stroke(PlatonColor.amber.opacity(0.5), lineWidth: 1)
+                            )
+                            .padding(.top, 12)
+                        }
+                    }
+                    // Patch 275: readiness line from today's
+                    // check-in (soreness/sleep/hours/effort).
+                    // Apply drops one set per exercise in
+                    // today's workout; never applied silently.
+                    if let entry = todaysDailyCheckInEntry,
+                       let readinessText = dailyReadinessText(for: entry) {
+                        if readinessAppliedDay == entry.dayKey {
+                            Text("Applied — one set fewer per exercise in today's workout. Hold weights if reps feel heavy.")
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                                .lineSpacing(3)
+                                .padding(.top, 12)
+                        } else if readinessDismissedDay != entry.dayKey {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(readinessText)
+                                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.text)
+                                    .lineSpacing(3)
+                                HStack(spacing: 9) {
+                                    Button("Apply −1 set") { readinessAppliedDay = entry.dayKey }
+                                        .platonPrimary()
+                                    Button("Dismiss") { readinessDismissedDay = entry.dayKey }
+                                        .platonSecondary()
+                                }
+                                .padding(.top, 11)
+                            }
+                            .padding(.vertical, 13)
+                            .padding(.horizontal, PlatonLayout.margin)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(PlatonColor.amberSoft)
                             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
@@ -2828,8 +2914,19 @@ struct WorkoutView: View {
     /// prestart). Derived on every render, never stored, so
     /// Apply/Dismiss bookkeeping is the day-scoped condition
     /// key alone.
-    private func todaysFatigueSuggestion(profile: Profile) -> FatigueSuggestion? {
+    /// Today's dated check-in entry (Patch 275), falling back
+    /// to the legacy AppStorage inputs when today was recorded
+    /// before the history series existed.
+    private var todaysDailyCheckInEntry: DailyCheckInEntry? {
         guard mesocycleCheckInRecorded(raw: mesocycleCheckInDaysRaw, on: Date()) else { return nil }
+        if let entry = dailyCheckInEntry(from: dailyCheckInHistoryRaw, on: Date()) { return entry }
+        return DailyCheckInEntry(
+            dayKey: mesocycleCheckInDayKey(for: Date()),
+            soreness: fatigueSoreness, sleepQuality: fatigueSleep)
+    }
+
+    private func todaysFatigueSuggestion(profile: Profile) -> FatigueSuggestion? {
+        guard let entry = todaysDailyCheckInEntry else { return nil }
         guard let start = profile.mesocycleStartDate else { return nil }
         let calendar = Calendar.current
         let isPrestart = calendar.startOfDay(for: start) > calendar.startOfDay(for: Date())
@@ -2838,7 +2935,7 @@ struct WorkoutView: View {
             deloadWeeks: profile.mesocycleDeloadWeeks,
             extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)
         ) == .deload
-        return fatigueSuggestion(soreness: fatigueSoreness, sleepPoor: fatigueSleep == "Poor", inDeloadWeek: inDeload, isPrestart: isPrestart)
+        return fatigueSuggestion(entry: entry, inDeloadWeek: inDeload, isPrestart: isPrestart)
     }
 
     /// Applies a suggestion (extend +1 week / bring forward:
@@ -2850,7 +2947,7 @@ struct WorkoutView: View {
     /// suggestion type), so the stored pair is what identifies
     /// this application and its confirm copy (UM-21, Patch 253).
     private func applyFatigueSuggestion(_ suggestion: FatigueSuggestion, profile: Profile) {
-        fatigueAppliedCondition = mesocycleCheckInConditionKey(day: Date(), soreness: fatigueSoreness, sleep: fatigueSleep)
+        fatigueAppliedCondition = todaysDailyCheckInEntry.map(dailyCheckInConditionKey) ?? mesocycleCheckInConditionKey(day: Date(), soreness: fatigueSoreness, sleep: fatigueSleep)
         fatigueAppliedSuggestionRaw = suggestion.rawValue
         // Applying clears any stored dismissal for this condition.
         fatigueDismissedCondition = ""
@@ -3354,6 +3451,8 @@ struct FatigueCheckInSheet: View {
     /// "" = none selected. Stored values are the reference
     /// `data-ci` values: "easy" / "ideal" / "max".
     @AppStorage("platon.fatigue.effort") private var effort = ""
+    /// Patch 275: dated history series (see Mesocycle.swift).
+    @AppStorage(dailyCheckInHistoryStorageKey) private var historyRaw = ""
 
     /// Explicit internal init (Patch 253): the private @State /
     /// @AppStorage properties make the memberwise initializer
@@ -3452,6 +3551,16 @@ struct FatigueCheckInSheet: View {
             // 2, sheet-bg. The Save button is the shared
             // primary geometry (Patch 206, F166).
             Button("Save Check-In") {
+                // Patch 275: record today's answers in the
+                // dated series (same day replaces, earlier
+                // days preserved), then the caller's day
+                // recording / streak credit as before.
+                historyRaw = upsertingDailyCheckIn(raw: historyRaw, entry: DailyCheckInEntry(
+                    dayKey: mesocycleCheckInDayKey(for: Date()),
+                    soreness: soreness,
+                    sleepQuality: sleep,
+                    sleepHours: Double(sleepHrs.replacingOccurrences(of: ",", with: ".")),
+                    effort: effort))
                 onSave()
                 dismiss()
             }
@@ -5141,6 +5250,9 @@ struct LiveWorkoutView: View {
                         startTime = snapshot.startTime
                         restSeconds = snapshot.restSeconds
                     } else {
+                        // Patch 275: rest duration is a saved
+                        // preference, not a 90s reset each time.
+                        if let profile { restSeconds = max(15, profile.restSecondsPreference) }
                         exercises = reviewSeedExercises
                         // The timer starts when the view opens. (It used
                         // to start at the reviewed session's own date, so
@@ -5171,6 +5283,11 @@ struct LiveWorkoutView: View {
                 // delta (it used to affect only the next rest).
                 if restRemaining != nil {
                     adjustRest(by: newValue - oldValue)
+                }
+                // Patch 275: remember the picked rest duration.
+                if let profile, profile.restSecondsPreference != newValue {
+                    profile.restSecondsPreference = newValue
+                    modelContext.platonSaveChecked()
                 }
                 schedulePersistInProgressState()
             }
@@ -7635,7 +7752,8 @@ struct LiveWorkoutView: View {
         let showSuggestion = !isDone && suggestion != nil
         let suggestionUp = weightArrow == .up || repsArrow == .up
         let suggestionDown = weightArrow == .down || repsArrow == .down
-        return HStack(spacing: 7) {
+        return VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: 7) {
             SetTypeBadgeButton(workingNumber: workingNumber, set: set, isPR: isPR, groupLetter: groupLetter) {
                 setTypeExerciseIndex = exerciseIndex
                 setTypeSetIndex = setIndex
@@ -7667,6 +7785,16 @@ struct LiveWorkoutView: View {
                 effortCircleButton(exerciseIndex: exerciseIndex, setIndex: setIndex)
             }
             deleteCell(exerciseIndex: exerciseIndex, setIndex: setIndex)
+        }
+        // Patch 275: set note is visible (was CSV-only).
+        // Edit it from the set-number dialog.
+        if let note = set.note, !note.isEmpty {
+            Text(note)
+                .font(.system(size: PlatonType.footnote, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+                .padding(.leading, 10)
+                .padding(.bottom, 4)
+        }
         }
         // Patch 196: 3pt layout padding — the row's tappable
         // controls carry 44pt hit frames (chip, effort, delete,
@@ -8181,6 +8309,13 @@ struct LiveWorkoutView: View {
                         setTypeBadge(type)
                     }
                 }
+                // Patch 275: per-set note, editable here.
+                PlatonTextInput(
+                    placeholder: "Set note (optional)",
+                    text: Binding(
+                        get: { exercises[exerciseIndex].sets[setIndex].note ?? "" },
+                        set: { exercises[exerciseIndex].sets[setIndex].note = $0.isEmpty ? nil : $0 }))
+                    .padding(.top, 10)
             }
         }
     }
@@ -10268,7 +10403,6 @@ private struct MuscleArtTile: View {
 }
 
 struct DayTargetMuscleChip: View {
-    @AppStorage(PlatonGhostDebug.opaqueCardsKey) private var ghostOpaqueCards = false
     var name: String
     var percent: Int
 
@@ -10301,7 +10435,7 @@ struct DayTargetMuscleChip: View {
         // (measured ~9pt arc; radiusS 18 was far rounder).
         .padding(EdgeInsets(top: 9, leading: 9, bottom: 9, trailing: 8))
         .frame(width: 120)
-        .background(ghostOpaqueCards ? AnyShapeStyle(Color.clear) : AnyShapeStyle(Material.ultraThin))
+        .background(AnyShapeStyle(Material.ultraThin))
         .background(PlatonCardBackground())
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
         .overlay(

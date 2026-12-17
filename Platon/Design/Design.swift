@@ -179,35 +179,10 @@ enum PlatonShadowKind {
     case pop
 }
 
-/// Patch 273 (ghost round 4): diagnostic A/B switches, flipped
-/// live from Settings -> Ghost test. Both default OFF = the
-/// current look, byte-for-byte. They exist to isolate frame
-/// cost on device, one variable at a time:
-/// - `shadowsOff`: every shared shadow (card/menu/pop) and the
-///   tab-bar/return-bar shadows render clear at radius 0.
-///   Card shadows are radius 34/40 with no shadowPath — the
-///   classic offscreen-pass cost on every scroll frame.
-/// - `opaqueCards`: card gradient (white 0.52->0.34 Light)
-///   becomes opaque `surfaceSolid`, flat tiles likewise, and
-///   the remaining material sites (tab bar, Dashboard gear
-///   circle, muscle tile) drop `.ultraThinMaterial`. No
-///   translucency = no blending against the field per frame.
-/// Remove this enum + the Settings page once the ghost's
-/// cause is proven and the winning look is baked in.
-enum PlatonGhostDebug {
-    static let shadowsOffKey = "platon.debug.ghostShadowsOff"
-    static let opaqueCardsKey = "platon.debug.ghostOpaqueCards"
-}
-
 private struct PlatonShadowModifier: ViewModifier {
     let kind: PlatonShadowKind
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage(PlatonGhostDebug.shadowsOffKey) private var shadowsOff = false
-
     func body(content: Content) -> some View {
-        if shadowsOff {
-            content.shadow(color: .clear, radius: 0, x: 0, y: 0)
-        } else {
         switch kind {
         case .card:
             content.shadow(
@@ -220,7 +195,6 @@ private struct PlatonShadowModifier: ViewModifier {
             content.shadow(color: .black.opacity(0.45), radius: 24, x: 0, y: 12)
         case .pop:
             content.shadow(color: .black.opacity(0.45), radius: 60, x: 0, y: 24)
-        }
         }
     }
 }
@@ -1245,14 +1219,7 @@ struct PlatonField: View {
 /// padding live on `PlatonCard`, not here.
 struct PlatonCardBackground: View {
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage(PlatonGhostDebug.opaqueCardsKey) private var opaqueCards = false
-
-    @ViewBuilder
     var body: some View {
-        if opaqueCards {
-            // Patch 273 A/B: opaque fill, zero blending.
-            PlatonColor.surfaceSolid
-        } else {
         LinearGradient(
             stops: [
                 .init(color: Color.white.opacity(colorScheme == .dark ? 0.10 : 0.52), location: 0),
@@ -1262,7 +1229,6 @@ struct PlatonCardBackground: View {
             startPoint: UnitPoint(x: 0.35, y: 0),
             endPoint: UnitPoint(x: 0.65, y: 1)
         )
-        }
     }
 }
 
@@ -1356,13 +1322,12 @@ private struct PlatonCardChrome: ViewModifier {
     let radius: CGFloat
 
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage(PlatonGhostDebug.opaqueCardsKey) private var opaqueCards = false
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if density == .flat {
             content
-                .background(flatFill ?? (opaqueCards ? PlatonColor.surfaceSolid : PlatonColor.surface))
+                .background(flatFill ?? PlatonColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: radius))
         } else {
             content
@@ -1382,7 +1347,7 @@ private struct PlatonCardChrome: ViewModifier {
                 // Flip that token to A/B or revert — see
                 // PlatonGlass for how to judge it on device.
                 .background(
-                    PlatonGlass.usesBackdropMaterial && !opaqueCards
+                    PlatonGlass.usesBackdropMaterial
                         ? AnyShapeStyle(Material.ultraThin)
                         : AnyShapeStyle(Color.clear)
                 )
@@ -4442,7 +4407,7 @@ enum PlatonTargets {
         stepsByDay: [Date: Int] = [:]
     ) -> Double? {
         guard let sex = profile.sex,
-              let age = profile.ageYears,
+              let age = profile.effectiveAgeYears,
               let height = profile.heightInches,
               let weight = weightLbs else { return nil }
         let bmr = bmrMifflin(sex: sex, ageYears: age, heightInches: height, weightLbs: weight)

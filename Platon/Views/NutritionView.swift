@@ -404,7 +404,7 @@ struct NutritionView: View {
                     )
                     .platonSheetTopChrome(title: "Display Settings")
                 case .breakdown:
-                    FullBreakdownPage(entries: snap.entries, date: selectedDate, calorieTop: snap.heroCalorieTop, macroTop: snap.macroTop, macroRanges: snap.macroRanges, calorieCenter: snap.calorieCenter, sex: profile?.sex, ageYears: profile?.ageYears)
+                    FullBreakdownPage(entries: snap.entries, date: selectedDate, calorieTop: snap.heroCalorieTop, macroTop: snap.macroTop, macroRanges: snap.macroRanges, calorieCenter: snap.calorieCenter, sex: profile?.sex, ageYears: profile?.effectiveAgeYears)
                         .platonSheetTopChrome(title: "Full Breakdown")
                 case .copyMeals:
                     CopyMealsPage(
@@ -3335,9 +3335,24 @@ private struct LogRecipePage: View {
             Text(recipe.name)
                 .font(.system(size: PlatonType.title2, weight: .bold))
                 .foregroundStyle(PlatonColor.text)
-            Text("Makes \(recipeServings) \(recipeServings == 1 ? "serving" : "servings"). Logging adds each ingredient to the meal below on \(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())), scaled to the servings you pick.")
+            Text("Makes \(recipeServings) \(recipeServings == 1 ? "serving" : "servings")\(recipe.totalWeightGrams.map { " · \($0.cleanNumber) g total" } ?? ""). Logging adds each ingredient to the meal below on \(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())), scaled to the servings you pick.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
+            // Patch 275: imported instructions are readable
+            // here (they were stored/exported, never shown).
+            if !recipe.instructionSteps.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Instructions")
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .foregroundStyle(PlatonColor.text)
+                    ForEach(Array(recipe.instructionSteps.enumerated()), id: \.offset) { index, step in
+                        Text("\(index + 1). \(step)")
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                }
+                .padding(.top, 10)
+            }
         }
     }
 

@@ -114,6 +114,8 @@ struct ProgramSetupWizardView: View {
     /// `summarySelectedDay` then defaults to the first
     /// training day. Reset in `generate()`.
     @State private var summarySelectedWeekday: Int?
+    /// Patch 275: wizard answers persist on the profile.
+    @Query private var profiles: [Profile]
 
     private var steps: [Step] {
         [.avail, .priority, .ul, .types, .split, .gym, .equip, .injuries, .summary]
@@ -1064,6 +1066,14 @@ struct ProgramSetupWizardView: View {
             isCustom: false, isActive: start, days: generation.days
         )
         modelContext.insert(program)
+        // Patch 275: equipment + injury answers persist on
+        // the profile (they were discarded after generation),
+        // so swap suggestions can use them later.
+        if let profile = profiles.first {
+            profile.equipmentProfileTags = equipTags.sorted().joined(separator: ",")
+            profile.injuryAreasRaw = injuriesYN == "yes"
+                ? injuryAreas.sorted().joined(separator: ",") : ""
+        }
         modelContext.platonSaveChecked()
         onFinished(program)
         dismiss()
@@ -3991,6 +4001,8 @@ struct PlanEvolvesView: View {
 /// change by the coordinator. The note-line slot of the old
 /// `.exrow` rows is dropped (reference `pgmItemRow` has none).
 struct AccessoryWorkoutsView: View {
+    /// Patch 275: launch a routine as a live workout.
+    var onLaunch: (AccessoryRoutine) -> Void = { _ in }
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
@@ -4016,7 +4028,7 @@ struct AccessoryWorkoutsView: View {
                 VStack(spacing: 0) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
-                            Text("Short routines that sit alongside your program — extra arms, core, mobility. Build one here, then log it any day from Add activity → Accessory workout.")
+                            Text("Short routines that sit alongside your program — extra arms, core, mobility. Build one here, then tap Start to run it as a live workout any day.")
                                 .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineSpacing(3)
@@ -4156,8 +4168,13 @@ struct AccessoryWorkoutsView: View {
                 .lineSpacing(3)
                 .padding(.top, 3)
             HStack(spacing: PlatonLayout.gapRow) {
-                // Patch 206 (F166): shared secondary /
-                // danger geometry (was hand-rolled pills).
+                // Patch 275: routines can actually launch.
+                Button("Start") {
+                    onLaunch(routine)
+                    dismiss()
+                }
+                .platonPrimary()
+                .disabled(routine.exercises.isEmpty)
                 Button("Edit") {
                     editingRoutine = routine
                     showEditor = true

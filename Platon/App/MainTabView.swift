@@ -274,7 +274,6 @@ private final class ReturnBarCache {
 /// before discarding. Isolated child view so the 1s elapsed
 /// tick re-renders only this bar (238 lesson).
 private struct ReturnToWorkoutBar: View {
-    @AppStorage(PlatonGhostDebug.shadowsOffKey) private var ghostShadowsOff = false
     var info: ReturnBarInfo
     var onReturn: () -> Void
     var onDiscard: () -> Void
@@ -340,7 +339,7 @@ private struct ReturnToWorkoutBar: View {
                 .padding(.bottom, 4)
             }
         }
-        .shadow(color: ghostShadowsOff ? .clear : .black.opacity(0.25), radius: ghostShadowsOff ? 0 : 16, x: 0, y: ghostShadowsOff ? 0 : 8)
+        .shadow(color: .black.opacity(0.25), radius: 16, x: 0, y: 8)
         .padding(.horizontal, PlatonLayout.margin)
     }
 
@@ -375,8 +374,6 @@ private struct ReturnToWorkoutBar: View {
 private struct PlatonFloatingTabBar: View {
     @Binding var selection: Int
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage(PlatonGhostDebug.shadowsOffKey) private var ghostShadowsOff = false
-    @AppStorage(PlatonGhostDebug.opaqueCardsKey) private var ghostOpaqueCards = false
 
     private enum TabIcon {
         case droplet
@@ -416,13 +413,13 @@ private struct PlatonFloatingTabBar: View {
         // tint sits directly behind the content with the
         // material behind it, so the field blurs through the
         // 0.55 tint as in the reference.
-        .background(ghostOpaqueCards ? PlatonColor.surfaceSolid : PlatonColor.tabbarBg, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusL))
-        .background(ghostOpaqueCards ? AnyShapeStyle(Color.clear) : AnyShapeStyle(Material.ultraThin), in: RoundedRectangle(cornerRadius: PlatonLayout.radiusL))
+        .background(PlatonColor.tabbarBg, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusL))
+        .background(AnyShapeStyle(Material.ultraThin), in: RoundedRectangle(cornerRadius: PlatonLayout.radiusL))
         .overlay(
             RoundedRectangle(cornerRadius: PlatonLayout.radiusL)
                 .stroke(PlatonFloatingTabBarStyle.borderColor(isDark: isDark), lineWidth: 1)
         )
-        .shadow(color: ghostShadowsOff ? .clear : PlatonFloatingTabBarStyle.shadowColor(isDark: isDark), radius: ghostShadowsOff ? 0 : 40, x: 0, y: ghostShadowsOff ? 0 : 16)
+        .shadow(color: PlatonFloatingTabBarStyle.shadowColor(isDark: isDark), radius: 40, x: 0, y: 16)
         // The `.tabbar` inset highlight, as on `PlatonCard`: a
         // 1pt top-edge line in white 0.18, inset by the
         // `radiusL` corner radius so it spans the straight top

@@ -39,6 +39,8 @@ struct ExportView: View {
     // Patch 265 (P1-14): day-plan additions/names.
     @Query(sort: \DayPlanAddition.date) private var dayPlanAdditions: [DayPlanAddition]
     @Query(sort: \DayPlanName.date) private var dayPlanNames: [DayPlanName]
+    /// Patch 275: daily check-in history (AppStorage series).
+    @AppStorage(dailyCheckInHistoryStorageKey) private var dailyCheckInHistoryRaw = ""
 
     // Patch 100: import applies its outcomes through this
     // context, on the main actor, and saves once per import.
@@ -438,6 +440,9 @@ struct ExportView: View {
             ExportSection(name: "Check-ins", filename: "check-ins.csv", rowCount: checkIns.count) {
                 CSVExportService.checkInsCSV(checkIns)
             },
+            ExportSection(name: "Daily check-ins", filename: CSVExportService.dailyCheckInsFilename, rowCount: dailyCheckInHistory(from: dailyCheckInHistoryRaw).count) {
+                CSVExportService.dailyCheckInsCSV(dailyCheckInHistory(from: dailyCheckInHistoryRaw))
+            },
             ExportSection(name: "Cycle starts", filename: "cycle-starts.csv", rowCount: cycleStates.flatMap { $0.periodStarts }.count) {
                 CSVExportService.cycleStartsCSV(cycleStates)
             },
@@ -761,6 +766,10 @@ struct ExportView: View {
         /// Patch 206 (F183): prepared UserDefaults merges,
         /// applied only after the model save succeeds.
         var pendingDefaults: [CSVImportService.UserDefaultsImport] = []
+        /// Patch 275: prepared daily check-in merges, applied
+        /// only after the review gate confirms.
+        var pendingDailyCheckIns: [CSVImportService.DailyCheckInImport] = []
+        var dailyCheckInRaw: String
     }
 
     /// Dispatches one parsed file by exact filename to its
@@ -855,6 +864,14 @@ struct ExportView: View {
             counts.skipped = additions.counts.skipped + names.counts.skipped
                 + CSVImportService.dayPlanUnknownKindCount(rows)
             return counts
+        case CSVExportService.dailyCheckInsFilename:
+            // Patch 275: prepare only — apply() runs after
+            // the review gate confirms (confirmPendingImport).
+            let prepared = CSVImportService.prepareDailyCheckInImport(
+                rows, existingRaw: state.dailyCheckInRaw)
+            state.dailyCheckInRaw = prepared.mergedRaw
+            state.pendingDailyCheckIns.append(prepared)
+            return prepared.counts
         case CSVExportService.userDefaultsFilename:
             // Patch 206 (F183/W6-11): prepare only — apply()
             // runs after the model save succeeds (importFiles).
@@ -879,6 +896,7 @@ struct ExportView: View {
         var summaryLines: [String]
         var didChange: Bool
         var pendingDefaults: [CSVImportService.UserDefaultsImport]
+        var pendingDailyCheckIns: [CSVImportService.DailyCheckInImport] = []
     }
 
     /// One section's outcome, for the preview: its display
@@ -904,6 +922,8 @@ struct ExportView: View {
             return "Tape measurements and photo references for days you already have will be updated."
         case "check-ins.csv":
             return "Check-ins for weeks you already have will be replaced."
+        case CSVExportService.dailyCheckInsFilename:
+            return "Daily check-ins for days you already have will be replaced."
         case "cycle-starts.csv":
             return "Cycle starts will merge into your existing cycle data."
         case "profile-targets.csv":
@@ -988,6 +1008,7 @@ struct ExportView: View {
         }
         if saveError == nil {
             for defaults in pending.pendingDefaults { defaults.apply() }
+            for daily in pending.pendingDailyCheckIns { daily.apply() }
         }
         if let saveError {
             importErrorText = "The import could not be saved: \(saveError.localizedDescription) Nothing was saved — try importing again."
@@ -1049,7 +1070,8 @@ struct ExportView: View {
             trainingPrograms: trainingPrograms, favoriteFoods: favoriteFoods,
             customDrinks: customDrinks, recipes: recipes,
             dexaResults: dexaResults, stepEntries: stepEntries,
-            dayPlanAdditions: dayPlanAdditions, dayPlanNames: dayPlanNames
+            dayPlanAdditions: dayPlanAdditions, dayPlanNames: dayPlanNames,
+            dailyCheckInRaw: dailyCheckInHistoryRaw
         )
         for url in urls {
             let filename = url.lastPathComponent
@@ -1122,6 +1144,8 @@ struct ExportView: View {
         // (Patch 206, F183); cancelling rolls back.
         let defaultsChanged = state.pendingDefaults.contains {
             $0.counts.inserted > 0 || $0.counts.updated > 0
+        } || state.pendingDailyCheckIns.contains {
+            $0.counts.inserted > 0 || $0.counts.updated > 0
         }
         let allLines = lines + failedLines
         if didChange || defaultsChanged {
@@ -1131,7 +1155,8 @@ struct ExportView: View {
                     entries: previewEntries, failedLines: failedLines),
                 summaryLines: allLines,
                 didChange: didChange,
-                pendingDefaults: state.pendingDefaults)
+                pendingDefaults: state.pendingDefaults,
+                pendingDailyCheckIns: state.pendingDailyCheckIns)
         } else if lines.isEmpty {
             importErrorText = allLines.isEmpty
                 ? "No files were selected."

@@ -102,6 +102,8 @@ struct ProgressView: View {
     /// shared with the Dashboard checklist row so both
     /// streaks count a check-in day identically.
     @AppStorage(mesocycleCheckInDaysStorageKey) private var mesocycleCheckInDaysRaw = ""
+    /// Patch 275: daily check-in history for the trend card.
+    @AppStorage(dailyCheckInHistoryStorageKey) private var dailyCheckInHistoryRaw = ""
     @State private var showTDEEPopover = false
     @State private var showStreakPopover = false
     @State private var showAvgCalPopover = false
@@ -123,7 +125,7 @@ struct ProgressView: View {
     /// Decoded micro selection; unknown names in the stored string
     /// are dropped rather than shown as empty rows.
     private var selectedMicros: Set<String> {
-        let known: Set<String> = ["Fiber", "Sodium", "Sugar", "Calcium", "Iron", "Potassium", "Vitamin C", "Vitamin D"]
+        let known: Set<String> = ["Fiber", "Sodium", "Sugar", "Calcium", "Iron", "Potassium", "Vitamin C", "Vitamin D", "Cholesterol", "Magnesium", "Zinc", "Vitamin B12"]
         let decoded = Set(selectedMicrosRaw.split(separator: ",").map { String($0) }.filter { !$0.isEmpty })
         return decoded.intersection(known)
     }
@@ -334,7 +336,7 @@ struct ProgressView: View {
     private var tdeeBreakdown: (bmr: Double, pickerTDEE: Double, measured: Double?, blended: Double, usedBlend: Bool)? {
         guard let profile,
               let sex = profile.sex,
-              let age = profile.ageYears,
+              let age = profile.effectiveAgeYears,
               let height = profile.heightInches,
               let weight = calculationWeight else { return nil }
         let bmr = bmrMifflin(sex: sex, ageYears: age, heightInches: height, weightLbs: weight)
@@ -573,6 +575,11 @@ struct ProgressView: View {
                         // (see the summary cards above).
                         AnyView(recoverySection)
                     }
+
+                    // Patch 275: daily check-in trend
+                    // (soreness + sleep hours, last 30 entries).
+                    AnyView(DailyCheckInTrendCard(
+                        entries: dailyCheckInHistory(from: dailyCheckInHistoryRaw)))
 
                     // Check-in history (Patch 102): photo/tape
                     // entries moved behind the Progress Photos
@@ -2093,6 +2100,13 @@ private struct StepGoalDetailView: View {
                 }
             }
             .platonMesoSwitch()
+            // Patch 275: honest while dormant (matches Settings).
+            .disabled(HealthKitService.dormantReason != nil)
+            if let dormant = HealthKitService.dormantReason {
+                Text(dormant)
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+            }
             if showHealthNote {
                 switch healthStatus {
                 case .notConnected:
@@ -2243,7 +2257,7 @@ private struct MicroSettingsPage: View {
     @Binding var selected: Set<String>
     @State private var capMessageShown = false
 
-    private let allMicros = ["Fiber", "Sodium", "Sugar", "Calcium", "Iron", "Potassium", "Vitamin C", "Vitamin D"]
+    private let allMicros = ["Fiber", "Sodium", "Sugar", "Calcium", "Iron", "Potassium", "Vitamin C", "Vitamin D", "Cholesterol", "Magnesium", "Zinc", "Vitamin B12"]
 
     /// Patch 206 (F147): typed binding factory, not an inline
     /// `Binding(get:set:)` at the call site.
@@ -2807,6 +2821,20 @@ private struct ProgressEntriesListView: View {
             }
             .buttonStyle(.plain)
 
+            // Patch 275: tape/body-fat trend summary.
+            if let trend = progressTrendText {
+                PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Trend")
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .foregroundStyle(PlatonColor.text)
+                        Text(trend)
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                }
+            }
+
             if photoSets.isEmpty {
                 PlatonEmptyState(message: "No progress entries yet.", compact: true, showsIcon: false)
                     .padding(.top, 8)
@@ -2855,6 +2883,9 @@ private struct ProgressEntriesListView: View {
                             if let height = tapeAverageText(set, site: "Height") {
                                 measurementRow(label: "Height Measurement", value: height)
                             }
+                            if let hip = tapeAverageText(set, site: "Hip") {
+                                measurementRow(label: "Hip Measurement", value: hip)
+                            }
                         }
                     }
                 }
@@ -2881,6 +2912,33 @@ private struct ProgressEntriesListView: View {
 
     /// Average of a site's two readings, or nil when the set
     /// has no such site.
+    /// Patch 275: first → latest body-fat / waist / hip.
+    private var progressTrendText: String? {
+        let sorted = photoSets.sorted { $0.date < $1.date }
+        func series(_ value: (ProgressPhotoSet) -> Double?) -> (Double, Double)? {
+            let values = sorted.compactMap(value)
+            guard values.count >= 2, let first = values.first, let last = values.last else { return nil }
+            return (first, last)
+        }
+        func tape(_ site: String) -> (ProgressPhotoSet) -> Double? {
+            { set in
+                set.tapeMeasurements.first { $0.site == site }
+                    .map { ($0.first + $0.second) / 2 }
+            }
+        }
+        var parts: [String] = []
+        if let (first, last) = series({ $0.bodyFatPct }) {
+            parts.append("Body fat \(first.cleanNumber)% → \(last.cleanNumber)%")
+        }
+        if let (first, last) = series(tape("Waist")) {
+            parts.append("Waist \(first.cleanNumber) → \(last.cleanNumber)")
+        }
+        if let (first, last) = series(tape("Hip")) {
+            parts.append("Hip \(first.cleanNumber) → \(last.cleanNumber)")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     private func tapeAverageText(_ set: ProgressPhotoSet, site: String) -> String? {
         guard let tape = set.tapeMeasurements.first(where: { $0.site == site }) else { return nil }
         return "\(((tape.first + tape.second) / 2).cleanNumber) \(tape.unit)"
@@ -3003,9 +3061,23 @@ private struct ProgressEntryFormView: View {
         self.originalFilenames = names
         self.extraFilenames = Array(names.dropFirst(3))
         _entryDate = State(initialValue: editingSet?.date ?? Date())
-        _slotFilenames = State(initialValue: (0..<3).map { names.indices.contains($0) ? names[$0] : nil })
-        _slotImages = State(initialValue: (0..<3).map { idx in
-            names.indices.contains(idx) ? ProgressPhotoStore.loadImage(filename: names[idx]) : nil
+        // Patch 275: stored slot identity places each photo
+        // back in its Front/Side/Back slot (a Side-only entry
+        // no longer reopens as Front). Legacy entries without
+        // slots keep filename order.
+        let slotNames = (editingSet?.photoSlotsRaw ?? "")
+            .split(separator: ",").map(String.init)
+        let slotLabels = ["Front", "Side", "Back"]
+        let placed: [String?] = (0..<3).map { idx in
+            if let pos = slotNames.firstIndex(of: slotLabels[idx]),
+               names.indices.contains(pos) {
+                return names[pos]
+            }
+            return slotNames.isEmpty && names.indices.contains(idx) ? names[idx] : nil
+        }
+        _slotFilenames = State(initialValue: placed)
+        _slotImages = State(initialValue: placed.map { name in
+            name.flatMap { ProgressPhotoStore.loadImage(filename: $0) }
         })
         _slotNewData = State(initialValue: [nil, nil, nil])
         let isFemale = profile?.sex == .female
@@ -3445,6 +3517,7 @@ private struct ProgressEntryFormView: View {
         // previously a failed write silently saved without the
         // new photo and deleted the old one.
         var filenames: [String] = []
+        var slotLabels: [String] = []
         var newlyWritten: [String] = []
         for index in 0..<3 {
             if let data = slotNewData[index] {
@@ -3456,8 +3529,10 @@ private struct ProgressEntryFormView: View {
                 }
                 newlyWritten.append(name)
                 filenames.append(name)
+                slotLabels.append(["Front", "Side", "Back"][index])
             } else if let existing = slotFilenames[index] {
                 filenames.append(existing)
+                slotLabels.append(["Front", "Side", "Back"][index])
             }
         }
         // Photos past the 3 slots are preserved as-is (F146).
@@ -3482,6 +3557,7 @@ private struct ProgressEntryFormView: View {
         if let set = editingSet {
             set.date = entryDate.dayStart
             set.photoFilenames = filenames
+            set.photoSlotsRaw = slotLabels.joined(separator: ",")
             set.tapeMeasurements = tapes
             set.bodyFatPct = savedBodyFatPct
         } else {
@@ -3489,7 +3565,8 @@ private struct ProgressEntryFormView: View {
                 date: entryDate.dayStart,
                 photoFilenames: filenames,
                 tapeMeasurements: tapes,
-                bodyFatPct: savedBodyFatPct
+                bodyFatPct: savedBodyFatPct,
+                photoSlotsRaw: slotLabels.joined(separator: ",")
             )
             modelContext.insert(set)
         }
@@ -3581,5 +3658,119 @@ private struct ProgressCameraPicker: UIViewControllerRepresentable {
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
             parent.presentationMode.wrappedValue.dismiss()
         }
+    }
+}
+
+// MARK: - Daily check-in trend (Patch 275)
+
+/// Soreness (1–5) and sleep hours over the last 30 daily
+/// check-ins, shared chart style + scrub callout. Empty until
+/// the first daily check-in is saved.
+private struct DailyCheckInTrendCard: View {
+    var entries: [DailyCheckInEntry]
+    @State private var selectedDate: Date?
+
+    private var recent: [DailyCheckInEntry] { Array(entries.suffix(30)) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            PlatonSectionHeader(title: "Daily check-ins")
+            if recent.isEmpty {
+                PlatonEmptyState(
+                    message: "No daily check-ins yet. Answer the Dashboard check-in and your soreness and sleep trend will show here.",
+                    compact: true, showsIcon: false)
+            } else {
+                PlatonCard {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                        Text(summaryText)
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                        Chart {
+                            ForEach(recent.filter { $0.soreness > 0 }) { entry in
+                                if let date = entry.date {
+                                    LineMark(
+                                        x: .value("Day", date),
+                                        y: .value("Soreness", Double(entry.soreness)))
+                                    .foregroundStyle(PlatonColor.amber)
+                                    .lineStyle(StrokeStyle(lineWidth: PlatonChartStyle.primaryLineWidth))
+                                    .symbolSize(PlatonChartStyle.rawDotSize)
+                                }
+                            }
+                            ForEach(recent.filter { $0.sleepHours != nil }) { entry in
+                                if let date = entry.date, let hours = entry.sleepHours {
+                                    BarMark(
+                                        x: .value("Day", date, unit: .day),
+                                        y: .value("Sleep hours", hours))
+                                    .foregroundStyle(PlatonColor.accent.opacity(0.45))
+                                }
+                            }
+                            if let selectedDate {
+                                RuleMark(x: .value("Day", selectedDate))
+                                    .foregroundStyle(PlatonColor.line)
+                            }
+                        }
+                        .chartYScale(domain: 0...10)
+                        .platonChartYAxis()
+                        .platonChartXAxis()
+                        .chartXSelection(value: $selectedDate)
+                        .frame(height: 160)
+                        .overlay(alignment: .topLeading) {
+                            if let selected = selectedEntry {
+                                PlatonChartCallout(
+                                    title: selected.date?.formatted(.dateTime.month(.abbreviated).day()) ?? selected.dayKey,
+                                    rows: calloutRows(for: selected))
+                            }
+                        }
+                        Text("Amber line: soreness (1–5). Blue bars: sleep hours.")
+                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                }
+            }
+        }
+    }
+
+    private var summaryText: String {
+        let soreness = recent.filter { $0.soreness > 0 }
+        let sleep = recent.compactMap(\.sleepHours)
+        var parts: [String] = ["\(recent.count) check-in\(recent.count == 1 ? "" : "s")"]
+        if !soreness.isEmpty {
+            let avg = Double(soreness.reduce(0) { $0 + $1.soreness }) / Double(soreness.count)
+            parts.append("avg soreness \(String(format: "%.1f", avg))/5")
+        }
+        if !sleep.isEmpty {
+            let avg = sleep.reduce(0, +) / Double(sleep.count)
+            parts.append("avg sleep \(String(format: "%.1f", avg))h")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var selectedEntry: DailyCheckInEntry? {
+        guard let selectedDate else { return nil }
+        return recent.min {
+            abs(($0.date ?? .distantPast).timeIntervalSince(selectedDate))
+                < abs(($1.date ?? .distantPast).timeIntervalSince(selectedDate))
+        }
+    }
+
+    private func calloutRows(for entry: DailyCheckInEntry) -> [PlatonChartCalloutRow] {
+        var rows: [PlatonChartCalloutRow] = []
+        if entry.soreness > 0 {
+            rows.append(PlatonChartCalloutRow(
+                color: PlatonColor.amber, label: "Soreness", value: "\(entry.soreness)/5"))
+        }
+        if let hours = entry.sleepHours {
+            rows.append(PlatonChartCalloutRow(
+                color: PlatonColor.accent, label: "Sleep",
+                value: "\(String(format: "%.1f", hours))h\(entry.sleepQuality.isEmpty ? "" : " · \(entry.sleepQuality)")"))
+        } else if !entry.sleepQuality.isEmpty {
+            rows.append(PlatonChartCalloutRow(
+                color: PlatonColor.accent, label: "Sleep", value: entry.sleepQuality))
+        }
+        if !entry.effort.isEmpty {
+            rows.append(PlatonChartCalloutRow(
+                color: PlatonColor.muted, label: "Effort", value: entry.effort.capitalized))
+        }
+        return rows
     }
 }
