@@ -330,6 +330,17 @@ struct SwapSuggestionResult {
     /// True when any history exists inside the 8-week window,
     /// so the sheet can honestly say the ranking used it.
     var usedHistory: Bool
+    /// Patch 285: true when an equipment profile and/or
+    /// injury areas shaped the ranking, so the sheet can say
+    /// so instead of implying history did it all.
+    var profileApplied: Bool = false
+    /// Patch 285: candidates pushed to the bottom for loading
+    /// a recorded injury area (still listed, warning chip —
+    /// the user can still pick one; nothing auto-swaps).
+    var injuryFlaggedCount: Int = 0
+    /// Patch 285: candidates demoted for needing equipment
+    /// outside the profile (still listed, "Needs …" chip).
+    var equipmentMissingCount: Int = 0
 }
 
 /// Per-exercise performance inside the trailing 8 weeks.
@@ -361,11 +372,25 @@ private struct SwapHistoryStats {
 /// fresh variation). History outside 8 weeks only feeds the
 /// "not done in X wks" chip. Deterministic: score desc,
 /// name A–Z on ties.
+///
+/// Patch 285 (equipment profile + injury-aware swaps): when
+/// `equipmentProfileTags` is non-nil, candidates the profile
+/// can actually do rank up ("Your equipment" / "No equipment
+/// needed") and candidates needing kit outside it rank down
+/// with a "Needs …" chip — demoted, never hidden, because
+/// the user may be somewhere else today. Candidates loading
+/// a recorded injury area sink below everything else with a
+/// "Loads your …" warning chip; they stay tappable and
+/// nothing ever swaps by itself. No profile and no injuries
+/// = the Patch 260 ranking, unchanged (RDLs and everything
+/// else rank on muscle/history alone).
 func swapSuggestions(
     current: ExerciseEntry,
     candidates: [(entry: ExerciseEntry, tier: Int, secondaryScore: Int)],
     history: [(date: Date, exercises: [LoggedExercise])],
-    now: Date = Date()
+    now: Date = Date(),
+    equipmentProfileTags: Set<String>? = nil,
+    injuries: Set<InjuryPart> = []
 ) -> SwapSuggestionResult {
     let windowStart = now.addingTimeInterval(-56 * 24 * 3600)
     let halfStart = now.addingTimeInterval(-28 * 24 * 3600)
@@ -407,6 +432,8 @@ func swapSuggestions(
     }
 
     let currentTags = Set(current.equipmentTagList)
+    var injuryFlaggedCount = 0
+    var equipmentMissingCount = 0
     let suggestions = candidates.map { candidate -> SwapSuggestion in
         let entry = candidate.entry
         let stat = stats[entry.id] ?? SwapHistoryStats()
@@ -436,9 +463,42 @@ func swapSuggestions(
             score += 8
         }
 
+        // Patch 285: profile signals lead the chips, so the
+        // warning/equipment reason is never the one cut by
+        // the 3-chip cap.
         var reasons: [String] = []
+        let injuryHits = injuryPartsLoading(entry, injuries: injuries)
+        if !injuryHits.isEmpty {
+            // Below every non-flagged candidate, whatever its
+            // tier/history score: a swap suggestion must not
+            // lead with work that loads the injured area.
+            score -= 1000
+            injuryFlaggedCount += 1
+            let label = injuryAreaOptions
+                .first { injuryHits.contains($0.part) }?.label ?? "injured area"
+            reasons.append("Loads your \(label.lowercased())")
+        }
+        var profileChip: String? = nil
+        if let profileTags = equipmentProfileTags {
+            let needed = equipmentTags(for: entry)
+            let missing = needed.subtracting(profileTags)
+            if missing.isEmpty {
+                score += 35
+                profileChip = needed.isEmpty
+                    ? "No equipment needed" : "Your equipment"
+            } else {
+                score -= 120
+                equipmentMissingCount += 1
+                let names = missing.sorted()
+                    .map { equipmentLabel(forTag: $0).lowercased() }
+                profileChip = "Needs " + names.prefix(2).joined(separator: " + ")
+            }
+            if let profileChip { reasons.append(profileChip) }
+        }
         if stat.isProgressing { reasons.append("Progressing") }
-        if !sharedTags.isEmpty { reasons.append("Same equipment") }
+        if profileChip == nil, !sharedTags.isEmpty {
+            reasons.append("Same equipment")
+        }
         if stat.sessionsInWindow >= 3 {
             reasons.append("\(stat.sessionsInWindow)× in 8 wks")
         }
@@ -460,6 +520,9 @@ func swapSuggestions(
     return SwapSuggestionResult(
         suggestions: suggestions,
         currentStalled: stats[current.id]?.isStalled ?? false,
-        usedHistory: usedHistory
+        usedHistory: usedHistory,
+        profileApplied: equipmentProfileTags != nil || !injuries.isEmpty,
+        injuryFlaggedCount: injuryFlaggedCount,
+        equipmentMissingCount: equipmentMissingCount
     )
 }

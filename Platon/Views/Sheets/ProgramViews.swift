@@ -371,7 +371,11 @@ struct ProgramSetupWizardView: View {
     /// equipment ids.
     private let wizardGyms: [(id: String, label: String, td: String, equip: [String])] = [
         ("full", "Full commercial gym", "Barbells, racks, cables and machines — everything is available.", ["barbell", "dumbbell", "cable", "machine", "smith", "ezbar", "kb", "trx", "band", "bench"]),
-        ("machines", "Machines & cables gym", "Planet Fitness style — machines, cables, dumbbells and a Smith machine, no free barbell racks.", ["dumbbell", "cable", "machine", "smith", "band"]),
+        // Patch 285: benches included — a machines/cables gym
+        // has them, and without the bench tag every dumbbell
+        // bench press ranked as needing equipment the user
+        // does not have.
+        ("machines", "Machines & cables gym", "Planet Fitness style — machines, cables, dumbbells and a Smith machine, no free barbell racks.", ["dumbbell", "cable", "machine", "smith", "band", "bench"]),
         ("home", "Home gym", "Your own setup — the checklist starts from a barbell, dumbbells, a bench and bands; adjust it next.", ["barbell", "dumbbell", "bench", "band"]),
         ("minimal", "Dumbbells & bodyweight", "Dumbbells and bodyweight movements only.", ["dumbbell", "band"]),
     ]
@@ -1068,11 +1072,16 @@ struct ProgramSetupWizardView: View {
         modelContext.insert(program)
         // Patch 275: equipment + injury answers persist on
         // the profile (they were discarded after generation),
-        // so swap suggestions can use them later.
+        // so swap suggestions can use them later. Patch 285:
+        // they seed the editable Settings profile — an empty
+        // tick list stores the bodyweight-only sentinel, so
+        // "answered: no kit" never reads as "never answered".
         if let profile = profiles.first {
-            profile.equipmentProfileTags = equipTags.sorted().joined(separator: ",")
+            profile.equipmentProfileTags = equipmentProfileRaw(tags: equipTags)
             profile.injuryAreasRaw = injuriesYN == "yes"
-                ? injuryAreas.sorted().joined(separator: ",") : ""
+                ? injuryAreasRaw(parts: injuryParts(
+                    fromRaw: injuryAreas.sorted().joined(separator: ",")))
+                : ""
         }
         modelContext.platonSaveChecked()
         onFinished(program)

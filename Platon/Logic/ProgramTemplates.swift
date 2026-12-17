@@ -518,6 +518,93 @@ private let injuryExclusions: [InjuryPart: [String]] = [
     .neck: ["neck-flexion", "neck-extension"],
 ]
 
+// MARK: - Equipment / injury profile (Patch 285)
+
+/// Stored in `Profile.equipmentProfileTags` when the user has
+/// an equipment profile with NO kit (bodyweight only), so an
+/// empty stored string keeps its Patch 275 meaning — no
+/// profile set up, no equipment filtering — instead of
+/// silently meaning bodyweight-only for every existing user.
+public let equipmentProfileBodyweightOnlyTag = "bodyweight-only"
+
+/// Parses the stored comma-joined equipment profile. Nil =
+/// no profile (swap ranking ignores equipment); an empty set
+/// = bodyweight-only profile; otherwise the ticked tags from
+/// `customEquipmentChecklist`. Unknown tags are dropped, so a
+/// stale import can never invent equipment.
+public func equipmentProfileTags(fromRaw raw: String) -> Set<String>? {
+    let parts = raw.split(separator: ",")
+        .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+        .filter { !$0.isEmpty }
+    guard !parts.isEmpty else { return nil }
+    let known = Set(customEquipmentChecklist.map(\.tag))
+    return Set(parts.filter { known.contains($0) })
+}
+
+/// The stored form of an equipment profile: nil (no profile)
+/// stores empty; an empty set (bodyweight only) stores the
+/// sentinel above; otherwise the tags, sorted.
+public func equipmentProfileRaw(tags: Set<String>?) -> String {
+    guard let tags else { return "" }
+    if tags.isEmpty { return equipmentProfileBodyweightOnlyTag }
+    return tags.sorted().joined(separator: ",")
+}
+
+/// Injury areas in wizard order, label + part. The one list
+/// Settings and the wizard wording share ("Lower back", not
+/// the raw "back").
+public let injuryAreaOptions: [(label: String, part: InjuryPart)] = [
+    ("Lower back", .back), ("Shoulder", .shoulder),
+    ("Knee", .knee), ("Elbow", .elbow), ("Wrist", .wrist),
+    ("Hip", .hip), ("Ankle", .ankle), ("Neck", .neck),
+]
+
+/// Parses stored injury areas (comma-joined wizard labels
+/// from Patch 275, or raw part names from an import).
+/// Unknown words are dropped.
+public func injuryParts(fromRaw raw: String) -> Set<InjuryPart> {
+    var parts: Set<InjuryPart> = []
+    for piece in raw.split(separator: ",") {
+        let word = piece.trimmingCharacters(in: .whitespaces).lowercased()
+        if let option = injuryAreaOptions.first(where: { $0.label.lowercased() == word }) {
+            parts.insert(option.part)
+        } else if let part = InjuryPart(rawValue: word) {
+            parts.insert(part)
+        }
+    }
+    return parts
+}
+
+/// The stored form of the injury areas: wizard labels in
+/// wizard order, comma-joined (the Patch 275 format).
+public func injuryAreasRaw(parts: Set<InjuryPart>) -> String {
+    injuryAreaOptions.filter { parts.contains($0.part) }
+        .map(\.label).joined(separator: ",")
+}
+
+/// Which of the user's injured parts this exercise loads,
+/// by the same conservative id/name substrings program
+/// generation excludes on. Empty = no known loading. This
+/// is a ranking signal for swaps, never a medical claim,
+/// and it bans nothing app-wide: with no injuries recorded
+/// every exercise — RDLs included — ranks as before.
+public func injuryPartsLoading(_ entry: ExerciseEntry,
+                               injuries: Set<InjuryPart>) -> Set<InjuryPart> {
+    guard !injuries.isEmpty else { return [] }
+    let name = entry.name.lowercased()
+    return injuries.filter { part in
+        (injuryExclusions[part] ?? []).contains {
+            entry.id.contains($0) || name.contains($0)
+        }
+    }
+}
+
+/// Plain label for an equipment tag ("pullup" -> "Pull-up
+/// bar"), for "Needs …" swap chips.
+public func equipmentLabel(forTag tag: String) -> String {
+    customEquipmentChecklist.first { $0.tag == tag }?.label ?? tag
+}
+
 // MARK: - Generation
 
 struct ProgramGeneration {

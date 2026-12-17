@@ -197,6 +197,14 @@ struct SettingsView: View {
                         subtitle: preferencesSummary(profile),
                     detail: .preferences)
 
+                    // Patch 285: equipment profile + injury
+                    // areas, consumed by swap suggestions.
+                    settingsRow(
+                        icon: "dumbbell.fill",
+                        title: "Equipment & injuries",
+                        subtitle: equipmentSummary(profile),
+                    detail: .equipment)
+
                     settingsRow(
                         icon: "heart.fill",
                         title: "Apple Health",
@@ -496,7 +504,7 @@ struct SettingsView: View {
                     .padding(.bottom, PlatonLayout.margin)
             }
             .platonSheetTopChrome(title: detail.title)
-        case .appearance, .dexa, .checkin, .preferences, .health, .cycle:
+        case .appearance, .dexa, .checkin, .preferences, .health, .cycle, .equipment:
             // Patch 31 (SM-12): every SettingsDetail case is
             // enumerated explicitly — no `default:` arm. These six
             // save-on-change pages share the generic pushed chrome:
@@ -788,6 +796,10 @@ struct SettingsView: View {
                 }
                 .padding(.top, 6)
             }
+        case .equipment:
+            // Patch 285: own struct (checklist state is all
+            // derived from the profile; every tap auto-saves).
+            EquipmentProfileDetailView(profile: profile)
         case .health:
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 PlatonCard {
@@ -949,6 +961,31 @@ struct SettingsView: View {
         let distance = profile.unitsDistance == .kilometers ? "km" : "mi"
         let week = profile.weekStart == .sunday ? "Sunday" : "Monday"
         return "\(weight) · \(length) · \(distance) · Week starts \(week)"
+    }
+
+    /// Patch 285: Equipment & injuries row subtitle — the
+    /// profile state in one line, honest when unset.
+    private func equipmentSummary(_ profile: Profile) -> String {
+        let tags = equipmentProfileTags(fromRaw: profile.equipmentProfileTags)
+        let injuries = injuryParts(fromRaw: profile.injuryAreasRaw)
+        var parts: [String] = []
+        if let tags {
+            if tags.isEmpty {
+                parts.append("Bodyweight only")
+            } else if tags.count == 1 {
+                parts.append("1 equipment item")
+            } else {
+                parts.append("\(tags.count) equipment items")
+            }
+        }
+        if !injuries.isEmpty {
+            let labels = injuryAreaOptions
+                .filter { injuries.contains($0.part) }.map(\.label)
+            parts.append(labels.joined(separator: ", "))
+        }
+        return parts.isEmpty
+            ? "Not set up — swaps ignore equipment"
+            : parts.joined(separator: " · ")
     }
 
     private func nutritionSummary(_ profile: Profile) -> String {
@@ -2638,8 +2675,134 @@ func mesoPctRow(labels: [String], selectedIndex: Int?, onSelect: @escaping (Int)
     }
 }
 
+/// Patch 285: Equipment & injuries detail. The profile the
+/// program wizard seeds (Patch 275) is editable here, and
+/// swap suggestions consume it: work you have the kit for
+/// ranks up, work needing kit outside the profile ranks
+/// down with a "Needs …" chip, and work loading a recorded
+/// injury area sinks to the bottom with a warning chip.
+/// Nothing is hidden and nothing swaps by itself. Every tap
+/// auto-saves (the Settings rule); changing this does not
+/// rebuild an existing program.
+private struct EquipmentProfileDetailView: View {
+    var profile: Profile
+    @Environment(\.modelContext) private var modelContext
+
+    private var tags: Set<String>? {
+        equipmentProfileTags(fromRaw: profile.equipmentProfileTags)
+    }
+    private var injuries: Set<InjuryPart> {
+        injuryParts(fromRaw: profile.injuryAreasRaw)
+    }
+
+    /// Starting points only — the checklist below is the
+    /// truth, and any tick after a preset makes it custom.
+    private var presets: [(label: String, tags: Set<String>)] {
+        [
+            ("Full gym", Set(customEquipmentChecklist.map(\.tag))),
+            ("Machines & cables",
+             ["dumbbell", "cable", "machine", "smith", "band",
+              "bench", "pullup", "plate", "kettlebell"]),
+            ("Home gym",
+             ["barbell", "dumbbell", "bench", "plate", "band",
+              "pullup", "kettlebell", "box"]),
+            ("Bodyweight only", []),
+        ]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            setSectionHeading("Your equipment", isFirst: true)
+            setNoteText("Swap suggestions rank work you have the kit for first, and push work needing other equipment down with a \u{201C}Needs\u{201D} note. Bodyweight work always counts as available. Nothing is hidden, and nothing swaps by itself.")
+            mesoPctRow(
+                labels: [presets[0].label, presets[1].label],
+                selectedIndex: presetIndex(in: 0...1),
+                onSelect: { applyPreset(presets[$0]) }
+            )
+            mesoPctRow(
+                labels: [presets[2].label, presets[3].label],
+                selectedIndex: presetIndex(in: 2...3).map { $0 - 2 },
+                onSelect: { applyPreset(presets[$0 + 2]) }
+            )
+            if tags == nil {
+                setNoteText("No equipment profile yet — pick a starting point above, or tick what you have below. Until then, swaps ignore equipment.")
+            }
+            VStack(spacing: PlatonLayout.gapRow) {
+                ForEach(customEquipmentChecklist, id: \.tag) { item in
+                    checkRow(label: item.label,
+                             isSelected: tags?.contains(item.tag) ?? false) {
+                        toggleEquipment(item.tag)
+                    }
+                }
+            }
+            if tags != nil {
+                Button("Don\u{2019}t use an equipment profile") {
+                    profile.equipmentProfileTags = ""
+                    modelContext.platonSaveChecked()
+                }
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .foregroundStyle(PlatonColor.accent)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .accessibilityLabel("Stop using an equipment profile for swap suggestions")
+            }
+            setSectionHeading("Injuries")
+            setNoteText("Swap suggestions push work that loads an injured area to the bottom with a warning note. It stays listed and tappable — the choice is always yours. Changing this does not rebuild your current program.")
+            VStack(spacing: PlatonLayout.gapRow) {
+                ForEach(injuryAreaOptions, id: \.part) { option in
+                    checkRow(label: option.label,
+                             isSelected: injuries.contains(option.part)) {
+                        toggleInjury(option.part)
+                    }
+                }
+            }
+        }
+    }
+
+    private func presetIndex(in range: ClosedRange<Int>) -> Int? {
+        guard let tags else { return nil }
+        return range.first { presets[$0].tags == tags }
+    }
+
+    private func applyPreset(_ preset: (label: String, tags: Set<String>)) {
+        profile.equipmentProfileTags = equipmentProfileRaw(tags: preset.tags)
+        modelContext.platonSaveChecked()
+    }
+
+    private func toggleEquipment(_ tag: String) {
+        var set = tags ?? []
+        if set.contains(tag) { set.remove(tag) } else { set.insert(tag) }
+        // Unchecking the last item is a bodyweight-only
+        // profile, not "no profile" — the sentinel keeps
+        // those apart (see equipmentProfileRaw).
+        profile.equipmentProfileTags = equipmentProfileRaw(tags: set)
+        modelContext.platonSaveChecked()
+    }
+
+    private func toggleInjury(_ part: InjuryPart) {
+        var set = injuries
+        if set.contains(part) { set.remove(part) } else { set.insert(part) }
+        profile.injuryAreasRaw = injuryAreasRaw(parts: set)
+        modelContext.platonSaveChecked()
+    }
+
+    /// One checklist row: the shared picker row on a surface
+    /// card, check circle when ticked (the Check-in day row
+    /// pattern).
+    private func checkRow(label: String, isSelected: Bool,
+                          action: @escaping () -> Void) -> some View {
+        PlatonPickerOptionRow(
+            label: label,
+            isSelected: isSelected,
+            selectedFill: PlatonColor.surface2,
+            action: action
+        )
+        .background(isSelected ? Color.clear : PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
+    }
+}
+
 private enum SettingsDetail: Identifiable, Hashable {
-    case profile, appearance, mesocycle, dexa, checkin, preferences, health, peloton, cycle, nutrition, export, cycleLog
+    case profile, appearance, mesocycle, dexa, checkin, preferences, health, peloton, cycle, nutrition, export, cycleLog, equipment
     case legal(LegalView.Document)
 
     var id: Self { self }
@@ -2658,6 +2821,7 @@ private enum SettingsDetail: Identifiable, Hashable {
         case .nutrition: return "Nutrition targets"
         case .export: return "Export your data"
         case .cycleLog: return "Cycle"
+        case .equipment: return "Equipment & injuries"
         case .legal(let document): return document.title
         }
     }
