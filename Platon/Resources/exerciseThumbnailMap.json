@@ -56,8 +56,8 @@
  },
  "barbell-curl": {
   "muscle": "Biceps",
-  "peak": "barbell-curl-start.jpg",
-  "start": null
+  "peak": "cheat-curl-peak.jpg",
+  "start": "cheat-curl-start.jpg"
  },
  "barbell-good-mornings": {
   "muscle": "Hamstrings",
@@ -174,6 +174,36 @@
   "peak": "cable-reverse-fly-peak.jpg",
   "start": "cable-reverse-fly-start.jpg"
  },
+ "captains-chair-leg-raise": {
+  "muscle": "Rectus Abdominis",
+  "peak": "captains-chair-leg-raise-peak.jpg",
+  "start": "captains-chair-leg-raise-start.jpg"
+ },
+ "cat-cow": {
+  "muscle": "Recovery / Mobility",
+  "peak": "cat-cow-main.jpg",
+  "start": null
+ },
+ "chest-supported-dumbbell-row-lat-focused": {
+  "muscle": "Lats",
+  "peak": "chest-supported-db-row-peak.jpg",
+  "start": "chest-supported-db-row-start.jpg"
+ },
+ "chest-supported-machine-row": {
+  "muscle": "Lats",
+  "peak": "chest-supported-machine-row-peak.jpg",
+  "start": "chest-supported-machine-row-start.jpg"
+ },
+ "chin-up-bodyweight": {
+  "muscle": "Lats",
+  "peak": "chin-ups-peak.jpg",
+  "start": "chin-ups-start.jpg"
+ },
+ "dumbbell-chest-supported-row-mid-upper-back": {
+  "muscle": "Rhomboids",
+  "peak": "chest-supported-db-row-peak.jpg",
+  "start": "chest-supported-db-row-start.jpg"
+ },
  "dumbbell-front-raise": {
   "muscle": "Anterior Deltoid",
   "peak": "cable-front-raise-peak.jpg",
@@ -194,6 +224,16 @@
   "peak": "bent-arm-barbell-pullover-peak.jpg",
   "start": "bent-arm-barbell-pullover-start.jpg"
  },
+ "dumbbell-shrug": {
+  "muscle": "Traps",
+  "peak": "chest-supported-dumbbell-shrug-peak.jpg",
+  "start": "chest-supported-dumbbell-shrug-start.jpg"
+ },
+ "hanging-knee-raise": {
+  "muscle": "Rectus Abdominis",
+  "peak": "captains-chair-knee-raise-peak.jpg",
+  "start": "captains-chair-knee-raise-start.jpg"
+ },
  "hyperextensions-glute-focused": {
   "muscle": "Glutes",
   "peak": "back-extension-peak.jpg",
@@ -208,6 +248,11 @@
   "muscle": "Lats",
   "peak": "assisted-pull-ups-peak.jpg",
   "start": "assisted-pull-ups-start.jpg"
+ },
+ "machine-chest-press": {
+  "muscle": "Pec Major",
+  "peak": "chest-press-machine-peak.jpg",
+  "start": "chest-press-machine-start.jpg"
  },
  "mini-band-clamshell": {
   "muscle": "Gluteus Medius",
@@ -269,6 +314,11 @@
   "peak": "cable-curl-peak.jpg",
   "start": "cable-curl-start.jpg"
  },
+ "smith-machine-row-bent-over": {
+  "muscle": "Lats",
+  "peak": "chest-supported-smith-machine-row-peak.jpg",
+  "start": "chest-supported-smith-machine-row-start.jpg"
+ },
  "standing-banded-shoulder-press": {
   "muscle": "Anterior Deltoid",
   "peak": "banded-overhead-press-peak.jpg",
@@ -294,15 +344,35 @@
   "peak": "behind-the-neck-press-peak.jpg",
   "start": "behind-the-neck-press-start.jpg"
  },
+ "standing-weighted-calf-raises": {
+  "muscle": "Calves",
+  "peak": "calf-raise-hold-main.jpg",
+  "start": null
+ },
  "swiss-ball-leg-curls": {
   "muscle": "Hamstrings",
   "peak": "ball-leg-curl-peak.jpg",
   "start": "ball-leg-curl-start.jpg"
  },
+ "upright-row-ez-bar-barbell": {
+  "muscle": "Lateral Deltoid",
+  "peak": "cable-upright-row-peak.jpg",
+  "start": "cable-upright-row-start.jpg"
+ },
+ "wide-grip-barbell-upright-row": {
+  "muscle": "Lateral Deltoid",
+  "peak": "cable-upright-row-peak.jpg",
+  "start": "cable-upright-row-start.jpg"
+ },
  "wide-grip-lat-pulldown": {
   "muscle": "Lats",
   "peak": "behind-the-neck-lat-pulldown-peak.jpg",
   "start": "behind-the-neck-lat-pulldown-start.jpg"
+ },
+ "wrist-curls-cable": {
+  "muscle": "Forearms",
+  "peak": "cable-wrist-curl-peak.jpg",
+  "start": "cable-wrist-curl-start.jpg"
  },
  "zercher-squat": {
   "muscle": "Quadriceps",
