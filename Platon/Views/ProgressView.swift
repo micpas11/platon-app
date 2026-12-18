@@ -90,6 +90,13 @@ struct ProgressView: View {
     @State private var editingCheckInRecord: CheckInRecord?
     /// Patch 295: check-in record pending delete confirmation.
     @State private var checkInRecordToDelete: CheckInRecord?
+    /// Patch 301: check-in history rows are collapsed summary
+    /// rows (date + verdict) — the evidence snapshot only shows
+    /// on the tapped row, and the list shows the newest five
+    /// until "Show all" is tapped, so it stops growing into a
+    /// wall of text. Both reset on tab return (onAppear).
+    @State private var expandedCheckInIDs: Set<PersistentIdentifier> = []
+    @State private var showAllCheckIns = false
     /// Reports pushed-ness to MainTabView (Patch 93.3): the
     /// floating tab bar hides on any pushed page. Defaults to
     /// always-false so standalone/preview construction is
@@ -590,77 +597,31 @@ struct ProgressView: View {
                     if checkIns.isEmpty {
                         PlatonEmptyState(message: "No check-ins yet. Weekly check-ins start from the Dashboard row when one is due.", compact: true, showsIcon: false)
                     } else {
+                        // Patch 301: collapsed summary rows —
+                        // date + verdict only; tap a row for the
+                        // evidence snapshot, calorie change, and
+                        // edit/delete. Newest five until "Show
+                        // all", so the section stops growing
+                        // into a wall of text (Dec 18 screenshot:
+                        // two records already filled the screen).
                         VStack(spacing: 11) {
-                            ForEach(checkIns) { record in
-                                    // Patch 112.1 (F50): PlatonCard,
-                                    // matching the summary cards — the flat
-                                    // surface fill read as a different
-                                    // color. Content verbatim; PlatonCard
-                                    // pads 14/16 itself (was 16/16).
-                                    PlatonCard {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            HStack(spacing: 10) {
-                                                Text("Check-in · \(record.weekStartDate, style: .date)")
-                                                    .lineLimit(1)
-                                                    // Patch 112.1 (F50): title in
-                                                    // the default text color, bold —
-                                                    // like the Progress Photos title.
-                                                    // The all-muted title is what made
-                                                    // the tile read gray.
-                                                    .font(.system(size: PlatonType.body, weight: .bold))
-                                                Spacer()
-                                                Button { editingCheckInRecord = record; path.append(.checkIn) } label: {
-                                                    Image(systemName: "pencil")
-                                                        .font(.system(size: PlatonType.sub))
-                                                        .foregroundStyle(PlatonColor.muted)
-                                                        // Patch 158 (W4-10): 44pt hit
-                                                        // target — the glyph is
-                                                        // unchanged (was 32pt).
-                                                        .frame(width: 44, height: 44)
-                                                }
-                                                .buttonStyle(.plain)
-                                                .accessibilityLabel("Open check-in")
-                                                // Patch 295: check-in
-                                                // records had no delete
-                                                // path. Confirmed below.
-                                                Button { checkInRecordToDelete = record } label: {
-                                                    Image(systemName: "trash")
-                                                        .font(.system(size: PlatonType.sub))
-                                                        .foregroundStyle(PlatonColor.muted)
-                                                        .frame(width: 44, height: 44)
-                                                        .contentShape(Rectangle())
-                                                }
-                                                .buttonStyle(.plain)
-                                                .accessibilityLabel("Delete check-in")
-                                            }
-                                            Text(record.verdict)
-                                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                                .foregroundStyle(PlatonColor.muted)
-                                            // Patch 255 (rec 6): evidence
-                                            // snapshot frozen at record
-                                            // time; pre-255 records have
-                                            // none and show verdict only.
-                                            if let snapshot = record.evidenceSnapshot {
-                                                Text(snapshot)
-                                                    .font(.system(size: PlatonType.sub, weight: .medium))
-                                                    .foregroundStyle(PlatonColor.muted)
-                                            }
-                                            if let change = record.appliedCalorieChange {
-                                                // Patch 206 (F193): an accepted
-                                                // recommendation (marked in the
-                                                // stored verdict by the flow) reads
-                                                // as applied; a typed suggestion
-                                                // from the edit page reads as not
-                                                // applied. The old copy claimed
-                                                // the opposite for accepted ones.
-                                                Text(record.verdict.contains("Accepted — target updated")
-                                                    ? "Calorie change applied: \(change > 0 ? "+" : "")\(change) cal"
-                                                    : "Suggested calorie change: \(change > 0 ? "+" : "")\(change) cal · not applied automatically")
-                                                    .font(.system(size: PlatonType.sub, weight: .medium))
-                                                    .foregroundStyle(PlatonColor.muted)
-                                            }
-                                        }
-                                    }
+                            ForEach(showAllCheckIns ? checkIns : Array(checkIns.prefix(5))) { record in
+                                checkInHistoryRow(record)
+                            }
+                            if checkIns.count > 5 {
+                                Button {
+                                    showAllCheckIns.toggle()
+                                    if !showAllCheckIns { expandedCheckInIDs = [] }
+                                } label: {
+                                    Text(showAllCheckIns
+                                        ? "Show fewer check-ins"
+                                        : "Show all \(checkIns.count) check-ins")
+                                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                                        .foregroundStyle(PlatonColor.accent)
+                                        .frame(maxWidth: .infinity, minHeight: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -710,6 +671,9 @@ struct ProgressView: View {
                     weightExpanded = false
                     nutritionExpanded = false
                     workoutsExpanded = false
+                    // Patch 301: check-in rows collapse too.
+                    expandedCheckInIDs = []
+                    showAllCheckIns = false
                     weightRange = "14d"
                     macroChartMetric = .calories
                     macroWeekOffset = 0
@@ -789,6 +753,229 @@ struct ProgressView: View {
                 if path.last != .progressEntries { path.append(.progressEntries) }
             }
         }
+    }
+
+    /// Patch 301: one check-in history row as a visual
+    /// summary, collapsed by default — direction icon tile,
+    /// date + verdict, and the calorie step as the big number
+    /// on the right. Tapping expands metric tiles parsed from
+    /// the frozen evidence snapshot (Patch 255: trend, rate vs
+    /// target, intake, TDEE, logging days) instead of the old
+    /// paragraph wall; an unparseable snapshot (old/imported
+    /// records) falls back to its text. Edit/delete (Patch
+    /// 295) live in the expanded area.
+    @ViewBuilder
+    private func checkInHistoryRow(_ record: CheckInRecord) -> some View {
+        let expanded = expandedCheckInIDs.contains(record.persistentModelID)
+        let delta = checkInDelta(record)
+        PlatonCard {
+            VStack(alignment: .leading, spacing: 0) {
+                Button {
+                    if expanded {
+                        expandedCheckInIDs.remove(record.persistentModelID)
+                    } else {
+                        expandedCheckInIDs.insert(record.persistentModelID)
+                    }
+                } label: {
+                    HStack(spacing: PlatonLayout.gap) {
+                        ZStack {
+                            Circle().fill(checkInDirectionColor(delta).opacity(0.16))
+                            Image(systemName: checkInDirectionIcon(delta))
+                                .font(.system(size: PlatonType.body, weight: .bold))
+                                .foregroundStyle(checkInDirectionColor(delta))
+                        }
+                        .frame(width: 38, height: 38)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(record.weekStartDate.formatted(.dateTime.month(.wide).day().year()))
+                                .lineLimit(1)
+                                .font(.system(size: PlatonType.body, weight: .bold))
+                                .foregroundStyle(PlatonColor.text)
+                            Text(record.verdict)
+                                .lineLimit(expanded ? nil : 1)
+                                .multilineTextAlignment(.leading)
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                        Spacer(minLength: 8)
+                        if let delta, delta != 0 {
+                            VStack(alignment: .trailing, spacing: 0) {
+                                Text("\(delta > 0 ? "+" : "−")\(abs(delta))")
+                                    .font(.system(size: PlatonType.value, weight: .bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(checkInDirectionColor(delta))
+                                Text("cal/day")
+                                    .font(.system(size: PlatonType.caption, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.faint)
+                            }
+                        }
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                            .foregroundStyle(PlatonColor.faint)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Check-in, \(record.weekStartDate.formatted(date: .abbreviated, time: .omitted)), \(record.verdict)")
+                .accessibilityHint(expanded ? "Tap to collapse" : "Tap for details")
+                if expanded {
+                    Divider()
+                        .padding(.vertical, PlatonLayout.gap)
+                    checkInEvidence(record)
+                    HStack(spacing: 8) {
+                        if let change = record.appliedCalorieChange, change != 0 {
+                            let applied = record.verdict.contains("Accepted — target updated")
+                            Label(applied ? "Applied to target" : "Suggested, not applied",
+                                  systemImage: applied ? "checkmark.circle.fill" : "lightbulb")
+                                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                .foregroundStyle(applied ? PlatonColor.volt : PlatonColor.muted)
+                        }
+                        Spacer()
+                        Button { editingCheckInRecord = record; path.append(.checkIn) } label: {
+                            Image(systemName: "pencil")
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(PlatonColor.muted)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Open check-in")
+                        Button { checkInRecordToDelete = record } label: {
+                            Image(systemName: "trash")
+                                .font(.system(size: PlatonType.sub))
+                                .foregroundStyle(PlatonColor.muted)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Delete check-in")
+                    }
+                }
+            }
+        }
+    }
+
+    /// The calorie step for the row's big number: the stored
+    /// change when present, else the number inside the verdict
+    /// ("Decrease calories by 300 cal/day."). Nil = keep /
+    /// no verdict, no number shown.
+    private func checkInDelta(_ record: CheckInRecord) -> Int? {
+        if let change = record.appliedCalorieChange { return change }
+        let digits = record.verdict.filter { $0.isNumber }
+        guard let amount = Int(digits), amount > 0 else { return nil }
+        if record.verdict.hasPrefix("Decrease") { return -amount }
+        if record.verdict.hasPrefix("Increase") { return amount }
+        return nil
+    }
+
+    private func checkInDirectionIcon(_ delta: Int?) -> String {
+        guard let delta, delta != 0 else { return "equal" }
+        return delta < 0 ? "arrow.down" : "arrow.up"
+    }
+
+    private func checkInDirectionColor(_ delta: Int?) -> Color {
+        guard let delta, delta != 0 else { return PlatonColor.volt }
+        return delta < 0 ? PlatonColor.amber : PlatonColor.accent
+    }
+
+    /// Expanded evidence as metric tiles (Patch 301). Parses
+    /// the frozen snapshot's known format (CheckInFlowView
+    /// `evidenceSnapshotText`); anything unparseable keeps
+    /// the original text so no record loses its evidence.
+    @ViewBuilder
+    private func checkInEvidence(_ record: CheckInRecord) -> some View {
+        let tiles = checkInEvidenceTiles(record.evidenceSnapshot)
+        if tiles.isEmpty {
+            if let snapshot = record.evidenceSnapshot {
+                Text(snapshot)
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+        } else {
+            LazyVGrid(
+                columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+                spacing: 8
+            ) {
+                ForEach(tiles) { tile in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label(tile.label, systemImage: tile.icon)
+                            .font(.system(size: PlatonType.caption, weight: .bold))
+                            .foregroundStyle(PlatonColor.faint)
+                            .lineLimit(1)
+                        Text(tile.value)
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(PlatonColor.text)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        if let detail = tile.detail {
+                            Text(detail)
+                                .font(.system(size: PlatonType.caption, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                                .lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(PlatonColor.surfaceSecondary)
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
+                }
+            }
+        }
+    }
+
+    private struct CheckInEvidenceTile: Identifiable {
+        var label: String
+        var icon: String
+        var value: String
+        var detail: String? = nil
+        var id: String { label }
+    }
+
+    private func checkInEvidenceTiles(_ snapshot: String?) -> [CheckInEvidenceTile] {
+        guard let snapshot else { return [] }
+        func groups(_ pattern: String) -> [String]? {
+            guard let regex = try? NSRegularExpression(pattern: pattern),
+                  let match = regex.firstMatch(
+                    in: snapshot, range: NSRange(snapshot.startIndex..., in: snapshot))
+            else { return nil }
+            return (1..<match.numberOfRanges).map { index in
+                Range(match.range(at: index), in: snapshot).map { String(snapshot[$0]) } ?? ""
+            }
+        }
+        var tiles: [CheckInEvidenceTile] = []
+        if let trend = groups(#"Trend: prior 7 days \(([^)]*)\) ([\d.]+) (lb|kg) → last 7 days \(([^)]*)\) ([\d.]+) (?:lb|kg)"#) {
+            tiles.append(CheckInEvidenceTile(
+                label: "TREND", icon: "chart.line.uptrend.xyaxis",
+                value: "\(trend[1]) → \(trend[4]) \(trend[2])",
+                detail: "\(trend[0]) → \(trend[3])"))
+        }
+        if let rate = groups(#"Rate ([+-]?[\d.]+) (lb|kg)/week; target ([+-]?[\d.]+)"#) {
+            tiles.append(CheckInEvidenceTile(
+                label: "RATE", icon: "speedometer",
+                value: "\(rate[0]) \(rate[1])/wk",
+                detail: "target \(rate[2]) \(rate[1])/wk"))
+        }
+        if let intake = groups(#"Average intake ([\d,]+) kcal/day"#) {
+            tiles.append(CheckInEvidenceTile(
+                label: "AVG INTAKE", icon: "fork.knife",
+                value: "\(intake[0]) kcal", detail: "per day"))
+        }
+        if let tdee = groups(#"Estimated TDEE ~([\d,]+) kcal"#) {
+            tiles.append(CheckInEvidenceTile(
+                label: "EST. TDEE", icon: "flame",
+                value: "~\(tdee[0]) kcal", detail: "per day"))
+        }
+        if let days = groups(#"(\d+) weigh-in days, (\d+) food-log days"#) {
+            tiles.append(CheckInEvidenceTile(
+                label: "WEIGH-INS", icon: "scalemass",
+                value: "\(days[0]) of 7 days"))
+            tiles.append(CheckInEvidenceTile(
+                label: "FOOD LOG", icon: "list.bullet.clipboard",
+                value: "\(days[1]) of 7 days"))
+        }
+        return tiles
     }
 
     // MARK: - Sections
@@ -3822,6 +4009,42 @@ private struct DailyCheckInTrendCard: View {
 
     private var recent: [DailyCheckInEntry] { Array(entries.suffix(30)) }
 
+    /// Patch 301: entries the chart can actually plot. A
+    /// check-in with neither soreness nor sleep hours (effort /
+    /// quality only) used to draw a tall empty chart.
+    private var plottable: [DailyCheckInEntry] {
+        recent.filter { $0.date != nil && ($0.soreness > 0 || $0.sleepHours != nil) }
+    }
+    private var hasSoreness: Bool { plottable.contains { $0.soreness > 0 } }
+    private var hasSleep: Bool { plottable.contains { $0.sleepHours != nil } }
+
+    /// Patch 301: the Y axis fits the data instead of a fixed
+    /// 0...10 — soreness alone reads on its own 0...5 scale
+    /// (a 1/5 dot sat on the floor of 0...10, invisible);
+    /// sleep bars stretch it to whole hours above the tallest
+    /// bar, at least 8 so the soreness line keeps headroom.
+    private var yDomain: ClosedRange<Double> {
+        guard hasSleep else { return 0...5 }
+        let tallest = plottable.compactMap(\.sleepHours).max() ?? 0
+        return 0...max(8, tallest.rounded(.up))
+    }
+
+    /// Patch 301: pad the X domain so one or two check-ins sit
+    /// centred in a week-wide window instead of collapsing to
+    /// an edge with no date labels; longer spans get a day of
+    /// breathing room each side.
+    private var xDomain: ClosedRange<Date>? {
+        let dates = plottable.compactMap(\.date)
+        guard let first = dates.min(), let last = dates.max() else { return nil }
+        let day: TimeInterval = 86_400
+        let span = last.timeIntervalSince(first)
+        if span < 6 * day {
+            let mid = first.addingTimeInterval(span / 2)
+            return mid.addingTimeInterval(-3 * day)...mid.addingTimeInterval(3 * day)
+        }
+        return first.addingTimeInterval(-day)...last.addingTimeInterval(day)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             PlatonSectionHeader(title: "Daily check-ins")
@@ -3832,67 +4055,109 @@ private struct DailyCheckInTrendCard: View {
             } else {
                 PlatonCard {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        Text(summaryText)
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
-                        Chart {
-                            ForEach(recent.filter { $0.soreness > 0 }) { entry in
-                                if let date = entry.date {
-                                    LineMark(
-                                        x: .value("Day", date),
-                                        y: .value("Soreness", Double(entry.soreness)))
-                                    .foregroundStyle(PlatonColor.amber)
-                                    .lineStyle(StrokeStyle(lineWidth: PlatonChartStyle.primaryLineWidth))
-                                    .symbolSize(PlatonChartStyle.rawDotSize)
-                                }
-                            }
-                            ForEach(recent.filter { $0.sleepHours != nil }) { entry in
-                                if let date = entry.date, let hours = entry.sleepHours {
-                                    BarMark(
-                                        x: .value("Day", date, unit: .day),
-                                        y: .value("Sleep hours", hours))
-                                    .foregroundStyle(PlatonColor.accent.opacity(0.45))
-                                }
-                            }
-                            if let selectedDate {
-                                RuleMark(x: .value("Day", selectedDate))
-                                    .foregroundStyle(PlatonColor.line)
-                            }
+                        summaryChips
+                        if plottable.isEmpty {
+                            Text("Logged — add soreness or sleep hours in the Dashboard check-in and the trend will show here.")
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                        } else {
+                            chart
                         }
-                        .chartYScale(domain: 0...10)
-                        .platonChartYAxis()
-                        .platonChartXAxis()
-                        .chartXSelection(value: $selectedDate)
-                        .frame(height: 160)
-                        .overlay(alignment: .topLeading) {
-                            if let selected = selectedEntry {
-                                PlatonChartCallout(
-                                    title: selected.date?.formatted(.dateTime.month(.abbreviated).day()) ?? selected.dayKey,
-                                    rows: calloutRows(for: selected))
-                            }
-                        }
-                        Text("Amber line: soreness (1–5). Blue bars: sleep hours.")
-                            .font(.system(size: PlatonType.footnote, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
                     }
                 }
             }
         }
     }
 
-    private var summaryText: String {
+    /// Patch 301: compact (118pt, was 160), explicit amber
+    /// points so a single check-in is a visible dot (a lone
+    /// LineMark draws no line), fixed-width sleep bars so one
+    /// bar is a bar, not a hairline or a full-width block.
+    private var chart: some View {
+        Chart {
+            ForEach(plottable.filter { $0.sleepHours != nil }) { entry in
+                if let date = entry.date, let hours = entry.sleepHours {
+                    BarMark(
+                        x: .value("Day", date, unit: .day),
+                        y: .value("Sleep hours", hours),
+                        width: .fixed(16))
+                    .foregroundStyle(PlatonColor.accent.opacity(0.45))
+                    .cornerRadius(4)
+                }
+            }
+            ForEach(plottable.filter { $0.soreness > 0 }) { entry in
+                if let date = entry.date {
+                    LineMark(
+                        x: .value("Day", date),
+                        y: .value("Soreness", Double(entry.soreness)))
+                    .foregroundStyle(PlatonColor.amber)
+                    .lineStyle(StrokeStyle(lineWidth: PlatonChartStyle.primaryLineWidth))
+                    PointMark(
+                        x: .value("Day", date),
+                        y: .value("Soreness", Double(entry.soreness)))
+                    .foregroundStyle(PlatonColor.amber)
+                    .symbolSize(64)
+                }
+            }
+            if let selectedDate {
+                RuleMark(x: .value("Day", selectedDate))
+                    .foregroundStyle(PlatonColor.line)
+            }
+        }
+        .chartYScale(domain: yDomain)
+        .chartXScale(domain: xDomain ?? Date()...Date())
+        .platonChartYAxis()
+        .platonChartXAxis()
+        .chartXSelection(value: $selectedDate)
+        .frame(height: 118)
+        .overlay(alignment: .topLeading) {
+            if let selected = selectedEntry {
+                PlatonChartCallout(
+                    title: selected.date?.formatted(.dateTime.month(.abbreviated).day()) ?? selected.dayKey,
+                    rows: calloutRows(for: selected))
+            }
+        }
+    }
+
+    /// Patch 301: the summary as stat chips — count, average
+    /// soreness (amber dot), average sleep (blue bar) — which
+    /// also serve as the chart legend, replacing both text
+    /// lines that framed the old empty chart.
+    private var summaryChips: some View {
         let soreness = recent.filter { $0.soreness > 0 }
         let sleep = recent.compactMap(\.sleepHours)
-        var parts: [String] = ["\(recent.count) check-in\(recent.count == 1 ? "" : "s")"]
-        if !soreness.isEmpty {
-            let avg = Double(soreness.reduce(0) { $0 + $1.soreness }) / Double(soreness.count)
-            parts.append("avg soreness \(String(format: "%.1f", avg))/5")
+        return HStack(spacing: 8) {
+            summaryChip(icon: "checkmark.circle", color: PlatonColor.volt,
+                        text: "\(recent.count) check-in\(recent.count == 1 ? "" : "s")")
+            if !soreness.isEmpty {
+                let avg = Double(soreness.reduce(0) { $0 + $1.soreness }) / Double(soreness.count)
+                summaryChip(icon: "circle.fill", color: PlatonColor.amber,
+                            text: "Soreness \(String(format: "%.1f", avg))/5")
+            }
+            if !sleep.isEmpty {
+                let avg = sleep.reduce(0, +) / Double(sleep.count)
+                summaryChip(icon: "moon.fill", color: PlatonColor.accent,
+                            text: "Sleep \(String(format: "%.1f", avg))h")
+            }
+            Spacer(minLength: 0)
         }
-        if !sleep.isEmpty {
-            let avg = sleep.reduce(0, +) / Double(sleep.count)
-            parts.append("avg sleep \(String(format: "%.1f", avg))h")
+    }
+
+    private func summaryChip(icon: String, color: Color, text: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.system(size: PlatonType.caption, weight: .bold))
+                .foregroundStyle(color)
+            Text(text)
+                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(PlatonColor.text)
+                .lineLimit(1)
         }
-        return parts.joined(separator: " · ")
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(PlatonColor.surfaceSecondary)
+        .clipShape(Capsule())
     }
 
     private var selectedEntry: DailyCheckInEntry? {
