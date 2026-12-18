@@ -1324,15 +1324,21 @@ struct ProgressView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     .padding(.top, 5)
-                if let subline {
-                    Text(subline)
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
-                        .lineSpacing(12 * 0.35)
-                        .foregroundStyle(PlatonColor.muted)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .padding(.top, 3)
-                }
+                // Patch 308: always reserve the subline row.
+                // The Streak tile passes nil while Avg Calories
+                // and Est. TDEE pass text, which made the
+                // streak box one line shorter than the other
+                // two. A blank placeholder keeps all three
+                // tiles exactly the same height (and covers
+                // Est. TDEE when its breakdown is nil too).
+                Text(subline ?? " ")
+                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .lineSpacing(12 * 0.35)
+                    .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .padding(.top, 3)
+                    .accessibilityHidden(subline == nil)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             }
