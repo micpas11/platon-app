@@ -45,9 +45,15 @@ extension View {
     /// Shared Y axis: leading footnote muted labels, hairline
     /// gridlines in the `line` token. Pass `format` for grouped /
     /// clean-number labels; nil keeps Charts' default label.
-    func platonChartYAxis(format: ((Double) -> String)? = nil) -> some View {
+    func platonChartYAxis(
+        format: ((Double) -> String)? = nil,
+        desiredCount: Int? = nil
+    ) -> some View {
         chartYAxis {
-            AxisMarks(position: .leading) { value in
+            AxisMarks(
+                position: .leading,
+                values: desiredCount.map { .automatic(desiredCount: $0) } ?? .automatic
+            ) { value in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: PlatonChartStyle.gridLineWidth))
                     .foregroundStyle(PlatonColor.line)
                 AxisValueLabel {
@@ -63,9 +69,9 @@ extension View {
 
     /// Shared X axis: footnote muted labels, no gridlines (the
     /// Y gridlines already carry the reading guide).
-    func platonChartXAxis() -> some View {
+    func platonChartXAxis(desiredCount: Int? = nil) -> some View {
         chartXAxis {
-            AxisMarks { _ in
+            AxisMarks(values: desiredCount.map { .automatic(desiredCount: $0) } ?? .automatic) { _ in
                 AxisValueLabel()
                     .font(.system(size: PlatonType.footnote, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
@@ -146,9 +152,9 @@ struct PlatonChartCallout: View {
         .padding(.horizontal, PlatonLayout.margin)
         .frame(minWidth: 182, alignment: .leading)
         .background(PlatonColor.surfaceSolid)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                 .stroke(PlatonColor.glassLine, lineWidth: 1)
         )
         .platonShadow(.menu)

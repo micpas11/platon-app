@@ -714,11 +714,13 @@ enum WeightChartMode {
 }
 
 /// The weigh-in chart, shared by the card and the destination.
-/// Patch 262 hierarchy: trend line primary with soft area
-/// gradient, raw weigh-ins as small faint dots (no connecting
-/// line), catmullRom smoothing, endpoints + selection points
-/// only, no legend row, callout follows the scrub side. 6mo/All
-/// bucket to weekly medians. Card 168pt, analysis 210pt.
+/// Patch 303 hierarchy (user: dots + a green line read ugly):
+/// summary header (current trend, range change, latest scale),
+/// accent trend line primary with soft area gradient, daily
+/// weigh-ins as one faint connected line (no dot field),
+/// latest + selection halos only, small legend, callout follows
+/// the scrub side. 6mo/All bucket to weekly medians.
+/// Card 168pt, analysis 210pt.
 struct WeightChartView: View {
     var weighIns: [WeighIn]
     @Binding var range: String
@@ -890,14 +892,17 @@ struct WeightChartView: View {
         } else {
             PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
                 VStack(alignment: .leading, spacing: 0) {
+                    chartHeader(points: chartPoints)
                     ZStack(alignment: calloutOnTrailing ? .topTrailing : .topLeading) {
                         Chart {
+                            // Patch 303: soft area under an accent
+                            // trend line; daily weigh-ins ride as
+                            // one faint connected line underneath
+                            // (separate ForEach per series, the
+                            // DEXA-chart pattern), never a field
+                            // of dots. Only the latest point and
+                            // the scrub selection get markers.
                             ForEach(Array(chartPoints.enumerated()), id: \.offset) { _, point in
-                                // Patch 262 hierarchy: soft area
-                                // under the trend, trend line
-                                // primary (2.5, catmullRom), raw
-                                // weigh-ins as small faint dots
-                                // with NO connecting line.
                                 AreaMark(
                                     x: .value("Date", point.date),
                                     yStart: .value("Base", domain.lowerBound),
@@ -905,21 +910,32 @@ struct WeightChartView: View {
                                 )
                                 .interpolationMethod(.catmullRom)
                                 .foregroundStyle(
-                                    PlatonChartStyle.areaGradient(PlatonColor.voltMuted)
+                                    PlatonChartStyle.areaGradient(PlatonColor.accent)
                                 )
                                 LineMark(
                                     x: .value("Date", point.date),
                                     y: .value("Trend", point.trend)
                                 )
                                 .interpolationMethod(.catmullRom)
-                                .lineStyle(StrokeStyle(lineWidth: PlatonChartStyle.primaryLineWidth))
-                                .foregroundStyle(PlatonColor.voltMuted)
-                                PointMark(
+                                .lineStyle(StrokeStyle(
+                                    lineWidth: 3,
+                                    lineCap: .round,
+                                    lineJoin: .round
+                                ))
+                                .foregroundStyle(PlatonColor.accent)
+                            }
+                            ForEach(Array(chartPoints.enumerated()), id: \.offset) { _, point in
+                                LineMark(
                                     x: .value("Date", point.date),
                                     y: .value("Weight", point.weight)
                                 )
-                                .symbolSize(isBucketed ? 28 : PlatonChartStyle.rawDotSize)
-                                .foregroundStyle(PlatonColor.faint)
+                                .interpolationMethod(.monotone)
+                                .lineStyle(StrokeStyle(
+                                    lineWidth: 1.25,
+                                    lineCap: .round,
+                                    lineJoin: .round
+                                ))
+                                .foregroundStyle(PlatonColor.faint.opacity(0.55))
                                 if showPeriodMarkers, isPeriodDay(date: point.date, starts: periodStarts, averageLength: averageCycleLengthDays) {
                                     PointMark(
                                         x: .value("Date", point.date),
@@ -929,41 +945,60 @@ struct WeightChartView: View {
                                     .foregroundStyle(PlatonColor.cycle)
                                 }
                             }
-                            // Point policy: endpoints + selection
-                            // only (Patch 262).
-                            if let first = chartPoints.first {
+                            if chartPoints.count == 1, let only = chartPoints.first {
+                                // One reading draws no line; the
+                                // halo below still marks it, and
+                                // the header carries the number.
                                 PointMark(
-                                    x: .value("Date", first.date),
-                                    y: .value("Trend", first.trend)
+                                    x: .value("Date", only.date),
+                                    y: .value("Weight", only.weight)
                                 )
                                 .symbolSize(PlatonChartStyle.endpointDotSize)
-                                .foregroundStyle(PlatonColor.voltMuted)
+                                .foregroundStyle(PlatonColor.faint)
                             }
-                            if let last = chartPoints.last, chartPoints.count > 1 {
+                            if let last = chartPoints.last {
                                 PointMark(
                                     x: .value("Date", last.date),
                                     y: .value("Trend", last.trend)
                                 )
-                                .symbolSize(PlatonChartStyle.endpointDotSize)
-                                .foregroundStyle(PlatonColor.voltMuted)
+                                .symbolSize(120)
+                                .foregroundStyle(PlatonColor.accent.opacity(0.18))
+                                PointMark(
+                                    x: .value("Date", last.date),
+                                    y: .value("Trend", last.trend)
+                                )
+                                .symbolSize(46)
+                                .foregroundStyle(PlatonColor.accent)
                             }
                             if let callout {
                                 RuleMark(x: .value("Selected date", callout.date))
-                                    .foregroundStyle(PlatonColor.muted)
-                                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [6, 4]))
+                                    .foregroundStyle(PlatonColor.muted.opacity(0.6))
+                                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                                PointMark(
+                                    x: .value("Date", callout.date),
+                                    y: .value("Weight", callout.weight)
+                                )
+                                .symbolSize(52)
+                                .foregroundStyle(PlatonColor.faint)
+                                PointMark(
+                                    x: .value("Date", callout.date),
+                                    y: .value("Trend", callout.trend)
+                                )
+                                .symbolSize(130)
+                                .foregroundStyle(PlatonColor.accent.opacity(0.20))
                                 PointMark(
                                     x: .value("Date", callout.date),
                                     y: .value("Trend", callout.trend)
                                 )
                                 .symbolSize(PlatonChartStyle.selectionDotSize)
-                                .foregroundStyle(PlatonColor.voltMuted)
+                                .foregroundStyle(PlatonColor.accent)
                             }
                         }
                         .frame(height: height)
                         .chartXSelection(value: $selectedDate)
                         .chartYScale(domain: domain)
-                        .platonChartYAxis()
-                        .platonChartXAxis()
+                        .platonChartYAxis(desiredCount: 4)
+                        .platonChartXAxis(desiredCount: 4)
                         // Patch 262: animate the chart on range
                         // change, never the container (ghost
                         // lessons).
@@ -975,7 +1010,7 @@ struct WeightChartView: View {
                                 detail: calloutDetail(callout),
                                 rows: [
                                     PlatonChartCalloutRow(
-                                        color: PlatonColor.voltMuted,
+                                        color: PlatonColor.accent,
                                         label: "Trend weight",
                                         value: "\(callout.trend.cleanNumber) \(weightUnit)"
                                     ),
@@ -1006,6 +1041,68 @@ struct WeightChartView: View {
         }
     }
 
+    /// Patch 303: summary header so the chart opens with the
+    /// answer (where the trend sits now, how it moved across
+    /// the selected range, latest scale reading) instead of
+    /// asking the reader to decode lines first.
+    @ViewBuilder
+    private func chartHeader(points: [ChartPoint]) -> some View {
+        if let last = points.last {
+            let delta = points.count > 1 ? last.trend - (points.first?.trend ?? last.trend) : nil
+            HStack(alignment: .top, spacing: PlatonLayout.gap) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("WEIGHT TREND")
+                        .platonEyebrow()
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text(String(format: "%.1f", last.trend))
+                            .font(.system(size: PlatonType.hero, weight: .bold))
+                            .tracking(PlatonType.trackingHero)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                        Text(weightUnit)
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                    Text("Latest scale \(String(format: "%.1f", last.weight)) \(weightUnit) · \(last.date.formatted(.dateTime.month(.abbreviated).day()))")
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 0)
+                if let delta {
+                    PlatonChip(
+                        text: "\(delta > 0 ? "+" : "")\(delta.cleanNumber) \(weightUnit)",
+                        color: delta == 0 ? PlatonColor.muted : delta > 0 ? PlatonColor.amber : PlatonColor.volt,
+                        systemImage: delta == 0 ? "minus" : delta > 0 ? "arrow.up.right" : "arrow.down.right"
+                    )
+                }
+            }
+            HStack(spacing: 14) {
+                legendItem(color: PlatonColor.accent, label: "Trend")
+                legendItem(
+                    color: PlatonColor.faint.opacity(0.55),
+                    label: isBucketed ? "Weekly weigh-ins" : "Daily weigh-ins"
+                )
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 10)
+            .padding(.bottom, 4)
+        }
+    }
+
+    private func legendItem(color: Color, label: String) -> some View {
+        HStack(spacing: 6) {
+            Capsule()
+                .fill(color)
+                .frame(width: 18, height: 3)
+            Text(label)
+                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                .foregroundStyle(PlatonColor.muted)
+                .lineLimit(1)
+        }
+    }
+
     private func calloutTitle(_ point: ChartPoint) -> String {
         if let weekStart = point.weekStart {
             return "Week of \(weekStart.formatted(.dateTime.month(.abbreviated).day()))"
@@ -1032,9 +1129,8 @@ struct WeightSparklineView: View {
     }
 
     var body: some View {
-        // Patch 262: same hierarchy as the main chart — soft
-        // area, primary-width smooth line, endpoint dot only
-        // (was a dot on every sample).
+        // Patch 303: same hierarchy as the main chart — soft
+        // accent area, smooth line, latest-point halo only.
         let pts = points
         let base = (pts.map(\.value).min() ?? 0)
         Chart {
@@ -1045,22 +1141,32 @@ struct WeightSparklineView: View {
                     yEnd: .value("Weight", point.value)
                 )
                 .interpolationMethod(.catmullRom)
-                .foregroundStyle(PlatonChartStyle.areaGradient(PlatonColor.voltMuted))
+                .foregroundStyle(PlatonChartStyle.areaGradient(PlatonColor.accent))
                 LineMark(
                     x: .value("Index", point.index),
                     y: .value("Weight", point.value)
                 )
                 .interpolationMethod(.catmullRom)
-                .lineStyle(StrokeStyle(lineWidth: PlatonChartStyle.secondaryLineWidth))
-                .foregroundStyle(PlatonColor.voltMuted)
+                .lineStyle(StrokeStyle(
+                    lineWidth: 2.25,
+                    lineCap: .round,
+                    lineJoin: .round
+                ))
+                .foregroundStyle(PlatonColor.accent)
             }
             if let last = pts.last {
                 PointMark(
                     x: .value("Index", last.index),
                     y: .value("Weight", last.value)
                 )
-                .symbolSize(PlatonChartStyle.endpointDotSize)
-                .foregroundStyle(PlatonColor.voltMuted)
+                .symbolSize(84)
+                .foregroundStyle(PlatonColor.accent.opacity(0.18))
+                PointMark(
+                    x: .value("Index", last.index),
+                    y: .value("Weight", last.value)
+                )
+                .symbolSize(34)
+                .foregroundStyle(PlatonColor.accent)
             }
         }
         .chartXAxis(.hidden)
@@ -1075,16 +1181,42 @@ struct AnalysisMiniCard: View {
     var valueText: String
     var subline: String
     var sparkValues: [Double]
+    /// Patch 303: signed delta (lb) + icon so the card can show
+    /// direction at a glance; colour follows the table's
+    /// convention (down volt, up amber, flat/none muted).
+    var delta: Double? = nil
+    var systemImage: String = "chart.line.uptrend.xyaxis"
+
+    private var deltaColor: Color {
+        guard let delta, delta != 0 else { return PlatonColor.muted }
+        return delta > 0 ? PlatonColor.amber : PlatonColor.volt
+    }
 
     var body: some View {
         PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                // Patch 295: one line each — tiles wrapped at
-                // the 293 scale and heights mismatched.
-                Text(title)
-                    .font(.system(size: PlatonType.footnote, weight: .semibold))
-                    .foregroundStyle(PlatonColor.muted)
-                    .lineLimit(1)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 7) {
+                    Image(systemName: systemImage)
+                        .font(.system(size: PlatonType.footnote, weight: .bold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .frame(width: 26, height: 26)
+                        .background(PlatonColor.accent.opacity(0.13))
+                        .clipShape(Circle())
+                    Text(title)
+                        .font(.system(size: PlatonType.footnote, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                    if let delta {
+                        Image(systemName: delta == 0 ? "minus" : delta > 0 ? "arrow.up.right" : "arrow.down.right")
+                            .font(.system(size: PlatonType.caption, weight: .bold))
+                            .foregroundStyle(deltaColor)
+                            .frame(width: 22, height: 22)
+                            .background(deltaColor.opacity(0.14))
+                            .clipShape(Circle())
+                    }
+                }
                 Text(valueText)
                     .font(.system(size: PlatonType.title2, weight: .bold))
                     .monospacedDigit()
@@ -1096,7 +1228,8 @@ struct AnalysisMiniCard: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 WeightSparklineView(values: sparkValues)
-                    .frame(height: 32)
+                    .frame(height: 38)
+                    .padding(.top, 2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -1135,7 +1268,9 @@ struct WeightMiniCardsView: View {
                 title: "Overall Change",
                 valueText: signedWeightText(overallChange, isMetric: isMetric),
                 subline: rangeTitle,
-                sparkValues: sparkValues
+                sparkValues: sparkValues,
+                delta: overallChange,
+                systemImage: "scalemass"
             )
             AnalysisMiniCard(
                 title: "Weekly Trend",
@@ -1147,7 +1282,9 @@ struct WeightMiniCardsView: View {
                 // every other range. The card title is unchanged
                 // (see the companion for the naming question).
                 subline: rangeTitle,
-                sparkValues: weeklySparkValues
+                sparkValues: weeklySparkValues,
+                delta: weeklyDelta,
+                systemImage: "chart.line.uptrend.xyaxis"
             )
         }
     }
@@ -1161,6 +1298,9 @@ struct WeightMiniCardsView: View {
 /// `cleanNumber` changes (amber up / volt down).
 struct WeightChangeTableView: View {
     var medians: [WeeklyMedian]
+    /// Patch 303: newest first, capped at eight rows so the
+    /// list never grows into a wall; Show all expands it.
+    @State private var showAllWeeks = false
     /// Patch 206 (F157): preference unit for median + change.
     @Query private var profiles: [Profile]
     private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
@@ -1201,51 +1341,128 @@ struct WeightChangeTableView: View {
     }
 
     var body: some View {
-        PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
+        // Patch 303: visual weekly list — title + count chip,
+        // newest week first and highlighted, each week an inset
+        // row with the trend value and a direction pill for the
+        // change (was a plain text table, oldest first).
+        let rows = Array(rowData.reversed())
+        let visibleRows = showAllWeeks ? rows : Array(rows.prefix(8))
+        let latestWeekStart = rows.first?.weekStart
+        return PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 10) {
-                // Patch 295: fixed Trend/Change columns, Week
-                // takes the rest — three equal columns wrapped
-                // the date range at the 293 scale.
+                HStack(alignment: .top, spacing: PlatonLayout.gap) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Weekly trends")
+                            .font(.system(size: PlatonType.title3, weight: .bold))
+                            .lineLimit(1)
+                        Text("Your trend, week by week")
+                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    if !rows.isEmpty {
+                        PlatonChip(
+                            text: "\(rows.count) week\(rows.count == 1 ? "" : "s")",
+                            kind: .plain
+                        )
+                    }
+                }
                 HStack(spacing: 10) {
                     Text("Week")
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text("Trend")
                         .frame(width: 76, alignment: .leading)
                     Text("Change")
-                        .frame(width: 64, alignment: .trailing)
+                        .frame(width: 76, alignment: .trailing)
                 }
-                .font(.system(size: PlatonType.footnote, weight: .bold))
+                .font(.system(size: PlatonType.caption, weight: .bold))
                 .foregroundStyle(PlatonColor.muted)
-                Divider()
-                if rowData.isEmpty {
+                .padding(.horizontal, 10)
+                if rows.isEmpty {
                     PlatonEmptyState(message: "No weekly trends yet.", compact: true, showsIcon: false)
                 } else {
-                    ForEach(rowData, id: \.weekStart) { row in
-                        HStack(spacing: 10) {
-                            Text(row.label)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Text("\(row.medianLbs.isFinite ? String(format: "%.1f", displayWeight(row.medianLbs)) : "—") \(weightUnit)")
-                                .lineLimit(1)
-                                .frame(width: 76, alignment: .leading)
-                            if let change = row.changeVsPrior {
-                                // Patch 206 (W4-21): zero change is
-                                // neutral, not an amber gain.
-                                Text(change == 0 ? "→ 0" : "\(change > 0 ? "↑" : "↓") \(abs(displayWeight(change)).cleanNumber)")
-                                    .foregroundStyle(change == 0 ? PlatonColor.muted : change > 0 ? PlatonColor.amber : PlatonColor.volt)
-                                    .lineLimit(1)
-                                    .frame(width: 64, alignment: .trailing)
-                            } else {
-                                Text("--")
-                                    .frame(width: 64, alignment: .trailing)
+                    ForEach(visibleRows, id: \.weekStart) { row in
+                        weeklyRow(row, isLatest: row.weekStart == latestWeekStart)
+                    }
+                    if rows.count > 8 {
+                        Button {
+                            showAllWeeks.toggle()
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(showAllWeeks ? "Show fewer weeks" : "Show all \(rows.count) weeks")
+                                Image(systemName: showAllWeeks ? "chevron.up" : "chevron.down")
+                                    .font(.system(size: PlatonType.caption, weight: .bold))
                             }
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.accent)
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: 44)
                         }
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                        .monospacedDigit()
+                        .buttonStyle(.plain)
                     }
                 }
             }
+        }
+    }
+
+    private func weeklyRow(
+        _ row: (weekStart: Date, label: String, medianLbs: Double, changeVsPrior: Double?),
+        isLatest: Bool
+    ) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(row.label)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                if isLatest {
+                    Text("Latest week")
+                        .font(.system(size: PlatonType.caption, weight: .bold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text("\(row.medianLbs.isFinite ? String(format: "%.1f", displayWeight(row.medianLbs)) : "—") \(weightUnit)")
+                .font(.system(size: PlatonType.body, weight: .bold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .frame(width: 76, alignment: .leading)
+            changePill(row.changeVsPrior)
+                .frame(width: 76, alignment: .trailing)
+        }
+        .padding(.vertical, 9)
+        .padding(.horizontal, 10)
+        .background(isLatest ? PlatonColor.accent.opacity(0.10) : PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func changePill(_ change: Double?) -> some View {
+        if let change {
+            let color = change == 0 ? PlatonColor.muted : change > 0 ? PlatonColor.amber : PlatonColor.volt
+            HStack(spacing: 3) {
+                Image(systemName: change == 0 ? "minus" : change > 0 ? "arrow.up.right" : "arrow.down.right")
+                    .font(.system(size: PlatonType.caption, weight: .bold))
+                Text(abs(displayWeight(change)).cleanNumber)
+                    .font(.system(size: PlatonType.footnote, weight: .bold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            .foregroundStyle(color)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(color.opacity(0.14))
+            .clipShape(Capsule())
+        } else {
+            Text("--")
+                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                .foregroundStyle(PlatonColor.muted)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(PlatonColor.surfaceSecondary)
+                .clipShape(Capsule())
         }
     }
 }
