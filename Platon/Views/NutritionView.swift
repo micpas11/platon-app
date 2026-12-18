@@ -4023,11 +4023,11 @@ private struct FullBreakdownPage: View {
     var sex: Sex?
     var ageYears: Int?
 
-    /// Patch 261: macro sums, micro sums, targets, and
-    /// per-nutrient listed counts computed ONCE per body pass.
-    /// Before: four reduces, `dayMicros` re-mapped per row,
-    /// `targets` rebuilt per row, and `listedCount` re-filtered
-    /// the day per nutrient (12 nutrients x several callers).
+    /// Patch 261: macro sums, micro sums, and targets
+    /// computed ONCE per body pass. Before: four reduces,
+    /// `dayMicros` re-mapped per row, `targets` rebuilt
+    /// per row. Patch 292 dropped the per-nutrient listed
+    /// counts with the partial-total wording.
     private struct BreakdownSnapshot {
         var calories: Double = 0
         var protein: Double = 0
@@ -4035,7 +4035,6 @@ private struct FullBreakdownPage: View {
         var fat: Double = 0
         var dayMicros: [MicroKey: Double?] = [:]
         var targets: [MicroTarget] = []
-        var listedCounts: [MicroKey: Int] = [:]
     }
 
     private var breakdownSnapshot: BreakdownSnapshot {
@@ -4045,18 +4044,6 @@ private struct FullBreakdownPage: View {
             snap.protein += entry.protein
             snap.carbs += entry.carbs
             snap.fat += entry.fat
-            if entry.fiber != nil { snap.listedCounts[.fiber, default: 0] += 1 }
-            if entry.sugar != nil { snap.listedCounts[.sugar, default: 0] += 1 }
-            if entry.sodium != nil { snap.listedCounts[.sodium, default: 0] += 1 }
-            if entry.cholesterol != nil { snap.listedCounts[.cholesterol, default: 0] += 1 }
-            if entry.vitaminC != nil { snap.listedCounts[.vitaminC, default: 0] += 1 }
-            if entry.vitaminD != nil { snap.listedCounts[.vitaminD, default: 0] += 1 }
-            if entry.vitaminB12 != nil { snap.listedCounts[.vitaminB12, default: 0] += 1 }
-            if entry.calcium != nil { snap.listedCounts[.calcium, default: 0] += 1 }
-            if entry.iron != nil { snap.listedCounts[.iron, default: 0] += 1 }
-            if entry.magnesium != nil { snap.listedCounts[.magnesium, default: 0] += 1 }
-            if entry.potassium != nil { snap.listedCounts[.potassium, default: 0] += 1 }
-            if entry.zinc != nil { snap.listedCounts[.zinc, default: 0] += 1 }
         }
         snap.dayMicros = microDaySums(entries: entries.map {
             (fiber: $0.fiber, sugar: $0.sugar, sodium: $0.sodium,
@@ -4097,8 +4084,7 @@ private struct FullBreakdownPage: View {
                 .padding(.top, 10)
             // Patch 120 (N-22): no empty-days branch — the
             // sections render unconditionally with zeros, as in
-            // the reference; the partial-data caption below
-            // already disappears once the data exists.
+            // the reference.
             breakdownSection(title: "Calories") {
                 breakdownMetricRow(
                     name: calorieTop == nil ? "Calories Eaten" : "Daily Target",
@@ -4141,17 +4127,6 @@ private struct FullBreakdownPage: View {
             }
             breakdownSection(title: "Minerals") {
                 microRows(for: [.calcium, .iron, .magnesium, .potassium, .sodium, .zinc], snap: snap)
-            }
-            // Honest partial-data caption (Patch 99; Patch 206
-            // W2-13 adds partially listed nutrients): it
-            // disappears once every nutrient is fully listed.
-            if let caption = partialDataCaption(snap) {
-                Text(caption)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.top, 14)
             }
         }
         .platonPushedPage()
@@ -4289,7 +4264,7 @@ private struct FullBreakdownPage: View {
         ForEach(keys, id: \.self) { key in
             if key != keys.first { bdDivider }
             if let target = snap.targets.first(where: { $0.key == key }) {
-                breakdownMicroRow(target: target, consumed: snap.dayMicros[key].flatMap { $0 }, listed: snap.listedCounts[key] ?? 0)
+                breakdownMicroRow(target: target, consumed: snap.dayMicros[key].flatMap { $0 })
             }
         }
     }
@@ -4301,11 +4276,9 @@ private struct FullBreakdownPage: View {
     /// Micro bars use the accent fill (assistant-chosen: no
     /// per-nutrient token exists for these rows).
     @ViewBuilder
-    private func breakdownMicroRow(target: MicroTarget, consumed: Double?, listed: Int) -> some View {
-        // Patch 206 (W2-13): partial coverage reads "≥" plus
-        // the coverage caption under the row.
-        let isPartial = consumed != nil && listed > 0 && listed < entries.count
-        let atLeast = isPartial ? "≥" : ""
+    private func breakdownMicroRow(target: MicroTarget, consumed: Double?) -> some View {
+        // Patch 292 (user Dec 17): plain numbers only — no
+        // "≥" prefix, no partial-total caption under the row.
         let displayConsumed = consumed.map { $0 * target.consumedDisplayScale }
         let displayTop = target.value.map { $0 * target.consumedDisplayScale }
         let showWarn: Bool = {
@@ -4320,7 +4293,7 @@ private struct FullBreakdownPage: View {
                 Spacer()
                 if showWarn { breakdownWarnIcon }
                 if let c = displayConsumed, !target.displayTarget.isEmpty {
-                    (Text(atLeast + microDisplayNumber(c))
+                    (Text(microDisplayNumber(c))
                         .font(.system(size: PlatonType.sub, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.text)
@@ -4330,7 +4303,7 @@ private struct FullBreakdownPage: View {
                         .foregroundStyle(PlatonColor.muted))
                     .lineLimit(1)
                 } else if let c = displayConsumed {
-                    (Text(atLeast + microDisplayNumber(c))
+                    (Text(microDisplayNumber(c))
                         .font(.system(size: PlatonType.sub, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.text)
@@ -4351,38 +4324,12 @@ private struct FullBreakdownPage: View {
                 Text("Not tracked yet")
                     .font(.system(size: PlatonType.footnote, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
-            } else if let caption = nutrientCoverageCaption(listedCount: listed, totalCount: entries.count, label: target.name) {
-                Text(caption)
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
             }
             if displayTop != nil {
                 PlatonBar(value: displayConsumed ?? 0, topOfRange: max(displayTop ?? 1, 1), fillColor: PlatonColor.accent, height: 10)
             }
         }
         .padding(.vertical, PlatonLayout.cardPadV)
-    }
-
-    /// Honest partial-data caption (Patch 206, W2-13): names
-    /// the nutrients no logged food listed AND the ones only
-    /// some foods listed (their rows read "≥" with a coverage
-    /// caption). Nil on an empty day and when every nutrient
-    /// is listed by every food.
-    private func partialDataCaption(_ snap: BreakdownSnapshot) -> String? {
-        guard !entries.isEmpty else { return nil }
-        let untracked = snap.targets.filter { snap.dayMicros[$0.key].flatMap { $0 } == nil }.map(\.name)
-        let partial = snap.targets.filter {
-            let listed = snap.listedCounts[$0.key] ?? 0
-            return listed > 0 && listed < entries.count
-        }.map(\.name)
-        var parts: [String] = []
-        if !untracked.isEmpty {
-            parts.append("\(untracked.joined(separator: ", ")) aren't listed on the foods logged today, so their totals are incomplete.")
-        }
-        if !partial.isEmpty {
-            parts.append("\(partial.joined(separator: ", ")) are listed by only some of today's foods, so those totals are at least the amount shown.")
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 }
 
@@ -4413,9 +4360,6 @@ func groupCardioCaloriesByDay(activities: [(date: Date, kind: ActivityKind, calo
     return byDay
 }
 
-/// Caption labelling a partial nutrient sum, or nil when the sum is
-/// complete (every food lists the nutrient) or absent (no food lists
-/// it — the row itself reads "not listed").
 /// Consumed-micronutrient display (Patch 206, W2-13):
 /// `cleanNumber`'s one decimal renders small values coarsely
 /// (B12 2.35 mcg → "2.4", vitamin D IU fractions vanish).
@@ -4433,10 +4377,6 @@ func microDisplayNumber(_ value: Double) -> String {
     return text
 }
 
-func nutrientCoverageCaption(listedCount: Int, totalCount: Int, label: String) -> String? {
-    guard listedCount > 0, listedCount < totalCount else { return nil }
-    return "Partial total — \(listedCount) of \(totalCount) foods list \(label.lowercased())"
-}
 
 /// Whether `name` duplicates an existing saved-meal name,
 /// comparing trimmed and case-insensitively (SN-3c). A blank

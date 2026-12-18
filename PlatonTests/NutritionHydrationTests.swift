@@ -107,21 +107,6 @@ final class NutritionHydrationTests: XCTestCase {
         XCTAssertEqual(result[Calendar.current.startOfDay(for: day2)], 200)
     }
 
-    // MARK: - Partial nutrient captions (M-28)
-
-    func testNutrientCoverageCaptionPartial() {
-        XCTAssertEqual(
-            nutrientCoverageCaption(listedCount: 2, totalCount: 5, label: "Fiber"),
-            "Partial total — 2 of 5 foods list fiber"
-        )
-    }
-
-    func testNutrientCoverageCaptionCompleteAndAbsentAreNil() {
-        XCTAssertNil(nutrientCoverageCaption(listedCount: 5, totalCount: 5, label: "Fiber"))
-        XCTAssertNil(nutrientCoverageCaption(listedCount: 0, totalCount: 5, label: "Fiber"))
-        XCTAssertNil(nutrientCoverageCaption(listedCount: 0, totalCount: 0, label: "Fiber"))
-    }
-
     // MARK: - Beverage catalogue decode (M-10)
 
     func testBeverageCatalogDecodesJsonShapeAndFiltersNonOunceEntries() throws {
