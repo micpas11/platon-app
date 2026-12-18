@@ -770,16 +770,38 @@ struct ExportView: View {
         presenter.present(controller, animated: true, completion: nil)
     }
 
-    /// The topmost view controller in the key window's chain,
-    /// following `presentedViewController` links. Main actor
-    /// only: window-scene access must stay on the main thread.
+    /// The topmost view controller in the key window's chain.
+    /// Patch 304.1: descend into navigation/tab children to the
+    /// actually-visible controller, not just the root hosting
+    /// controller. Patch 304 presented the import picker from
+    /// the root while Export was pushed two levels deep; the
+    /// picker returned to Export, then the stack still unwound
+    /// to the Dashboard root with `dashboardPath` stranded
+    /// (user video, Dec 18, 2026). Presenting from the visible
+    /// controller keeps the modal in the pushed page's own
+    /// hierarchy. Main actor only: window-scene access must
+    /// stay on the main thread.
     @MainActor
     private static func topViewController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow) else { return nil }
         var top = window.rootViewController
-        while let presented = top?.presentedViewController {
-            top = presented
+        while let current = top {
+            if let presented = current.presentedViewController {
+                top = presented
+            } else if let navigation = current as? UINavigationController,
+                      let visible = navigation.visibleViewController {
+                top = visible
+            } else if let tab = current as? UITabBarController,
+                      let selected = tab.selectedViewController {
+                top = selected
+            } else if let child = current.children.last(where: {
+                $0.view.window != nil && !$0.view.isHidden && $0.view.alpha > 0.01
+            }) {
+                top = child
+            } else {
+                break
+            }
         }
         return top
     }
@@ -1170,11 +1192,32 @@ struct ExportView: View {
             _ controller: UIDocumentPickerViewController,
             didPickDocumentsAt urls: [URL]
         ) {
-            onPick(urls)
+            // Patch 304.1: the delegate fires BEFORE the
+            // dismissal transition finishes. Starting the
+            // import (state churn, model inserts, review
+            // overlay) inside that transition is what still
+            // unwound the stack after Patch 304 — the video
+            // shows Export return, then pop to Dashboard.
+            // Wait for the dismissal to complete, then hand
+            // the URLs over. UIKit still owns the dismissal;
+            // nothing here dismisses anything.
+            if let coordinator = controller.transitionCoordinator {
+                coordinator.animate(alongsideTransition: nil) { [onPick] _ in
+                    onPick(urls)
+                }
+            } else {
+                DispatchQueue.main.async { [onPick] in onPick(urls) }
+            }
         }
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            onCancel()
+            if let coordinator = controller.transitionCoordinator {
+                coordinator.animate(alongsideTransition: nil) { [onCancel] _ in
+                    onCancel()
+                }
+            } else {
+                DispatchQueue.main.async { [onCancel] in onCancel() }
+            }
         }
     }
 

@@ -1408,6 +1408,20 @@ struct DashboardView: View {
                 weekOffset = 0
             }
             .onAppear {
+                // Patch 304.1: desync self-heal. The root only
+                // appears when it is actually on screen (launch,
+                // pop to root, tab return at root) — never while
+                // a page is pushed. Root visible with a non-empty
+                // path means the stack unwound without clearing
+                // the binding (the CSV-import failure, Dec 18,
+                // 2026: Dashboard shown, tab bar stranded hidden,
+                // gear dead because `.settings` was still in the
+                // path). Clear the stale path so tabs and gear
+                // recover instead of stranding until force-quit.
+                if !dashboardPath.isEmpty {
+                    dashboardPath = []
+                    DispatchQueue.main.async { tabBarHidden.wrappedValue = false }
+                }
                 // UM-1 + Patch 206 (W4-27): reset the week-view
                 // selection to today on TAB return only. Popping
                 // back from Settings/DEXA/cycle keeps the viewed
