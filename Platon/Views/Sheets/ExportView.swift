@@ -51,7 +51,10 @@ struct ExportView: View {
     /// summary text is the per-file added/updated/skipped
     /// report; the error text covers picker failures and
     /// runs where every file failed or was unknown.
-    @State private var showImporter = false
+    /// Patch 304: the import picker's delegate, retained
+    /// for exactly the picker's lifetime (see
+    /// `presentImportPicker`).
+    @State private var importPickerCoordinator: ImportPickerCoordinator?
     @State private var isImporting = false
     /// Patch 279 (QA S2): stored so leaving mid-preparation cancels it.
     @State private var importTask: Task<Void, Never>?
@@ -262,7 +265,7 @@ struct ExportView: View {
                     .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)
                 Button {
-                    showImporter = true
+                    presentImportPicker()
                 } label: {
                     HStack(spacing: PlatonLayout.gap) {
                         Text("Choose CSV files")
@@ -299,9 +302,16 @@ struct ExportView: View {
         // where every file failed or was unknown reports as an
         // error; a run where at least one file imported reports
         // the summary, with the failed lines included in it.
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.commaSeparatedText], allowsMultipleSelection: true) { result in
-            handleImportResult(result)
-        }
+        // Patch 304: no SwiftUI `.fileImporter` here — its
+        // dismissal unwound the whole navigation stack to
+        // the Dashboard root while `dashboardPath` still
+        // held `.settings`, stranding the tab bar hidden
+        // and the gear dead until a force-quit (user video,
+        // Dec 18, 2026; the same double-dismissal failure
+        // Patch 122 fixed for the share sheet). The picker
+        // is a UIKit document picker presented from the
+        // topmost view controller instead — see
+        // `presentImportPicker`.
         // Patch 126 (P10): the export/import result dialogs —
         // one grouped overlay (the three results never show
         // together), custom centered dialogs, not system alerts.
@@ -1094,6 +1104,77 @@ struct ExportView: View {
             showImportError = true
         case .success(let urls):
             importTask = Task { await importFiles(urls) }
+        }
+    }
+
+    /// Patch 304: presents the CSV picker from UIKit, the
+    /// Patch 122 pattern. SwiftUI's `.fileImporter` on this
+    /// pushed page dismissed by unwinding the navigation
+    /// stack to the Dashboard root without clearing
+    /// `dashboardPath` — tab bar stranded hidden, gear
+    /// dead, import cancelled by `onDisappear`, nothing
+    /// saved (user video, Dec 18, 2026). Presenting a
+    /// `UIDocumentPickerViewController` from the topmost
+    /// view controller keeps SwiftUI navigation out of
+    /// both the presentation and the dismissal: UIKit
+    /// owns them, the delegate callbacks do state work
+    /// only, and nothing here dismisses anything itself
+    /// (the Patch 122.1 lesson). `asCopy: true` hands
+    /// back sandbox copies that stay readable after the
+    /// picker closes, filenames preserved for the
+    /// by-name matching. Cancelling changes nothing and
+    /// shows nothing, exactly as before.
+    @MainActor
+    private func presentImportPicker() {
+        guard let presenter = Self.topViewController() else {
+            importErrorText = "No files could be picked: the file picker could not be opened."
+            showImportError = true
+            return
+        }
+        let coordinator = ImportPickerCoordinator(
+            onPick: { urls in
+                Task { @MainActor in
+                    self.importPickerCoordinator = nil
+                    self.handleImportResult(.success(urls))
+                }
+            },
+            onCancel: {
+                Task { @MainActor in
+                    self.importPickerCoordinator = nil
+                }
+            }
+        )
+        importPickerCoordinator = coordinator
+        let picker = UIDocumentPickerViewController(
+            forOpeningContentTypes: [.commaSeparatedText], asCopy: true)
+        picker.allowsMultipleSelection = true
+        picker.delegate = coordinator
+        presenter.present(picker, animated: true, completion: nil)
+    }
+
+    /// Patch 304: the document picker's delegate. Retained
+    /// by `importPickerCoordinator` state for the picker's
+    /// lifetime and released in either callback. The
+    /// callbacks forward the result and nothing else —
+    /// UIKit dismisses the picker itself.
+    private final class ImportPickerCoordinator: NSObject, UIDocumentPickerDelegate {
+        private let onPick: ([URL]) -> Void
+        private let onCancel: () -> Void
+
+        init(onPick: @escaping ([URL]) -> Void, onCancel: @escaping () -> Void) {
+            self.onPick = onPick
+            self.onCancel = onCancel
+        }
+
+        func documentPicker(
+            _ controller: UIDocumentPickerViewController,
+            didPickDocumentsAt urls: [URL]
+        ) {
+            onPick(urls)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            onCancel()
         }
     }
 
