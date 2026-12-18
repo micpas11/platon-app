@@ -44,6 +44,11 @@
   "peak": "banded-standing-hip-abduction-peak.jpg",
   "start": "banded-standing-hip-abduction-start.jpg"
  },
+ "barbell-bench-press-flat": {
+  "muscle": "Pec Major",
+  "peak": "bench-press-peak.jpg",
+  "start": "bench-press-start.jpg"
+ },
  "barbell-curl": {
   "muscle": "Biceps",
   "peak": "barbell-curl-start.jpg",
@@ -79,10 +84,20 @@
   "peak": "bear-crawl-peak.jpg",
   "start": "bear-crawl-start.jpg"
  },
+ "bench-dip-bodyweight": {
+  "muscle": "Triceps",
+  "peak": "bench-dips-peak.jpg",
+  "start": "bench-dips-start.jpg"
+ },
  "bent-over-barbell-row": {
   "muscle": "Lats",
   "peak": "barbell-row-peak.jpg",
   "start": "barbell-row-start.jpg"
+ },
+ "bodyweight-hollow-body-hold": {
+  "muscle": "Transverse Abdominis",
+  "peak": "bench-hollow-hold-main.jpg",
+  "start": null
  },
  "dumbbell-front-raise": {
   "muscle": "Anterior Deltoid",
@@ -93,6 +108,11 @@
   "muscle": "Triceps",
   "peak": "barbell-overhead-extension-peak.jpg",
   "start": "barbell-overhead-extension-start.jpg"
+ },
+ "dumbbell-pullover": {
+  "muscle": "Pec Major",
+  "peak": "bent-arm-barbell-pullover-peak.jpg",
+  "start": "bent-arm-barbell-pullover-start.jpg"
  },
  "hyperextensions-glute-focused": {
   "muscle": "Glutes",
@@ -124,6 +144,11 @@
   "peak": "banded-pallof-press-peak.jpg",
   "start": "banded-pallof-press-start.jpg"
  },
+ "plank-bodyweight": {
+  "muscle": "Transverse Abdominis",
+  "peak": "bench-decline-plank-hold-main.jpg",
+  "start": null
+ },
  "preacher-curl-barbell": {
   "muscle": "Biceps",
   "peak": "barbell-preacher-curl-peak.jpg",
@@ -143,6 +168,11 @@
   "muscle": "Quadriceps",
   "peak": "barbell-reverse-lunge-peak.jpg",
   "start": "barbell-reverse-lunge-start.jpg"
+ },
+ "seal-row": {
+  "muscle": "Upper Back",
+  "peak": "bench-pull-peak.jpg",
+  "start": "bench-pull-start.jpg"
  },
  "standing-banded-shoulder-press": {
   "muscle": "Anterior Deltoid",
