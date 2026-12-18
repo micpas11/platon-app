@@ -1283,6 +1283,60 @@ enum CSVImportService {
         try dictionaries(from: parseRawRows(text))
     }
 
+    /// Patch 304.4: section detection by header signature,
+    /// not filename alone. A picked copy can arrive renamed
+    /// or de-duplicated by Files/iCloud ("saved-meals 2.csv"),
+    /// and exact-name matching then reported the file
+    /// skipped / 0 added with no review, even though its
+    /// contents were a valid saved-meals export (22 meals,
+    /// user video Dec 18, 2026). Distinctive header columns
+    /// identify the section; unknown signatures return nil
+    /// and the caller falls back to the normalized filename.
+    static func sectionFilename(forHeaderText text: String) -> String? {
+        guard let header = try? parseRawRows(text).first else { return nil }
+        let columns = Set(header.map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        })
+        if columns.contains("meal_name"), columns.contains("item_name") {
+            return "saved-meals.csv"
+        }
+        if columns.contains("recipe_name"), columns.contains("ingredient_name") {
+            return "recipes.csv"
+        }
+        if columns.contains("program_name"), columns.contains("exercise_id") {
+            return "training-programs.csv"
+        }
+        if columns.contains("date"), columns.contains("meal"), columns.contains("food") {
+            return "food-entries.csv"
+        }
+        if columns.contains("date"), columns.contains("weight_lbs"),
+           columns.contains("period_started") {
+            return "weigh-ins.csv"
+        }
+        return nil
+    }
+
+    /// Patch 304.4: filename fallback normalization —
+    /// lowercased, with a Files/iCloud duplicate suffix
+    /// ("saved-meals 2.csv", "saved-meals (1).csv") removed.
+    static func normalizedSectionFilename(_ filename: String) -> String {
+        var name = filename.lowercased()
+        guard name.hasSuffix(".csv") else { return name }
+        name = String(name.dropLast(4))
+        if name.hasSuffix(")"), let open = name.lastIndex(of: "(") {
+            let inside = name[name.index(after: open)..<name.index(before: name.endIndex)]
+            if !inside.isEmpty, inside.allSatisfy(\.isNumber) {
+                name = String(name[..<open]).trimmingCharacters(in: .whitespaces)
+            }
+        } else if let space = name.lastIndex(of: " ") {
+            let suffix = name[name.index(after: space)...]
+            if !suffix.isEmpty, suffix.allSatisfy(\.isNumber) {
+                name = String(name[..<space])
+            }
+        }
+        return name + ".csv"
+    }
+
     /// The same RFC 4180 parse as `parseRows`, but returning
     /// the raw field rows (header row first) instead of
     /// header-keyed dictionaries. Split out of `parseRows`

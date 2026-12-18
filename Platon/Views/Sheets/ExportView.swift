@@ -1310,8 +1310,22 @@ struct ExportView: View {
             let filename = url.lastPathComponent
             let accessing = url.startAccessingSecurityScopedResource()
             defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url),
-                  let text = String(data: data, encoding: .utf8) else {
+            // Patch 304.4: coordinated read while the
+            // security scope is held, so an iCloud file
+            // that still needs downloading is materialized
+            // instead of failing / reading empty; the
+            // bytes are copied out before any await.
+            var coordinatedData: Data?
+            var coordinationError: NSError?
+            NSFileCoordinator().coordinate(
+                readingItemAt: url, options: [], error: &coordinationError
+            ) { readURL in
+                coordinatedData = try? Data(contentsOf: readURL)
+            }
+            guard coordinationError == nil,
+                  let data = coordinatedData, !data.isEmpty,
+                  let text = String(data: data, encoding: .utf8)
+                    ?? String(data: data, encoding: .isoLatin1) else {
                 failedLines.append("\(filename): could not be read.")
                 continue
             }
@@ -1358,7 +1372,13 @@ struct ExportView: View {
                 continue
             }
             if Task.isCancelled { return }
-            guard let counts = importRows(rows, filename: filename, state: &state) else {
+            // Patch 304.4: contents first, filename second.
+            // A renamed / duplicate-suffixed copy still
+            // imports as its real section and reaches the
+            // review gate instead of 0 added, no review.
+            let sectionFilename = CSVImportService.sectionFilename(forHeaderText: text)
+                ?? CSVImportService.normalizedSectionFilename(filename)
+            guard let counts = importRows(rows, filename: sectionFilename, state: &state) else {
                 failedLines.append("\(filename): skipped — unknown file name.")
                 continue
             }
@@ -1367,7 +1387,7 @@ struct ExportView: View {
             }
             lines.append("\(filename): \(counts.inserted) added, \(counts.updated) updated, \(counts.skipped) skipped.")
             previewEntries.append(ImportPreviewEntry(
-                label: filename, filename: filename, counts: counts))
+                label: filename, filename: sectionFilename, counts: counts))
         }
         // Patch 265 (P0-6): the review gate. Anything that
         // would change — model inserts/updates or a
