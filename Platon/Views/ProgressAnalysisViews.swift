@@ -3260,8 +3260,13 @@ struct ExerciseProgressSectionView: View {
                     let pad = max(span * 0.15, high * 0.02, 1)
                     let step: Double = span <= 5 ? 1 : span <= 20 ? 2 : span <= 100 ? 5 : span <= 500 ? 25 : 100
                     let domainLow = max(0, ((low - pad) / step).rounded(.down) * step)
-                    var domainHigh = ((high + pad) / step).rounded(.up) * step
-                    if domainHigh <= domainLow { domainHigh = domainLow + step * 2 }
+                    // Patch 306.1: computed as a let — an
+                    // if-assignment inside this ViewBuilder
+                    // closure is parsed as a conditional view,
+                    // and the assignment () cannot conform
+                    // to View (compile error at 3264).
+                    let domainHighCeiling = ((high + pad) / step).rounded(.up) * step
+                    let domainHigh = domainHighCeiling <= domainLow ? domainLow + step * 2 : domainHighCeiling
                     let domain = domainLow...domainHigh
                     let scrubIndex: Int? = selectedDate.flatMap { date in
                         ranged.indices.min(by: {
