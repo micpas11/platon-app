@@ -189,6 +189,11 @@
   "peak": "cat-cow-main.jpg",
   "start": null
  },
+ "chest-dip-parallel-bars": {
+  "muscle": "Pec Major",
+  "peak": "dips-peak.jpg",
+  "start": "dips-start.jpg"
+ },
  "chest-supported-dumbbell-row-lat-focused": {
   "muscle": "Lats",
   "peak": "chest-supported-db-row-peak.jpg",
@@ -244,10 +249,40 @@
   "peak": "decline-bench-press-barbell-peak.jpg",
   "start": "decline-bench-press-barbell-start.jpg"
  },
+ "decline-push-ups": {
+  "muscle": "Pec Major",
+  "peak": "decline-push-up-peak.jpg",
+  "start": "decline-push-up-start.jpg"
+ },
  "decline-weighted-sit-ups": {
   "muscle": "Rectus Abdominis",
   "peak": "decline-crunch-peak.jpg",
-  "start": null
+  "start": "decline-crunch-start.jpg"
+ },
+ "deficit-deadlift": {
+  "muscle": "Hamstrings",
+  "peak": "deficit-deadlift-peak.jpg",
+  "start": "deficit-deadlift-start.jpg"
+ },
+ "diamond-push-up": {
+  "muscle": "Triceps",
+  "peak": "diamond-push-ups-peak.jpg",
+  "start": "diamond-push-ups-start.jpg"
+ },
+ "donkey-calf-raise-machine": {
+  "muscle": "Calves",
+  "peak": "donkey-calf-raise-peak.jpg",
+  "start": "donkey-calf-raise-start.jpg"
+ },
+ "drag-curl": {
+  "muscle": "Biceps",
+  "peak": "drag-curl-peak.jpg",
+  "start": "drag-curl-start.jpg"
+ },
+ "dragon-flag": {
+  "muscle": "Rectus Abdominis",
+  "peak": "dragon-flag-peak.jpg",
+  "start": "dragon-flag-start.jpg"
  },
  "dumbbell-bench-press": {
   "muscle": "Pec Major",
