@@ -5164,6 +5164,12 @@ struct LiveWorkoutView: View {
     @State private var persistTask: Task<Void, Never>?
     @State private var restBannerVisible = false
     @State private var restExerciseName: String?
+    /// Patch 315: exercise that started the running rest —
+    /// only its Rest pill lights up, not every card's.
+    @State private var restExerciseIndex: Int?
+    /// Patch 315: next exercise with work left when the rest
+    /// started (banner names this, not the finished one).
+    @State private var restNextExerciseName: String?
     @FocusState private var focusedSetField: String?
 
     // Patch 265: keyboard-overlap state for the floating
@@ -5759,6 +5765,7 @@ struct LiveWorkoutView: View {
             restGeneration += 1
             restRemaining = nil
             restDeadline = nil
+            restExerciseIndex = nil
         }
         .onChange(of: showWrapUp) { _, isShowing in
             // Wrap-up exit (Patch 84, W-56): when the wrap-up
@@ -6517,8 +6524,13 @@ struct LiveWorkoutView: View {
         return dayLabel
     }
 
-    private var restFootState: LiveFootState {
-        restRemaining != nil ? .running : .normal
+    /// Patch 315: only the card that started the rest reads
+    /// running; every other Rest pill stays normal.
+    private func restFootState(for index: Int) -> LiveFootState {
+        restRemaining != nil && restExerciseIndex == index ? .running : .normal
+    }
+    private func restFootState(forGroup indices: [Int]) -> LiveFootState {
+        restRemaining != nil && restExerciseIndex.map(indices.contains) == true ? .running : .normal
     }
 
     // Patch 181: the Rest foot shows the picked duration
@@ -6645,6 +6657,19 @@ struct LiveWorkoutView: View {
         restBannerVisible = false
         restExerciseName = exerciseIndex.flatMap {
             exercises.indices.contains($0) ? exercises[$0].exerciseName : nil
+        }
+        restExerciseIndex = exerciseIndex
+        // Patch 315: banner names the NEXT set's exercise —
+        // first incomplete set scanning forward from the one
+        // just finished (same exercise while sets remain,
+        // else the next exercise; nil when all complete).
+        restNextExerciseName = nil
+        if let exerciseIndex {
+            for index in exerciseIndex..<exercises.count
+            where exercises[index].sets.contains(where: { !$0.isComplete }) {
+                restNextExerciseName = exercises[index].exerciseName
+                break
+            }
         }
         resumeRestCountdown()
         // Patch 195/251.1: mirror the full card into the rest
@@ -6797,6 +6822,7 @@ struct LiveWorkoutView: View {
             if restGeneration == generation {
                 restRemaining = nil
                 restDeadline = nil
+                restExerciseIndex = nil
                 // Patch 200: no persistent done state — the bar
                 // dismisses at 0:00; the banner + haptic below
                 // are the completion signal.
@@ -6827,6 +6853,7 @@ struct LiveWorkoutView: View {
                 restGeneration += 1
                 restRemaining = nil
                 restDeadline = nil
+                restExerciseIndex = nil
                 restBannerVisible = false
             }
             return
@@ -6844,6 +6871,7 @@ struct LiveWorkoutView: View {
             restGeneration += 1
             restRemaining = nil
             restDeadline = nil
+            restExerciseIndex = nil
             // Patch 200: no persistent done state (see the
             // natural-completion branch above) — the bar
             // dismisses and only the banner shows.
@@ -6862,6 +6890,7 @@ struct LiveWorkoutView: View {
         restGeneration += 1
         restRemaining = nil
         restDeadline = nil
+        restExerciseIndex = nil
         restBannerVisible = false
         // Patch 195: stopping ends the rest Live Activity.
         // This one call covers SKIP, the rest-wheel "Stop
@@ -7038,22 +7067,11 @@ struct LiveWorkoutView: View {
                 // empty middle is gone; the bar is one timer
                 // row tall, pinned to the bottom.
                 VStack(spacing: 0) {
-                    // Patch 178.2 (E7): a hit-test-transparent
-                    // dim backdrop over the content ABOVE the
-                    // bar, shown ONLY while the countdown is
-                    // running (`restRemaining != nil` — not in
-                    // the finished/done state). Patch 199: it
-                    // is also hidden while a set field is focused
-                    // (`focusedSetField == nil`), so typing the
-                    // next set during a rest is never dimmed;
-                    // clearing focus restores it at once, with
-                    // no new state. It never blocks taps and
-                    // adds no state; opacity is a screenshot
-                    // estimate (veto-flagged).
-                    if restRemaining != nil, focusedSetField == nil {
-                        Color.black.opacity(0.35)
-                            .allowsHitTesting(false)
-                    }
+                    // Patch 315: no dim backdrop — the screen
+                    // greyed out while resting (user video);
+                    // content stays at full brightness.
+                    Color.clear
+                        .allowsHitTesting(false)
                     VStack(spacing: 0) {
                         HStack(spacing: 4) {
                             Text("Rest")
@@ -7157,7 +7175,7 @@ struct LiveWorkoutView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Rest complete")
                         .font(.system(size: PlatonType.body, weight: .bold))
-                    Text(restExerciseName.map { "Time for your next \($0) set" } ?? "Time for your next set")
+                    Text(restNextExerciseName.map { "Time for your next \($0) set" } ?? (restExerciseName == nil ? "Time for your next set" : "All sets complete"))
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }
@@ -7360,7 +7378,7 @@ struct LiveWorkoutView: View {
                             Text(restFootLabel)
                         }
                     }
-                    .buttonStyle(PlatonButtonStyle(isPrimary: restFootState == .running))
+                    .buttonStyle(PlatonButtonStyle(isPrimary: restFootState(for: index) == .running))
                 }
                 Button("+ Add Set") {
                     exercises[index].sets.append(LoggedSet())
@@ -7466,7 +7484,7 @@ struct LiveWorkoutView: View {
                             Text(restFootLabel)
                         }
                     }
-                    .buttonStyle(PlatonButtonStyle(isPrimary: restFootState == .running))
+                    .buttonStyle(PlatonButtonStyle(isPrimary: restFootState(forGroup: indices) == .running))
                 }
                 Button("+ Add Set") {
                     for index in indices {
@@ -11810,8 +11828,11 @@ struct ExerciseBrowserView: View {
         return all
             .filter { $0.id != currentId && !excludedExerciseIds.contains($0.id) }
             .compactMap { entry -> (entry: ExerciseEntry, tier: Int)? in
-                if entry.primaryMuscles.contains(primary) { return (entry, 0) }
-                if !Set(entry.primaryMuscles.map(normalizedParentMuscle)).isDisjoint(with: parentMuscles) { return (entry, 1) }
+                // Patch 315: tier 0 only when the candidate's
+                // FIRST primary matches — Chin-Up [lats, biceps]
+                // is not a biceps swap for a curl.
+                if entry.primaryMuscles.first == primary { return (entry, 0) }
+                if entry.primaryMuscles.contains(primary) || !Set(entry.primaryMuscles.map(normalizedParentMuscle)).isDisjoint(with: parentMuscles) { return (entry, 1) }
                 if entry.group == currentEntry.group { return (entry, 2) }
                 return nil
             }

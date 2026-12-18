@@ -264,12 +264,12 @@ struct WrapUpView: View {
                             VStack(spacing: 0) {
                                 Button {
                                     guard !row.sets.isEmpty else { return }
-                                    withAnimation(PlatonMotion.spring) {
-                                        if isExpanded {
-                                            expandedRows.remove(index)
-                                        } else {
-                                            expandedRows.insert(index)
-                                        }
+                                    // Patch 315: no container animation
+                                    // (spring overlapped cards mid-expand).
+                                    if isExpanded {
+                                        expandedRows.remove(index)
+                                    } else {
+                                        expandedRows.insert(index)
                                     }
                                 } label: {
                                     HStack(alignment: .top, spacing: 10) {
@@ -283,8 +283,15 @@ struct WrapUpView: View {
                                             Text(row.name)
                                                 .font(.system(size: PlatonType.body, weight: .semibold))
                                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                            if let volume = row.volume {
+                                            if let volume = row.volume, volume > 0 {
                                                 volumeChangeSlot(vol: volume, prevVol: row.previousVolume, isNew: row.isNew)
+                                            } else {
+                                                // Patch 315: bodyweight/hold rows
+                                                // have no load volume — show the
+                                                // work done, never "0 lbs".
+                                                Text(bodyweightWorkText(sets: row.sets))
+                                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                                    .foregroundStyle(PlatonColor.muted)
                                             }
                                         }
                                         if row.hasPR {
@@ -579,6 +586,16 @@ struct WrapUpView: View {
     /// `volumeChangeSlot`: plain volume with no previous
     /// completion, NEW for added exercises, the % change, or
     /// plain volume when there is no previous volume.
+    /// Patch 315: reps (or hold time) for rows with no load
+    /// volume — Pull-Up, Dead Hang and friends.
+    private func bodyweightWorkText(sets: [WrapUpSetDetail]) -> String {
+        let reps = sets.reduce(0) { $0 + $1.reps }
+        if reps > 0 { return "\(reps) reps" }
+        let seconds = Int(sets.reduce(0.0) { $0 + ($1.seconds ?? 0) })
+        if seconds > 0 { return "\(seconds / 60):\(String(format: "%02d", seconds % 60)) total" }
+        return "Bodyweight"
+    }
+
     private func shareSummary(for row: (name: String, volume: Double?, previousVolume: Double?, isNew: Bool, hasPR: Bool, sets: [WrapUpSetDetail], exerciseId: String, feedback: ExerciseFeedback?)) -> String {
         guard let volume = row.volume else { return "" }
         if !hasPreviousCompletion {
