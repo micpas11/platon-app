@@ -6955,26 +6955,26 @@ struct LiveWorkoutView: View {
     /// trailing spacers mirror the play button and delete
     /// cell so TIME centers over its cell.
     private func setTableHeader(groupLetter: String?, timed: Bool = false) -> some View {
-        HStack(spacing: 7) {
-            Text("SET").frame(width: groupLetter == nil ? 32 : 44, alignment: .leading)
-            Text("PREVIOUS").frame(minWidth: 60, alignment: .leading)
+        // Patch 293.1: fixed narrow columns, arrow own column,
+        // no delete column (delete lives in set-number dialog).
+        HStack(spacing: 6) {
+            Text("SET").frame(width: groupLetter == nil ? 28 : 40, alignment: .leading)
+            Text("PREVIOUS").frame(width: 54, alignment: .leading)
             if timed {
                 Text("TIME").frame(maxWidth: .infinity, alignment: .center)
-                Text("").frame(width: 44)
-                Text("").frame(width: 18)
+                Text("").frame(width: 40)
             } else {
-                Text("LBS").frame(maxWidth: .infinity, alignment: .center)
-                Text("REPS").frame(maxWidth: .infinity, alignment: .center)
+                Text("LBS").frame(width: 62, alignment: .center)
+                Text("REPS").frame(width: 52, alignment: .center)
                 // Patch 206 (W1-16): the suggestion slot is
                 // always reserved in set rows, so the header
                 // reserves it too — columns never shift.
-                Text("").frame(width: 24)
+                Text("").frame(width: 28)
                 // `span.r` (L1669 + JS L37131): right-aligned
                 // with 4px right padding, inside the 52pt
                 // column (padding applied BEFORE the frame
                 // so the 4px sits inside the column).
-                Text("EFFORT").padding(.trailing, 4).frame(width: 52, alignment: .trailing)
-                Text("").frame(width: 18)
+                Text("EFFORT").frame(width: 40, alignment: .center)
             }
         }
         .font(.system(size: PlatonType.caption, weight: .bold))
@@ -7495,10 +7495,10 @@ struct LiveWorkoutView: View {
         let previous = previousSets(for: exercise, fingerprint: fingerprint)
         let isDone = isExerciseDone(exercise)
         return HStack(alignment: .top, spacing: PlatonLayout.gap) {
-            ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 52)
+            ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 44)
             // Patch 178.2 (H4): name/subline gap 5 → 7pt (the
             // ~6–8pt reference estimate, veto-flagged).
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 4) {
                 Button {
                     if let entry { detailEntry = entry }
                 } label: {
@@ -7509,7 +7509,8 @@ struct LiveWorkoutView: View {
                         .font(.system(size: PlatonType.title3, weight: .bold))
                         .tracking(PlatonType.trackingCardTitle)
                         .foregroundStyle(PlatonColor.text)
-                        .lineLimit(2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
@@ -7792,7 +7793,7 @@ struct LiveWorkoutView: View {
         let suggestionUp = weightArrow == .up || repsArrow == .up
         let suggestionDown = weightArrow == .down || repsArrow == .down
         return VStack(alignment: .leading, spacing: 2) {
-        HStack(spacing: 7) {
+        HStack(spacing: 6) {
             SetTypeBadgeButton(workingNumber: workingNumber, set: set, isPR: isPR, groupLetter: groupLetter) {
                 setTypeExerciseIndex = exerciseIndex
                 setTypeSetIndex = setIndex
@@ -7810,20 +7811,21 @@ struct LiveWorkoutView: View {
                         exercises[exerciseIndex].sets[setIndex].reps = suggestion.reps
                     } label: {
                         Image(systemName: suggestionUp ? "chevron.up.2" : suggestionDown ? "chevron.down.2" : "equal")
-                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .font(.system(size: PlatonType.sub, weight: .bold))
                             .foregroundStyle(PlatonColor.accent)
-                            .frame(width: 24, height: 44)
+                            .frame(width: 28, height: 40)
+                            .background(PlatonColor.linkSoft)
+                            .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(suggestionLabel(weightArrow: weightArrow, repsArrow: repsArrow, suggestion: suggestion))
                 } else {
                     // Patch 206 (W1-16): reserve the suggestion
                     // slot so fields/effort/delete never shift.
-                    Color.clear.frame(width: 24, height: 44)
+                    Color.clear.frame(width: 28, height: 40)
                 }
                 effortCircleButton(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet)
             }
-            deleteCell(exerciseIndex: exerciseIndex, setIndex: setIndex)
         }
         // Patch 275: set note is visible (was CSV-only).
         // Edit it from the set-number dialog.
@@ -7915,12 +7917,11 @@ struct LiveWorkoutView: View {
             .textFieldStyle(.plain)
             .focused($focusedSetField, equals: key)
             .foregroundStyle(isDimmed ? PlatonColor.muted : PlatonColor.text)
-            .padding(.vertical, 8)
+            .padding(.vertical, 6)
             .padding(.horizontal, 2)
             // Patch 274: full 44pt field height — at 36 the edited
             // row read as a tiny line squeezed over the keyboard.
-            .frame(minHeight: 44)
-            .frame(maxWidth: .infinity)
+            .frame(width: isWeight ? 62 : 52, height: 40)
             .background(PlatonColor.well)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
             .overlay(
@@ -7974,10 +7975,10 @@ struct LiveWorkoutView: View {
                 // the previous set's own effort rating.
                 Circle()
                     .fill(PlatonColor.effortMax)
-                    .frame(width: 8, height: 8)
+                    .frame(width: 6, height: 6)
             }
         }
-        .frame(minWidth: 60, alignment: .leading)
+        .frame(width: 54, alignment: .leading)
     }
 
     // MARK: - Timed holds (Patch 185)
@@ -7999,10 +8000,10 @@ struct LiveWorkoutView: View {
                     .font(.system(size: PlatonType.sub, weight: .bold))
                     .foregroundStyle(isRunning ? .white : PlatonColor.text)
             }
-            .frame(width: 38, height: 38)
+            .frame(width: 32, height: 32)
         }
         .buttonStyle(.plain)
-        .frame(width: 44, height: 44)
+        .frame(width: 40, height: 44)
         .accessibilityLabel(isRunning ? "Stop timer" : "Start timer")
     }
 
@@ -8215,41 +8216,15 @@ struct LiveWorkoutView: View {
                         .foregroundStyle(.white)
                 }
             }
-            .frame(width: 38, height: 38)
+            .frame(width: 32, height: 32)
         }
         .buttonStyle(.plain)
         // Patch 175: the 38pt circle stays 38pt, centered in the
         // 52pt EFFORT column so it aligns under the header.
         // Patch 196: the button's hit frame is 44pt tall, matching
         // the other row controls; the circle itself is unchanged.
-        .frame(width: 52, height: 44)
+        .frame(width: 40, height: 44)
         .accessibilityLabel("Effort\(set.effort.map { ": \($0.label)" } ?? "")")
-    }
-
-    /// `.ldel` (W-33): an 18×44 faint x-mark, rendered only
-    /// when more than one set exists (the reference renders an
-    /// empty span for the last set). The delete-confirmation
-    /// dialog flow is unchanged.
-    private func deleteCell(exerciseIndex: Int, setIndex: Int) -> some View {
-        Group {
-            if exercises[exerciseIndex].sets.count > 1 {
-                Button(role: .destructive) {
-                    pendingDeleteExerciseIndex = exerciseIndex
-                    pendingDeleteSetIndex = setIndex
-                    showDeleteSetAlert = true
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.faint)
-                        .frame(width: 18, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Delete set")
-            } else {
-                Color.clear.frame(width: 18, height: 44)
-            }
-        }
     }
 
     // MARK: - Live overlays (W-32/W-35/W-36)
@@ -8362,6 +8337,21 @@ struct LiveWorkoutView: View {
                     ) {
                         setTypeBadge(type)
                     }
+                }
+                // Patch 293.1: delete set lives here (per-row x removed).
+                if exercises[exerciseIndex].sets.count > 1 {
+                    Button(role: .destructive) {
+                        pendingDeleteExerciseIndex = exerciseIndex
+                        pendingDeleteSetIndex = setIndex
+                        closeLiveOverlays()
+                        showDeleteSetAlert = true
+                    } label: {
+                        Text("Delete set")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.danger)
+                            .frame(maxWidth: .infinity, minHeight: 40)
+                    }
+                    .buttonStyle(.plain)
                 }
                 // Patch 275: per-set note, editable here.
                 PlatonTextInput(
@@ -9035,7 +9025,7 @@ private struct SetTypeBadgeButton: View {
                     // grid cell does.
                     Circle()
                         .stroke(PlatonColor.amber.opacity(0.65), lineWidth: 1.5)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 28, height: 28)
                     Image(systemName: "trophy.fill")
                         .font(.system(size: PlatonLayout.glyphChevron))
                         .foregroundStyle(PlatonColor.amber)
@@ -9053,7 +9043,7 @@ private struct SetTypeBadgeButton: View {
             // 36pt to fit. W/D/L/PR keep their existing marks
             // and widths. Patch 196: chip height 40 → 32pt, to
             // the reference measurement.
-            .frame(width: showsGroupLetter ? 36 : 32, height: 32)
+            .frame(width: showsGroupLetter ? 34 : 28, height: 28)
         }
         .buttonStyle(.plain)
         // Patch 196: the visible chip is 32pt tall, but the
@@ -9061,7 +9051,7 @@ private struct SetTypeBadgeButton: View {
         // Patch 206 (W1-16): the COLUMN is 44pt in a group
         // (32 single) for every set type, matching the table
         // header — non-working group rows no longer shift.
-        .frame(width: groupLetter != nil ? 44 : 32, height: 44)
+        .frame(width: groupLetter != nil ? 40 : 28, height: 44)
         .accessibilityLabel("Set type: \(set.type.rawValue). Change set type.")
     }
 

@@ -3,7 +3,7 @@ import SwiftData
 import UIKit
 import CoreLocation
 
-// MARK: - Type scale (body 15pt base, Patch 293 scale-down)
+// MARK: - Type scale (body 14pt base, Patch 293.1 scale-down)
 
 /// Type roles (Patch 206, F171 — the one weight/tracking rule;
 /// surfaces pick a ROLE, never a weight + hand-derived tracking):
@@ -27,18 +27,20 @@ import CoreLocation
 /// already used (−0.01em at 16 = −0.16, etc.), named once here
 /// so same-role labels cannot drift by hundredths.
 enum PlatonType {
-    static let timer: CGFloat = 32
-    static let hero: CGFloat = 28
-    static let title: CGFloat = 22
-    static let display: CGFloat = 20
-    static let value: CGFloat = 19
-    static let title2: CGFloat = 17
-    static let title3: CGFloat = 16
-    static let body: CGFloat = 15
-    static let sub: CGFloat = 13
-    static let footnote: CGFloat = 11
-    static let caption: CGFloat = 10
-    static let micro: CGFloat = 9
+    // Patch 293.1 (user, Dec 17, 2026): second scale-down —
+    // 293 still read crowded; clean/elegant app-wide.
+    static let timer: CGFloat = 28
+    static let hero: CGFloat = 25
+    static let title: CGFloat = 20
+    static let display: CGFloat = 18
+    static let value: CGFloat = 17
+    static let title2: CGFloat = 16
+    static let title3: CGFloat = 15
+    static let body: CGFloat = 14
+    static let sub: CGFloat = 12
+    static let footnote: CGFloat = 10.5
+    static let caption: CGFloat = 9.5
+    static let micro: CGFloat = 8.5
     /// Patch 282 (QA Section 4): launch-fallback mark only —
     /// named so no font literal survives outside the scale.
     static let launchMark: CGFloat = 54
@@ -60,16 +62,16 @@ enum PlatonLayout {
     // Patch 235 (user, Dec 14, 2026): side margin 20 → 12,
     // app felt crammed; noticeably roomier chosen.
     static let margin: CGFloat = 12
-    static let gap: CGFloat = 10
-    static let bottomClearance: CGFloat = 84
+    static let gap: CGFloat = 9
+    static let bottomClearance: CGFloat = 78
     /// `--row-pad-v: 9px` (row-card vertical padding).
-    static let rowPadV: CGFloat = 7
+    static let rowPadV: CGFloat = 6
     /// `--gap-row: 8px` (row-card stack gap).
-    static let gapRow: CGFloat = 6
+    static let gapRow: CGFloat = 8
     /// `--radius-row: 24px` (row-card radius).
-    static let radiusRow: CGFloat = 20
+    static let radiusRow: CGFloat = 18
     /// `--radius-s: 18px` (inner-tile / row radius).
-    static let radiusS: CGFloat = 15
+    static let radiusS: CGFloat = 13
     /// Patch 100 Delta 3 (beauty #5): the SMALL radius — the
     /// 10pt radius already used by small fields, chips, and
     /// tiles (unit pickers, calendar day cells, badges, the
@@ -88,7 +90,7 @@ enum PlatonLayout {
     /// them. The beauty file gives no numeric values, so no
     /// other literal was migrated: the 14/10/22 literals
     /// elsewhere in this file keep their values (see report).
-    static let radiusL: CGFloat = 22
+    static let radiusL: CGFloat = 19
     /// Swipe-action button width (Patch 91.4): ONE width for every
     /// swipe-revealed action button in the app — the Hydration
     /// log-row Delete, the Hydration picker-row Delete, and the
@@ -104,7 +106,7 @@ enum PlatonLayout {
     /// L1154). Single source of truth for every circular
     /// icon/+ button; the reference glyph inside is 19px
     /// (plus/gear/copy SVGs, L3230/L3233/L3246/L3433).
-    static let iconButtonSize: CGFloat = 32
+    static let iconButtonSize: CGFloat = 30
     /// Patch 206 (F219): the two radii the surfaces already used
     /// as literals (12 ×85 sites, 16 ×37) — inner tiles/menus
     /// (`radiusM`) and menu/popover/option rows (`radiusMD`).
@@ -116,41 +118,41 @@ enum PlatonLayout {
     static let radiusMD: CGFloat = 14
     /// Patch 206 (F220): card-internal padding — the 14v/16h
     /// every card/row already used as literals.
-    static let cardPadH: CGFloat = 13
-    static let cardPadV: CGFloat = 11
+    static let cardPadH: CGFloat = 11
+    static let cardPadV: CGFloat = 9
     /// Patch 206 (W7-40): dialog-card padding (`PlatonPopCard`),
     /// deliberately roomier than card padding.
-    static let dialogPad: CGFloat = 18
+    static let dialogPad: CGFloat = 16
     /// Patch 206 (F221): glyph sizes per role — disclosure /
     /// pager chevrons, the glyph inside a 36pt icon-button
     /// circle, and the search magnifier (kept at its measured
     /// 18, named rather than rounded to 19).
-    static let glyphChevron: CGFloat = 15
-    static let glyphIconButton: CGFloat = 17
-    static let glyphSearch: CGFloat = 16
+    static let glyphChevron: CGFloat = 13
+    static let glyphIconButton: CGFloat = 15
+    static let glyphSearch: CGFloat = 14
     /// Patch 206 (F221): leading icon tiles — standard
     /// 34pt/`radiusM`/glyph 17, large 40pt/`radiusS`/glyph 18
     /// (Patch 293 scale-down from 40/20 and 46/21)
     /// (the `PlatonCardRow` tile). One of the two, never a
     /// third size.
-    static let tileStandard: CGFloat = 34
-    static let tileStandardGlyph: CGFloat = 17
-    static let tileLarge: CGFloat = 40
-    static let tileLargeGlyph: CGFloat = 18
+    static let tileStandard: CGFloat = 30
+    static let tileStandardGlyph: CGFloat = 15
+    static let tileLarge: CGFloat = 36
+    static let tileLargeGlyph: CGFloat = 16
     /// Patch 206 (F224): the one kebab-menu card width
     /// (`PlatonMenuCard` default).
-    static let menuWidth: CGFloat = 220
+    static let menuWidth: CGFloat = 200
     /// Patch 282 (QA Section 4): minimum hit target (HIG 44).
     /// Visual glyphs/circles may stay smaller (iconButtonSize
     /// 36 is the settled look); the tappable frame reaches 44.
     static let hitTarget: CGFloat = 44
     /// Patch 282: pill/chip internal horizontal padding — the
     /// 14pt every pill already used, named once.
-    static let pillPadH: CGFloat = 12
+    static let pillPadH: CGFloat = 10
     /// Patch 282: compact table/row horizontal padding — the
     /// 10pt set tables and dense rows already used, named once
     /// (snapping to margin 12 would squeeze set columns).
-    static let compactPadH: CGFloat = 8
+    static let compactPadH: CGFloat = 7
     /// Patch 282: dialog secondary-button padding — the 11pt
     /// every dialog button already used, named once.
     static let dialogButtonPad: CGFloat = 9
@@ -210,9 +212,9 @@ private struct PlatonShadowModifier: ViewModifier {
         case .card:
             content.shadow(
                 color: PlatonColor.cardShadow,
-                radius: colorScheme == .dark ? 40 : 34,
+                radius: colorScheme == .dark ? 18 : 14,
                 x: 0,
-                y: colorScheme == .dark ? 18 : 14
+                y: colorScheme == .dark ? 8 : 6
             )
         case .menu:
             content.shadow(color: .black.opacity(0.45), radius: 24, x: 0, y: 12)
@@ -1245,9 +1247,10 @@ struct PlatonCardBackground: View {
     var body: some View {
         LinearGradient(
             stops: [
-                .init(color: Color.white.opacity(colorScheme == .dark ? 0.10 : 0.52), location: 0),
-                .init(color: Color.white.opacity(colorScheme == .dark ? 0.05 : 0.40), location: 0.55),
-                .init(color: Color.white.opacity(colorScheme == .dark ? 0.035 : 0.34), location: 1),
+                // Patch 293.1: flatter — near-solid, no nested-box sheen.
+                .init(color: Color.white.opacity(colorScheme == .dark ? 0.055 : 0.44), location: 0),
+                .init(color: Color.white.opacity(colorScheme == .dark ? 0.045 : 0.40), location: 0.55),
+                .init(color: Color.white.opacity(colorScheme == .dark ? 0.04 : 0.37), location: 1),
             ],
             startPoint: UnitPoint(x: 0.35, y: 0),
             endPoint: UnitPoint(x: 0.65, y: 1)
@@ -1405,7 +1408,7 @@ private struct PlatonCardChrome: ViewModifier {
     private var borderColor: Color {
         // Patch 206 (F165): the highlighted row-card border —
         // volt at 0.45, the value the row cards already used.
-        highlighted ? PlatonColor.volt.opacity(0.45) : PlatonColor.glassLine
+        highlighted ? PlatonColor.volt.opacity(0.45) : PlatonColor.line
     }
 
     private var insetHighlightColor: Color {
