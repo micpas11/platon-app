@@ -4,9 +4,13 @@ import SwiftUI
 /// `Legal/`. If a file is not bundled yet, the view says so
 /// honestly instead of showing invented text.
 ///
-/// Pushed page (PATCH24-MENU): no own NavigationStack — the caller
-/// presents this inside its flow's single NavigationStack; the
-/// content scrolls as a page.
+/// Patch 302: Apple-clean presentation instead of a text wall —
+/// a summary card with the three points that matter most, then
+/// one card per document section. The Markdown files remain the
+/// legal source of truth; this view only groups and styles them.
+///
+/// Pushed page: no own NavigationStack — the caller presents
+/// this inside its flow's single NavigationStack.
 struct LegalView: View {
     enum Document: String, CaseIterable {
         case privacy = "privacy-policy"
@@ -20,28 +24,75 @@ struct LegalView: View {
             case .health: return "Health Disclaimer"
             }
         }
+
+        var systemImage: String {
+            switch self {
+            case .privacy: return "lock.shield.fill"
+            case .terms: return "doc.text.fill"
+            case .health: return "heart.text.square.fill"
+            }
+        }
+
+        var summary: String {
+            switch self {
+            case .privacy:
+                return "Your data stays on your device. No account, no Platón server, no ads or tracking."
+            case .terms:
+                return "The plain rules for using Platón, including estimates, third-party services, and liability."
+            case .health:
+                return "Platón is a tracking tool, not medical advice. Your judgement and your clinician come first."
+            }
+        }
+
+        var keyPoints: [String] {
+            switch self {
+            case .privacy:
+                return [
+                    "Logs, photos, and settings stay on this device",
+                    "Food lookup sends only the search text or barcode",
+                    "Peloton sync is optional and off by default",
+                ]
+            case .terms:
+                return [
+                    "No Platón account is required",
+                    "Targets and food data are estimates — check them",
+                    "Open Food Facts and Peloton have their own terms",
+                ]
+            case .health:
+                return [
+                    "Not a medical device or medical advice",
+                    "Talk to a qualified professional when in doubt",
+                    "Stop and get help if something feels wrong",
+                ]
+            }
+        }
     }
 
     let document: Document
 
     @State private var text: String?
-    /// Patch 31 (UN-3g): the bundle file is read once, not on
-    /// every appear. Files do not change at runtime, so caching
-    /// after the first load is the whole refresh policy.
+    /// The bundle file is read once, not on every appear. Files
+    /// do not change at runtime, so caching after the first
+    /// load is the whole refresh policy.
     @State private var didLoad = false
 
-    /// Patch 206 (W5-16): the document split into markdown blocks.
+    /// The document split into Markdown blocks.
     /// `AttributedString(markdown:)` parses inline markup only,
-    /// so `#`/`##` heading and `>` quote markers used to show
-    /// raw. Block markers are stripped here and each block is
-    /// styled by kind; inline markup inside a block still goes
-    /// through AttributedString. No legal wording is altered —
-    /// only the markdown syntax characters are removed.
+    /// so heading and quote markers are stripped here and each
+    /// block is styled by kind; inline markup inside a block
+    /// still goes through AttributedString. No legal wording
+    /// is altered — only Markdown syntax characters are removed.
     private enum LegalBlock {
         case heading(String, level: Int)
         case quote(String)
         case bullet(String)
         case paragraph(String)
+    }
+
+    private struct LegalSection: Identifiable {
+        let id: Int
+        let title: String
+        let blocks: [LegalBlock]
     }
 
     private var blocks: [LegalBlock] {
@@ -77,19 +128,110 @@ struct LegalView: View {
         return result
     }
 
+    /// Level-2 headings become section cards. The document
+    /// title and effective-date line are already carried by
+    /// the summary card, so they are not repeated as a card.
+    private var sections: [LegalSection] {
+        var result: [LegalSection] = []
+        var currentTitle: String?
+        var currentBlocks: [LegalBlock] = []
+
+        func flushSection() {
+            guard let currentTitle else { return }
+            result.append(LegalSection(
+                id: result.count,
+                title: currentTitle,
+                blocks: currentBlocks
+            ))
+        }
+
+        for block in blocks {
+            switch block {
+            case .heading(_, let level) where level == 1:
+                continue
+            case .paragraph(let raw) where raw.hasPrefix("Effective "):
+                continue
+            case .heading(let raw, let level) where level == 2:
+                flushSection()
+                currentTitle = raw
+                currentBlocks = []
+            default:
+                if currentTitle == nil {
+                    currentTitle = document.title
+                }
+                currentBlocks.append(block)
+            }
+        }
+        flushSection()
+        return result
+    }
+
     private func inlineText(_ raw: String) -> AttributedString {
         (try? AttributedString(markdown: raw)) ?? AttributedString(raw)
+    }
+
+    private var summaryCard: some View {
+        PlatonCard {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                HStack(alignment: .center, spacing: PlatonLayout.gap) {
+                    ZStack {
+                        RoundedRectangle(
+                            cornerRadius: PlatonLayout.radiusS,
+                            style: .continuous
+                        )
+                        .fill(PlatonColor.linkSoft)
+                        .frame(
+                            width: PlatonLayout.tileLarge,
+                            height: PlatonLayout.tileLarge
+                        )
+                        Image(systemName: document.systemImage)
+                            .font(.system(size: PlatonLayout.tileLargeGlyph))
+                            .foregroundStyle(PlatonColor.accent)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(document.title)
+                            .font(.system(size: PlatonType.title3, weight: .bold))
+                            .tracking(PlatonType.trackingCardTitle)
+                            .foregroundStyle(PlatonColor.text)
+                        Text("Effective December 18, 2026")
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                Text(document.summary)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+                    ForEach(document.keyPoints, id: \.self) { point in
+                        HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: PlatonType.body))
+                                .foregroundStyle(PlatonColor.volt)
+                            Text(point)
+                                .font(.system(size: PlatonType.body, weight: .medium))
+                                .foregroundStyle(PlatonColor.text)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @ViewBuilder
     private func blockView(_ block: LegalBlock) -> some View {
         switch block {
-        case .heading(let raw, let level):
+        case .heading(let raw, _):
             Text(inlineText(raw))
-                .font(.system(size: level == 1 ? PlatonType.title2 : PlatonType.title3, weight: .bold))
-                .tracking(PlatonType.trackingCardTitle)
+                .font(.system(size: PlatonType.body, weight: .bold))
+                .tracking(PlatonType.trackingRow)
                 .foregroundStyle(PlatonColor.text)
-                .padding(.top, level == 1 ? 4 : PlatonLayout.gap)
+                .padding(.top, PlatonLayout.gapRow)
                 .textSelection(.enabled)
         case .quote(let raw):
             Text(inlineText(raw))
@@ -99,28 +241,55 @@ struct LegalView: View {
                 .textSelection(.enabled)
         case .bullet(let raw):
             HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
-                Text("•").foregroundStyle(PlatonColor.muted)
+                Circle()
+                    .fill(PlatonColor.accent)
+                    .frame(width: 5, height: 5)
+                    .padding(.top, 7)
                 Text(inlineText(raw))
                     .font(.system(size: PlatonType.body, weight: .medium))
+                    .foregroundStyle(PlatonColor.text)
                     .lineSpacing(5)
+                    .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
         case .paragraph(let raw):
             Text(inlineText(raw))
                 .font(.system(size: PlatonType.body, weight: .medium))
+                .foregroundStyle(PlatonColor.text)
                 .lineSpacing(5)
+                .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
+        }
+    }
+
+    private func sectionCard(_ section: LegalSection) -> some View {
+        PlatonCard {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                Text(inlineText(section.title))
+                    .font(.system(size: PlatonType.title3, weight: .bold))
+                    .tracking(PlatonType.trackingCardTitle)
+                    .foregroundStyle(PlatonColor.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+
+                Rectangle()
+                    .fill(PlatonColor.glassLine)
+                    .frame(height: 1)
+
+                ForEach(Array(section.blocks.enumerated()), id: \.offset) { _, block in
+                    blockView(block)
+                }
+            }
         }
     }
 
     var body: some View {
         ScrollView {
-            // Patch 283: no status chip above the document; the
-            // heading is the first block on the page.
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 if text != nil {
-                    ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                        blockView(block)
+                    summaryCard
+                    ForEach(sections) { section in
+                        sectionCard(section)
                     }
                 } else {
                     PlatonEmptyState(
@@ -131,16 +300,10 @@ struct LegalView: View {
                 }
             }
             .padding(PlatonLayout.margin)
-            // Patch 206 (F170): pushed pages hide the tab bar,
-            // so bottom padding is the page margin, not the
-            // 96pt tab clearance (which double-counted).
+            // Pushed pages hide the tab bar, so bottom padding
+            // is the page margin, not tab clearance.
             .padding(.bottom, PlatonLayout.margin)
         }
-        // Patch 31 (UH-1/UH-9): the shared `.sheet-top` chrome
-        // (Patch 73, SH-02) — the field background is painted by
-        // the chrome wrapper; the Done toolbar item is removed
-        // (UM-22) — this is a pushed page, so the chrome bar's
-        // back circle is the exit.
         .platonSheetTopChrome(title: document.title)
         .onAppear {
             guard !didLoad else { return }

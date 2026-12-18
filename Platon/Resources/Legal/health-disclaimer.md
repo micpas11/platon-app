@@ -1,41 +1,43 @@
 # Health Disclaimer
 
-## Not a medical device
+Effective December 18, 2026
 
-Platón is not a medical device. It does not diagnose, treat,
-cure, or prevent any disease or condition.
+## Not medical advice
+
+Platón is a fitness and nutrition tracking tool. It is not a medical device. It does not diagnose, treat, cure, prevent, or monitor any disease or medical condition, and nothing in the app is medical advice.
+
+Using Platón does not create a doctor–patient, clinician–patient, dietitian–client, or trainer–client relationship.
 
 ## General information only
 
-Everything in the app — including calorie and macronutrient
-targets, training guidance, and estimates — is general
-information only. It is not medical advice, and it is not a
-substitute for advice from a qualified clinician.
+Calorie and macronutrient targets, hydration goals, body-composition estimates, readiness and recovery suggestions, deload guidance, exercise instructions, progression suggestions, and weekly check-in recommendations are general information based on the data you enter and the formulas used by the app.
 
-## Consult a clinician
+They may not be appropriate for you. They are not a substitute for advice from a qualified doctor, registered dietitian, physical therapist, or other qualified professional who knows your medical history.
 
-Talk to a doctor or other qualified health professional before
-starting, changing, or stopping an exercise or nutrition
-program, especially if you have a medical condition, a history
-of injury, or take medication.
+## Talk to a professional first
 
-## Stop if in pain
+Consult a qualified health professional before starting, changing, or stopping an exercise, nutrition, weight-change, or recovery program, especially if you:
 
-Stop exercising and seek medical attention if you feel sharp
-pain, chest pain, dizziness, or anything that feels wrong.
-Do not push through pain.
+- have a medical condition, injury, disability, or history of surgery;
+- are pregnant, breastfeeding, or recovering from childbirth;
+- take medication that affects exercise, appetite, heart rate, blood sugar, or weight;
+- have an eating disorder or a history of disordered eating; or
+- have been told to limit exercise, calories, fluids, sodium, or another nutrient.
 
-## Your inputs matter
+## Stop and get help when something feels wrong
 
-Calculations in the app are only as good as the information
-you enter. Check the numbers, and use your own judgement
-before acting on them.
+Stop exercising and seek medical attention promptly if you experience chest pain or pressure, severe shortness of breath, fainting, dizziness, palpitations, sharp pain, numbness, weakness, or any symptom that feels serious or unusual. Call emergency services for symptoms that may be an emergency.
 
-## No clinician relationship
+Do not push through pain because an app target, streak, program, or recommendation tells you to continue.
 
-Using the app does not create a doctor–patient or
-clinician–patient relationship with anyone.
+## Your inputs and judgement matter
+
+Platón's calculations are only as reliable as the information entered and the food, exercise, and third-party data used. Numbers can be estimates and can be wrong. Check labels, portions, weights, repetitions, and targets, and use your own judgement before acting on them.
+
+You are responsible for deciding whether to follow, change, or ignore any suggestion shown by the app.
 
 ## Contact
 
-No contact address is published in this build.
+**[CONTACT EMAIL TO BE ADDED BEFORE RELEASE]**
+
+Questions about this Health Disclaimer can be sent to the contact address above once it is published.
