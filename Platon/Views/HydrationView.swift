@@ -48,10 +48,13 @@ private enum BeverageCatalog {
     /// is unavailable or yields no usable entries. The database
     /// values are truth when loadable;
     /// `beverageCatalogEntries` below is retained for its tests.
-    static func load() -> [(rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?)] {
+    /// Patch 295: the fallback is REPORTED (`isFallback`) —
+    /// a catalogue/DB failure used to present the ten basic
+    /// drinks as if they were the whole list, silently.
+    static func load() -> (rows: [(rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?)], isFallback: Bool) {
         let loaded = DrinkCatalog.loadAllDrinks()
-        if !loaded.isEmpty { return loaded }
-        return fallbackBundledDrinks
+        if !loaded.isEmpty { return (loaded, false) }
+        return (fallbackBundledDrinks, true)
     }
 }
 
@@ -107,12 +110,18 @@ private struct BundledDrinkRow: Sendable {
 /// snapshot lands, then the same idle list as before.
 private struct DrinkCatalogueSnapshot: Sendable {
     var rows: [BundledDrinkRow]
+    /// Patch 295: true when the database catalogue failed
+    /// to load and `rows` is only the ten basic drinks —
+    /// the picker says so instead of passing them off as
+    /// the full list.
+    var isFallback: Bool = false
 
     /// Loads + folds the catalogue. Call OFF the main thread
     /// only (`DrinkCatalogueCache` does): both steps walk the
     /// full ~120k-row catalogue.
     static func load() -> DrinkCatalogueSnapshot {
-        DrinkCatalogueSnapshot(rows: BeverageCatalog.load().map { drink in
+        let loaded = BeverageCatalog.load()
+        return DrinkCatalogueSnapshot(rows: loaded.rows.map { drink in
             BundledDrinkRow(
                 rowid: drink.rowid,
                 name: drink.name,
@@ -121,7 +130,7 @@ private struct DrinkCatalogueSnapshot: Sendable {
                 brand: drink.brand,
                 foldedName: foldedDrinkName(drink.name)
             )
-        })
+        }, isFallback: loaded.isFallback)
     }
 }
 
@@ -476,14 +485,24 @@ struct HydrationView: View {
                                 // pill with blue text — not the solid
                                 // blue pill this was. Opens the goal
                                 // dialog (an overlay, not a push).
-                                Button { if profile != nil { showingGoalDialog = true } } label: {
+                                Button {
+                                    // Patch 295: no profile used to
+                                    // make this pill silently dead.
+                                    // Create the singleton (as
+                                    // MainTabView does at launch)
+                                    // and open the editor.
+                                    if profile == nil {
+                                        _ = ensureProfile(in: modelContext, existing: profiles)
+                                    }
+                                    showingGoalDialog = true
+                                } label: {
                                     // Patch 206 (F228, W3-11): the
                                     // shared chip (same caption-bold
                                     // 9/4 capsule, link-soft fill)
                                     // inside a 44pt hit target; the
                                     // visual chip is smaller than
                                     // the old 32pt pill — veto-flagged.
-                                    PlatonChip(text: profile == nil ? "Goal \(snap.goalOz.cleanNumber) oz/day" : "Goal \(snap.goalOz.cleanNumber) oz/day · Edit", color: PlatonColor.accent, background: PlatonColor.linkSoft)
+                                    PlatonChip(text: "Goal \(snap.goalOz.cleanNumber) oz/day · Edit", color: PlatonColor.accent, background: PlatonColor.linkSoft)
                                         .frame(minHeight: 44)
                                         .contentShape(Rectangle())
                                 }
@@ -871,6 +890,22 @@ struct HydrationView: View {
                     if let drink = customDrinks.first(where: { $0.persistentModelID == id }) {
                         NewDrinkPage(editingDrink: drink, onSaved: { oldName, name, amountOz in
                             guard !path.isEmpty else { return }
+                            // Patch 295 (save-failure class):
+                            // the logged-entry rename below
+                            // runs BEFORE the pop/migration,
+                            // and a failed save keeps this
+                            // edit page open (draft intact,
+                            // alert visible) instead of
+                            // popping and leaving the entry
+                            // under its old name with only a
+                            // behind-the-stack alert. A retry
+                            // re-runs the whole handler.
+                            if path.count >= 2, case .editEntry(let entryID) = path[path.count - 2],
+                               let entry = allEntries.first(where: { $0.persistentModelID == entryID }),
+                               entry.drinkName != name {
+                                entry.drinkName = name
+                                guard modelContext.platonSaveChecked() else { return }
+                            }
                             // Favorite migration, AUTHORITATIVE
                             // site (Patch 91.17): the edit form
                             // reports the pre-mutation old name
@@ -913,31 +948,8 @@ struct HydrationView: View {
                             // prefilled from the new default).
                             if let top = path.last, case .logDrink(_, _, let isCustom, let date, let category, let brand) = top, isCustom {
                                 path[path.count - 1] = .logDrink(name: name, defaultOz: amountOz, isCustom: true, date: date, category: category, brand: brand)
-                            } else if let top = path.last, case .editEntry(let entryID) = top,
-                                      let entry = allEntries.first(where: { $0.persistentModelID == entryID }),
-                                      entry.drinkName != name {
-                                // Patch 91.16, CORRECTION to the
-                                // 91.2 claim that a definition edit
-                                // never rewrites logged history: a
-                                // rename launched from a logged
-                                // entry DOES rewrite that ONE
-                                // entry's stored name — same entry
-                                // id, amount, and time; only the
-                                // name changes. Other entries
-                                // sharing the old name keep their
-                                // historical names. The detail
-                                // beneath reads the entry's live
-                                // name (`effectiveDrinkName`), so
-                                // it refreshes without rebuilding;
-                                // the second Save Changes then only
-                                // writes the amount, as before.
-                                // No entry is updated when the
-                                // rename was launched from log
-                                // mode (no originating entry) or
-                                // when the entry no longer exists.
-                                entry.drinkName = name
-                                modelContext.platonSaveChecked()
                             }
+                            // Patch 91.16 entry rename: moved above the pop (Patch 295), now guarded.
                         })
                     } else {
                         // The drink was deleted while this page was
@@ -965,7 +977,11 @@ struct HydrationView: View {
                             let oldName = entry.drinkName
                             if newName != oldName {
                                 entry.drinkName = newName
-                                modelContext.platonSaveChecked()
+                                // Patch 295: stay on the rename
+                                // page when the save fails —
+                                // popping anyway lost the typed
+                                // name behind the alert.
+                                guard modelContext.platonSaveChecked() else { return }
                             }
                             path.removeLast()
                         }
@@ -1187,6 +1203,8 @@ private struct HydrationRow: View {
                 Text("\(hydrationOzDisplayText(entry.amountOz)) oz")
                     .font(.system(size: PlatonType.sub, weight: .semibold).monospacedDigit())
                     .foregroundStyle(PlatonColor.text)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .padding(.vertical, 11)
             .padding(.horizontal, PlatonLayout.pillPadH)
@@ -1304,7 +1322,7 @@ private struct HydrationAmountUnitRow: View {
         .padding(.vertical, PlatonLayout.cardPadV)
         .padding(.horizontal, PlatonLayout.cardPadH)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 
     /// `.prow` label, matching the detail page's Amount label
@@ -1333,9 +1351,17 @@ private struct HydrationAmountUnitRow: View {
                     // REINTERPRETED the amount (12 ml logged as
                     // 12 oz, up to ~34× too much). The unit is
                     // assigned after converting from the old one.
-                    if let current = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)), current.isFinite, current > 0, hydrationAmountInOz(current, unit: unit) <= hydrationMaxAmountOz {
+                    // Patch 295: reconvert even when over
+                    // the cap — skipping the conversion
+                    // reinterpreted the number in the new
+                    // unit (12,000 oz became 12,000 ml).
+                    // The preserved amount then fails
+                    // validation honestly, with a message.
+                    if let current = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)), current.isFinite, current > 0 {
                         let oz = hydrationAmountInOz(current, unit: unit)
-                        amountText = trim2String(hydrationAmountFromOz(oz, unit: unitOption))
+                        if oz.isFinite {
+                            amountText = trim2String(hydrationAmountFromOz(oz, unit: unitOption))
+                        }
                     }
                     unit = unitOption
                 }
@@ -1348,7 +1374,7 @@ private struct HydrationAmountUnitRow: View {
                 .padding(.vertical, 10)
                 .frame(minHeight: 44)
                 .background(PlatonColor.surfaceSecondary)
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
         }
         .accessibilityLabel("Unit, \(unit)")
     }
@@ -1516,6 +1542,21 @@ private struct BeverageDetailPage: View {
         return converted
     }
     private var isAmountValid: Bool { typedOz != nil }
+
+    /// Patch 295: why Log/Save is disabled — it used to
+    /// disable silently (hero "0", no reason). Nil when
+    /// valid; the untouched-prefill state is valid by
+    /// construction, so this only fires on a typed draft.
+    private var amountErrorText: String? {
+        guard typedOz == nil else { return nil }
+        let trimmed = amountText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return "Enter an amount greater than 0." }
+        guard let amount = Double(trimmed), amount.isFinite else {
+            return "That amount can't be read — type it like 12 or 12.5."
+        }
+        if amount <= 0 { return "Enter an amount greater than 0." }
+        return "That amount is too large — the most you can log at once is \(hydrationOzDisplayText(hydrationMaxAmountOz)) oz."
+    }
     /// Total-line echo (Patch 76, H-13): the reference
     /// `updateDrinkDetail` (v.126 L34409+) shows the
     /// ounce-converted value. The reference suffix was "oz
@@ -1639,9 +1680,14 @@ private struct BeverageDetailPage: View {
                                 // (12 oz → 354.88 ml). The unit is
                                 // assigned after converting from
                                 // the old one, as in the reference.
-                                if let current = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)), current.isFinite, current > 0, hydrationAmountInOz(current, unit: unit) <= hydrationMaxAmountOz {
+                                // Patch 295: reconvert even
+                                // over the cap (see
+                                // HydrationAmountUnitRow).
+                                if let current = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)), current.isFinite, current > 0 {
                                     let oz = hydrationAmountInOz(current, unit: unit)
-                                    amountText = trim2String(hydrationAmountFromOz(oz, unit: unitOption))
+                                    if oz.isFinite {
+                                        amountText = trim2String(hydrationAmountFromOz(oz, unit: unitOption))
+                                    }
                                 }
                                 unit = unitOption
                             }
@@ -1656,14 +1702,19 @@ private struct BeverageDetailPage: View {
                             .padding(.vertical, 10)
                             .frame(minHeight: 44)
                             .background(PlatonColor.surfaceSecondary)
-                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                     }
                     .accessibilityLabel("Unit, \(unit)")
                 }
                 .padding(.vertical, PlatonLayout.cardPadV)
                 .padding(.horizontal, PlatonLayout.cardPadH)
                 .background(PlatonColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+                if let amountErrorText {
+                    Text(amountErrorText)
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.danger)
+                }
                 beverageSaveButton
                     // Patch 105: one combined disabled call (a
                     // second `.disabled` would be shadowed) — the
@@ -2742,8 +2793,10 @@ private struct BeverageSearchView: View {
             }
             .padding(.horizontal, PlatonLayout.cardPadH)
             .padding(.vertical, PlatonLayout.cardPadV)
+            .frame(minHeight: 44)
             .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .padding(.top, 6)
@@ -3051,6 +3104,14 @@ private struct BeverageSearchView: View {
                 } else {
                     drinkResultsHeader
                 }
+                // Patch 295: catalogue failure is named, not
+                // passed off as the full list (see
+                // DrinkCatalogueSnapshot.isFallback).
+                if catalogue?.isFallback == true {
+                    Text("The full drink list couldn't load, so only basic drinks are shown. Your custom drinks still work — try reopening the app.")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.danger)
+                }
             }
             .padding(.horizontal, PlatonLayout.margin)
             .padding(.top, PlatonLayout.margin)
@@ -3235,13 +3296,18 @@ private struct DrinkRowView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(isStarred ? "Unstar \(name)" : "Star \(name)")
                     VStack(alignment: .leading, spacing: 1) {
+                        // Patch 295: cap wrapping — long
+                        // catalogue names ran 3–4 lines and
+                        // squeezed the trailing amount.
                         Text(name)
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
+                            .lineLimit(2)
                         if let subtitle {
                             Text(subtitle)
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
+                                .lineLimit(1)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -3258,6 +3324,8 @@ private struct DrinkRowView: View {
                     Text("\(hydrationOzDisplayText(defaultOz)) oz")
                         .font(.system(size: PlatonType.sub, weight: .semibold).monospacedDigit())
                         .foregroundStyle(PlatonColor.text)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.vertical, 7)
                 }
                 .padding(.top, 11)
@@ -3449,7 +3517,7 @@ private struct HydrationGoalDialog: View {
                     }
                     .padding(PlatonLayout.cardPadH)
                     .background(PlatonColor.surfaceSecondary)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
                     .padding(.top, PlatonLayout.cardPadH)
                     .onChange(of: goalText) { _, _ in showsGoalRangeError = false }
                     // Patch 142 (F104): the range message an
@@ -3584,6 +3652,12 @@ private struct RenameDrinkEntryPage: View {
             Text("Only this logged entry is renamed. Other entries with the old name keep it, and no drink definition is changed.")
                 .font(.system(size: PlatonType.sub))
                 .foregroundStyle(PlatonColor.muted)
+            if nameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // Patch 295: say why Save is disabled.
+                Text("Enter a name to save.")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.danger)
+            }
             Button("Save Changes") {
                 onSaved(nameText.trimmingCharacters(in: .whitespacesAndNewlines))
             }
@@ -3753,7 +3827,7 @@ private struct NewDrinkPage: View {
                     .padding(.vertical, PlatonLayout.cardPadV)
                     .padding(.horizontal, PlatonLayout.cardPadH)
                     .background(PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                     // `.prow` "Brand" label row (Patch 91.1):
                     // mirrors the Name row construction exactly
                     // (label + 180pt field). Optional: no
@@ -3774,7 +3848,7 @@ private struct NewDrinkPage: View {
                     .padding(.vertical, PlatonLayout.cardPadV)
                     .padding(.horizontal, PlatonLayout.cardPadH)
                     .background(PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                     // Amount row (Patch 67, V-99): the `.prow`
                     // container + "Amount" label live inside
                     // `HydrationAmountUnitRow`; placeholder "12"

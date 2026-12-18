@@ -75,4 +75,8 @@ extension Notification.Name {
     /// MainTabView selects Progress; ProgressView pushes
     /// Progress Entries.
     static let platonOpenProgressPhotos = Notification.Name("platon.openProgressPhotos")
+    /// Patch 295: Dashboard Workout row hand-off; object is
+    /// the viewed day. MainTabView selects Workout (tag 3),
+    /// WorkoutView expands that day when in the current week.
+    static let platonOpenWorkoutTab = Notification.Name("platon.openWorkoutTab")
 }

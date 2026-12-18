@@ -220,6 +220,26 @@ final class Patch206DataTests: XCTestCase {
         }
     }
 
+    func testOFFNoNutrimentsIsNotZeroCalorieItem() {
+        // Patch 295: found product, no listed energy — never
+        // a fabricated 0 cal / 0 protein item.
+        let json = Data(#"{"status":1,"product":{"code":"555","product_name":"Mystery Drink","brands":"Acme"}}"#.utf8)
+        guard case .noNutrition(let name, let brand, let code) = OpenFoodFactsService.parseProduct(
+            data: json, barcode: "555") else {
+            return XCTFail("no-nutrition product must not parse as an item")
+        }
+        XCTAssertEqual(name, "Mystery Drink")
+        XCTAssertEqual(brand, "Acme")
+        XCTAssertEqual(code, "555")
+        // A LISTED zero is data and still parses.
+        let zero = Data(#"{"status":1,"product":{"code":"556","product_name":"Diet Soda","nutriments":{"energy-kcal_100g":0,"proteins_100g":0}}}"#.utf8)
+        guard case .item(let item) = OpenFoodFactsService.parseProduct(
+            data: zero, barcode: "556") else {
+            return XCTFail("listed zero energy must parse")
+        }
+        XCTAssertEqual(item.calories, 0)
+    }
+
     func testOFFStringNutrimentsAndKilojoules() {
         let json = Data("""
         {"status":1,"product":{"code":"999","product_name":"Test Bar",

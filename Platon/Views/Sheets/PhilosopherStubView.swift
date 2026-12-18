@@ -24,8 +24,8 @@ struct PhilosopherStubView: View {
         (["protein"], "Protein supports muscle repair and fullness. Aim for the protein target shown on the Nutrition tab, spread across your meals."),
         (["sleep"], "Sleep is when recovery happens. A regular bedtime and a dark, cool room help more than any supplement."),
         (["plateau", "stuck"], "A plateau is a signal to check the trend, not one day. Look at the rolling trend on the Progress tab and the weekly check-in before changing anything."),
-        (["motivat"], "Motivation follows action more often than it precedes it. A short session kept is worth more than a perfect session skipped."),
-        (["water", "hydrat"], "Water supports training and appetite control. The Hydration tab tracks progress toward the daily goal."),
+        (["motivat*"], "Motivation follows action more often than it precedes it. A short session kept is worth more than a perfect session skipped."),
+        (["water", "hydrat*"], "Water supports training and appetite control. The Hydration tab tracks progress toward the daily goal."),
         (["cardio"], "Cardio supports heart health and calorie balance. Bike, treadmill, and other activities are logged from the Workout tab."),
         (["creatine"], "Creatine is one of the most studied supplements. Any decision about supplements is yours, and worth discussing with a clinician."),
         (["form", "rdl", "romanian", "deadlift", "technique"], "For exercise form, open the exercise in the Workout tab or the exercise library and read its Form Guide, which lists the steps and coaching cues. Romanian deadlifts are in the library with their Form Guide."),
@@ -110,8 +110,21 @@ struct PhilosopherStubView: View {
             answer = "Ask a question above, or tap a topic — training, protein, sleep, plateaus, motivation, hydration, soreness, cardio, form, or creatine."
             return
         }
+        // Patch 295: prefix matching only for marked stems
+        // (motivat*, hydrat*). Other keywords match the
+        // whole word plus plain suffixes, so "painting"
+        // no longer routes to pain and "formal" to form.
+        func matches(_ word: String, _ keyword: String) -> Bool {
+            if keyword.hasSuffix("*") {
+                return word.hasPrefix(String(keyword.dropLast()))
+            }
+            if word == keyword { return true }
+            return ["s", "es", "ed", "ing", "ness", "ful"].contains {
+                word == keyword + $0
+            }
+        }
         for entry in Self.answers where entry.keywords.contains(where: { keyword in
-            words.contains { $0 == keyword || $0.hasPrefix(keyword) }
+            words.contains { matches($0, keyword) }
         }) {
             answer = entry.answer
             return

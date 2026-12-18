@@ -701,7 +701,7 @@ struct AnalysisPRRow: View {
         .padding(.vertical, 9)
         .padding(.horizontal, PlatonLayout.cardPadH)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         .padding(.top, 8)
     }
 }
@@ -1079,15 +1079,22 @@ struct AnalysisMiniCard: View {
     var body: some View {
         PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 4) {
+                // Patch 295: one line each — tiles wrapped at
+                // the 293 scale and heights mismatched.
                 Text(title)
                     .font(.system(size: PlatonType.footnote, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(1)
                 Text(valueText)
                     .font(.system(size: PlatonType.title2, weight: .bold))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Text(subline)
                     .font(.system(size: PlatonType.footnote, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 WeightSparklineView(values: sparkValues)
                     .frame(height: 32)
             }
@@ -1196,13 +1203,16 @@ struct WeightChangeTableView: View {
     var body: some View {
         PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 10) {
-                HStack {
+                // Patch 295: fixed Trend/Change columns, Week
+                // takes the rest — three equal columns wrapped
+                // the date range at the 293 scale.
+                HStack(spacing: 10) {
                     Text("Week")
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text("Trend")
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(width: 76, alignment: .leading)
                     Text("Change")
-                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .frame(width: 64, alignment: .trailing)
                 }
                 .font(.system(size: PlatonType.footnote, weight: .bold))
                 .foregroundStyle(PlatonColor.muted)
@@ -1213,18 +1223,22 @@ struct WeightChangeTableView: View {
                     ForEach(rowData, id: \.weekStart) { row in
                         HStack(spacing: 10) {
                             Text(row.label)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Text("\(row.medianLbs.isFinite ? String(format: "%.1f", displayWeight(row.medianLbs)) : "—") \(weightUnit)")
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .lineLimit(1)
+                                .frame(width: 76, alignment: .leading)
                             if let change = row.changeVsPrior {
                                 // Patch 206 (W4-21): zero change is
                                 // neutral, not an amber gain.
                                 Text(change == 0 ? "→ 0" : "\(change > 0 ? "↑" : "↓") \(abs(displayWeight(change)).cleanNumber)")
                                     .foregroundStyle(change == 0 ? PlatonColor.muted : change > 0 ? PlatonColor.amber : PlatonColor.volt)
-                                    .frame(maxWidth: .infinity, alignment: .trailing)
+                                    .lineLimit(1)
+                                    .frame(width: 64, alignment: .trailing)
                             } else {
                                 Text("--")
-                                    .frame(maxWidth: .infinity, alignment: .trailing)
+                                    .frame(width: 64, alignment: .trailing)
                             }
                         }
                         .font(.system(size: PlatonType.body, weight: .semibold))
@@ -1744,7 +1758,7 @@ struct WeeklyMacroChartView: View {
                             Text("Under Target")
                         }
                         HStack(spacing: 6) {
-                            RoundedRectangle(cornerRadius: 3)
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
                                 .stroke(PlatonColor.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
                                 .frame(width: 11, height: 11)
                             Text("Target Range")
@@ -1797,19 +1811,27 @@ struct AnalysisStatTile: View {
     var body: some View {
         PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 4) {
+                // Patch 295: one line each (see AnalysisMiniCard).
                 Text(title)
                     .font(.system(size: PlatonType.footnote, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(1)
                 Text(valueText)
                     .font(.system(size: PlatonType.title2, weight: .bold))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Text(subline)
                     .font(.system(size: PlatonType.footnote, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 if let deltaText {
                     Text(deltaText)
                         .font(.system(size: PlatonType.footnote, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -2268,7 +2290,7 @@ struct TopFoodsView: View {
                             .foregroundStyle(isHero ? PlatonColor.accent : PlatonColor.muted)
                             .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                             .background(isHero ? PlatonColor.linkSoft : PlatonColor.surface3)
-                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                         VStack(alignment: .leading, spacing: 1) {
                             Text(food.name)
                                 .font(.system(size: isHero ? PlatonType.body : PlatonType.sub, weight: .semibold))
@@ -2294,7 +2316,7 @@ struct TopFoodsView: View {
                     .padding(.vertical, isHero ? 12 : 9)
                     .padding(.horizontal, PlatonLayout.cardPadH)
                     .background(PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 }
             }
         }
@@ -2707,7 +2729,7 @@ struct RecentWorkoutRowView: View {
         .padding(.vertical, 9)
         .padding(.horizontal, PlatonLayout.cardPadH)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         .padding(.top, 8)
     }
 }
@@ -2865,7 +2887,7 @@ struct ExerciseProgressSectionView: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .frame(height: 52)
                 .background(PlatonColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
             }
             .buttonStyle(.plain)
             .accessibilityValue(pickerExpanded ? "Expanded" : "Collapsed")
@@ -3229,7 +3251,7 @@ struct MuscleFigureBlockView: View {
                                     .lineLimit(1)
                                 HStack(spacing: 4) {
                                     ForEach(0..<10, id: \.self) { index in
-                                        RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
+                                        RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
                                             .fill(Double(index) < min(row.count, 10) ? PlatonColor.accent : PlatonColor.surface3)
                                             .frame(maxWidth: 15)
                                             .frame(height: 21)

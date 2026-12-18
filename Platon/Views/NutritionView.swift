@@ -18,16 +18,28 @@ enum PlatonItemCount {
 private enum NutritionPage: Hashable {
     case editEntry(PersistentIdentifier)
     case displaySettings
-    case breakdown
-    case copyMeals
-    case saveMeal
-    case createSavedMeal(Meal)
+    // Patch 295: date-bearing pages capture the day at push
+    // time. Foregrounding after midnight resets the pager to
+    // today; an open flow must keep logging to the day it was
+    // opened for, never retarget to the new today.
+    case breakdown(Date)
+    case copyMeals(Date)
+    case saveMeal(Date)
+    case createSavedMeal(Meal, Date)
     case savedMeals
     case renameMeal(PersistentIdentifier)
     // Patch 265: recipes are loggable (list + log page), like
     // saved meals. By persistent id, looked up from the @Query.
     case recipes
-    case logRecipe(PersistentIdentifier)
+    case logRecipe(PersistentIdentifier, Date)
+}
+
+/// Patch 295: food-search sheet request — meal AND the day
+/// captured when the meal's + was tapped.
+private struct NutritionSearchRequest: Identifiable {
+    var meal: Meal
+    var date: Date
+    var id: String { meal.rawValue }
 }
 
 /// Non-invalidating frame holder (Patch 236).
@@ -87,7 +99,7 @@ struct NutritionView: View {
     /// The meal food search was opened for, or nil. Food search is
     /// the flow's one sheet: Worker E's FoodSearchView owns its
     /// own NavigationStack, and pushing it here would nest stacks.
-    @State private var searchMeal: Meal?
+    @State private var searchRequest: NutritionSearchRequest?
     @State private var entryToCopy: FoodEntry?
     /// Patch 264: a copy/delete save failed — plain message
     /// instead of the row silently staying/vanishing unsaved.
@@ -211,8 +223,13 @@ struct NutritionView: View {
     /// Day entries for action paths (snapshot/save), range
     /// compare, computed on demand — not per render.
     private func entries(for meal: Meal) -> [FoodEntry] {
-        let interval = Calendar.current.dateInterval(of: .day, for: selectedDate)
-        let dayStart = interval?.start ?? Calendar.current.startOfDay(for: selectedDate)
+        entries(for: meal, on: selectedDate)
+    }
+
+    /// Patch 295: explicit-day entries for captured-date flows.
+    private func entries(for meal: Meal, on day: Date) -> [FoodEntry] {
+        let interval = Calendar.current.dateInterval(of: .day, for: day)
+        let dayStart = interval?.start ?? Calendar.current.startOfDay(for: day)
         let dayEnd = interval?.end
             ?? Calendar.current.date(byAdding: .day, value: 1, to: dayStart)
             ?? dayStart
@@ -346,16 +363,28 @@ struct NutritionView: View {
                 // Dashboard had already moved on to today. Reset
                 // to today on foreground return, matching the
                 // Dashboard's day reset; in-session browsing of
-                // past days via the arrows is untouched, and a
-                // sheet captures selectedDate at presentation, so
-                // a reset cannot mis-stamp an in-flight log.
+                // past days via the arrows is untouched.
+                // Patch 295: open flows carry their captured
+                // day (search request / page payloads), so this
+                // reset cannot retarget an in-flight log.
                 selectedDate = Date()
             }
-            .sheet(item: $searchMeal) { meal in
+            // Patch 295: Dashboard past-day hand-off — the
+            // notification carries the day being viewed there;
+            // Nutrition opens on that same day. No date payload
+            // (check-in flow) leaves the pager untouched.
+            .onReceive(NotificationCenter.default.publisher(for: .platonOpenNutritionTab)) { note in
+                if let day = note.object as? Date {
+                    selectedDate = day.isSameDay(as: Date())
+                        ? Date()
+                        : Calendar.current.startOfDay(for: day)
+                }
+            }
+            .sheet(item: $searchRequest) { request in
                 // Add Food is presented from inside FoodSearchView,
                 // so dismissing it returns to search with the query
                 // intact instead of dropping back here.
-                FoodSearchView(meal: meal, date: selectedDate)
+                FoodSearchView(meal: request.meal, date: request.date)
             }
             .navigationDestination(for: NutritionPage.self) { page in
                 switch page {
@@ -409,26 +438,25 @@ struct NutritionView: View {
                         showSmartSuggestions: $showSmartSuggestions
                     )
                     .platonSheetTopChrome(title: "Display Settings")
-                case .breakdown:
-                    FullBreakdownPage(entries: snap.entries, date: selectedDate, calorieTop: snap.heroCalorieTop, macroTop: snap.macroTop, macroRanges: snap.macroRanges, calorieCenter: snap.calorieCenter, sex: profile?.sex, ageYears: profile?.effectiveAgeYears)
+                case .breakdown(let capturedDate):
+                    FullBreakdownPage(entries: dayEntries(on: capturedDate), date: capturedDate, calorieTop: snap.heroCalorieTop, macroTop: snap.macroTop, macroRanges: snap.macroRanges, calorieCenter: snap.calorieCenter, sex: profile?.sex, ageYears: profile?.effectiveAgeYears)
                         .platonSheetTopChrome(title: "Full Breakdown")
-                case .copyMeals:
+                case .copyMeals(let capturedDate):
                     CopyMealsPage(
-                        destinationDate: selectedDate,
+                        destinationDate: capturedDate,
                         allEntries: allEntries,
-                        onCopy: { source, meals in copyMealsFromDate(source: source, meals: meals, to: selectedDate) }
+                        onCopy: { source, meals in copyMealsFromDate(source: source, meals: meals, to: capturedDate) }
                     )
                     .platonSheetTopChrome(title: "Copy Meals")
-                case .saveMeal:
+                case .saveMeal(let capturedDate):
                     SaveMealPage(
                         meal: $saveMealMeal,
                         // Patch 120 (N-16): each tuple carries the
                         // day's calorie + protein sums for the
                         // trailing `.lm1`/`.lm2` meta.
+                        // Patch 295: counted on the captured day.
                         mealCounts: Meal.allCases.map { meal in
-                            // Patch 261: from the body snapshot,
-                            // one pass for both sums.
-                            let mealEntries = snap.byMeal[meal] ?? []
+                            let mealEntries = entries(for: meal, on: capturedDate)
                             var calories: Double = 0
                             var protein: Double = 0
                             for entry in mealEntries {
@@ -437,10 +465,10 @@ struct NutritionView: View {
                             }
                             return (meal, mealEntries.count, calories, protein)
                         },
-                        onSelectMeal: { path.append(.createSavedMeal($0)) }
+                        onSelectMeal: { path.append(.createSavedMeal($0, capturedDate)) }
                     )
                     .platonSheetTopChrome(title: "Save Meal")
-                case .createSavedMeal(let meal):
+                case .createSavedMeal(let meal, let capturedDate):
                     // Patch 92 (D): the Create New Meal screen.
                     // The name prefills "{Mon D} {Meal}" from the
                     // day being saved (the selected Nutrition
@@ -450,13 +478,13 @@ struct NutritionView: View {
                     // Nutrition tab (the pre-existing landing:
                     // the old name step dismissed to the tab).
                     SavedMealEditorView(
-                        initialName: savedMealNamePrefill(for: meal, on: selectedDate),
-                        initialItems: snapshotItems(for: meal),
+                        initialName: savedMealNamePrefill(for: meal, on: capturedDate),
+                        initialItems: snapshotItems(for: meal, on: capturedDate),
                         otherNames: savedMeals.map(\.name),
                         saveButtonTitle: "Create meal",
                         title: "Create New Meal",
                         meal: meal,
-                        date: selectedDate,
+                        date: capturedDate,
                         onSave: { name, items in
                             // Patch 150 (F102): the editor
                             // dismisses only on a saved insert
@@ -493,24 +521,25 @@ struct NutritionView: View {
                 case .recipes:
                     RecipesPage(
                         recipes: recipes,
-                        onSelect: { path.append(.logRecipe($0.persistentModelID)) }
+                        onSelect: { path.append(.logRecipe($0.persistentModelID, selectedDate)) }
                     )
                     .platonSheetTopChrome(title: "Recipes")
-                case .logRecipe(let id):
+                case .logRecipe(let id, let capturedDate):
                     if let recipe = recipes.first(where: { $0.persistentModelID == id }) {
                         LogRecipePage(
                             recipe: recipe,
-                            date: selectedDate,
+                            date: capturedDate,
                             onLog: { meal, servings in
-                                // Patch 265: checked save — pop to
-                                // the tab (meal expanded, so the new
-                                // entries are visible) only when the
-                                // log actually saved; on failure the
+                                // Patch 265: pop to the tab (meal
+                                // expanded, so the new entries are
+                                // visible) only when the log
+                                // actually saved; on failure the
                                 // page stays and says so plainly.
-                                guard logRecipe(recipe, to: meal, servings: servings) else { return false }
-                                var expanded = expandedMeals
+                                guard logRecipe(recipe, to: meal, servings: servings, on: capturedDate) else { return false }
+                                let day = Calendar.current.startOfDay(for: capturedDate)
+                                var expanded = expandedMealsByDay[day] ?? []
                                 expanded.insert(meal)
-                                expandedMealsByDay[Calendar.current.startOfDay(for: selectedDate)] = expanded
+                                expandedMealsByDay[day] = expanded
                                 path.removeAll()
                                 return true
                             }
@@ -578,7 +607,7 @@ struct NutritionView: View {
                                         .padding(.vertical, PlatonLayout.cardPadV)
                                         .frame(minHeight: 44)
                                         .background(PlatonColor.surface)
-                                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -758,7 +787,7 @@ struct NutritionView: View {
             // same @AppStorage-backed `showConsumed` binding.
             PlatonSegmentControl(options: [true, false], selection: $showConsumed) { $0 ? "Consumed" : "Remaining" }
             Spacer()
-            Button { path.append(.breakdown) } label: {
+            Button { path.append(.breakdown(selectedDate)) } label: {
                 // Patch 120 (N-28): text ink (not accent).
                 // Patch 206 (F166): height matches its segment
                 // partner (48), chevron on the glyph token.
@@ -895,6 +924,15 @@ struct NutritionView: View {
             let cardWidth = min(PlatonLayout.menuWidth, containerWidth - 32)
             let trailing = min(anchor.maxX, containerWidth - 16)
             let leading = max(16, trailing - cardWidth)
+            // Patch 295: clamp vertically too — opened low on
+            // screen, the menu ran off the bottom. Four rows
+            // + dividers ≈ 227pt; flip above the anchor when
+            // there is not room below.
+            let estimatedHeight: CGFloat = 232
+            let belowY = anchor.maxY + PlatonLayout.gapRow
+            let topY = belowY + estimatedHeight <= geo.size.height - 16
+                ? belowY
+                : max(16, anchor.minY - PlatonLayout.gapRow - estimatedHeight)
             ZStack(alignment: .topLeading) {
                 Color.clear
                     .contentShape(Rectangle())
@@ -906,13 +944,13 @@ struct NutritionView: View {
                     PlatonMenuRow(title: "Copy Meals", systemImage: "calendar") {
                         showCopyPopover = false
                         popoverAnchor = nil
-                        path.append(.copyMeals)
+                        path.append(.copyMeals(selectedDate))
                     }
                     Rectangle().fill(PlatonColor.line).frame(height: 1)
                     PlatonMenuRow(title: "Save Meal", systemImage: "square.and.arrow.down") {
                         showCopyPopover = false
                         popoverAnchor = nil
-                        path.append(.saveMeal)
+                        path.append(.saveMeal(selectedDate))
                     }
                     Rectangle().fill(PlatonColor.line).frame(height: 1)
                     // Patch 264: the saved-meals manage page
@@ -934,7 +972,7 @@ struct NutritionView: View {
                         path.append(.recipes)
                     }
                 }
-                .offset(x: leading, y: anchor.maxY + PlatonLayout.gapRow)
+                .offset(x: leading, y: topY)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
@@ -1070,7 +1108,7 @@ struct NutritionView: View {
             .contentShape(Rectangle())
             .overlay(alignment: .trailing) {
                 Button {
-                    searchMeal = meal
+                    searchRequest = NutritionSearchRequest(meal: meal, date: selectedDate)
                 } label: {
                     Image(systemName: "plus")
                 }
@@ -1118,7 +1156,7 @@ struct NutritionView: View {
                             // on a meal section appends there.
                             .overlay {
                                 if dragTargetRowKey == Self.dragKey(for: entry) {
-                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                                         .stroke(PlatonColor.volt, lineWidth: 2)
                                 }
                             }
@@ -1173,7 +1211,7 @@ struct NutritionView: View {
                 .background(
                     dragTargetMeal == meal ? PlatonColor.voltSoft : Color.clear
                 )
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 .dropDestination(for: String.self) { items, _ in
                     guard let key = items.first else { return false }
                     return moveDraggedEntry(key: key, to: meal, beforeKey: nil, after: false)
@@ -1349,8 +1387,18 @@ struct NutritionView: View {
     /// Snapshots one meal's logged entries as saved-meal
     /// items, including brand, foodKey, micros and serving
     /// weight — the same snapshot the old save path took.
-    private func snapshotItems(for meal: Meal) -> [SavedMealItem] {
-        entries(for: meal).map { entry in
+    /// Patch 295: one day's entries by range compare.
+    private func dayEntries(on day: Date) -> [FoodEntry] {
+        let interval = Calendar.current.dateInterval(of: .day, for: day)
+        let dayStart = interval?.start ?? Calendar.current.startOfDay(for: day)
+        let dayEnd = interval?.end
+            ?? Calendar.current.date(byAdding: .day, value: 1, to: dayStart)
+            ?? dayStart
+        return Self.ordered(allEntries.filter { $0.date >= dayStart && $0.date < dayEnd })
+    }
+
+    private func snapshotItems(for meal: Meal, on day: Date) -> [SavedMealItem] {
+        entries(for: meal, on: day).map { entry in
             // Recover the catalog record the foodKey points at
             // (Patch 93.1, G1): entries store no weights, so a
             // snapshot without this would lose conversion. The
@@ -1457,7 +1505,7 @@ struct NutritionView: View {
     /// unusable recipe/servings or a failed save (which rolls
     /// the inserts back, so a retry cannot duplicate them), and
     /// the caller keeps the page open with a plain message.
-    private func logRecipe(_ recipe: Recipe, to meal: Meal, servings: Double) -> Bool {
+    private func logRecipe(_ recipe: Recipe, to meal: Meal, servings: Double, on date: Date) -> Bool {
         let items = recipe.ingredientItems
         guard servings > 0, servings.isFinite, recipe.servings >= 1, !items.isEmpty else { return false }
         let scale = servings / Double(recipe.servings)
@@ -1471,7 +1519,7 @@ struct NutritionView: View {
         }
         for item in items {
             modelContext.insert(FoodEntry(
-                date: selectedDate, meal: meal, foodName: item.name, brand: item.brand,
+                date: date, meal: meal, foodName: item.name, brand: item.brand,
                 calories: item.calories * scale, protein: item.protein * scale,
                 carbs: item.carbs * scale, fat: item.fat * scale,
                 fiber: item.fiber.map { $0 * scale },
@@ -1491,7 +1539,10 @@ struct NutritionView: View {
                 zinc: item.zinc.map { $0 * scale }
             ))
         }
-        return modelContext.platonSaveChecked()
+        // Patch 295: plain save — the Log recipe page shows
+        // its own failure dialog; the checked variant would
+        // stack the global alert on top of it.
+        return modelContext.platonSave()
     }
 }
 
@@ -1644,7 +1695,7 @@ private struct CopyMealsPage: View {
             .padding(.vertical, 11)
             .background(PlatonColor.linkSoft)
             .foregroundStyle(PlatonColor.accent)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
             .padding(.top, 13)
             // `.cm-monthnav` (L2747): margin-top 20 = the 12pt
             // stack gap + 8pt here. Month label `.cm-mlabel`
@@ -1664,6 +1715,8 @@ private struct CopyMealsPage: View {
                 .foregroundStyle(PlatonColor.text)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                .contentShape(Rectangle())
                 .buttonStyle(.plain)
                 .accessibilityLabel("Previous month")
                 Spacer()
@@ -1682,6 +1735,8 @@ private struct CopyMealsPage: View {
                 .foregroundStyle(PlatonColor.text)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                .contentShape(Rectangle())
                 .buttonStyle(.plain)
                 .accessibilityLabel("Next month")
             }
@@ -1693,7 +1748,9 @@ private struct CopyMealsPage: View {
             // padding inside this block.
             VStack(spacing: 0) {
                 LazyVGrid(columns: gridColumns, spacing: 4) {
-                    ForEach(["S", "M", "T", "W", "T", "F", "S"], id: \.self) { dow in
+                    // Patch 295: enumerated identity — "T"/"S"
+                    // repeat, so id: \.self collided.
+                    ForEach(Array(["S", "M", "T", "W", "T", "F", "S"].enumerated()), id: \.offset) { _, dow in
                         Text(dow)
                             .font(.system(size: PlatonType.footnote, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
@@ -1721,7 +1778,7 @@ private struct CopyMealsPage: View {
                         .foregroundStyle(PlatonColor.muted)
                 }
                 HStack(spacing: 7) {
-                    RoundedRectangle(cornerRadius: 5)
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .stroke(PlatonColor.accent, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                         .frame(width: 15, height: 15)
                     Text("destination (\(monthDay(destinationDate)))")
@@ -1790,7 +1847,7 @@ private struct CopyMealsPage: View {
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(13)
             .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 
     @ViewBuilder
@@ -1832,9 +1889,9 @@ private struct CopyMealsPage: View {
                     }
                 )
                 .foregroundStyle(isSel ? PlatonColor.buttonInk : (isDest ? PlatonColor.accent : PlatonColor.text))
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                         .stroke(PlatonColor.accent, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                         .opacity(isDest ? 1 : 0)
                 )
@@ -1942,7 +1999,7 @@ private struct CopyMealsPage: View {
         .padding(.horizontal, PlatonLayout.cardPadH)
         .padding(.vertical, 4)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 
     private func toggleExpanded(_ meal: Meal) {
@@ -2064,7 +2121,7 @@ private struct SaveMealPage: View {
         } label: {
             HStack(spacing: PlatonLayout.gap) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                         .fill(PlatonColor.surfaceSecondary)
                         .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
                     Image(systemName: mealIcon[rowMeal] ?? "fork.knife")
@@ -2098,7 +2155,7 @@ private struct SaveMealPage: View {
             .padding(.horizontal, PlatonLayout.cardPadH)
             .padding(.vertical, PlatonLayout.cardPadV)
             .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -2273,7 +2330,7 @@ struct MealItemTile: View {
     var name: String = ""
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                 .fill(PlatonColor.bg)
                 .frame(width: PlatonLayout.tileLarge, height: PlatonLayout.tileLarge)
             Text(foodIconEmoji(forName: name))
@@ -2441,14 +2498,19 @@ struct PortionEditorRow: View {
                         }
                     }
                 } label: {
+                    // Patch 295: long custom unit truncates in
+                    // the pill, row keeps its shape.
                     PlatonUnitPill(text: unit)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: 130)
                 }
             }
         }
         .padding(.horizontal, PlatonLayout.cardPadH)
         .padding(.vertical, PlatonLayout.cardPadV)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 }
 
@@ -2488,7 +2550,9 @@ struct PortionEditorRow: View {
 /// known (older snapshots), cross-family conversions honestly
 /// return nil while same-family rescaling still works.
 func scaledSavedMealItem(_ item: SavedMealItem, amount: Double, unit: String) -> SavedMealItem? {
-    guard amount > 0, amount.isFinite, item.servingAmount > 0, item.servingAmount.isFinite else { return nil }
+    // Patch 295: bounded amount, like every amount entry.
+    guard amount > 0, amount.isFinite, amount <= 1_000_000,
+          item.servingAmount > 0, item.servingAmount.isFinite else { return nil }
     // Patch 197: the effective map (snapshot map merged with the
     // user's stored custom units for the item's food), so a
     // custom unit rescaled here prices exactly as in Add Food.
@@ -2520,6 +2584,7 @@ func scaledSavedMealItem(_ item: SavedMealItem, amount: Double, unit: String) ->
     scaled.magnesium = item.magnesium.map { ($0 / divide) * scale }
     scaled.potassium = item.potassium.map { ($0 / divide) * scale }
     scaled.zinc = item.zinc.map { ($0 / divide) * scale }
+    guard scaled.calories.isFinite, scaled.protein.isFinite else { return nil }
     scaled.servingAmount = amount
     scaled.servingUnit = unit
     // Grams in one unit of the NEW unit, for the next rescale:
@@ -3019,7 +3084,9 @@ struct SavedMealEditorView: View {
                     Image(systemName: "xmark")
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
-                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                        // Patch 295: 44pt hit target.
+                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove \(item.name)")
@@ -3058,7 +3125,7 @@ struct SavedMealEditorView: View {
         .padding(.horizontal, PlatonLayout.cardPadH)
         .padding(.vertical, PlatonLayout.cardPadV)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 }
 
@@ -3089,39 +3156,47 @@ private struct SavedMealsManagePage: View {
                         // 12/500 faint. Patch 120 (N-16): trailing
                         // `.lm1`/`.lm2` meta, summed from the
                         // snapshot entries.
-                        HStack {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(meal.name)
-                                    .font(.system(size: PlatonType.body, weight: .semibold))
-                                    .foregroundStyle(PlatonColor.text)
-                                Text(verbatim: PlatonItemCount.label(meal.snapshotEntries.count))
-                                    .font(.system(size: PlatonType.footnote, weight: .medium))
-                                    .foregroundStyle(PlatonColor.muted)
+                        // Patch 295: two rows — name/meta, then
+                        // actions — instead of one crowded line
+                        // squeezing the name at 375pt.
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(alignment: .top) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(meal.name)
+                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                        .foregroundStyle(PlatonColor.text)
+                                    Text(verbatim: PlatonItemCount.label(meal.snapshotEntries.count))
+                                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                                        .foregroundStyle(PlatonColor.muted)
+                                }
+                                Spacer()
+                                VStack(alignment: .trailing, spacing: 1) {
+                                    Text("\(meal.snapshotEntries.reduce(0) { $0 + $1.calories }.macroWholeNumber) cal")
+                                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                                        .foregroundStyle(PlatonColor.text)
+                                        .monospacedDigit()
+                                    Text("\(meal.snapshotEntries.reduce(0) { $0 + $1.protein }.macroWholeNumber)g protein")
+                                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                                        .foregroundStyle(PlatonColor.muted)
+                                        .monospacedDigit()
+                                }
                             }
-                            Spacer()
-                            VStack(alignment: .trailing, spacing: 1) {
-                                Text("\(meal.snapshotEntries.reduce(0) { $0 + $1.calories }.macroWholeNumber) cal")
-                                    .font(.system(size: PlatonType.sub, weight: .semibold))
-                                    .foregroundStyle(PlatonColor.text)
-                                    .monospacedDigit()
-                                Text("\(meal.snapshotEntries.reduce(0) { $0 + $1.protein }.macroWholeNumber)g protein")
-                                    .font(.system(size: PlatonType.footnote, weight: .medium))
-                                    .foregroundStyle(PlatonColor.muted)
-                                    .monospacedDigit()
+                            HStack(spacing: PlatonLayout.gap) {
+                                Spacer()
+                                Button("Rename") { onRenameRequest(meal) }
+                                    .font(.system(size: PlatonType.sub))
+                                    .frame(minHeight: PlatonLayout.hitTarget)
+                                    .contentShape(Rectangle())
+                                Button("Delete", role: .destructive) { mealPendingDelete = meal }
+                                    .font(.system(size: PlatonType.sub))
+                                    .frame(minHeight: PlatonLayout.hitTarget)
+                                    .contentShape(Rectangle())
                             }
-                            Button("Rename") { onRenameRequest(meal) }
-                                .font(.system(size: PlatonType.sub))
-                                .frame(minHeight: PlatonLayout.hitTarget)
-                                .contentShape(Rectangle())
-                            Button("Delete", role: .destructive) { mealPendingDelete = meal }
-                                .font(.system(size: PlatonType.sub))
-                                .frame(minHeight: PlatonLayout.hitTarget)
-                                .contentShape(Rectangle())
                         }
                         .padding(.horizontal, PlatonLayout.cardPadH)
                         .padding(.vertical, PlatonLayout.cardPadV)
                         .background(PlatonColor.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                     }
                 }
             }
@@ -3145,7 +3220,7 @@ private struct SavedMealsManagePage: View {
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 11)
                     }
                 }
@@ -3275,7 +3350,7 @@ private struct RecipesPage: View {
             .padding(.horizontal, PlatonLayout.cardPadH)
             .padding(.vertical, PlatonLayout.cardPadV)
             .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -3393,7 +3468,7 @@ private struct LogRecipePage: View {
         } label: {
             HStack(spacing: PlatonLayout.gap) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                         .fill(PlatonColor.surfaceSecondary)
                         .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
                     Image(systemName: icons[rowMeal] ?? "fork.knife")
@@ -3413,7 +3488,7 @@ private struct LogRecipePage: View {
             .padding(.horizontal, PlatonLayout.cardPadH)
             .padding(.vertical, PlatonLayout.cardPadV)
             .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -3441,7 +3516,7 @@ private struct LogRecipePage: View {
         .padding(.horizontal, PlatonLayout.cardPadH)
         .padding(.vertical, PlatonLayout.cardPadV)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 
     /// Scaled totals for the picked servings, in the card-row
@@ -3459,7 +3534,7 @@ private struct LogRecipePage: View {
         .padding(.horizontal, PlatonLayout.cardPadH)
         .padding(.vertical, PlatonLayout.cardPadV)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 
     private func totalCell(label: String, value: String) -> some View {
@@ -3502,7 +3577,7 @@ private struct LogRecipePage: View {
         .padding(.horizontal, PlatonLayout.cardPadH)
         .padding(.vertical, PlatonLayout.cardPadV)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 }
 
@@ -3529,6 +3604,9 @@ private struct NutHeadButtonStyle: ButtonStyle {
             .foregroundStyle(PlatonColor.accent)
             .clipShape(Circle())
             .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+            // Patch 295: 44pt hit target, same 30pt visual.
+            .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+            .contentShape(Rectangle())
     }
 }
 
@@ -3548,6 +3626,9 @@ private struct NutMealAddButtonStyle: ButtonStyle {
             .foregroundStyle(PlatonColor.accent)
             .clipShape(Circle())
             .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+            // Patch 295: 44pt hit target, same 30pt visual.
+            .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+            .contentShape(Rectangle())
     }
 }
 
@@ -3610,6 +3691,10 @@ private struct MacroColumn: View {
                 .font(.system(size: PlatonType.footnote, weight: .semibold))
                 .foregroundStyle(PlatonColor.muted))
                 .lineLimit(1)
+                // Patch 295: "123g remaining" scales instead
+                // of truncating in a third-width column.
+                .minimumScaleFactor(0.75)
+                .allowsTightening(true)
                 // Patch 100 Delta 3 (beauty #2): macro values
                 // glide with the hero on the shared spring.
                 .contentTransition(.numericText())
@@ -3667,7 +3752,9 @@ private struct MealChips: View {
         // tighter padding — so pills align across meal rows
         // instead of sizing to their text and truncating beside
         // a long meal name ("110 Cal" read "110…" on Breakfast).
-        HStack(spacing: 3) {
+        // Patch 295: narrower fixed columns so name + chips +
+        // chevron + add fit 375pt without squeeze.
+        HStack(spacing: 2) {
             // V-18 / Patch 67: `.mchip` pairings (L711–715) via the
             // shared PlatonChip's fill/ink API — no tracking, no
             // uppercase, tabular numerals (shared component, fixed
@@ -3676,16 +3763,16 @@ private struct MealChips: View {
             // shared chip's default (ink at 0.15 opacity) is NOT
             // the reference pairing for any of these four.
             if showCalories {
-                PlatonChip(text: "\(calories.macroWholeNumber) Cal", color: PlatonColor.linkLight, uppercase: false, background: PlatonColor.linkSoft, minWidth: 58, horizontalPadding: 6)
+                PlatonChip(text: "\(calories.macroWholeNumber) Cal", color: PlatonColor.linkLight, uppercase: false, background: PlatonColor.linkSoft, minWidth: 52, horizontalPadding: 5)
             }
             if showProtein {
-                PlatonChip(text: "\(protein.macroWholeNumber) P", color: PlatonColor.protein, uppercase: false, background: PlatonColor.macroProteinSoft, minWidth: 42, horizontalPadding: 6)
+                PlatonChip(text: "\(protein.macroWholeNumber) P", color: PlatonColor.protein, uppercase: false, background: PlatonColor.macroProteinSoft, minWidth: 38, horizontalPadding: 5)
             }
             if showCarbs {
-                PlatonChip(text: "\(carbs.macroWholeNumber) C", color: PlatonColor.carbs, uppercase: false, background: PlatonColor.macroCarbsSoft, minWidth: 42, horizontalPadding: 6)
+                PlatonChip(text: "\(carbs.macroWholeNumber) C", color: PlatonColor.carbs, uppercase: false, background: PlatonColor.macroCarbsSoft, minWidth: 38, horizontalPadding: 5)
             }
             if showFat {
-                PlatonChip(text: "\(fat.macroWholeNumber) F", color: PlatonColor.fat, uppercase: false, background: PlatonColor.macroFatSoft, minWidth: 42, horizontalPadding: 6)
+                PlatonChip(text: "\(fat.macroWholeNumber) F", color: PlatonColor.fat, uppercase: false, background: PlatonColor.macroFatSoft, minWidth: 38, horizontalPadding: 5)
             }
         }
     }
@@ -3724,9 +3811,10 @@ private struct FoodDragPreview: View {
         }
         .padding(.vertical, 11)
         .padding(.horizontal, PlatonLayout.pillPadH)
-        .frame(width: 320, alignment: .leading)
+        // Patch 295: 320pt + lift scale overflowed 375pt.
+        .frame(width: 280, alignment: .leading)
         .background(PlatonColor.surfaceSolid)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         .scaleEffect(1.03)
         .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
     }
@@ -3872,7 +3960,7 @@ private struct FoodRow: View {
         .padding(.horizontal, PlatonLayout.pillPadH)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PlatonColor.surfaceSolid)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 }
 
@@ -4087,7 +4175,10 @@ private struct FullBreakdownPage: View {
             // the reference.
             breakdownSection(title: "Calories") {
                 breakdownMetricRow(
-                    name: calorieTop == nil ? "Calories Eaten" : "Daily Target",
+                    // Patch 295: the value already shows
+                    // consumed / target; "Daily Target" as the
+                    // row name read as the value's meaning.
+                    name: calorieTop == nil ? "Calories Eaten" : "Calories",
                     consumed: snap.calories,
                     top: calorieTop,
                     // Patch 120 (N-05): the range display when the
@@ -4149,7 +4240,7 @@ private struct FullBreakdownPage: View {
                 .padding(.horizontal, PlatonLayout.cardPadH)
                 .padding(.vertical, 6)
                 .background(PlatonColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         }
         .padding(.top, 12)
     }
@@ -4212,6 +4303,10 @@ private struct FullBreakdownPage: View {
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.muted))
                     .lineLimit(1)
+                    // Patch 295: value scales instead of
+                    // squeezing the row name.
+                    .minimumScaleFactor(0.8)
+                    .allowsTightening(true)
             }
             PlatonBar(value: consumed, topOfRange: top ?? max(consumed * 25, 1), fillColor: fill, height: 10)
         }
@@ -4252,6 +4347,10 @@ private struct FullBreakdownPage: View {
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.muted))
                     .lineLimit(1)
+                    // Patch 295: value scales instead of
+                    // squeezing the row name.
+                    .minimumScaleFactor(0.8)
+                    .allowsTightening(true)
             }
             PlatonBar(value: consumed, topOfRange: max(Double(range.upperBound), 1), fillColor: fill, height: 10)
         }

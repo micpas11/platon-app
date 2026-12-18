@@ -86,6 +86,10 @@ struct CheckInFlowView: View {
     @State private var showManualTargets = false
     /// Patch 255 (rec 6): the manual path records on SAVE, once.
     @State private var manualRecorded = false
+    /// Patch 295: cancelling the manual editor returns to
+    /// the recommendation; only an actual save exits.
+    @State private var manualTargetsSaved = false
+    @State private var showSaveFailed = false
     @State private var showConfidenceInfo = false
     /// Patch 284: visual prompt dismissed for this flow only;
     /// it returns next check-in if still due.
@@ -460,20 +464,38 @@ struct CheckInFlowView: View {
                 recommendationStep
             }
         }
-        .sheet(isPresented: $showManualTargets, onDismiss: { dismiss() }) {
+        .sheet(isPresented: $showManualTargets, onDismiss: {
+            // Patch 295: cancel/discard stays in the flow.
+            if manualTargetsSaved { dismiss() }
+        }) {
             if let profile {
                 NavigationStack {
-                    CheckInManualTargetsSheet(profile: profile, onSaved: { recordManualSaveOnce() })
+                    CheckInManualTargetsSheet(profile: profile, onSaved: {
+                        manualTargetsSaved = true
+                        recordManualSaveOnce()
+                    })
                 }
             }
         }
         .overlay {
-            if showConfidenceInfo {
+            if showSaveFailed {
+                PlatonPopDialog(title: "Could not save", onClose: { showSaveFailed = false }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Your check-in could not be saved, so nothing was recorded. Try again.")
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(PlatonType.body * 0.55)
+                            .padding(.top, 8)
+                        Button("OK") { showSaveFailed = false }
+                            .platonPopStart()
+                            .padding(.top, 11)
+                    }
+                }
+            } else if showConfidenceInfo {
                 PlatonPopDialog(title: "About this recommendation", onClose: { showConfidenceInfo = false }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(confidenceInfoText)
                             .font(.system(size: PlatonType.body))
-                            .lineSpacing(16 * 0.55)
+                            .lineSpacing(PlatonType.body * 0.55)
                             .padding(.top, 8)
                         Button("OK") { showConfidenceInfo = false }
                             .platonPopStart()
@@ -495,7 +517,7 @@ struct CheckInFlowView: View {
                     .lineSpacing(-2)
                 Text("Step 1 of 2 · \(summaryWeekLabel). Here's what we're using to inform your nutrition recommendation.")
                     .font(.system(size: PlatonType.body, weight: .medium))
-                    .lineSpacing(16 * 0.35)
+                    .lineSpacing(PlatonType.body * 0.35)
                     .foregroundStyle(PlatonColor.muted)
 
                 CheckInSummaryCard(
@@ -633,7 +655,7 @@ struct CheckInFlowView: View {
                     .lineSpacing(-2)
                 Text("Step 2 of 2 · Based on your overall nutrition and weight data trends.")
                     .font(.system(size: PlatonType.body, weight: .medium))
-                    .lineSpacing(16 * 0.35)
+                    .lineSpacing(PlatonType.body * 0.35)
                     .foregroundStyle(PlatonColor.muted)
 
                 recommendationCard
@@ -741,7 +763,7 @@ struct CheckInFlowView: View {
                         .padding(PlatonLayout.margin)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(PlatonColor.voltSoft)
-                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
                 case .noVerdict:
                     Text("No Recommendation Yet")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -751,12 +773,18 @@ struct CheckInFlowView: View {
                     }
                     Text(guardReason ?? "Two weeks of weigh-ins are needed for a check-in verdict.")
                         .font(.system(size: PlatonType.body, weight: .medium))
-                        .lineSpacing(16 * 0.35)
+                        .lineSpacing(PlatonType.body * 0.35)
                     Text("\(summaryWeekLabel): \(weighInDayCount) of 7 weigh-in days · \(loggedFoodDayCount) of 7 food-log days\(averageIntake.map { " · average intake \(cappedInt($0)) kcal/day" } ?? "").")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .lineSpacing(14 * 0.5)
                         .foregroundStyle(PlatonColor.text)
                     Text(returnWhenText)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .lineSpacing(14 * 0.5)
+                        .foregroundStyle(PlatonColor.muted)
+                    // Patch 295: manual save here changes
+                    // targets only; it must not record.
+                    Text("You can still adjust your target manually below — that changes your target only and does not record this check-in.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .lineSpacing(14 * 0.5)
                         .foregroundStyle(PlatonColor.muted)
@@ -766,7 +794,7 @@ struct CheckInFlowView: View {
                         .foregroundStyle(PlatonColor.muted)
                     Text("Your calorie target can't be calculated yet — complete your profile and log your weight, then check in again.")
                         .font(.system(size: PlatonType.body, weight: .medium))
-                        .lineSpacing(16 * 0.35)
+                        .lineSpacing(PlatonType.body * 0.35)
                     Text("Nothing is recorded yet — advisory only, nothing changes automatically. Complete your profile, then come back; this check-in stays due.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .lineSpacing(14 * 0.5)
@@ -885,12 +913,18 @@ struct CheckInFlowView: View {
     /// never changes a target.
     private func recordAndDismiss(appliedChange: Int?) {
         guard profile != nil else { return }
-        recordCheckIn(appliedChange: appliedChange)
-        dismiss()
+        // Patch 295: a failed save stays on screen with a
+        // plain message instead of dismissing as if saved.
+        if recordCheckIn(appliedChange: appliedChange) {
+            dismiss()
+        } else {
+            showSaveFailed = true
+        }
     }
 
-    private func recordCheckIn(appliedChange: Int?, accepted: Bool = false, manual: Bool = false) {
-        guard let profile else { return }
+    @discardableResult
+    private func recordCheckIn(appliedChange: Int?, accepted: Bool = false, manual: Bool = false) -> Bool {
+        guard let profile else { return false }
         // Patch 255 (rec 3): record against the DUE week, so a
         // late check-in clears the row it came from.
         let weekStart = recordWeekStart ?? Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
@@ -912,7 +946,7 @@ struct CheckInFlowView: View {
                 evidenceSnapshot: evidenceSnapshotText
             ))
         }
-        modelContext.platonSaveChecked()
+        return modelContext.platonSaveChecked()
     }
 
     /// Accept (Q1): writes the new centre plus split-derived
@@ -928,8 +962,11 @@ struct CheckInFlowView: View {
         profile.customProteinTop = Double(macros.protein)
         profile.customCarbsTop = Double(macros.carbs)
         profile.customFatTop = Double(macros.fat)
-        recordCheckIn(appliedChange: appliedDelta, accepted: true)
-        dismiss()
+        if recordCheckIn(appliedChange: appliedDelta, accepted: true) {
+            dismiss()
+        } else {
+            showSaveFailed = true
+        }
     }
 
     /// Patch 255 (rec 6): opening the manual editor records
@@ -944,6 +981,11 @@ struct CheckInFlowView: View {
 
     private func recordManualSaveOnce() {
         guard !manualRecorded else { return }
+        // Patch 295: on a no-verdict (or no-target) week a
+        // manual target save must NOT record the check-in —
+        // the copy promises nothing is recorded and the row
+        // stays due until the data exists.
+        guard verdict != .notEnoughData else { return }
         manualRecorded = true
         recordCheckIn(appliedChange: nil, manual: true)
     }
@@ -975,11 +1017,11 @@ private struct CheckInSummaryCard: View {
                 Button(action: onToggle) {
                     HStack(spacing: PlatonLayout.gap) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                 .fill(PlatonColor.linkSoft)
                                 .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                         .stroke(PlatonColor.glassLine, lineWidth: 1)
                                 )
                             Image(systemName: systemImage)
@@ -1077,7 +1119,7 @@ private struct CheckInManualTargetsSheet: View {
                         VStack(alignment: .leading, spacing: 0) {
                             Text("Your nutrition override edits have not been saved.")
                                 .font(.system(size: PlatonType.body))
-                                .lineSpacing(16 * 0.55)
+                                .lineSpacing(PlatonType.body * 0.55)
                                 .padding(.top, 8)
                             Button("Discard changes") {
                                 showDiscardAlert = false
@@ -1091,7 +1133,7 @@ private struct CheckInManualTargetsSheet: View {
                                 .foregroundStyle(PlatonColor.text)
                                 .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                                 .padding(.top, 11)
                         }
                     }

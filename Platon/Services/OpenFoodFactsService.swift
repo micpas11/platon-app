@@ -26,6 +26,14 @@ enum OpenFoodFactsService {
     enum LookupError: Error, Sendable {
         case unavailable
         case notFound
+        /// Patch 295: the product exists but Open Food Facts
+        /// lists no energy for it, so there is no nutrition
+        /// to log. Distinct from both not-found and
+        /// unavailable: the scanner names the product and
+        /// offers custom-food entry prefilled with its
+        /// name/brand/barcode instead of logging a
+        /// fabricated 0-calorie food.
+        case noNutrition(name: String, brand: String?, barcode: String)
     }
 
     private static let productBase = "https://world.openfoodfacts.org/api/v0/product"
@@ -89,6 +97,8 @@ enum OpenFoodFactsService {
                 return .success(item)
             case .notFound:
                 return .failure(.notFound)
+            case .noNutrition(let name, let brand, let code):
+                return .failure(.noNutrition(name: name, brand: brand, barcode: code))
             case .malformed:
                 return .failure(.unavailable)
             }
@@ -114,6 +124,8 @@ enum OpenFoodFactsService {
     enum ParseOutcome {
         case item(FoodItem)
         case notFound
+        /// Patch 295: product found, no listed energy.
+        case noNutrition(name: String, brand: String?, barcode: String)
         case malformed
     }
 
@@ -136,6 +148,21 @@ enum OpenFoodFactsService {
             return .malformed
         }
         guard let item = parseProductDictionary(product, barcode: barcode) else {
+            // Patch 295: a named product with no listed
+            // energy is found-but-unloggable, not malformed
+            // and never a 0-calorie item.
+            if let rawName = nonEmptyString(product["product_name"])
+                ?? nonEmptyString(product["product_name_en"]),
+               !hasListedEnergy(product) {
+                let name = asciiNormalizedText(rawName)
+                if !name.isEmpty {
+                    let brand = nonEmptyString(product["brands"]).map(asciiNormalizedText)
+                    return .noNutrition(
+                        name: name,
+                        brand: (brand?.isEmpty == false) ? brand : nil,
+                        barcode: codeString(product["code"]) ?? barcode)
+                }
+            }
             return .malformed
         }
         return .item(item)
@@ -250,6 +277,12 @@ enum OpenFoodFactsService {
             return numerator / denominator
         }
         if let value = Double(text) { return value }
+        // Patch 295: thousands commas ("1,200", "1,200.5")
+        // are grouping, not a decimal comma — the old rule
+        // read 1,200 as 1.2.
+        if text.range(of: #"^\d{1,3}(,\d{3})+(\.\d+)?$"#, options: .regularExpression) != nil {
+            return Double(text.replacingOccurrences(of: ",", with: ""))
+        }
         // Comma decimal separator ("1,5"), only when no dot.
         if text.contains(","), !text.contains(".") {
             return Double(text.replacingOccurrences(of: ",", with: "."))
@@ -274,6 +307,21 @@ enum OpenFoodFactsService {
         default:
             return nil
         }
+    }
+
+    /// Patch 295: whether the product lists any energy value
+    /// (kcal or kJ, number or numeric string). A listed 0 is
+    /// data (diet drinks); a missing value is not.
+    static func hasListedEnergy(_ product: [String: Any]) -> Bool {
+        let nutriments = product["nutriments"] as? [String: Any] ?? [:]
+        for key in ["energy-kcal_100g", "energy_100g", "energy-kj_100g"] {
+            if nutriments[key] is NSNumber { return true }
+            if let string = nutriments[key] as? String,
+               parseAmount(string.trimmingCharacters(in: .whitespacesAndNewlines)) != nil {
+                return true
+            }
+        }
+        return false
     }
 
     private static func parseProductDictionary(_ product: [String: Any], barcode: String?) -> FoodItem? {
@@ -320,10 +368,13 @@ enum OpenFoodFactsService {
         }
         // Patch 206 (F184): kJ-only energy converts to kcal
         // (1 kcal = 4.184 kJ) instead of reading as 0.
-        let caloriesPer100g = number("energy-kcal_100g")
+        // Patch 295: no listed energy -> no item. The old
+        // `?? 0` logged a found product as 0 cal / 0 protein
+        // when OFF simply had no nutriments for it.
+        guard let caloriesPer100g = number("energy-kcal_100g")
             ?? number("energy_100g").map { $0 / 4.184 }
             ?? number("energy-kj_100g").map { $0 / 4.184 }
-            ?? 0
+        else { return nil }
         // Patch 206 (W2-9): the product's canonical code wins
         // over the scanned code, so the same product scanned
         // in a different GTIN padding keeps one identity.
@@ -417,21 +468,36 @@ extension OpenFoodFactsService {
     /// empty list: the caller stays local-only and no error
     /// ever blocks the list.
     static func searchLiveFoods(query: String) async -> [LiveCandidate] {
+        switch await searchLiveFoodsResult(query: query) {
+        case .success(let candidates): return candidates
+        case .failure: return []
+        }
+    }
+
+    /// Patch 295: the same live search with its failure
+    /// visible. The plain form above stays for callers that
+    /// only want rows; typed search uses this so "live
+    /// lookup unavailable" is never silently identical to
+    /// "no live matches".
+    static func searchLiveFoodsResult(query: String) async -> Result<[LiveCandidate], LookupError> {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count >= 2 else { return [] }
+        guard trimmed.count >= 2 else { return .success([]) }
         var components = URLComponents(string: searchBase)
         components?.queryItems = [
             URLQueryItem(name: "q", value: trimmed),
             URLQueryItem(name: "page_size", value: "100"),
             URLQueryItem(name: "fields", value: "code,product_name,brands,nutriments,serving_size,lang"),
         ]
-        guard let url = components?.url else { return [] }
+        guard let url = components?.url else { return .failure(.unavailable) }
         do {
             let (data, response) = try await session.data(for: request(for: url))
-            guard isSuccessResponse(response) else { return [] }
-            return liveCandidates(fromSearchData: data)
+            guard isSuccessResponse(response) else { return .failure(.unavailable) }
+            guard let candidates = liveCandidatesIfWellFormed(fromSearchData: data) else {
+                return .failure(.unavailable)
+            }
+            return .success(candidates)
         } catch {
-            return []
+            return .failure(.unavailable)
         }
     }
 
@@ -454,9 +520,16 @@ extension OpenFoodFactsService {
     /// per-100 g basis and logs by grams — a serving weight is
     /// never invented.
     static func liveCandidates(fromSearchData data: Data) -> [LiveCandidate] {
+        liveCandidatesIfWellFormed(fromSearchData: data) ?? []
+    }
+
+    /// Patch 295: nil only when the body is not a search
+    /// response at all (malformed), so the caller can say
+    /// the live lookup failed instead of "no matches".
+    static func liveCandidatesIfWellFormed(fromSearchData data: Data) -> [LiveCandidate]? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let hits = json["hits"] as? [[String: Any]] else {
-            return []
+            return nil
         }
         var candidates: [LiveCandidate] = []
         var seenCodes = Set<String>()

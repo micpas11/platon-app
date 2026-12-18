@@ -204,6 +204,10 @@ struct FoodSearchView: View {
     @State private var describeText = ""
     @State private var describeResults: [FoodItem] = []
     @State private var describeDidSearch = false
+    /// Patch 295: true from a Describe keystroke until its
+    /// search lands — stale matches stay visible but
+    /// untappable, like typed search (Patch 280).
+    @State private var describePending = false
     @State private var describeSearchTask: Task<Void, Never>?
     /// Monotonic generation of `runSearch` invocations: a detached
     /// bundled scan that finishes after a newer search started is
@@ -229,6 +233,15 @@ struct FoodSearchView: View {
     @State private var liveResults: [FoodItem] = []
     @State private var liveQuery = ""
     @State private var liveSearchTask: Task<Void, Never>?
+    /// Patch 295: live lookup state for the current query —
+    /// pending/failure are shown plainly instead of being
+    /// silently identical to "no live matches".
+    @State private var liveSearchPending = false
+    @State private var liveSearchFailed = false
+    /// Patch 295: built-in database health, checked when the
+    /// search page appears and when a search runs. A failed
+    /// database must not read as "No Results".
+    @State private var databaseAvailable = true
     /// Push destinations inside this flow's single NavigationStack
     /// (PATCH24-MENU): one sheet per flow, detail pages push, never
     /// a second sheet. Empty means the search page itself is showing.
@@ -813,36 +826,58 @@ struct FoodSearchView: View {
     }
 
     private func computeRecentItems() -> [FoodItem] {
-        // Patch 115: targeted name lookups (one IN query), not a
-        // full-catalogue scan. First-per-name in bundle order, as
-        // the old `first(where:)` scan was.
-        let bundled = FoodDatabase.lookupItemsByNames(oftenLoggedNames)
-        // Patch 208: live-cache resolution by the entry's own
-        // foodKey, loaded once for the whole computation.
+        // Patch 295: resolve by the entry's stored foodKey
+        // FIRST — live cache, then a custom food with an
+        // equivalent key, then the bundled row for that key.
+        // Name-only resolution (the old path) surfaced the
+        // wrong same-name variant. A resolved row whose brand
+        // contradicts the logged brand is also the wrong
+        // variant (source:name keys carry no brand), so the
+        // exact logged portion stands in instead — nothing
+        // invented, macros exactly as logged.
+        let bundledByName = FoodDatabase.lookupItemsByNames(oftenLoggedNames)
         let liveCache = LiveFoodCache.itemsByFoodKey()
+        let customItems = customFoods.map { customFoodItem($0) }
+        func brandMatches(_ item: FoodItem, _ entry: FoodEntry) -> Bool {
+            let logged = (entry.brand ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let resolved = (item.brand ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return logged.isEmpty || resolved.isEmpty || logged == resolved
+        }
         var seen = Set<String>()
-        var seenNames = Set<String>()
+        var seenIdentities = Set<String>()
         var items: [FoodItem] = []
         for entry in recentEntries {
-            // The same 20 distinct names `oftenLoggedNames`
-            // caps at, in the same recency order — carrying
-            // each name's most recent entry so its foodKey can
-            // resolve a cached live food exactly.
-            guard seenNames.insert(entry.foodName).inserted else { continue }
-            if seenNames.count > 20 { break }
-            if let key = entry.foodKey, !key.isEmpty,
-               let cached = liveCache[canonicalFoodKey(key)],
-               seen.insert(cached.id).inserted {
-                items.append(cached)
-                continue
+            // 20 distinct foods in recency order, distinct by
+            // foodKey when the entry carries one (two variants
+            // of one name are two recents), else by name.
+            let identity = entry.foodKey.flatMap { $0.isEmpty ? nil : canonicalFoodKey($0) }
+                ?? "name:\(entry.foodName.lowercased())"
+            guard seenIdentities.insert(identity).inserted else { continue }
+            if seenIdentities.count > 20 { break }
+            var resolved: FoodItem?
+            if let key = entry.foodKey, !key.isEmpty {
+                resolved = liveCache[canonicalFoodKey(key)]
+                    ?? customItems.first { foodKeysAreEquivalent($0.foodKey, key) }
+                    ?? FoodDatabase.lookupByFoodKey(key)
+                if let candidate = resolved, !brandMatches(candidate, entry) {
+                    resolved = nil
+                }
+                if resolved == nil {
+                    resolved = historyFoodItem(entry, foodKey: key)
+                }
+            } else {
+                // No key (Quick Log): exact name+brand custom,
+                // else a bundled row only when its brand does
+                // not contradict the logged one, else the
+                // logged portion itself.
+                resolved = customItems.first {
+                    $0.name == entry.foodName && brandMatches($0, entry)
+                } ?? bundledByName[entry.foodName].flatMap {
+                    brandMatches($0, entry) ? $0 : nil
+                } ?? historyFoodItem(entry, foodKey: "Logged food:\(entry.foodName)")
             }
-            if let item = bundled[entry.foodName], seen.insert(item.id).inserted {
-                items.append(item)
-                continue
-            }
-            if let custom = customFoods.first(where: { $0.name == entry.foodName }) {
-                let item = customFoodItem(custom)
-                if seen.insert(item.id).inserted { items.append(item) }
+            if let resolved, seen.insert(resolved.id).inserted {
+                items.append(resolved)
             }
         }
         return items
@@ -1270,7 +1305,12 @@ struct FoodSearchView: View {
                             pairedFoodsList
                         } else if trimmedQuery.isEmpty {
                             if recentItems.isEmpty {
-                                Text("Search the built-in food database, or use a tile above.")
+                                // Patch 295: a dead database says
+                                // so; it is not an empty history.
+                                Text(databaseAvailable
+                                    ? "Search the built-in food database, or use a tile above."
+                                    : "The built-in food database couldn't load. Your custom foods and live search still work — try searching, or add a custom food.")
+
                                     .font(.system(size: PlatonType.sub))
                                     .foregroundStyle(PlatonColor.muted)
                                 // Patch 99: pin the hint to the top
@@ -1296,8 +1336,14 @@ struct FoodSearchView: View {
                             // avatar form. The custom-food entry
                             // point below is the existing action
                             // — no destination invented.
-                            if isSearchPending {
+                            if isSearchPending || liveSearchPending {
                                 PlatonEmptyState(icon: "philosopher", title: "Searching…", message: "Looking for \"\(trimmedQuery)\".")
+                            } else if !databaseAvailable {
+                                // Patch 295: database failure is
+                                // not "no such food".
+                                PlatonEmptyState(icon: "philosopher", title: "Database unavailable", message: "The built-in food database couldn't load, so built-in foods can't be searched right now. Custom foods and live results still work.")
+                            } else if liveSearchFailed {
+                                PlatonEmptyState(icon: "philosopher", title: "No Results", message: "No local foods found for \"\(trimmedQuery)\", and the live lookup couldn't load — it may exist online. Check your connection and search again.")
                             } else {
                                 PlatonEmptyState(icon: "philosopher", title: "No Results", message: emptyResultsMessage)
                             }
@@ -1307,7 +1353,7 @@ struct FoodSearchView: View {
                             // every match, spelling guidance is
                             // wrong — the clear-filter button
                             // takes its place.
-                            if !isSearchPending {
+                            if !isSearchPending, !liveSearchPending {
                                 if typedResultsAreFilterHidden {
                                     clearTypedFilterButton
                                 } else {
@@ -1343,7 +1389,7 @@ struct FoodSearchView: View {
                             // Patch 128.1: prefill restored —
                             // the row passes the searched name,
                             // as the removed pill did.
-                            if !isSearchPending { createCustomRow(centered: true, prefillName: trimmedQuery) }
+                            if !isSearchPending, !liveSearchPending { createCustomRow(centered: true, prefillName: trimmedQuery) }
                             // Patch 99: pin the empty state to the
                             // top — same mid-screen float as the
                             // hint branch above.
@@ -1647,8 +1693,10 @@ struct FoodSearchView: View {
             }
             .padding(.horizontal, PlatonLayout.cardPadH)
             .padding(.vertical, PlatonLayout.cardPadV)
+            .frame(minHeight: PlatonLayout.hitTarget)
             .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .padding(.top, 6)
@@ -1685,13 +1733,17 @@ struct FoodSearchView: View {
                     .padding(.vertical, PlatonLayout.gap)
                     .frame(minHeight: 44)
                     .background(PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
                 if describeText.isEmpty {
                     Text("e.g. grilled chicken breast")
                         .font(.system(size: PlatonType.body))
                         .foregroundStyle(PlatonColor.muted)
-                        .padding(.horizontal, PlatonLayout.cardPadH)
-                        .padding(.vertical, 16)
+                        // Patch 295: match the editor's text
+                        // start (pillPadH + TextEditor inset)
+                        // so the placeholder does not jump when
+                        // typing begins.
+                        .padding(.horizontal, PlatonLayout.pillPadH + 5)
+                        .padding(.vertical, PlatonLayout.gap + 8)
                         .allowsHitTesting(false)
                 }
             }
@@ -1701,8 +1753,11 @@ struct FoodSearchView: View {
             if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 describeResults = []
                 describeDidSearch = false
+                describePending = false
                 return
             }
+            // Patch 295: stale matches dim/disable at once.
+            describePending = true
             describeSearchTask = Task {
                 try? await Task.sleep(nanoseconds: 300_000_000)
                 guard !Task.isCancelled else { return }
@@ -1726,7 +1781,13 @@ struct FoodSearchView: View {
         return ScrollView {
             LazyVStack(spacing: 10) {
                 resultsSectionHeader("Describe matches")
-                if describeDidSearch, describeResults.isEmpty {
+                if describePending {
+                    Text("Searching…")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if describeDidSearch, !describePending, describeResults.isEmpty {
                     Text("No foods in the database match that description.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
@@ -1748,6 +1809,10 @@ struct FoodSearchView: View {
                 }
             }
         }
+        // Patch 295: previous description's rows cannot be
+        // tapped into logging the wrong food.
+        .disabled(describePending)
+        .opacity(describePending ? 0.55 : 1)
     }
 
     /// Patch 120 (N-18): the Describe search, moved from the
@@ -1772,6 +1837,7 @@ struct FoodSearchView: View {
         let tokens = descriptionTokens(text)
         guard !tokens.isEmpty else {
             describeResults = []
+            describePending = false
             return
         }
         // Patch 206 (F154): Describe gets the same history as
@@ -1794,6 +1860,7 @@ struct FoodSearchView: View {
                 FoodDatabase.searchByTokens(text, favorites: favoriteSet, oftenLogged: often, boost: boost)
             }.value
             guard text == describeText, describeExpanded else { return }
+            describePending = false
             let q = foldedSearchText(text)
             let customs = customsSnapshot
                 .filter {
@@ -1828,6 +1895,7 @@ struct FoodSearchView: View {
         describeText = ""
         describeResults = []
         describeDidSearch = false
+        describePending = false
     }
 
     /// Toggles the favorite state for one searchable food: the
@@ -1867,7 +1935,10 @@ struct FoodSearchView: View {
     private func foodRow(_ item: FoodItem, favoriteKeys: Set<String>) -> some View {
         SearchResultRow(
             item: item,
-            isFavorite: favoriteKeys.contains(item.foodKey),
+            // Patch 295: equivalent keys (padded barcode,
+            // legacy custom) count — the exact-match check
+            // left the star looking unchanged after a tap.
+            isFavorite: favoriteKeys.contains { foodKeysAreEquivalent($0, item.foodKey) },
             onTap: { openFoodDetail(item) },
             onToggleFavorite: { toggleFavorite(for: item) },
             isQueued: queuedItems.contains { $0.item.id == item.id },
@@ -1902,7 +1973,8 @@ struct FoodSearchView: View {
                                 Image(systemName: "xmark")
                                     .font(.system(size: PlatonType.caption, weight: .bold))
                                     .foregroundStyle(PlatonColor.accent)
-                                    .frame(width: 32, height: 32)
+                                    // Patch 295: 44pt hit target.
+                                    .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -2019,6 +2091,26 @@ struct FoodSearchView: View {
                 ForEach(visibleTypedLiveResults, id: \.id) { item in
                     foodRow(item, favoriteKeys: favoriteKeys)
                 }
+                // Patch 295: live state is said out loud —
+                // still loading, or failed with local rows
+                // shown — never silently local-only.
+                if liveSearchPending {
+                    Text("Checking live results…")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else if liveSearchFailed {
+                    Text("Live results couldn't load — showing foods on this device only.")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if !databaseAvailable {
+                    Text("The built-in food database couldn't load — showing your foods and live results only.")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 // Patch 120.1: the "Create custom food" row
                 // (Patch 120, N-17) takes the bottom-of-list
                 // slot, replacing the Patch 99 compact button
@@ -2103,7 +2195,7 @@ struct FoodSearchView: View {
                                 .padding(.horizontal, PlatonLayout.cardPadH)
                                 .padding(.vertical, PlatonLayout.cardPadV)
                                 .background(PlatonColor.surface)
-                                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                             }
                             .buttonStyle(.plain)
                         }
@@ -2119,6 +2211,9 @@ struct FoodSearchView: View {
     /// up behind typing.
     private func scheduleSearch() {
         isSearchPending = !trimmedQuery.isEmpty
+        // Patch 295: live state resets with the keystroke.
+        liveSearchPending = trimmedQuery.count >= 2
+        liveSearchFailed = false
         searchTask?.cancel()
         // Patch 208: a new keystroke also cancels the in-flight
         // live fetch; its landing guard would discard it anyway,
@@ -2141,6 +2236,7 @@ struct FoodSearchView: View {
     /// and local-only.
     private func runSearch() {
         let searched = trimmedQuery
+        databaseAvailable = FoodDatabase.isDatabaseAvailable
         isSearchPending = !searched.isEmpty // Patch 280: Return-key path too
         searchGeneration += 1
         let generation = searchGeneration
@@ -2153,6 +2249,8 @@ struct FoodSearchView: View {
             liveSearchTask?.cancel()
             liveResults = []
             liveQuery = ""
+            liveSearchPending = false
+            liveSearchFailed = false
             return
         }
         // Patch 120.2 (F56): do NOT clear the previous query's
@@ -2197,14 +2295,26 @@ struct FoodSearchView: View {
         // cleared query) and every failure land as an empty
         // list: silently local-only, never an error.
         liveSearchTask?.cancel()
+        liveSearchPending = searched.count >= 2
+        liveSearchFailed = false
         liveSearchTask = Task {
-            let candidates = await OpenFoodFactsService.searchLiveFoods(query: searched)
+            // Patch 295: failure is distinguishable from an
+            // empty success and is shown, not swallowed.
+            let outcome = await OpenFoodFactsService.searchLiveFoodsResult(query: searched)
             guard !Task.isCancelled,
                   generation == searchGeneration,
                   searched == trimmedQuery else { return }
-            liveResults = OpenFoodFactsService.rankLiveCandidates(
-                candidates, query: searched, excludingLocal: results)
-            liveQuery = searched
+            liveSearchPending = false
+            switch outcome {
+            case .success(let candidates):
+                liveResults = OpenFoodFactsService.rankLiveCandidates(
+                    candidates, query: searched, excludingLocal: results)
+                liveQuery = searched
+            case .failure:
+                liveResults = []
+                liveQuery = searched
+                liveSearchFailed = true
+            }
         }
         // The bundled search (SQLite tiers + sort) runs detached, off
         // the main thread: typing must never wait on filtering.
@@ -2371,7 +2481,7 @@ private struct SearchResultRow: View {
                 // centred a 20pt naked star on the tile corner,
                 // which overflowed the row and clipped against
                 // the row above (user screenshot, Dec 13, 2026).
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                     .fill(PlatonColor.bg)
                     .frame(width: PlatonLayout.tileLarge, height: PlatonLayout.tileLarge)
                 // Patch 234: category emoji in the tile
@@ -2476,7 +2586,7 @@ private struct SearchResultRow: View {
         // sits 1pt outside the card's left edge and under its
         // rounded corner). Content now draws unclipped, so
         // the badge circle renders whole.
-        .background(RoundedRectangle(cornerRadius: PlatonLayout.radiusS).fill(PlatonColor.surface))
+        .background(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous).fill(PlatonColor.surface))
     }
 }
 
@@ -2508,9 +2618,9 @@ private struct SearchTile: View {
             .padding(.bottom, 11)
             .frame(minHeight: 44)
             .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusMD)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
                     .stroke(PlatonColor.accent, lineWidth: 2)
                     .opacity(isOn ? 1 : 0)
             )
@@ -2610,7 +2720,8 @@ private struct ItemLogSummaryView: View {
                             .font(.system(size: PlatonType.body, weight: .semibold))
                     }
                     .foregroundStyle(PlatonColor.accent)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: PlatonLayout.hitTarget)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add more foods, keeping this selection")
@@ -2642,7 +2753,7 @@ private struct ItemLogSummaryView: View {
                         .padding(.horizontal, PlatonLayout.pillPadH)
                         .padding(.vertical, 10)
                         .background(PlatonColor.surfaceSecondary)
-                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                     }
                 }
                 Button(pickMode ? "Add items (\(queuedItems.count))" : "Log items (\(queuedItems.count))") {
@@ -2799,13 +2910,13 @@ private struct AddSavedMealView: View {
                         .padding(.horizontal, PlatonLayout.pillPadH)
                         .padding(.vertical, 10)
                         .background(PlatonColor.surfaceSecondary)
-                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                     }
                 }
                 .padding(.horizontal, PlatonLayout.cardPadH)
                 .padding(.vertical, PlatonLayout.cardPadV)
                 .background(PlatonColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 Rectangle().fill(PlatonColor.line).frame(height: 1)
                 Text("Meal items")
                     .font(.system(size: PlatonType.body, weight: .bold))
@@ -2841,7 +2952,7 @@ private struct AddSavedMealView: View {
                     .padding(.horizontal, PlatonLayout.cardPadH)
                     .padding(.vertical, PlatonLayout.cardPadV)
                     .background(PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 }
             }
             .padding(PlatonLayout.margin)
@@ -2944,13 +3055,16 @@ private struct FoodFormProw: View {
                         .accessibilityHidden(true)
                 }
             }
+            // Patch 295: one suffix slot width ("g"/"mg"/none)
+            // so numeric fields align down the form.
+            .frame(width: 26, alignment: .leading)
             .frame(minHeight: PlatonLayout.hitTarget)
             .contentShape(Rectangle())
         }
         .padding(.horizontal, PlatonLayout.cardPadH)
         .padding(.vertical, PlatonLayout.cardPadV)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 }
 
@@ -3127,7 +3241,7 @@ private struct QuickLogPage: View {
     private func logQuickEntry() {
         guard quickLogErrorMessage == nil,
               let calories = Double(caloriesText.trimmingCharacters(in: .whitespacesAndNewlines)),
-              calories > 0,
+              calories >= 0, calories.isFinite, calories <= 1_000_000,
               let protein = nonNegativeMacroValue(proteinText),
               let carbs = nonNegativeMacroValue(carbsText),
               let fat = nonNegativeMacroValue(fatText) else { return }
@@ -3283,6 +3397,16 @@ struct CustomFoodPage: View {
         for unit in ["g", "oz", "lb", "kg", "ml", "fl oz", "cup", "tbsp", "tsp", "l"] where !list.contains(unit) {
             list.append(unit)
         }
+        // Patch 295: the food's own unit is always an option —
+        // 43,184 database rows serve by "portion", and a fixed
+        // list silently rewrote it to "serving" on Save. The
+        // editing/prefill/current unit rides along verbatim.
+        for unit in [editing?.servingUnit, prefill?.servingUnit, servingUnit] {
+            if let unit, !unit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               !list.contains(unit) {
+                list.append(unit)
+            }
+        }
         return list
     }
 
@@ -3308,6 +3432,20 @@ struct CustomFoodPage: View {
     /// is blank or a number greater than 0 (never guessed), and
     /// every macro/micro entered must parse to 0 or more —
     /// negatives and garbage text are errors, never silently 0.
+    /// Patch 295: another custom food already carrying this
+    /// barcode — two records derive one identity, so search
+    /// and scan would hide one of them. Blocked at entry.
+    private var duplicateBarcodeFood: CustomFood? {
+        let code = barcode.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !code.isEmpty else { return nil }
+        return allCustomFoods.first {
+            guard $0.persistentModelID != editing?.persistentModelID,
+                  let existing = $0.barcode?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !existing.isEmpty else { return false }
+            return foodKeysAreEquivalent(existing, code)
+        }
+    }
+
     private var customFoodErrorMessage: String? {
         customFoodValidationError(
             name: name,
@@ -3354,12 +3492,15 @@ struct CustomFoodPage: View {
                         }
                     } label: {
                         PlatonUnitPill(text: servingUnit)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(maxWidth: 130)
                     }
                 }
                 .padding(.horizontal, PlatonLayout.cardPadH)
                 .padding(.vertical, PlatonLayout.cardPadV)
                 .background(PlatonColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 FoodFormProw(label: "1 serving =", text: $servingWeight, placeholder: "100", unitSuffix: "g", focus: $fieldFocused)
                 Text("Set what one serving weighs — then you can log portions in grams (150 g of a 100 g serving scales the macros). Leave blank if not listed; it is never guessed.")
                     .font(.system(size: PlatonType.sub, weight: .medium)).foregroundStyle(PlatonColor.muted)
@@ -3371,6 +3512,11 @@ struct CustomFoodPage: View {
                 FoodFormProw(label: "Sugar", text: $sugar, unitSuffix: "g", focus: $fieldFocused)
                 FoodFormProw(label: "Sodium", text: $sodium, unitSuffix: "mg", focus: $fieldFocused)
                 FoodFormProw(label: "Barcode", text: $barcode, placeholder: "Barcode digits", keyboardType: .default, textAlignment: .leading, disableCorrections: true, focus: $fieldFocused)
+                if let duplicateBarcodeFood {
+                    Text("Another custom food (\(duplicateBarcodeFood.name)) already uses this barcode. Change or clear the barcode, or use that food instead.")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.danger)
+                }
                 if isDuplicateCustomFood {
                     Text("A custom food with this name and brand already exists. Find it in search instead of creating a duplicate.")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -3397,13 +3543,13 @@ struct CustomFoodPage: View {
                     // untappable, while the keyboard is up; the
                     // floating copy above the keyboard is the
                     // live one.
-                    .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood || isCustomFoodKeyboardUp)
+                    .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood || duplicateBarcodeFood != nil || isCustomFoodKeyboardUp)
                     .opacity(isCustomFoodKeyboardUp ? 0 : 1)
                     .accessibilityHidden(isCustomFoodKeyboardUp)
                 if !pickMode, editing == nil {
                     Button("Save & log") { saveCustomFood(logEntry: true) }
                         .platonPrimary()
-                        .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood || isCustomFoodKeyboardUp)
+                        .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood || duplicateBarcodeFood != nil || isCustomFoodKeyboardUp)
                         .opacity(isCustomFoodKeyboardUp ? 0 : 1)
                         .accessibilityHidden(isCustomFoodKeyboardUp)
                 }
@@ -3426,6 +3572,8 @@ struct CustomFoodPage: View {
                         .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                         .background(Circle().fill(PlatonColor.surfaceSecondary))
                         .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Delete this food")
@@ -3489,7 +3637,10 @@ struct CustomFoodPage: View {
                 name = editing.name
                 brand = editing.brand ?? ""
                 servingAmount = exactNumberText(editing.servingAmount)
-                if unitOptions.contains(editing.servingUnit) { servingUnit = editing.servingUnit }
+                // Patch 295: verbatim ("portion" stays portion).
+                if !editing.servingUnit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    servingUnit = editing.servingUnit
+                }
                 servingWeight = editing.servingWeightGrams.map(exactNumberText) ?? ""
                 calories = exactNumberText(editing.calories)
                 protein = exactNumberText(editing.protein)
@@ -3505,8 +3656,12 @@ struct CustomFoodPage: View {
             }
             // Patch 225: label-scan prefill, empty fields only.
             if let prefill {
+                // Patch 295: found-but-no-nutrition prefill
+                // carries name/brand too.
+                if name.isEmpty { name = prefill.name }
+                if brand.isEmpty { brand = prefill.brand }
                 if servingAmount.isEmpty { servingAmount = prefill.servingAmount }
-                if !prefill.servingUnit.isEmpty, unitOptions.contains(prefill.servingUnit) {
+                if !prefill.servingUnit.isEmpty {
                     servingUnit = prefill.servingUnit
                 }
                 if servingWeight.isEmpty { servingWeight = prefill.servingWeight }
@@ -3535,11 +3690,11 @@ struct CustomFoodPage: View {
             if pickMode || editing != nil {
                 Button(editing == nil ? "Save" : "Save changes") { saveCustomFood(logEntry: false) }
                     .platonSecondary()
-                    .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood)
+                    .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood || duplicateBarcodeFood != nil)
             } else {
                 Button("Save & log") { saveCustomFood(logEntry: true) }
                     .platonPrimary()
-                    .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood)
+                    .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood || duplicateBarcodeFood != nil)
             }
         }
     }
@@ -3577,11 +3732,11 @@ struct CustomFoodPage: View {
     /// `onCreated` instead of dismissing (H-32 mirror, Patch
     /// 91.15); a logging save always dismisses.
     private func saveCustomFood(logEntry: Bool) {
-        guard customFoodErrorMessage == nil, !isDuplicateCustomFood,
+        guard customFoodErrorMessage == nil, !isDuplicateCustomFood, duplicateBarcodeFood == nil,
               let amount = Double(servingAmount.trimmingCharacters(in: .whitespacesAndNewlines)),
-              amount > 0,
+              amount > 0, amount.isFinite, amount <= 1_000_000,
               let caloriesValue = Double(calories.trimmingCharacters(in: .whitespacesAndNewlines)),
-              caloriesValue > 0,
+              caloriesValue >= 0, caloriesValue.isFinite, caloriesValue <= 1_000_000,
               let proteinValue = nonNegativeMacroValue(protein),
               let carbsValue = nonNegativeMacroValue(carbs),
               let fatValue = nonNegativeMacroValue(fat),
@@ -3693,7 +3848,11 @@ struct CustomFoodPage: View {
         // opening the detail next would risk a double log.
         // The barcode entry never sets the flag, so it
         // dismisses exactly as before.
-        if !logEntry, openAddFoodAfterSave, let onCreated {
+        // Patch 295: in pick mode a created food is handed
+        // over for portion-picking even when this entry point
+        // did not set openAddFoodAfterSave (scanner/custom
+        // entries created the food, then dropped it).
+        if !logEntry, (openAddFoodAfterSave || pickMode), let onCreated {
             onCreated(custom)
         } else {
             dismiss()
@@ -3716,7 +3875,9 @@ struct QueuedFood: Identifiable, Equatable {
 
     var parsedAmount: Double? {
         let trimmed = amountText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let amount = Double(trimmed), amount.isFinite else { return nil }
+        // Patch 295: bounded like every other amount entry.
+        guard let amount = Double(trimmed), amount.isFinite,
+              amount > 0, amount <= 1_000_000 else { return nil }
         return amount
     }
 
@@ -4059,7 +4220,10 @@ func mergeCustomFoods(_ customs: [FoodItem], into existing: [FoodItem]) -> [Food
 func nonNegativeMacroValue(_ text: String) -> Double? {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty { return 0 }
-    guard let value = Double(trimmed), value.isFinite, value >= 0 else { return nil }
+    // Patch 295: bounded — "inf" and absurd magnitudes are
+    // rejected, never stored.
+    guard let value = Double(trimmed), value.isFinite,
+          value >= 0, value <= 1_000_000 else { return nil }
     return value
 }
 
@@ -4072,6 +4236,7 @@ func macroFieldError(_ text: String, fieldName: String) -> String? {
         return "\(fieldName) must be a number, or leave it blank."
     }
     guard value >= 0 else { return "\(fieldName) must be 0 or more." }
+    guard value <= 1_000_000 else { return "\(fieldName) is too large — check the number." }
     return nil
 }
 
@@ -4090,11 +4255,17 @@ func quickLogValidationError(
     if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         return "Enter a food name."
     }
-    guard let calories = Double(caloriesText.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-        return "Enter calories greater than 0."
+    // Patch 295: zero calories is a real food (diet soda,
+    // black coffee); negative/infinite/absurd is not.
+    guard let calories = Double(caloriesText.trimmingCharacters(in: .whitespacesAndNewlines)),
+          calories.isFinite else {
+        return "Enter calories (0 or more)."
     }
-    guard calories > 0 else {
-        return "Calories must be greater than 0."
+    guard calories >= 0 else {
+        return "Calories must be 0 or more."
+    }
+    guard calories <= 1_000_000 else {
+        return "Calories are too large — check the number."
     }
     if let error = macroFieldError(proteinText, fieldName: "Protein") { return error }
     if let error = macroFieldError(carbsText, fieldName: "Carbs") { return error }
@@ -4125,7 +4296,8 @@ func customFoodValidationError(
     if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         return "Enter a name."
     }
-    guard let serving = Double(servingAmount.trimmingCharacters(in: .whitespacesAndNewlines)), serving > 0 else {
+    guard let serving = Double(servingAmount.trimmingCharacters(in: .whitespacesAndNewlines)),
+          serving > 0, serving.isFinite, serving <= 1_000_000 else {
         return "Enter a serving size greater than 0."
     }
     if servingUnit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -4133,12 +4305,15 @@ func customFoodValidationError(
     }
     let weightText = servingWeight.trimmingCharacters(in: .whitespacesAndNewlines)
     if !weightText.isEmpty {
-        guard let weight = Double(weightText), weight > 0 else {
+        guard let weight = Double(weightText), weight > 0,
+              weight.isFinite, weight <= 1_000_000 else {
             return "Serving weight must be greater than 0, or leave it blank."
         }
     }
-    guard let caloriesValue = Double(calories.trimmingCharacters(in: .whitespacesAndNewlines)), caloriesValue > 0 else {
-        return "Enter calories greater than 0."
+    // Patch 295: zero-calorie custom foods are valid.
+    guard let caloriesValue = Double(calories.trimmingCharacters(in: .whitespacesAndNewlines)),
+          caloriesValue >= 0, caloriesValue.isFinite, caloriesValue <= 1_000_000 else {
+        return "Enter calories (0 or more)."
     }
     if let error = macroFieldError(proteinText, fieldName: "Protein") { return error }
     if let error = macroFieldError(carbsText, fieldName: "Carbs") { return error }

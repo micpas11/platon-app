@@ -257,7 +257,7 @@ struct CycleTrackingView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("The logged start on \(start.formatted(date: .abbreviated, time: .omitted)) will be removed. This cannot be undone.")
                             .font(.system(size: PlatonType.body))
-                            .lineSpacing(16 * 0.55)
+                            .lineSpacing(PlatonType.body * 0.55)
                             .padding(.top, 8)
                         Button("Delete") {
                             if let state = cycleState {
@@ -278,7 +278,7 @@ struct CycleTrackingView: View {
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 11)
                     }
                 }
@@ -344,7 +344,7 @@ struct CycleTrackingView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(15)
         .background(PlatonColor.cycleSoft)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         .padding(.top, 13)
     }
 
@@ -387,7 +387,7 @@ struct CycleTrackingView: View {
             .padding(.horizontal, PlatonLayout.cardPadH)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(PlatonColor.surfaceSecondary)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         }
         .buttonStyle(.plain)
         .padding(.top, 11)
@@ -506,9 +506,9 @@ struct CycleTrackingView: View {
         }
         .padding(13)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                 .stroke(PlatonColor.line, lineWidth: 1)
         )
     }
@@ -608,16 +608,16 @@ struct CycleTrackingView: View {
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity)
                 .background(logged ? PlatonColor.cycle : Color.clear)
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
                         .strokeBorder(
                             predicted ? PlatonColor.cycle : Color.clear,
                             style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])
                         )
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
                         .strokeBorder(isToday ? PlatonColor.accent : Color.clear, lineWidth: 2)
                 )
         }
@@ -633,13 +633,13 @@ struct CycleTrackingView: View {
     private var cycleLegend: some View {
         HStack(spacing: 11) {
             HStack(spacing: 6) {
-                RoundedRectangle(cornerRadius: 4)
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .fill(PlatonColor.cycle)
                     .frame(width: 12, height: 12)
                 Text("Logged period days")
             }
             HStack(spacing: 6) {
-                RoundedRectangle(cornerRadius: 4)
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .strokeBorder(
                         PlatonColor.cycle,
                         style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])
@@ -752,14 +752,17 @@ struct CycleTrackingView: View {
                 .fill(PlatonColor.line)
                 .frame(height: 1)
             HStack(spacing: PlatonLayout.gap) {
-                Text("Period started \(cycleHistoryDateFormatter.string(from: start))")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
-                    .foregroundStyle(PlatonColor.text)
+                // Patch 295: date + cycle length stack, so
+                // Edit/Delete keep their targets uncrowded.
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Period started \(cycleHistoryDateFormatter.string(from: start))")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                    Text(rightText)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                }
                 Spacer()
-                Text(rightText)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
-                    .lineLimit(1)
                 Button("Edit") {
                     editingStart = start
                     showLogSheet = true
@@ -955,9 +958,15 @@ private struct CycleLogSheet: View {
                         if let replacingDate {
                             starts.removeAll { $0.isSameDay(as: replacingDate) }
                         }
-                        if !starts.contains(where: { $0.isSameDay(as: startDate) }) {
-                            starts.append(startDate.dayStart)
+                        // Patch 295: landing on another logged
+                        // start used to merge silently, losing
+                        // one start. Say so and keep both.
+                        if starts.contains(where: { $0.isSameDay(as: startDate) }) {
+                            futureError = "A period start is already logged on that date. Pick a different date, or delete the other start first."
+                            invalidInputPulse += 1
+                            return
                         }
+                        starts.append(startDate.dayStart)
                         state.periodStarts = starts
                         if starts.count < 2 {
                             state.averageCycleLengthDays = nil

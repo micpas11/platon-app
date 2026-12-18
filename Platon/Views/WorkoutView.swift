@@ -791,14 +791,24 @@ struct WorkoutView: View {
             }
             .navigationDestination(isPresented: $showReorder) {
                 if let day = reorderDay {
-                    ReorderSheet(plans: $weekPlans, sourceDay: day)
+                    // Patch 295: the parent performs the swap
+                    // (plan + day-only names move together;
+                    // recorded sessions stay on their dates).
+                    ReorderSheet(
+                        plans: weekPlans,
+                        sourceDay: day,
+                        recordedPlanIds: Set(weekPlans.filter { plan in
+                            sessions.contains { $0.date.isSameDay(as: plan.date) && $0.isAccessoryWorkout != true && !$0.exercises.isEmpty }
+                        }.map(\.id))
+                    ) { other in
+                        swapReorderAssignments(source: day, other: other)
+                    }
                 }
             }
             .onChange(of: showReorder) { _, isShowing in
-                // Persist reorder edits into the program when the
-                // sheet closes, and collapse the day on return
-                // (P-05).
-                if !isShowing { savePlanEdits(); syncDayOnlyAdditions(); expandedDay = nil }
+                // Collapse the day on return (P-05). The swap
+                // itself persists in `swapReorderAssignments`.
+                if !isShowing { expandedDay = nil }
             }
             .onChange(of: swapDay?.id) { _, newId in
                 // Collapsed by default on return from Swap (P-05).
@@ -852,6 +862,16 @@ struct WorkoutView: View {
             // the tab that owns the snapshot and the covers.
             .onReceive(NotificationCenter.default.publisher(for: .platonOpenRestWorkout)) { _ in
                 handleRestActivityTap()
+            }
+            // Patch 295: Dashboard past-day hand-off — expand
+            // the viewed day when it is in this week's plan.
+            // Earlier weeks have no schedule page here, so
+            // they land on the current week (flagged).
+            .onReceive(NotificationCenter.default.publisher(for: .platonOpenWorkoutTab)) { note in
+                if let day = note.object as? Date,
+                   weekPlans.contains(where: { $0.date.isSameDay(as: day) }) {
+                    expandedDay = Calendar.current.startOfDay(for: day)
+                }
             }
             // Patch 93.3: hide the floating tab bar on any
             // pushed page — the seven destinations above all
@@ -933,7 +953,9 @@ struct WorkoutView: View {
                     let workoutLabel = plan.workoutName.isEmpty ? "this workout" : "\(plan.workoutName)"
                     PlatonPopDialog(title: "Delete \(dayName)'s workout?", onClose: { pendingDeletePlan = nil }) {
                         VStack(alignment: .leading, spacing: 0) {
-                            Text("This removes \(workoutLabel) from \(dayName) — the scheduled workout and any workout recorded that day — and makes it a rest day. This cannot be undone.")
+                            // Patch 295: name everything that
+                            // goes (and what stays).
+                            Text(deleteWorkoutWarning(plan: plan, dayName: dayName, workoutLabel: workoutLabel))
                                 .font(.system(size: PlatonType.body))
                                 .lineSpacing(16 * 0.55)
                                 .padding(.top, 8)
@@ -1186,6 +1208,24 @@ struct WorkoutView: View {
         return modelContext.platonSaveChecked()
     }
 
+    /// Patch 295: persist a week-plan mutation, rolling the
+    /// in-memory week back (and re-persisting it) when either
+    /// checked save fails — the schedule/preview never shows
+    /// an edit that did not save. The plain failure alert is
+    /// the global topmost one; no local double.
+    @discardableResult
+    private func persistPlanMutation(before: [WeekDayPlan]) -> Bool {
+        let savedPlan = savePlanEdits()
+        let savedDayOnly = syncDayOnlyAdditions()
+        if !savedPlan || !savedDayOnly {
+            weekPlans = before
+            savePlanEdits()
+            syncDayOnlyAdditions()
+            return false
+        }
+        return true
+    }
+
     /// Adds one exercise to a program day from the standalone
     /// Library (Patch 99). Mirrors the day editor's picker
     /// write (dedupe, 3 sets, default rep range) and persists
@@ -1201,7 +1241,7 @@ struct WorkoutView: View {
         if activeProgram == nil {
             let program = TrainingProgram(name: "My Program", isCustom: true, isActive: true, days: blankProgram())
             modelContext.insert(program)
-            modelContext.platonSaveChecked()
+            guard modelContext.platonSaveChecked() else { return false }
             builtWeekStart = nil
             buildWeekIfNeeded()
         }
@@ -1209,6 +1249,7 @@ struct WorkoutView: View {
         // Reference dedupe (same rule as the day-editor picker):
         // an exercise already on the day is not added twice.
         guard !weekPlans[index].exercises.contains(where: { $0.exerciseId == entry.id }) else { return false }
+        let beforePlans = weekPlans
         let range = defaultRepRange(for: entry) ?? 8...12
         weekPlans[index].exercises.append(ProgramExercise(exerciseId: entry.id, sets: 3, repRangeLower: range.lowerBound, repRangeUpper: range.upperBound))
         if weekPlans[index].isRest {
@@ -1226,9 +1267,8 @@ struct WorkoutView: View {
         // the row's kebab menu. The `onChange(days)` rebuild
         // backstop re-derives the schedule from the saved
         // template once the @Query refresh lands.
-        savePlanEdits()
-        syncDayOnlyAdditions()
-        return true
+        // Patch 295: report the save truthfully.
+        return persistPlanMutation(before: beforePlans)
     }
 
     /// Adds one Library exercise to each of the given weekdays
@@ -1266,6 +1306,7 @@ struct WorkoutView: View {
         }
         guard let index = weekPlans.firstIndex(where: { $0.date.isSameDay(as: date) }) else { return }
         guard !weekPlans[index].exercises.contains(where: { $0.exerciseId == entry.id }) else { return }
+        let beforePlans = weekPlans
         let range = defaultRepRange(for: entry) ?? 8...12
         weekPlans[index].exercises.append(ProgramExercise(
             exerciseId: entry.id, sets: 3,
@@ -1278,8 +1319,7 @@ struct WorkoutView: View {
                 weekPlans[index].workoutName = "Workout"
             }
         }
-        savePlanEdits()
-        syncDayOnlyAdditions()
+        persistPlanMutation(before: beforePlans)
     }
 
     /// Patch 99.6: the preview kebab menu's plan mutations.
@@ -1298,12 +1338,12 @@ struct WorkoutView: View {
     private func removePlanExercise(at index: Int, date: Date) {
         guard let planIndex = weekPlans.firstIndex(where: { $0.date.isSameDay(as: date) }),
               weekPlans[planIndex].exercises.indices.contains(index) else { return }
+        let beforePlans = weekPlans
         weekPlans[planIndex].exercises.remove(at: index)
         if index > 0 {
             weekPlans[planIndex].exercises[index - 1].isSupersetWithNext = false
         }
-        savePlanEdits()
-        syncDayOnlyAdditions()
+        persistPlanMutation(before: beforePlans)
     }
 
     /// Swaps one plan exercise for a library replacement
@@ -1315,14 +1355,14 @@ struct WorkoutView: View {
     private func swapPlanExercise(at index: Int, with replacement: ExerciseEntry, date: Date) {
         guard let planIndex = weekPlans.firstIndex(where: { $0.date.isSameDay(as: date) }),
               weekPlans[planIndex].exercises.indices.contains(index) else { return }
+        let beforePlans = weekPlans
         // Patch 206 (F178): never swap in an exercise already
         // on the day (the sheet excludes them; this guards
         // every other caller).
         guard !weekPlans[planIndex].exercises.enumerated().contains(where: { $0.offset != index && $0.element.exerciseId == replacement.id }) else { return }
         weekPlans[planIndex].exercises[index].exerciseId = replacement.id
         weekPlans[planIndex].exercises[index].note = nil
-        savePlanEdits()
-        syncDayOnlyAdditions()
+        persistPlanMutation(before: beforePlans)
     }
 
     /// Edits one plan exercise's sets + rep range (menu Edit
@@ -1331,11 +1371,11 @@ struct WorkoutView: View {
     private func editPlanSets(at index: Int, sets: Int, lower: Int, upper: Int, date: Date) {
         guard let planIndex = weekPlans.firstIndex(where: { $0.date.isSameDay(as: date) }),
               weekPlans[planIndex].exercises.indices.contains(index) else { return }
+        let beforePlans = weekPlans
         weekPlans[planIndex].exercises[index].sets = sets
         weekPlans[planIndex].exercises[index].repRangeLower = min(lower, upper)
         weekPlans[planIndex].exercises[index].repRangeUpper = max(upper, lower)
-        savePlanEdits()
-        syncDayOnlyAdditions()
+        persistPlanMutation(before: beforePlans)
     }
 
     /// Removes one plan exercise from its superset group
@@ -1346,12 +1386,12 @@ struct WorkoutView: View {
     private func ungroupPlanExercise(at index: Int, date: Date) {
         guard let planIndex = weekPlans.firstIndex(where: { $0.date.isSameDay(as: date) }),
               weekPlans[planIndex].exercises.indices.contains(index) else { return }
+        let beforePlans = weekPlans
         weekPlans[planIndex].exercises[index].isSupersetWithNext = false
         if index > 0 {
             weekPlans[planIndex].exercises[index - 1].isSupersetWithNext = false
         }
-        savePlanEdits()
-        syncDayOnlyAdditions()
+        persistPlanMutation(before: beforePlans)
     }
 
     /// Merges the source exercise's group with the partner
@@ -1367,6 +1407,7 @@ struct WorkoutView: View {
               weekPlans[planIndex].exercises.indices.contains(sourceIndex),
               weekPlans[planIndex].exercises.indices.contains(partnerIndex),
               sourceIndex != partnerIndex else { return }
+        let beforePlans = weekPlans
         var exercises = weekPlans[planIndex].exercises
         var groups: [[Int]] = []
         var current: [Int] = []
@@ -1410,8 +1451,7 @@ struct WorkoutView: View {
         if !inserted { result.append(contentsOf: merged) }
         exercises = result
         weekPlans[planIndex].exercises = exercises
-        savePlanEdits()
-        syncDayOnlyAdditions()
+        persistPlanMutation(before: beforePlans)
     }
 
     // MARK: - Recorded-session menu actions (Patch 99.10)
@@ -1640,6 +1680,56 @@ struct WorkoutView: View {
             date: date)
     }
 
+    /// Patch 295: schedule reorder swap. The two days'
+    /// assignments AND their day-only names trade places, so
+    /// a rebuild cannot resurrect the old name on either
+    /// date (the divergence the audit found). Recorded
+    /// sessions stay on the dates they were performed —
+    /// history never moves — which the sheet confirms when
+    /// either day has one. Save failure rolls the week back.
+    private func swapReorderAssignments(source: WeekDayPlan, other: WeekDayPlan) {
+        guard let sourceIndex = weekPlans.firstIndex(where: { $0.id == source.id }),
+              let otherIndex = weekPlans.firstIndex(where: { $0.id == other.id }),
+              sourceIndex != otherIndex else { return }
+        let beforePlans = weekPlans
+        let sourceAssignment = (weekPlans[sourceIndex].workoutName, weekPlans[sourceIndex].isRest, weekPlans[sourceIndex].exercises)
+        weekPlans[sourceIndex].workoutName = weekPlans[otherIndex].workoutName
+        weekPlans[sourceIndex].isRest = weekPlans[otherIndex].isRest
+        weekPlans[sourceIndex].exercises = weekPlans[otherIndex].exercises
+        weekPlans[otherIndex].workoutName = sourceAssignment.0
+        weekPlans[otherIndex].isRest = sourceAssignment.1
+        weekPlans[otherIndex].exercises = sourceAssignment.2
+        // Day-only names follow the workout, not the date.
+        let calendar = Calendar.current
+        let sourceStart = calendar.startOfDay(for: source.date)
+        let otherStart = calendar.startOfDay(for: other.date)
+        for record in dayNames {
+            let recordStart = calendar.startOfDay(for: record.date)
+            if recordStart == sourceStart {
+                record.date = otherStart
+            } else if recordStart == otherStart {
+                record.date = sourceStart
+            }
+        }
+        persistPlanMutation(before: beforePlans)
+    }
+
+    /// Patch 295: the full cost of Delete Workout.
+    private func deleteWorkoutWarning(plan: WeekDayPlan, dayName: String, workoutLabel: String) -> String {
+        var parts = ["the scheduled workout"]
+        if sessions.contains(where: { $0.date.isSameDay(as: plan.date) && $0.isAccessoryWorkout != true && !$0.exercises.isEmpty }) {
+            parts.append("the workout recorded that day")
+        }
+        if dayAdditions.contains(where: { $0.date.isSameDay(as: plan.date) })
+            || dayNames.contains(where: { $0.date.isSameDay(as: plan.date) }) {
+            parts.append("exercises added for this date only")
+        }
+        if let snapshot = inProgressSnapshot, snapshot.date.isSameDay(as: plan.date), !snapshot.isAccessory {
+            parts.append("the in-progress workout for this day")
+        }
+        return "This removes \(workoutLabel) from \(dayName) — \(parts.joined(separator: ", ")) — and makes it a rest day. Accessory workouts and other logged activities that day are kept. This cannot be undone."
+    }
+
     /// Deletes one day's scheduled workout. Patch 264: the day
     /// menu stages a confirmation naming the day first — the
     /// reference deletes at once (`wk-do-delete`, zero
@@ -1657,10 +1747,15 @@ struct WorkoutView: View {
     /// the deleted workout.
     private func deleteWorkout(for plan: WeekDayPlan) {
         guard let index = weekPlans.firstIndex(where: { $0.id == plan.id }) else { return }
+        // Patch 295: snapshot for save-failure rollback.
+        let beforePlans = weekPlans
+        let beforeSnapshotJSON = inProgressWorkoutJSON
         // Patch 206 (F176): delete EVERY same-day session, not
         // just the preferred one — a duplicate left behind
         // resurfaced as the day's recorded workout.
-        for recorded in sessions where recorded.date.isSameDay(as: plan.date) {
+        // Patch 295: accessory sessions are a separate
+        // workout that day — they stay.
+        for recorded in sessions where recorded.date.isSameDay(as: plan.date) && recorded.isAccessoryWorkout != true {
             modelContext.delete(recorded)
         }
         weekPlans[index].workoutName = ""
@@ -1689,7 +1784,7 @@ struct WorkoutView: View {
         // "" = none), same clearing as Finish and the
         // resume-bar trash confirmation.
         if let snapshot = inProgressSnapshot,
-           snapshot.date.isSameDay(as: plan.date) {
+           snapshot.date.isSameDay(as: plan.date), !snapshot.isAccessory {
             inProgressWorkoutJSON = ""
             liveResumeSnapshot = nil
         }
@@ -1697,8 +1792,13 @@ struct WorkoutView: View {
         // date — its day-only name record was deleted above in
         // the same unsaved context, and the cleared name/rest
         // must reach the template.
-        savePlanEdits(ignoringDayOnlyNameFor: plan.date)
-        modelContext.platonSaveChecked()
+        // Patch 295: one checked save for the whole delete;
+        // on failure the week and snapshot roll back (the
+        // context rollback already restored the sessions).
+        if !savePlanEdits(ignoringDayOnlyNameFor: plan.date) {
+            weekPlans = beforePlans
+            inProgressWorkoutJSON = beforeSnapshotJSON
+        }
     }
 
     /// Opens the day editor for a plan's day, creating a blank
@@ -1710,7 +1810,9 @@ struct WorkoutView: View {
         } else {
             program = TrainingProgram(name: "My Program", isCustom: true, isActive: true, days: blankProgram())
             modelContext.insert(program)
-            modelContext.platonSaveChecked()
+            // Patch 295: don't open an editor over a
+            // program that never saved.
+            guard modelContext.platonSaveChecked() else { return }
         }
         editingProgram = program
         editingWeekday = Calendar.current.component(.weekday, from: plan.date)
@@ -2525,7 +2627,11 @@ struct WorkoutView: View {
         // `plan` is the ForEach snapshot from when the row was
         // built and may be stale after a reorder/swap edit.
         .navigationDestination(isPresented: swapDayBinding(for: plan)) {
-            SwapDaySheet(plan: weekPlans.first(where: { $0.id == plan.id }) ?? plan, plans: weekPlans) { newName in
+            SwapDaySheet(
+                plan: weekPlans.first(where: { $0.id == plan.id }) ?? plan,
+                plans: weekPlans,
+                hasRecordedWorkout: sessions.contains { $0.date.isSameDay(as: plan.date) && $0.isAccessoryWorkout != true && !$0.exercises.isEmpty }
+            ) { newName in
                 if let index = weekPlans.firstIndex(where: { $0.id == plan.id }) {
                     // Reference `buildWkSwap` deletes the day's
                     // `_session`/`_finished` on swap: the recorded
@@ -2540,18 +2646,24 @@ struct WorkoutView: View {
                     // Logged activities stay. `savePlanEdits`
                     // persists the replacement.
                     if let targetDay = activeProgram?.days.first(where: { $0.workoutName == newName }) {
+                        let beforePlans = weekPlans
                         // Patch 206 (F176 consistency): delete
                         // EVERY same-day session, not just the
                         // preferred one — a duplicate left
                         // behind resurfaces as the swapped-in
                         // day's recorded workout.
-                        for recorded in sessions where recorded.date.isSameDay(as: plan.date) {
+                        // Patch 295: accessory sessions stay;
+                        // the sheet confirmed this deletion
+                        // when a recorded workout exists.
+                        for recorded in sessions where recorded.date.isSameDay(as: plan.date) && recorded.isAccessoryWorkout != true {
                             modelContext.delete(recorded)
                         }
                         weekPlans[index].workoutName = newName
                         weekPlans[index].isRest = false
                         weekPlans[index].exercises = targetDay.exercises
-                        savePlanEdits()
+                        if !savePlanEdits() {
+                            weekPlans = beforePlans
+                        }
                     }
                 }
                 swapDay = nil
@@ -3288,12 +3400,18 @@ func wkDayLabelString(for date: Date) -> String {
 /// date included, scrambled the week and broke the day-to-date
 /// mapping.) Sessions and completion stay with their dates.
 private struct ReorderSheet: View {
-    @Binding var plans: [WeekDayPlan]
+    var plans: [WeekDayPlan]
     /// The day whose workout is being moved (W-08): the panel
     /// lists every OTHER day; tapping one swaps the two days'
-    /// assignments immediately and the panel closes.
+    /// assignments and the panel closes.
     var sourceDay: WeekDayPlan
+    /// Patch 295: days carrying a recorded workout — swapping
+    /// with one confirms first (the plan moves; the recorded
+    /// workout stays on its date).
+    var recordedPlanIds: Set<UUID> = []
+    var onSwap: (WeekDayPlan) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
+    @State private var pendingOther: WeekDayPlan?
 
     // Pushed page: no own NavigationStack — the caller pushes
     // this onto the tab's single NavigationStack, with the
@@ -3320,8 +3438,12 @@ private struct ReorderSheet: View {
                             ? (other.isRest ? "Rest day" : "No workout")
                             : other.workoutName
                     ) {
-                        swapAssignments(with: other)
-                        dismiss()
+                        if recordedPlanIds.contains(sourceDay.id) || recordedPlanIds.contains(other.id) {
+                            pendingOther = other
+                        } else {
+                            onSwap(other)
+                            dismiss()
+                        }
                     }
                 }
             }
@@ -3329,18 +3451,33 @@ private struct ReorderSheet: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: "Reorder Workouts")
-    }
-
-    private func swapAssignments(with other: WeekDayPlan) {
-        guard let sourceIndex = plans.firstIndex(where: { $0.id == sourceDay.id }),
-              let otherIndex = plans.firstIndex(where: { $0.id == other.id }) else { return }
-        let sourceAssignment = (plans[sourceIndex].workoutName, plans[sourceIndex].isRest, plans[sourceIndex].exercises)
-        plans[sourceIndex].workoutName = plans[otherIndex].workoutName
-        plans[sourceIndex].isRest = plans[otherIndex].isRest
-        plans[sourceIndex].exercises = plans[otherIndex].exercises
-        plans[otherIndex].workoutName = sourceAssignment.0
-        plans[otherIndex].isRest = sourceAssignment.1
-        plans[otherIndex].exercises = sourceAssignment.2
+        // Patch 295: recorded-day confirmation.
+        .overlay {
+            if let other = pendingOther {
+                PlatonPopDialog(title: "Swap these days?", onClose: { pendingOther = nil }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("The scheduled workouts swap days. A workout already recorded stays on the day it was performed — so a completed day will show its recorded workout under the other day's plan. Nothing recorded is deleted.")
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("Swap days") {
+                            pendingOther = nil
+                            onSwap(other)
+                            dismiss()
+                        }
+                        .platonPopStart()
+                        .padding(.top, 11)
+                        Button("Cancel") { pendingOther = nil }
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .padding(PlatonLayout.dialogButtonPad)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
+                            .padding(.top, 11)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -3349,8 +3486,13 @@ private struct SwapDaySheet: View {
     /// The week's plans: the panel's rows are this week's OTHER
     /// saved workout names (W-09).
     var plans: [WeekDayPlan]
+    /// Patch 295: swapping deletes the day's recorded
+    /// workout — when one exists, picking confirms first,
+    /// naming that cost.
+    var hasRecordedWorkout: Bool = false
     var onSwap: (String) -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var pendingName: String?
 
     /// The week's other saved workout names (reference
     /// `buildWkSwap`: deduped non-rest day names across `wkDays`,
@@ -3394,8 +3536,12 @@ private struct SwapDaySheet: View {
                         title: name,
                         description: "Saved template"
                     ) {
-                        onSwap(name)
-                        dismiss()
+                        if hasRecordedWorkout {
+                            pendingName = name
+                        } else {
+                            onSwap(name)
+                            dismiss()
+                        }
                     }
                 }
             }
@@ -3403,6 +3549,33 @@ private struct SwapDaySheet: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: "Swap Workout")
+        // Patch 295: recorded-workout deletion confirmation.
+        .overlay {
+            if let name = pendingName {
+                PlatonPopDialog(title: "Replace this day's workout?", onClose: { pendingName = nil }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("This day already has a recorded workout. Swapping in \(name) deletes that recorded workout — its exercises belong to the workout being replaced. Accessory workouts and other logged activities that day are kept. This cannot be undone.")
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("Swap and delete recorded") {
+                            pendingName = nil
+                            onSwap(name)
+                            dismiss()
+                        }
+                        .platonDanger()
+                        .padding(.top, 11)
+                        Button("Cancel") { pendingName = nil }
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .padding(PlatonLayout.dialogButtonPad)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
+                            .padding(.top, 11)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -3441,15 +3614,18 @@ struct FatigueCheckInSheet: View {
     @State private var didResetInputs = false
 
     @Environment(\.dismiss) private var dismiss
-    /// 0 = none selected (toggle-off). Stored under the same key
-    /// the inline view used, so a previously saved soreness
-    /// restores here.
-    @AppStorage("platon.fatigue.soreness") private var soreness = 3
-    @AppStorage("platon.fatigue.sleep") private var sleep = "Good"
-    @AppStorage("platon.fatigue.sleepHrs") private var sleepHrs = ""
-    /// "" = none selected. Stored values are the reference
-    /// `data-ci` values: "easy" / "ideal" / "max".
-    @AppStorage("platon.fatigue.effort") private var effort = ""
+    /// Patch 295: drafts, not AppStorage — tapping answers
+    /// used to mutate the stored inputs before Save, so
+    /// closing without saving still changed the fatigue
+    /// inputs. Stored values write only on Save below.
+    @State private var soreness = 0
+    @State private var sleep = ""
+    @State private var sleepHrs = ""
+    @State private var effort = ""
+    @AppStorage("platon.fatigue.soreness") private var storedSoreness = 3
+    @AppStorage("platon.fatigue.sleep") private var storedSleep = "Good"
+    @AppStorage("platon.fatigue.sleepHrs") private var storedSleepHrs = ""
+    @AppStorage("platon.fatigue.effort") private var storedEffort = ""
     /// Patch 275: dated history series (see Mesocycle.swift).
     @AppStorage(dailyCheckInHistoryStorageKey) private var historyRaw = ""
 
@@ -3537,19 +3713,39 @@ struct FatigueCheckInSheet: View {
         }
         .background(PlatonField())
         .onAppear {
-            if resetInputsOnAppear, !didResetInputs {
-                didResetInputs = true
-                soreness = 0
-                sleep = ""
-                sleepHrs = ""
-                effort = ""
+            guard !didResetInputs else { return }
+            didResetInputs = true
+            // Patch 295: today's recorded answers prefill
+            // for editing; an unrecorded day starts blank
+            // (reset) or from stored inputs (other hosts).
+            let todayKey = mesocycleCheckInDayKey(for: Date())
+            if let entry = dailyCheckInHistory(from: historyRaw)
+                .first(where: { $0.dayKey == todayKey }) {
+                soreness = entry.soreness
+                sleep = entry.sleepQuality
+                sleepHrs = entry.sleepHours.map { $0.cleanNumber } ?? ""
+                effort = entry.effort
+            } else if resetInputsOnAppear {
+                soreness = 0; sleep = ""; sleepHrs = ""; effort = ""
+            } else {
+                soreness = storedSoreness; sleep = storedSleep
+                sleepHrs = storedSleepHrs; effort = storedEffort
             }
         }
         .safeAreaInset(edge: .bottom) {
             // Sticky footer: padding-top 18, padding-bottom
             // 2, sheet-bg. The Save button is the shared
             // primary geometry (Patch 206, F166).
+            // Patch 295: an all-blank check-in never counts
+            // as done, and invalid sleep hours are named
+            // instead of silently dropped.
+            VStack(spacing: 0) {
             Button("Save Check-In") {
+                // Patch 295: drafts commit only here.
+                storedSoreness = soreness
+                storedSleep = sleep
+                storedSleepHrs = sleepHrs
+                storedEffort = effort
                 // Patch 275: record today's answers in the
                 // dated series (same day replaces, earlier
                 // days preserved), then the caller's day
@@ -3564,11 +3760,48 @@ struct FatigueCheckInSheet: View {
                 dismiss()
             }
             .platonPrimary()
+            .disabled(!canSaveCheckIn)
+            .opacity(canSaveCheckIn ? 1 : PlatonOpacity.disabled)
+            if let checkInHint {
+                Text(checkInHint)
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
+            }
+            }
             .padding(.top, 15)
             .padding(.horizontal, PlatonLayout.margin)
             .padding(.bottom, 2)
             .background(PlatonColor.sheetBg)
         }
+    }
+
+    /// Patch 295: at least one answer, and sleep hours —
+    /// when typed — must be a real 0–24 value.
+    private var sleepHoursValue: Double? {
+        Double(sleepHrs.replacingOccurrences(of: ",", with: "."))
+    }
+
+    private var sleepHoursInvalid: Bool {
+        !sleepHrs.trimmingCharacters(in: .whitespaces).isEmpty
+            && !(sleepHoursValue.map { (0...24).contains($0) } ?? false)
+    }
+
+    private var hasAnyCheckInAnswer: Bool {
+        soreness > 0 || !sleep.isEmpty || !effort.isEmpty
+            || !sleepHrs.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private var canSaveCheckIn: Bool {
+        hasAnyCheckInAnswer && !sleepHoursInvalid
+    }
+
+    private var checkInHint: String? {
+        if sleepHoursInvalid { return "Sleep hours must be between 0 and 24." }
+        if !hasAnyCheckInAnswer { return "Answer at least one question to save today's check-in." }
+        return nil
     }
 
     /// `.set-sec` (L1081): 16/700, −0.015em, margin 26/0/4 —
@@ -4116,9 +4349,10 @@ struct AddActivityView: View {
                                     .lineSpacing(16 * 0.55)
                                     .padding(.top, 8)
                                 Button("Delete") {
-                                    showDeleteActivityConfirm = false
                                     modelContext.delete(log)
-                                    modelContext.platonSaveChecked()
+                                    // Patch 295: stay on failure.
+                                    guard modelContext.platonSaveChecked() else { return }
+                                    showDeleteActivityConfirm = false
                                     dismiss()
                                 }
                                 .platonPopStart()
@@ -4428,7 +4662,9 @@ struct AddActivityView: View {
             if kind == .bike || kind == .treadmill || kind == .fullWorkout || kind == .accessory {
                 log.note = storedNote
             }
-            modelContext.platonSaveChecked()
+            // Patch 295: a failed save keeps the form and
+            // everything typed in it.
+            guard modelContext.platonSaveChecked() else { return }
             dismiss()
             return
         }
@@ -4446,7 +4682,7 @@ struct AddActivityView: View {
             note: storedNote
         )
         modelContext.insert(log)
-        modelContext.platonSaveChecked()
+        guard modelContext.platonSaveChecked() else { return }
         dismiss()
     }
 }
@@ -4895,6 +5131,9 @@ struct LiveWorkoutView: View {
     @State private var editTimeMinutes = 0
     @State private var editTimeSeconds = 0
     @State private var detailEntry: ExerciseEntry?
+    /// Patch 295: Form Guide for an exercise no longer in
+    /// the library says so instead of a silent dead tap.
+    @State private var showMissingFormGuide = false
     /// Per-exercise / per-superset-group collapse (W-31/W-43):
     /// the reference chevrons toggle each card's body. Cards
     /// start EXPANDED (the reference entries initialize
@@ -5166,8 +5405,9 @@ struct LiveWorkoutView: View {
     /// Review mode. Veto-flagged: backing out without Finish
     /// no longer undoes the removal (the tombstone already
     /// behaved that way).
-    private func recordReviewRemoval(exerciseId: String) {
-        guard let session = existingSession else { return }
+    @discardableResult
+    private func recordReviewRemoval(exerciseId: String) -> Bool {
+        guard let session = existingSession else { return true }
         if !session.removedExerciseIds.contains(exerciseId) {
             session.removedExerciseIds = session.removedExerciseIds + [exerciseId]
         }
@@ -5179,7 +5419,10 @@ struct LiveWorkoutView: View {
             }
             session.exercises = recorded
         }
-        modelContext.platonSaveChecked()
+        // Patch 295: report failure so callers keep the
+        // live row instead of removing it over a tombstone
+        // that never saved (the resurrection path).
+        return modelContext.platonSaveChecked()
     }
 
     // Patch 206 (F147): the five destination bindings,
@@ -5361,6 +5604,17 @@ struct LiveWorkoutView: View {
                     .presentationDetents([.fraction(0.8)])
                     .presentationDragIndicator(.visible)
                     .presentationBackgroundInteraction(.enabled)
+                } else {
+                    // Patch 295: never a blank sheet.
+                    PlatonSheetScaffold(title: "Not available", onDismiss: { swapExerciseIndex = nil }, cancelLabel: "Close") {
+                        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                            PlatonEmptyState(message: "That exercise is no longer in this workout, so there is nothing to swap.", compact: true, showsIcon: false)
+                            Spacer()
+                        }
+                        .padding(.horizontal, PlatonLayout.margin)
+                        .padding(.top, 15)
+                    }
+                    .presentationDetents([.fraction(0.8)])
                 }
             }
             // Patch 185: the edit-time sheet for timed holds —
@@ -5376,6 +5630,16 @@ struct LiveWorkoutView: View {
                     }
                     .presentationDetents([.medium])
                     .presentationDragIndicator(.visible)
+                } else {
+                    PlatonSheetScaffold(title: "Not available", onDismiss: { editTimeExerciseIndex = nil; editTimeSetIndex = nil }, cancelLabel: "Close") {
+                        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                            PlatonEmptyState(message: "That set is no longer in this workout, so its time can't be edited.", compact: true, showsIcon: false)
+                            Spacer()
+                        }
+                        .padding(.horizontal, PlatonLayout.margin)
+                        .padding(.top, 15)
+                    }
+                    .presentationDetents([.medium])
                 }
             }
             // Patch 248: item-based destination — content is
@@ -5453,6 +5717,22 @@ struct LiveWorkoutView: View {
             // mutually exclusive in practice (one user action
             // raises one), matching the single-alert behavior.
             .overlay { liveConfirmDialogs }
+            // Patch 295: missing form-guide dialog.
+            .overlay {
+                if showMissingFormGuide {
+                    PlatonPopDialog(title: "Exercise not in library", onClose: { showMissingFormGuide = false }) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("This exercise is no longer in your library, so its form guide can't open. Your workout and its sets are untouched.")
+                                .font(.system(size: PlatonType.body))
+                                .lineSpacing(16 * 0.55)
+                                .padding(.top, 8)
+                            Button("OK") { showMissingFormGuide = false }
+                                .platonPopStart()
+                                .padding(.top, 11)
+                        }
+                    }
+                }
+            }
     }
 
     var body: some View {
@@ -5564,7 +5844,10 @@ struct LiveWorkoutView: View {
                             // exercise so re-adding it this
                             // session restores its sets.
                             removedExerciseStash[exercises[index].exerciseId] = exercises[index]
-                            recordReviewRemoval(exerciseId: exercises[index].exerciseId)
+                            guard recordReviewRemoval(exerciseId: exercises[index].exerciseId) else {
+                                removeExerciseIndex = nil
+                                return
+                            }
                             exercises.remove(at: index)
                             // Repair the superset link: if the previous
                             // exercise was supersetted with the removed
@@ -5963,13 +6246,13 @@ struct LiveWorkoutView: View {
                 // Patch 246: feedback chips write onto the
                 // just-finished session's exercise and save.
                 onFeedback: { exerciseId, feedback in
-                    guard let session = justFinishedSession else { return }
+                    guard let session = justFinishedSession else { return false }
                     var updated = session.exercises
                     for index in updated.indices where updated[index].exerciseId == exerciseId {
                         updated[index].feedback = feedback
                     }
                     session.exercises = updated
-                    modelContext.platonSaveChecked()
+                    return modelContext.platonSaveChecked()
                 }
             )
         }
@@ -6018,7 +6301,7 @@ struct LiveWorkoutView: View {
         if let removed = exercises.first(where: { $0.exerciseId == entry.id }) {
             removedExerciseStash[entry.id] = removed
         }
-        recordReviewRemoval(exerciseId: entry.id)
+        guard recordReviewRemoval(exerciseId: entry.id) else { return }
         var kept: [LoggedExercise] = []
         for exercise in exercises {
             if exercise.exerciseId == entry.id {
@@ -6045,6 +6328,24 @@ struct LiveWorkoutView: View {
         guard !exercises.enumerated().contains(where: { $0.offset != index && $0.element.exerciseId == replacement.id }) else {
             swapExerciseIndex = nil
             return
+        }
+        // Patch 295: in Review, tombstone the swapped-out
+        // exercise (and clear any tombstone on the
+        // replacement) durably before swapping — otherwise
+        // the template merge re-appended the old exercise
+        // on the next Review open. A failed save aborts
+        // the swap with the workout untouched.
+        if let session = existingSession {
+            let swappedOutId = exercises[index].exerciseId
+            var tombstones = session.removedExerciseIds.filter { $0 != replacement.id }
+            if swappedOutId != replacement.id, !tombstones.contains(swappedOutId) {
+                tombstones.append(swappedOutId)
+            }
+            session.removedExerciseIds = tombstones
+            guard modelContext.platonSaveChecked() else {
+                swapExerciseIndex = nil
+                return
+            }
         }
         exercises[index].exerciseId = replacement.id
         exercises[index].exerciseName = replacement.name
@@ -6863,6 +7164,9 @@ struct LiveWorkoutView: View {
                         .frame(width: 32, height: 32)
                         .background(PlatonColor.surfaceSecondary)
                         .clipShape(Circle())
+                        // Patch 295: 44pt hit target.
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss")
@@ -6962,7 +7266,7 @@ struct LiveWorkoutView: View {
         // no delete column (delete lives in set-number dialog).
         HStack(spacing: 6) {
             Text("SET").frame(width: groupLetter == nil ? 28 : 40, alignment: .leading)
-            Text("PREVIOUS").lineLimit(1).fixedSize().frame(width: 68, alignment: .leading)
+            Text("PREVIOUS").lineLimit(1).fixedSize().frame(width: 80, alignment: .leading)
             if timed {
                 Text("TIME").frame(maxWidth: .infinity, alignment: .center)
                 Text("").frame(width: 40)
@@ -7503,7 +7807,7 @@ struct LiveWorkoutView: View {
             // ~6–8pt reference estimate, veto-flagged).
             VStack(alignment: .leading, spacing: 4) {
                 Button {
-                    if let entry { detailEntry = entry }
+                    if let entry { detailEntry = entry } else { showMissingFormGuide = true }
                 } label: {
                     Text(exercise.exerciseName)
                         // Patch 206 (F229): title3 bold, text ink.
@@ -7512,12 +7816,14 @@ struct LiveWorkoutView: View {
                         .font(.system(size: PlatonType.title3, weight: .bold))
                         .tracking(PlatonType.trackingCardTitle)
                         .foregroundStyle(PlatonColor.text)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.82)
+                        // Patch 295: long names wrap to two
+                        // lines (the header comment's rule)
+                        // instead of truncating at one.
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
-                .disabled(entry == nil)
                 // Patch 178: the rep range is a gray subline
                 // under the name (reference); a fully-completed
                 // exercise shows the DONE pill in the subline's
@@ -7981,7 +8287,10 @@ struct LiveWorkoutView: View {
                     .frame(width: 6, height: 6)
             }
         }
-        .frame(width: 68, alignment: .leading)
+        // Patch 295: 80pt so heavy previous sets
+        // (315 × 12 + dot) never truncate; LBS/REPS flex
+        // absorbs the difference.
+        .frame(width: 80, alignment: .leading)
     }
 
     // MARK: - Timed holds (Patch 185)
@@ -8283,6 +8592,8 @@ struct LiveWorkoutView: View {
                 liveMenuIndex = nil
                 if let entry = LiveExerciseLookup.byId[exercise.exerciseId] {
                     detailEntry = entry
+                } else {
+                    showMissingFormGuide = true
                 }
             }
             PlatonMenuRow(title: "Add a set") {
@@ -9194,7 +9505,7 @@ private struct SupersetPickerSheet: View {
         let entry = LiveExerciseLookup.byId[exercise.exerciseId]
         let muscle = entry?.primaryMuscles.first ?? entry?.group
         let setCount = exercise.sets.count
-        let subline = muscle.map { "\($0) · \(setCount) sets" } ?? "\(setCount) sets"
+        let subline = muscle.map { "\($0) · \(setCount) \(setCount == 1 ? "set" : "sets")" } ?? "\(setCount) \(setCount == 1 ? "set" : "sets")"
         return HStack(spacing: 11) {
             ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 52)
             VStack(alignment: .leading, spacing: 0) {
@@ -9273,6 +9584,9 @@ private struct CreateCustomExerciseRow: View {
 /// happens next (add to workout, swap in, open detail).
 private struct CreateCustomExerciseView: View {
     var initialName: String = ""
+    /// Patch 295: editing an existing custom exercise
+    /// (same form, same validation; the id never changes).
+    var editingEntry: ExerciseEntry? = nil
     var onCreated: (ExerciseEntry) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -9282,10 +9596,14 @@ private struct CreateCustomExerciseView: View {
     @State private var type: CustomExerciseType = .weightReps
     @State private var saveError: String?
 
-    init(initialName: String = "", onCreated: @escaping (ExerciseEntry) -> Void) {
+    init(initialName: String = "", editingEntry: ExerciseEntry? = nil, onCreated: @escaping (ExerciseEntry) -> Void) {
         self.initialName = initialName
+        self.editingEntry = editingEntry
         self.onCreated = onCreated
-        _name = State(initialValue: initialName)
+        _name = State(initialValue: editingEntry?.name ?? initialName)
+        _primaryMuscle = State(initialValue: editingEntry?.primaryMuscles.first)
+        _equipment = State(initialValue: editingEntry?.equipment)
+        _type = State(initialValue: editingEntry?.customType ?? .weightReps)
     }
 
     private var trimmedName: String {
@@ -9295,7 +9613,7 @@ private struct CreateCustomExerciseView: View {
     /// The exercise already carrying this name, if any — the
     /// duplicate block, shown as the user types.
     private var duplicate: ExerciseEntry? {
-        trimmedName.isEmpty ? nil : ExerciseLibrary.existingExercise(named: trimmedName)
+        trimmedName.isEmpty ? nil : ExerciseLibrary.existingExercise(named: trimmedName, excludingId: editingEntry?.id)
     }
 
     private var canCreate: Bool {
@@ -9304,10 +9622,12 @@ private struct CreateCustomExerciseView: View {
     }
 
     var body: some View {
-        PlatonSheetScaffold(title: "Create custom exercise", onDismiss: { dismiss() }) {
+        PlatonSheetScaffold(title: editingEntry == nil ? "Create custom exercise" : "Edit custom exercise", onDismiss: { dismiss() }) {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    Text("It joins your exercise library and can be added to any workout or program, just like a built-in exercise.")
+                    Text(editingEntry == nil
+                        ? "It joins your exercise library and can be added to any workout or program, just like a built-in exercise."
+                        : "Changes apply everywhere this exercise is used. Workouts you already recorded keep their sets.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                         .lineSpacing(3)
@@ -9362,12 +9682,14 @@ private struct CreateCustomExerciseView: View {
                             .lineSpacing(3)
                     }
 
-                    Button("Create exercise") { create() }
+                    Button(editingEntry == nil ? "Create exercise" : "Save changes") { create() }
                         .platonPrimary()
                         .disabled(!canCreate)
                         .padding(.top, 6)
                     if !canCreate && duplicate == nil {
-                        Text("Add a name, a primary muscle, and equipment to create it.")
+                        Text(editingEntry == nil
+                            ? "Add a name, a primary muscle, and equipment to create it."
+                            : "Add a name, a primary muscle, and equipment to save it.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                             .frame(maxWidth: .infinity, alignment: .center)
@@ -9431,12 +9753,24 @@ private struct CreateCustomExerciseView: View {
 
     private func create() {
         guard let primaryMuscle, let equipment else { return }
-        switch ExerciseLibrary.createCustomExercise(
-            name: trimmedName,
-            primaryMuscle: primaryMuscle,
-            equipment: equipment,
-            type: type
-        ) {
+        let result: Result<ExerciseEntry, ExerciseLibrary.CustomExerciseError>
+        if let editingEntry {
+            result = ExerciseLibrary.updateCustomExercise(
+                id: editingEntry.id,
+                name: trimmedName,
+                primaryMuscle: primaryMuscle,
+                equipment: equipment,
+                type: type
+            )
+        } else {
+            result = ExerciseLibrary.createCustomExercise(
+                name: trimmedName,
+                primaryMuscle: primaryMuscle,
+                equipment: equipment,
+                type: type
+            )
+        }
+        switch result {
         case .success(let entry):
             onCreated(entry)
             dismiss()
@@ -10038,7 +10372,8 @@ private struct NotesHistoryView: View {
         guard item.exerciseIndex < exercises.count else { return }
         exercises[item.exerciseIndex].note = trimmed
         item.session.exercises = exercises
-        modelContext.platonSaveChecked()
+        // Patch 295: keep the draft open on failure.
+        guard modelContext.platonSaveChecked() else { return }
         editingIndex = nil
         draftText = ""
     }
@@ -11210,7 +11545,9 @@ private func muscleBucketLabels(for entry: ExerciseEntry) -> [String] {
 private func healthBucketEntries(label: String, all: [ExerciseEntry]) -> [ExerciseEntry] {
     switch label {
     case "Cardio": return all.filter { $0.group == "CARDIO" }
-    case "Mobility", "Rehab": return all.filter { $0.group == "RECOVERY" }
+    // Patch 295: one honest bucket — the data cannot split
+    // mobility from rehab, so two identical lists are gone.
+    case "Mobility & Rehab", "Mobility", "Rehab": return all.filter { $0.group == "RECOVERY" }
     default: return []
     }
 }
@@ -11474,7 +11811,7 @@ struct ExerciseBrowserView: View {
     /// the Cardio row (Cardio exclusion); Mobility and Rehab
     /// share the RECOVERY entries.
     private var healthBuckets: [(label: String, entries: [ExerciseEntry])] {
-        ["Cardio", "Mobility", "Rehab"].compactMap { label in
+        ["Cardio", "Mobility & Rehab"].compactMap { label in
             if excludeCardio && label == "Cardio" { return nil }
             let entries = healthBucketEntries(label: label, all: modeEntries)
                 .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -12381,6 +12718,14 @@ struct ExerciseDetailView: View {
     /// popping twice. Empty means every picked day already
     /// listed the exercise.
     @State private var addedWeekdays: [Int]?
+    /// Patch 295: custom-exercise edit/delete. `editedEntry`
+    /// carries the saved edit so this page re-renders with
+    /// the new values without leaving.
+    @State private var editedEntry: ExerciseEntry?
+    @State private var showEditCustom = false
+    @State private var showDeleteCustomConfirm = false
+
+    private var displayEntry: ExerciseEntry { editedEntry ?? entry }
 
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
     @Query private var profiles: [Profile]
@@ -12422,7 +12767,7 @@ struct ExerciseDetailView: View {
         var snap = HistorySnapshot()
         snap.items = sessions.flatMap { session in
             session.exercises
-                .filter { $0.exerciseId == entry.id }
+                .filter { $0.exerciseId == displayEntry.id }
                 .map { (date: session.date, workoutName: session.workoutName, logged: $0) }
         }
         // Counting sets for records: completed working/drop
@@ -12538,7 +12883,7 @@ struct ExerciseDetailView: View {
                         // text or captions (W-42 data gap,
                         // flagged in the report).
                         // Form Guide: video link only when verified.
-                        if entry.isVerifiedVideo, let videoURL = entry.videoURL, let url = URL(string: videoURL) {
+                        if displayEntry.isVerifiedVideo, let videoURL = displayEntry.videoURL, let url = URL(string: videoURL) {
                             // `.vidfacade` (W-22): 16/9 r20
                             // gradient facade + play button +
                             // meta overlay + open pill, opening
@@ -12546,7 +12891,7 @@ struct ExerciseDetailView: View {
                             // natively, so the meta line reads
                             // "YouTube" (the reference fallback).
                             VideoFacadeView(entry: entry, url: url)
-                        } else if let videoURL = entry.videoURL, !videoURL.isEmpty {
+                        } else if let videoURL = displayEntry.videoURL, !videoURL.isEmpty {
                             // A URL exists but is unverified: say so
                             // honestly instead of "No video tutorial
                             // yet". No link is shown for an
@@ -12580,13 +12925,13 @@ struct ExerciseDetailView: View {
                         // below the video, above Muscle
                         // Groups (user Dec 17: detail showed
                         // only the YouTube card).
-                        ExercisePhotoView(exerciseId: entry.id)
+                        ExercisePhotoView(exerciseId: displayEntry.id)
                         sectionHeading("Muscle Groups")
-                        TargetMusclesView(entry: entry, showsHeading: false)
+                        TargetMusclesView(entry: displayEntry, showsHeading: false)
                         // `h3.wo-sec` "Exercise Instructions" +
                         // `.steps`.
                         sectionHeading("Exercise Instructions")
-                        if entry.instructions.isEmpty {
+                        if displayEntry.instructions.isEmpty {
                             Text("No written instructions listed for this exercise.")
                                 .font(.system(size: PlatonType.sub))
                                 .foregroundStyle(PlatonColor.muted)
@@ -12598,7 +12943,7 @@ struct ExerciseDetailView: View {
                             // (lineSpacing 3 is the approximation —
                             // flagged in the fix log).
                             VStack(spacing: 0) {
-                                ForEach(Array(entry.instructions.enumerated()), id: \.offset) { index, step in
+                                ForEach(Array(displayEntry.instructions.enumerated()), id: \.offset) { index, step in
                                     HStack(alignment: .top, spacing: 11) {
                                         Text(String(format: "%02d", index + 1))
                                             .font(.system(size: PlatonType.body, weight: .bold))
@@ -12610,7 +12955,7 @@ struct ExerciseDetailView: View {
                                     }
                                     .padding(.vertical, 11)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    if index < entry.instructions.count - 1 {
+                                    if index < displayEntry.instructions.count - 1 {
                                         Rectangle().fill(PlatonColor.line).frame(height: 1)
                                     }
                                 }
@@ -12625,22 +12970,34 @@ struct ExerciseDetailView: View {
                         // native raw group code — the display-name
                         // gap is the W-46 flag.
                         VStack(spacing: 0) {
-                            factRow(label: "Equipment", value: entry.equipment)
+                            factRow(label: "Equipment", value: displayEntry.equipment)
                             Rectangle().fill(PlatonColor.line).frame(height: 1)
-                            factRow(label: "Muscle group", value: entry.group.capitalized)
+                            factRow(label: "Muscle group", value: displayEntry.group.capitalized)
                             // Patch 283 (QA W13): a custom
                             // exercise names itself and its
                             // logging type in the facts.
-                            if entry.isCustomExercise {
+                            if displayEntry.isCustomExercise {
                                 Rectangle().fill(PlatonColor.line).frame(height: 1)
                                 factRow(label: "Source", value: "Custom exercise")
-                                if let customType = entry.customType {
+                                if let customType = displayEntry.customType {
                                     Rectangle().fill(PlatonColor.line).frame(height: 1)
                                     factRow(label: "Type", value: customType.label)
                                 }
                             }
                         }
                         .padding(.top, 6)
+                    }
+                    // Patch 295: custom exercises can be
+                    // edited and deleted (create-only before —
+                    // a typo was permanent).
+                    if displayEntry.isCustomExercise {
+                        Button("Edit custom exercise") { showEditCustom = true }
+                            .platonSecondary()
+                            .padding(.top, 6)
+                        Button("Delete custom exercise", role: .destructive) {
+                            showDeleteCustomConfirm = true
+                        }
+                        .platonDanger()
                     }
                     // Patch 99: add from the Library — only the
                     // standalone Library supplies destinations.
@@ -12658,7 +13015,6 @@ struct ExerciseDetailView: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .platonPrimary()
-                        .disabled(addedWeekdays != nil)
                         .padding(.top, 6)
                     }
                 }
@@ -12685,7 +13041,7 @@ struct ExerciseDetailView: View {
             .frame(height: 28)
             .allowsHitTesting(false)
         }
-        .platonSheetTopChrome(title: entry.name)
+        .platonSheetTopChrome(title: displayEntry.name)
         .navigationDestination(isPresented: notesHistoryBinding) {
             if let exercise = notesHistoryExercise {
                 NotesHistoryView(exercise: exercise, sessions: sessions)
@@ -12693,8 +13049,41 @@ struct ExerciseDetailView: View {
         }
         .navigationDestination(isPresented: $showDayChooser) {
             LibraryDayChooserView(days: dayOptions) { weekdays in
-                addedWeekdays = onAddToDays?(weekdays, entry)
+                addedWeekdays = onAddToDays?(weekdays, displayEntry)
                 showDayChooser = false
+            }
+        }
+        // Patch 295: edit sheet + delete confirmation.
+        .sheet(isPresented: $showEditCustom) {
+            CreateCustomExerciseView(editingEntry: displayEntry) { updated in
+                editedEntry = updated
+            }
+        }
+        .overlay {
+            if showDeleteCustomConfirm {
+                PlatonPopDialog(title: "Delete this custom exercise?", onClose: { showDeleteCustomConfirm = false }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("\(displayEntry.name) will be removed from your library. Workouts you already recorded keep it by name; programs or days still listing it will show it as unavailable until you remove or swap it there. This cannot be undone.")
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("Delete exercise") {
+                            showDeleteCustomConfirm = false
+                            if ExerciseLibrary.deleteCustomExercise(id: displayEntry.id) {
+                                dismiss()
+                            }
+                        }
+                        .platonDanger()
+                        .padding(.top, 11)
+                        Button("Cancel") { showDeleteCustomConfirm = false }
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .padding(PlatonLayout.dialogButtonPad)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
+                            .padding(.top, 11)
+                    }
+                }
             }
         }
     }
@@ -12715,9 +13104,9 @@ struct ExerciseDetailView: View {
         guard let addedWeekdays else { return "Add to workout" }
         if addedWeekdays.isEmpty { return "Already in those workouts" }
         if addedWeekdays.count == 1 {
-            return "Added to \(Calendar.current.weekdaySymbols[addedWeekdays[0] - 1])"
+            return "Added to \(Calendar.current.weekdaySymbols[addedWeekdays[0] - 1]) — add to more days"
         }
-        return "Added to \(addedWeekdays.count) workouts"
+        return "Added to \(addedWeekdays.count) workouts — add to more days"
     }
 
     /// `h3.wo-sec` (L1081): 18/700, −0.015em, margin 26/0/14 —
@@ -12849,7 +13238,7 @@ struct ExerciseDetailView: View {
             if let note = item.logged.note {
                 Rectangle().fill(PlatonColor.line).frame(height: 1).padding(.top, 11)
                 Button {
-                    notesHistoryExercise = LoggedExercise(exerciseId: entry.id, exerciseName: entry.name, sets: [])
+                    notesHistoryExercise = LoggedExercise(exerciseId: displayEntry.id, exerciseName: displayEntry.name, sets: [])
                 } label: {
                     HStack(spacing: PlatonLayout.gapRow) {
                         Image(systemName: "pencil")
@@ -13324,6 +13713,8 @@ private struct ExRowView: View {
                 Text(entry.name)
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .tracking(PlatonType.trackingRow)
+                    // Patch 295: cap picker-row wrapping.
+                    .lineLimit(2)
                 if !hideSubline {
                     // Patch 283 (QA W13): custom exercises say
                     // so in the subline — the user's own rows
@@ -13332,6 +13723,7 @@ private struct ExRowView: View {
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.muted)
+                        .lineLimit(2)
                         .padding(.top, 2)
                 }
                 if !reasonChips.isEmpty {

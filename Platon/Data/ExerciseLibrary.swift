@@ -322,6 +322,7 @@ public enum ExerciseLibrary {
     /// create guard share this one rule.
     public static func existingExercise(
         named name: String,
+        excludingId: String? = nil,
         defaults: UserDefaults = .standard
     ) -> ExerciseEntry? {
         let key = normalizedExerciseName(name)
@@ -329,7 +330,7 @@ public enum ExerciseLibrary {
         let customs = defaults === UserDefaults.standard
             ? customEntries() : decodeCustomEntries(from: defaults)
         return (cachedEntries + customs).first {
-            normalizedExerciseName($0.name) == key
+            $0.id != excludingId && normalizedExerciseName($0.name) == key
         }
     }
 
@@ -442,6 +443,84 @@ public enum ExerciseLibrary {
             customLock.unlock()
         }
         return .success(entry)
+    }
+
+    /// Patch 295: edit a custom exercise in place. The id
+    /// never changes, so programs, day-only rows, accessory
+    /// routines, and recorded history that reference it keep
+    /// resolving — a typo fix is not a new exercise. Same
+    /// validation as create; the duplicate check excludes
+    /// the exercise itself. Bundled entries are refused
+    /// (`saveFailed`): only customs live in this store.
+    @discardableResult
+    public static func updateCustomExercise(
+        id: String,
+        name: String,
+        primaryMuscle: String,
+        equipment: String,
+        type: CustomExerciseType,
+        defaults: UserDefaults = .standard
+    ) -> Result<ExerciseEntry, CustomExerciseError> {
+        let trimmed = name.split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+        guard !trimmed.isEmpty else { return .failure(.emptyName) }
+        guard canonicalMuscles.contains(primaryMuscle) else {
+            return .failure(.invalidMuscle)
+        }
+        guard canonicalEquipment.contains(equipment) else {
+            return .failure(.invalidEquipment)
+        }
+        if let existing = existingExercise(named: trimmed, excludingId: id, defaults: defaults) {
+            return .failure(.duplicateName(existing.name))
+        }
+        var customs = defaults === UserDefaults.standard
+            ? customEntries() : decodeCustomEntries(from: defaults)
+        guard let index = customs.firstIndex(where: { $0.id == id }) else {
+            return .failure(.saveFailed)
+        }
+        customs[index].name = trimmed
+        customs[index].group = group(forPrimaryMuscle: primaryMuscle)
+        customs[index].primaryMuscles = [primaryMuscle]
+        customs[index].equipment = equipment
+        customs[index].exerciseType = type.rawValue
+        guard let data = try? JSONEncoder().encode(customs) else {
+            return .failure(.saveFailed)
+        }
+        defaults.set(data, forKey: customExercisesDefaultsKey)
+        if defaults === UserDefaults.standard {
+            customLock.lock()
+            cachedCustomEntries = customs
+            customVersionValue += 1
+            customLock.unlock()
+        }
+        return .success(customs[index])
+    }
+
+    /// Patch 295: delete a custom exercise from the library
+    /// store. Recorded sessions keep their stored exercise
+    /// name (history is untouched); program/day rows that
+    /// referenced the id simply stop resolving to a library
+    /// entry — the delete confirmation says so plainly.
+    /// False when no custom carries the id (bundled entries
+    /// can never be deleted here).
+    @discardableResult
+    public static func deleteCustomExercise(
+        id: String,
+        defaults: UserDefaults = .standard
+    ) -> Bool {
+        var customs = defaults === UserDefaults.standard
+            ? customEntries() : decodeCustomEntries(from: defaults)
+        guard customs.contains(where: { $0.id == id }) else { return false }
+        customs.removeAll { $0.id == id }
+        guard let data = try? JSONEncoder().encode(customs) else { return false }
+        defaults.set(data, forKey: customExercisesDefaultsKey)
+        if defaults === UserDefaults.standard {
+            customLock.lock()
+            cachedCustomEntries = customs
+            customVersionValue += 1
+            customLock.unlock()
+        }
+        return true
     }
 
     /// Patch 261: entry count WITHOUT the full Codable

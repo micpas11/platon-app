@@ -218,6 +218,7 @@ struct ProfileSetupView: View {
     /// steps 2–3 step back, edit step 1 dismisses. First-run
     /// step 1 never shows the control.
     private func setupBackTapped() {
+        flushAutoSaveProfileEdits()
         if step == 3, stepThreeHasUnsavedChanges {
             showStepThreeDiscardAlert = true
         } else if step > 1 {
@@ -233,7 +234,32 @@ struct ProfileSetupView: View {
     /// drafts still save only at finishTargets (gate
     /// untouched); macro targets still confirm on step 3.
     /// Only valid fields write (saveProfileFields guards).
+    @State private var autoSaveTask: Task<Void, Never>?
+
+    /// Patch 295: debounced — typing "35" used to save age
+    /// 3 (and re-anchor ageRecordedAt) on the first
+    /// keystroke, and feet-only height saved before inches
+    /// were typed. Wait for a typing pause, and never save
+    /// while the keyboard is still up; flush on back /
+    /// Continue / disappear below.
     private func autoSaveProfileEdits() {
+        guard !isFirstRun, didLoadFromProfile else { return }
+        autoSaveTask?.cancel()
+        autoSaveTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            guard !Task.isCancelled else { return }
+            if isSetupKeyboardUp {
+                autoSaveProfileEdits()
+                return
+            }
+            saveProfileFields()
+            modelContext.platonSaveChecked()
+        }
+    }
+
+    private func flushAutoSaveProfileEdits() {
+        autoSaveTask?.cancel()
+        autoSaveTask = nil
         guard !isFirstRun, didLoadFromProfile else { return }
         saveProfileFields()
         modelContext.platonSaveChecked()
@@ -342,6 +368,7 @@ struct ProfileSetupView: View {
         .onChange(of: goal) { _, _ in autoSaveProfileEdits() }
         .onChange(of: paceText) { _, _ in autoSaveProfileEdits() }
         .onChange(of: activityLevel) { _, _ in autoSaveProfileEdits() }
+        .onDisappear { flushAutoSaveProfileEdits() }
         // Patch 126 (P10): the step-3 discard confirm is a
         // custom centered dialog above the floating pills, not
         // a system alert.
@@ -353,7 +380,7 @@ struct ProfileSetupView: View {
                             ? "Your profile and macro edits have not been saved yet. Going back discards the step 3 choice; your step 1 and 2 entries stay in the form."
                             : "Your macro choice has not been saved yet. Going back discards the step 3 choice; your profile entries are already saved.")
                             .font(.system(size: PlatonType.body))
-                            .lineSpacing(16 * 0.55)
+                            .lineSpacing(PlatonType.body * 0.55)
                             .padding(.top, 8)
                         Button("Discard changes") {
                             showStepThreeDiscardAlert = false
@@ -366,7 +393,7 @@ struct ProfileSetupView: View {
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 11)
                     }
                 }
@@ -384,7 +411,7 @@ struct ProfileSetupView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Your hand-set macro targets will be cleared and the recommendation used instead.")
                             .font(.system(size: PlatonType.body))
-                            .lineSpacing(16 * 0.55)
+                            .lineSpacing(PlatonType.body * 0.55)
                             .padding(.top, 8)
                         Button("Use recommended") {
                             showUseRecommendedConfirm = false
@@ -397,7 +424,7 @@ struct ProfileSetupView: View {
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 11)
                     }
                 }
@@ -470,6 +497,16 @@ struct ProfileSetupView: View {
     /// stranded in the other unit's (now hidden) field. Formats
     /// mirror `loadFromProfile` (feet whole, inches/cm 1 decimal).
     /// No-op when the source field is blank or unparseable.
+    /// Patch 295: feet/inches text for a total, rounded to
+    /// 0.1in FIRST so 71.96in reads 6ft 0.0in, never the
+    /// invalid 5ft 12.0in prefill.
+    private func feetInchesText(totalInches: Double) -> (feet: String, inches: String) {
+        let rounded = (totalInches * 10).rounded() / 10
+        let feet = Int(rounded / 12)
+        let inches = rounded - Double(feet * 12)
+        return (String(feet), String(format: "%.1f", inches))
+    }
+
     private func convertHeightDraft(toMetric: Bool) {
         if toMetric {
             let feet = Double(feetText.trimmingCharacters(in: .whitespaces)) ?? 0
@@ -479,9 +516,9 @@ struct ProfileSetupView: View {
             heightCmText = String(format: "%.1f", (feet * 12 + inches) * 2.54)
         } else {
             guard let cm = Double(heightCmText.trimmingCharacters(in: .whitespaces)), cm > 0 else { return }
-            let totalInches = cm / 2.54
-            feetText = String(Int(totalInches / 12))
-            inchesText = String(format: "%.1f", totalInches.truncatingRemainder(dividingBy: 12))
+            let parts = feetInchesText(totalInches: cm / 2.54)
+            feetText = parts.feet
+            inchesText = parts.inches
         }
     }
 
@@ -607,7 +644,7 @@ struct ProfileSetupView: View {
                         // Patch 206 (F227): names take the shared
                         // text input, not a local copy.
                         PlatonTextInput(placeholder: "First name", text: $firstName)
-                            .frame(width: 170)
+                            .frame(width: 150)
                     }
 
                     Divider()
@@ -1591,7 +1628,11 @@ struct ProfileSetupView: View {
             profile.customCarbsTop = nil
             profile.customFatTop = nil
         }
-        modelContext.platonSaveChecked()
+        // Patch 295: a failed save keeps the form (and
+        // does not hand off to the wizard) instead of
+        // dismissing as if saved. The checked-save alert
+        // reports the failure.
+        guard modelContext.platonSaveChecked() else { return }
         Self.recordFirstRunCompletion(isFirstRun: isFirstRun)
         dismiss()
     }
@@ -1608,8 +1649,9 @@ struct ProfileSetupView: View {
             if useMetricLength {
                 heightCmText = String(format: "%.1f", height * 2.54)
             } else {
-                feetText = String(Int(height / 12))
-                inchesText = String(format: "%.1f", height.truncatingRemainder(dividingBy: 12))
+                let parts = feetInchesText(totalInches: height)
+                feetText = parts.feet
+                inchesText = parts.inches
             }
         }
         // Weight is NEVER prefilled in edit mode: there is no weight

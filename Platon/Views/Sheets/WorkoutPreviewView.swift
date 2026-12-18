@@ -103,6 +103,9 @@ struct WorkoutPreviewView: View {
     /// Patch 269: the row a drag is hovering (drop
     /// highlight), by reorder key (see `reorderKey`).
     @State private var dragTargetKey: String?
+    /// Patch 295: row tap whose exercise no longer resolves
+    /// (deleted custom) — say so instead of a silent no-op.
+    @State private var showMissingEntry = false
 
     /// Patch 206 (F147): typed destination bindings,
     /// hoisted out of `body` so the Release compiler
@@ -499,6 +502,9 @@ struct WorkoutPreviewView: View {
                 .presentationDetents([.fraction(0.8)])
                 .presentationDragIndicator(.visible)
                 .presentationBackgroundInteraction(.enabled)
+            } else {
+                unresolvedSheet("That exercise is no longer in this workout or your library, so there is nothing to swap.") { swapPlanIndex = nil }
+                    .presentationDetents([.fraction(0.8)])
             }
         }
         // Patch 99.10: the session-row swap — the same
@@ -525,6 +531,9 @@ struct WorkoutPreviewView: View {
                 .presentationDetents([.fraction(0.8)])
                 .presentationDragIndicator(.visible)
                 .presentationBackgroundInteraction(.enabled)
+            } else {
+                unresolvedSheet("That recorded exercise is no longer in this workout or your library, so there is nothing to swap.") { swapSessionIndex = nil }
+                    .presentationDetents([.fraction(0.8)])
             }
         }
         .sheet(isPresented: editPlanBinding) {
@@ -547,6 +556,9 @@ struct WorkoutPreviewView: View {
                 // Patch 100: taller sheet, matching the
                 // exercise-browser sheets.
                 .presentationDetents([.fraction(0.8)])
+            } else {
+                unresolvedSheet("That exercise is no longer in this workout's plan, so its sets can't be edited here.") { editPlanIndex = nil }
+                    .presentationDetents([.fraction(0.8)])
             }
         }
         // Patch 248: item-based sheet — content captured
@@ -561,6 +573,9 @@ struct WorkoutPreviewView: View {
                 }
                 .presentationDetents([.fraction(0.8)])
                 .presentationDragIndicator(.visible)
+            } else {
+                unresolvedSheet("That exercise is no longer in this workout's plan, so it can't be grouped.") { supersetSourcePlan = nil }
+                    .presentationDetents([.fraction(0.8)])
             }
         }
 
@@ -575,7 +590,8 @@ struct WorkoutPreviewView: View {
                     exerciseId: logged.exerciseId,
                     exerciseName: logged.exerciseName,
                     sets: logged.sets.count,
-                    reps: logged.sets.first?.reps ?? 10
+                    reps: logged.sets.first?.reps ?? 10,
+                    recordedReps: logged.sets.map(\.reps)
                 ) { sets, reps in
                     onEditSessionSets?(index, sets, reps)
                     editSessionIndex = nil
@@ -585,6 +601,9 @@ struct WorkoutPreviewView: View {
                 // Patch 100: taller sheet, matching the
                 // exercise-browser sheets.
                 .presentationDetents([.fraction(0.8)])
+            } else {
+                unresolvedSheet("That recorded exercise is no longer in this workout, so its sets can't be edited here.") { editSessionIndex = nil }
+                    .presentationDetents([.fraction(0.8)])
             }
         }
         .sheet(item: $supersetSourceSession) { source in
@@ -597,6 +616,9 @@ struct WorkoutPreviewView: View {
                 }
                 .presentationDetents([.fraction(0.8)])
                 .presentationDragIndicator(.visible)
+            } else {
+                unresolvedSheet("That recorded exercise is no longer in this workout, so it can't be grouped.") { supersetSourceSession = nil }
+                    .presentationDetents([.fraction(0.8)])
             }
         }
         // Session Remove confirms first, mirroring the
@@ -610,6 +632,22 @@ struct WorkoutPreviewView: View {
         // preview and in Review, and future weeks keep it).
 
         .sheet(isPresented: $showWarmup) { warmupSheet }
+        // Patch 295: unresolved row tap (deleted custom).
+        .overlay {
+            if showMissingEntry {
+                PlatonPopDialog(title: "Exercise not in library", onClose: { showMissingEntry = false }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("This exercise is no longer in your library, so its form guide can't open. The recorded workout is untouched.")
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("OK") { showMissingEntry = false }
+                            .platonPopStart()
+                            .padding(.top, 11)
+                    }
+                }
+            }
+        }
         // Patch 126 (P10): the two Remove confirms as custom
         // centered dialogs (title + message verbatim, mirroring
         // the live view), above the sheets. One grouped overlay:
@@ -633,7 +671,7 @@ struct WorkoutPreviewView: View {
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 11)
                     }
                 }
@@ -658,11 +696,25 @@ struct WorkoutPreviewView: View {
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 11)
                     }
                 }
             }
+        }
+    }
+
+    /// Patch 295: a sheet whose target no longer resolves
+    /// (row removed / custom deleted while the menu was up)
+    /// says so with a way out, never a blank sheet.
+    private func unresolvedSheet(_ message: String, close: @escaping () -> Void) -> some View {
+        PlatonSheetScaffold(title: "Not available", onDismiss: close, cancelLabel: "Close") {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                PlatonEmptyState(message: message, compact: true, showsIcon: false)
+                Spacer()
+            }
+            .padding(.horizontal, PlatonLayout.margin)
+            .padding(.top, 15)
         }
     }
 
@@ -723,9 +775,9 @@ struct WorkoutPreviewView: View {
                     .foregroundStyle(PlatonColor.accent)
                     .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
                     .background(PlatonColor.linkSoft)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                             .stroke(PlatonColor.glassLine, lineWidth: 1)
                     )
             }
@@ -835,6 +887,9 @@ struct WorkoutPreviewView: View {
             Button {
                 if let entry = ExerciseLibrary.loadAll().first(where: { $0.id == row.exerciseId }) {
                     detailEntry = entry
+                } else {
+                    // Patch 295: never a silent dead tap.
+                    showMissingEntry = true
                 }
             } label: {
                 HStack(spacing: PlatonLayout.gap) {
@@ -842,7 +897,7 @@ struct WorkoutPreviewView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         if isSupersetFirst {
                             HStack(spacing: 3) {
-                                Text("\(groupSets) SETS • SUPERSET")
+                                Text("\(groupSets) \(groupSets == 1 ? "SET" : "SETS") • SUPERSET")
                                     .font(.system(size: PlatonType.sub, weight: .semibold))
                                     .tracking(PlatonType.trackingCaption)
                                     .foregroundStyle(PlatonColor.accent)
@@ -855,7 +910,9 @@ struct WorkoutPreviewView: View {
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .tracking(PlatonType.trackingRow)
                             .foregroundStyle(PlatonColor.text)
-                            .lineLimit(1)
+                            // Patch 295: long names wrap to
+                            // two lines instead of truncating.
+                            .lineLimit(2)
                             .truncationMode(.tail)
                         sublineText(for: row, hideSets: isSupersetFirst)
                             .monospacedDigit()
@@ -891,7 +948,14 @@ struct WorkoutPreviewView: View {
         // plan index when mapped, else the session index
         // (Patch 99.10). Nothing when the row has neither.
         .anchorPreference(key: PreviewMenuAnchorKey.self, value: .bounds) { anchor in
-            (row.planIndex ?? row.sessionIndex).map { [$0: anchor] } ?? [:]
+            // Patch 295: plan and session indices are
+            // different lists — keying both by bare Int let
+            // a session row and a plan row with the same
+            // index collide, anchoring the menu to the
+            // wrong row.
+            if let planIndex = row.planIndex { return ["plan:\(planIndex)": anchor] }
+            if let sessionIndex = row.sessionIndex { return ["session:\(sessionIndex)": anchor] }
+            return [:]
         }
         // Patch 269: long-press lifts the row (system drag
         // session, the Patch 267 food pattern — scroll and
@@ -903,7 +967,7 @@ struct WorkoutPreviewView: View {
         // (`ExerciseReorder`, applied by the parent).
         .overlay {
             if let key = reorderKey(for: row), dragTargetKey == key {
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                     .stroke(PlatonColor.volt, lineWidth: 2)
             }
         }
@@ -918,7 +982,7 @@ struct WorkoutPreviewView: View {
                 .lineLimit(1)
                 .padding(10)
                 .background(PlatonColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
         }
         .dropDestination(for: String.self) { items, location in
             guard let payload = items.first else { return false }
@@ -987,8 +1051,8 @@ struct WorkoutPreviewView: View {
     /// for a recorded row with no plan match, anchored by
     /// its session index.
     @ViewBuilder
-    private func previewMenuOverlay(anchors: [Int: Anchor<CGRect>]) -> some View {
-        let anchorIndex = menuPlanIndex ?? menuSessionIndex
+    private func previewMenuOverlay(anchors: [String: Anchor<CGRect>]) -> some View {
+        let anchorIndex = menuPlanIndex.map { "plan:\($0)" } ?? menuSessionIndex.map { "session:\($0)" }
         let planValid = menuPlanIndex.map { plan.exercises.indices.contains($0) } ?? false
         let sessionValid = menuSessionIndex.map { session?.exercises.indices.contains($0) ?? false } ?? false
         if let anchorIndex, planValid || sessionValid {
@@ -1114,7 +1178,7 @@ struct WorkoutPreviewView: View {
     private func sublineText(for row: PreviewRow, hideSets: Bool) -> Text {
         let repsPart: String? = {
             guard let lower = row.repLower, let upper = row.repUpper else { return nil }
-            if lower == upper { return "\(lower) reps" }
+            if lower == upper { return "\(lower) \(lower == 1 ? "rep" : "reps")" }
             return "\(lower)–\(upper) reps"
         }()
         if hideSets {
@@ -1122,7 +1186,7 @@ struct WorkoutPreviewView: View {
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
         }
-        var text = Text("\(row.sets) sets")
+        var text = Text("\(row.sets) \(row.sets == 1 ? "set" : "sets")")
             .font(.system(size: PlatonType.sub, weight: .semibold))
             .foregroundStyle(PlatonColor.text)
         if let repsPart {
@@ -1237,8 +1301,8 @@ struct WorkoutPreviewView: View {
 /// reference menu does. Rows with no plan index report
 /// nothing.
 private struct PreviewMenuAnchorKey: PreferenceKey {
-    static var defaultValue: [Int: Anchor<CGRect>] = [:]
-    static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {
+    static var defaultValue: [String: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) {
         value.merge(nextValue()) { _, new in new }
     }
 }
@@ -1312,10 +1376,10 @@ private struct EditPlanSetsSheet: View {
                 VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     HStack(spacing: PlatonLayout.gap) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                 .fill(PlatonColor.surface2)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                         .stroke(PlatonColor.line, lineWidth: 1)
                                 )
                             ExerciseThumbnailView(exerciseId: exerciseId, size: 52)
@@ -1369,19 +1433,41 @@ private struct EditPlanSetsSheet: View {
 private struct EditSessionSetsSheet: View {
     var exerciseId: String
     var exerciseName: String
+    /// Patch 295: the recorded reps, set by set — saving
+    /// rewrites history, so a shrink or a reps value that
+    /// differs from any recorded set confirms first,
+    /// naming exactly what changes.
+    var recordedReps: [Int] = []
     var onSave: (Int, Int) -> Void
     var onCancel: () -> Void
 
     @State private var sets: Int
     @State private var reps: Int
+    @State private var showHistoryConfirm = false
 
-    init(exerciseId: String, exerciseName: String, sets: Int, reps: Int, onSave: @escaping (Int, Int) -> Void, onCancel: @escaping () -> Void) {
+    init(exerciseId: String, exerciseName: String, sets: Int, reps: Int, recordedReps: [Int] = [], onSave: @escaping (Int, Int) -> Void, onCancel: @escaping () -> Void) {
         self.exerciseId = exerciseId
         self.exerciseName = exerciseName
+        self.recordedReps = recordedReps
         self.onSave = onSave
         self.onCancel = onCancel
         _sets = State(initialValue: sets)
         _reps = State(initialValue: reps)
+    }
+
+    private var isDestructiveHistoryEdit: Bool {
+        sets < recordedReps.count || recordedReps.contains { $0 != reps }
+    }
+
+    private var historyConfirmText: String {
+        var parts: [String] = []
+        if sets < recordedReps.count {
+            parts.append("the last \(recordedReps.count - sets) recorded \(recordedReps.count - sets == 1 ? "set" : "sets") will be deleted")
+        }
+        if recordedReps.contains(where: { $0 != reps }) {
+            parts.append("every set's reps will become \(reps) (recorded: \(recordedReps.map(String.init).joined(separator: ", ")))")
+        }
+        return "This edits the finished workout: " + parts.joined(separator: ", and ") + ". Weights are kept. This cannot be undone."
     }
 
     /// "Muscle · equipment", the day editor's meta line.
@@ -1397,17 +1483,25 @@ private struct EditSessionSetsSheet: View {
             onDismiss: onCancel,
             cancelLabel: "Cancel",
             doneLabel: "Done",
-            onDone: { onSave(sets, reps) }
+            onDone: {
+                // Patch 295: history edits that delete sets
+                // or overwrite recorded reps confirm first.
+                if isDestructiveHistoryEdit {
+                    showHistoryConfirm = true
+                } else {
+                    onSave(sets, reps)
+                }
+            }
         ) {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 PlatonCard(density: .row, minHeight: 68) {
                 VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     HStack(spacing: PlatonLayout.gap) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                 .fill(PlatonColor.surface2)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                         .stroke(PlatonColor.line, lineWidth: 1)
                                 )
                             ExerciseThumbnailView(exerciseId: exerciseId, size: 52)
@@ -1430,12 +1524,41 @@ private struct EditSessionSetsSheet: View {
                         .font(.system(size: PlatonType.sub))
                     Stepper("Reps: \(reps)", value: $reps, in: 1...30)
                         .font(.system(size: PlatonType.sub))
+                    Text("This edits the recorded workout itself, not your plan for next time.")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .lineSpacing(3)
                 }
                 }
                 Spacer()
             }
             .padding(.horizontal, PlatonLayout.margin)
             .padding(.top, 15)
+        }
+        .overlay {
+            if showHistoryConfirm {
+                PlatonPopDialog(title: "Change recorded history?", onClose: { showHistoryConfirm = false }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(historyConfirmText)
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("Change history") {
+                            showHistoryConfirm = false
+                            onSave(sets, reps)
+                        }
+                        .platonDanger()
+                        .padding(.top, 11)
+                        Button("Cancel") { showHistoryConfirm = false }
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .padding(PlatonLayout.dialogButtonPad)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
+                            .padding(.top, 11)
+                    }
+                }
+            }
         }
     }
 }
@@ -1536,7 +1659,7 @@ private struct PlanSupersetPickerSheet: View {
         let exercise = exercises[index]
         let entry = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }
         let muscle = entry?.primaryMuscles.first ?? entry?.group
-        let subline = muscle.map { "\($0) · \(exercise.sets) sets" } ?? "\(exercise.sets) sets"
+        let subline = muscle.map { "\($0) · \(exercise.sets) \(exercise.sets == 1 ? "set" : "sets")" } ?? "\(exercise.sets) \(exercise.sets == 1 ? "set" : "sets")"
         return PlatonCard(density: .row, minHeight: 44) {
         HStack(spacing: PlatonLayout.gap) {
             ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 52)
@@ -1638,7 +1761,7 @@ private struct SessionSupersetPickerSheet: View {
         let logged = exercises[index]
         let entry = ExerciseLibrary.loadAll().first { $0.id == logged.exerciseId }
         let muscle = entry?.primaryMuscles.first ?? entry?.group
-        let subline = muscle.map { "\($0) · \(logged.sets.count) sets" } ?? "\(logged.sets.count) sets"
+        let subline = muscle.map { "\($0) · \(logged.sets.count) \(logged.sets.count == 1 ? "set" : "sets")" } ?? "\(logged.sets.count) \(logged.sets.count == 1 ? "set" : "sets")"
         return PlatonCard(density: .row, minHeight: 44) {
         HStack(spacing: PlatonLayout.gap) {
             ExerciseThumbnailView(exerciseId: logged.exerciseId, size: 52)

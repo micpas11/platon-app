@@ -68,10 +68,16 @@ enum PlatonLayout {
     static let rowPadV: CGFloat = 6
     /// `--gap-row: 8px` (row-card stack gap).
     static let gapRow: CGFloat = 8
-    /// `--radius-row: 24px` (row-card radius).
-    static let radiusRow: CGFloat = 18
-    /// `--radius-s: 18px` (inner-tile / row radius).
-    static let radiusS: CGFloat = 13
+    /// Patch 293.3 (user, Dec 17, 2026): app felt "blocky"
+    /// after the 293/293.1 scale-downs also cut radii.
+    /// Radii go back UP past the old set while type/padding
+    /// stay at the 293.1 scale — proportionally much rounder,
+    /// clean/elegant. Every RoundedRectangle also takes
+    /// `style: .continuous` (squircle) app-wide.
+    /// Row-card radius.
+    static let radiusRow: CGFloat = 24
+    /// Inner-tile / row / input radius (Patch 293.3: 13→18).
+    static let radiusS: CGFloat = 18
     /// Patch 100 Delta 3 (beauty #5): the SMALL radius — the
     /// 10pt radius already used by small fields, chips, and
     /// tiles (unit pickers, calendar day cells, badges, the
@@ -81,7 +87,7 @@ enum PlatonLayout {
     /// token rather than a literal. Do not use it for
     /// cards — cards take `radiusL` / `radiusRow` /
     /// `radiusS`.
-    static let radiusXS: CGFloat = 8
+    static let radiusXS: CGFloat = 11
     /// Patch 100 (beauty #5, "three radii, no more"): the LARGE
     /// radius — the 28pt card radius already used by
     /// `PlatonCard` (and the floating tab bar). This names the
@@ -90,7 +96,7 @@ enum PlatonLayout {
     /// them. The beauty file gives no numeric values, so no
     /// other literal was migrated: the 14/10/22 literals
     /// elsewhere in this file keep their values (see report).
-    static let radiusL: CGFloat = 19
+    static let radiusL: CGFloat = 27
     /// Swipe-action button width (Patch 91.4): ONE width for every
     /// swipe-revealed action button in the app — the Hydration
     /// log-row Delete, the Hydration picker-row Delete, and the
@@ -110,12 +116,13 @@ enum PlatonLayout {
     /// Patch 206 (F219): the two radii the surfaces already used
     /// as literals (12 ×85 sites, 16 ×37) — inner tiles/menus
     /// (`radiusM`) and menu/popover/option rows (`radiusMD`).
-    /// Full radius set: `radiusXS` 10, `radiusM` 12,
-    /// `radiusMD` 16, `radiusS` 18, `radiusRow` 24,
-    /// `radiusL` 28. Capsule-shaped elements use `Capsule()`,
+    /// Full radius set (Patch 293.3): `radiusXS` 11,
+    /// `radiusM` 13, `radiusMD` 17, `radiusS` 18,
+    /// `radiusRow` 24, `radiusL` 27 — all continuous
+    /// (squircle) corners. Capsule-shaped elements use `Capsule()`,
     /// never a radius literal.
-    static let radiusM: CGFloat = 10
-    static let radiusMD: CGFloat = 14
+    static let radiusM: CGFloat = 13
+    static let radiusMD: CGFloat = 17
     /// Patch 206 (F220): card-internal padding — the 14v/16h
     /// every card/row already used as literals.
     static let cardPadH: CGFloat = 11
@@ -1354,7 +1361,7 @@ private struct PlatonCardChrome: ViewModifier {
         if density == .flat {
             content
                 .background(flatFill ?? PlatonColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: radius))
+                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         } else {
             content
                 // Patch 59 (D-30): backdrop-blur/material
@@ -1378,7 +1385,7 @@ private struct PlatonCardChrome: ViewModifier {
                         : AnyShapeStyle(Color.clear)
                 )
                 .background(PlatonCardBackground())
-                .clipShape(RoundedRectangle(cornerRadius: radius))
+                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
                 // Patch 206 (W7-32): the shared `.card` shadow
                 // (Light navy 0.13/34/14, Dark black
                 // 0.35/40/18 — Patch 120 geometry, now named).
@@ -1393,13 +1400,13 @@ private struct PlatonCardChrome: ViewModifier {
                 // value, not a true inset shadow — device
                 // check pending.
                 .overlay(alignment: .top) {
-                    RoundedRectangle(cornerRadius: 1)
+                    RoundedRectangle(cornerRadius: 1, style: .continuous)
                         .fill(insetHighlightColor)
                         .frame(height: 1)
                         .padding(.horizontal, radius)
                 }
                 .overlay(
-                    RoundedRectangle(cornerRadius: radius)
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
                         .stroke(borderColor, lineWidth: 1)
                 )
         }
@@ -1502,7 +1509,7 @@ extension View {
             .padding(.vertical, 11)
             .padding(.horizontal, PlatonLayout.pillPadH)
             .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 }
 
@@ -1796,7 +1803,7 @@ struct PlatonPickerOptionRow<Badge: View>: View {
             .padding(PlatonLayout.gap)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(isSelected ? selectedFill : Color.clear)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1844,9 +1851,9 @@ struct PlatonMenuCard<Content: View>: View {
         .padding(PlatonLayout.gapRow)
         .frame(width: width)
         .background(PlatonColor.surfaceSolid)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: PlatonLayout.radiusMD)
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
                 .stroke(PlatonColor.glassLine, lineWidth: 1)
         )
         .platonShadow(.menu)
@@ -2237,6 +2244,10 @@ struct PlatonSheetTopBar<Trailing: View>: View {
                 .font(.system(size: PlatonType.body, weight: .bold))
                 .tracking(PlatonType.trackingRow)
                 .foregroundStyle(PlatonColor.text)
+                // Patch 295: long chrome titles shrink to
+                // one line instead of wrapping the bar tall.
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .padding(.vertical, 6)
                 .padding(.horizontal, 48)
                 .frame(maxWidth: .infinity)
@@ -2557,9 +2568,9 @@ struct PlatonOptionRowStyle: ButtonStyle {
             // present but never hittable).
             .contentShape(Rectangle())
             .background(isSelected ? selectedFill : unselectedFill)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                     .stroke(isSelected ? selectedBorderColor : .clear, lineWidth: 1)
             )
             .overlay {
@@ -2567,7 +2578,7 @@ struct PlatonOptionRowStyle: ButtonStyle {
                     // Geometry-derived: the inset ring sits 1pt
                     // inside the `radiusS` border, so its radius
                     // is `radiusS - 1` (Patch 206, F219).
-                    RoundedRectangle(cornerRadius: PlatonLayout.radiusS - 1)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusS - 1, style: .continuous)
                         .stroke(selectedBorderColor, lineWidth: 1)
                         .padding(1)
                 }
@@ -2646,9 +2657,9 @@ struct PlatonUnitPill: View {
             .frame(minHeight: 44)
             .background(PlatonColor.surfaceSecondary)
             .foregroundStyle(PlatonColor.accent)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
                     .stroke(PlatonColor.line, lineWidth: 1)
             )
     }
@@ -2805,11 +2816,11 @@ struct PlatonCardRow<Trailing: View>: View {
             }
             if let systemImage {
                 ZStack {
-                    RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                         .fill(PlatonColor.linkSoft)
                         .frame(width: PlatonLayout.tileLarge, height: PlatonLayout.tileLarge)
                         .overlay(
-                            RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                                 .stroke(PlatonColor.glassLine, lineWidth: 1)
                         )
                     Image(systemName: systemImage)
@@ -2835,11 +2846,10 @@ struct PlatonCardRow<Trailing: View>: View {
                     Text(subtitle)
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
-                        // Long subtitles grow cleanly: wrap
-                        // without a line limit, and never let
-                        // the trailing control/chevron compress
-                        // the text column (UN-3d).
-                        .lineLimit(nil)
+                        // Patch 295: cap at two lines — long
+                        // subtitles wrapped rows very tall at
+                        // the 293 scale.
+                        .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -2855,13 +2865,13 @@ struct PlatonCardRow<Trailing: View>: View {
         .padding(.horizontal, PlatonLayout.cardPadH)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         // Patch 73 (SH-11): `.set-row { border: 1px solid
         // transparent }` (L1108–1113) — border-box, no visible
         // size difference; the border is transparent, so this
         // overlay only records the rule.
         .overlay(
-            RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                 .stroke(.clear, lineWidth: 1)
         )
         .contentShape(Rectangle())
@@ -2879,7 +2889,7 @@ struct PlatonPressedWashStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .overlay {
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                     .fill(PlatonColor.surface2)
                     .opacity(configuration.isPressed ? 1 : 0)
             }
@@ -3759,7 +3769,7 @@ struct PlatonTextInput: View {
             .padding(.vertical, 11)
             .padding(.horizontal, PlatonLayout.pillPadH)
             .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 }
 
@@ -3796,9 +3806,9 @@ struct PlatonPInput: View {
             .frame(width: width)
             .frame(minHeight: 44)
             .background(PlatonColor.surfaceSecondary)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
                     .stroke(PlatonColor.line, lineWidth: 1)
             )
     }
@@ -3997,9 +4007,9 @@ struct PlatonPopCard<Content: View>: View {
             .frame(maxHeight: proxy.size.height * 0.84)
             .fixedSize(horizontal: false, vertical: true)
             .background(PlatonColor.surfaceSolid)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusRow)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous)
                     .stroke(PlatonColor.glassLine, lineWidth: 1)
             )
             .platonShadow(.pop)
@@ -4181,10 +4191,10 @@ struct PlatonDangerButtonStyle: ButtonStyle {
             .padding(PlatonLayout.dialogButtonPad)
             .frame(maxWidth: .infinity, minHeight: 44)
             .overlay(
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                     .stroke(PlatonColor.line, lineWidth: 1)
             )
-            .contentShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
+            .contentShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
             .opacity(configuration.isPressed ? PlatonOpacity.pressed : 1)
     }
 }
@@ -4205,9 +4215,9 @@ struct PlatonBar: View {
         GeometryReader { geometry in
             let fill = barFill(value: value, topOfRange: topOfRange)
             ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: height / 2)
+                RoundedRectangle(cornerRadius: height / 2, style: .continuous)
                     .fill(PlatonColor.remainder)
-                RoundedRectangle(cornerRadius: height / 2)
+                RoundedRectangle(cornerRadius: height / 2, style: .continuous)
                     .fill(fillColor)
                     .frame(width: max(0, geometry.size.width * CGFloat(fill)))
             }

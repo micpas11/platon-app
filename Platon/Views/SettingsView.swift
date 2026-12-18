@@ -88,7 +88,7 @@ struct SettingsView: View {
                 modelContext.platonSaveChecked()
                 healthCheckGeneration += 1
                 let generation = healthCheckGeneration
-                if newValue {
+                if newValue, HealthKitService.dormantReason == nil {
                     Task {
                         let status = await HealthKitService().requestAuthorization()
                         guard generation == healthCheckGeneration,
@@ -386,7 +386,7 @@ struct SettingsView: View {
             swatch()
         }
         .background(isSelected ? Color.clear : PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
     }
 
     /// `.theme-swatch`: 46×46, radius 14, glass-line border. The
@@ -398,13 +398,13 @@ struct SettingsView: View {
     private func themeSwatch(_ gradient: LinearGradient) -> some View {
         gradient
             .frame(width: PlatonLayout.tileLarge, height: PlatonLayout.tileLarge)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                     .stroke(PlatonColor.glassLine, lineWidth: 1)
             )
             .overlay(alignment: .top) {
-                RoundedRectangle(cornerRadius: 1)
+                RoundedRectangle(cornerRadius: 1, style: .continuous)
                     .fill(Color.white.opacity(0.22))
                     .frame(height: 1)
                     .padding(.horizontal, PlatonLayout.pillPadH)
@@ -464,7 +464,7 @@ struct SettingsView: View {
             action: action
         )
         .background(isSelected ? Color.clear : PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
     }
 
     // MARK: - Detail pages (pushes, not sheets)
@@ -832,7 +832,11 @@ struct SettingsView: View {
                         // Patch 275: toggle disabled while dormant
                         // — it cannot sync, so it must not look
                         // like a working switch.
-                        .disabled(HealthKitService.dormantReason != nil)
+                        // Patch 295: dormant blocks turning ON,
+                        // never turning OFF — an imported /
+                        // previously-on toggle was stuck on.
+                        .disabled(HealthKitService.dormantReason != nil
+                                  && !profile.healthSyncEnabled)
                         // Patch 265 (P1-18): honest dormant copy,
                         // sourced from the service gate itself so
                         // the words cannot drift from the code.
@@ -1039,6 +1043,9 @@ struct SettingsView: View {
         guard profile.healthSyncEnabled else {
             return "Off — Apple Health sync is off"
         }
+        if HealthKitService.dormantReason != nil {
+            return "On, but not connected in this build — open to turn off"
+        }
         switch healthStatus {
         case .connected:
             return "Connected"
@@ -1107,7 +1114,7 @@ struct SettingsView: View {
         // even if a picker bound is bypassed.
         let previous = starts.sorted().dropLast().last?.dayStart
         guard day <= Date().dayStart,
-              previous.map({ day >= $0 }) ?? true else { return }
+              previous.map({ day > $0 }) ?? true else { return }
         starts.removeAll { $0.isSameDay(as: latest) }
         if !starts.contains(where: { $0.isSameDay(as: day) }) {
             starts.append(day)
@@ -1309,13 +1316,13 @@ private struct DexaTrendChartView: View {
                     }
                     HStack(spacing: 12) {
                         HStack(spacing: 6) {
-                            RoundedRectangle(cornerRadius: 2)
+                            RoundedRectangle(cornerRadius: 2, style: .continuous)
                                 .fill(PlatonColor.voltMuted)
                                 .frame(width: 20, height: 3)
                             Text("Lean mass")
                         }
                         HStack(spacing: 6) {
-                            RoundedRectangle(cornerRadius: 2)
+                            RoundedRectangle(cornerRadius: 2, style: .continuous)
                                 .fill(PlatonColor.amber)
                                 .frame(width: 20, height: 3)
                             Text("Fat mass")
@@ -1353,6 +1360,7 @@ private struct DexaDetailContent: View {
     // on DEXAResult in this file (100 build log), and expansion is
     // transient UI state only, so object identity is enough.
     @State private var expandedResultID: ObjectIdentifier?
+    @State private var editTarget: DEXAResult?
     @State private var deleteTarget: DEXAResult?
     @State private var showDeleteConfirm = false
 
@@ -1422,11 +1430,11 @@ private struct DexaDetailContent: View {
                                 // is the old box's, kept so the tap
                                 // target and layout do not move; no
                                 // date text is invented.
-                                RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
+                                RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
                                     .fill(PlatonColor.surface2)
                                     .frame(width: 148, height: 36)
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
+                                        RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
                                             .stroke(PlatonColor.line, lineWidth: 1)
                                     )
                                     .overlay(
@@ -1491,6 +1499,9 @@ private struct DexaDetailContent: View {
         }
         .sheet(isPresented: $showDexaResultEntry) {
             DexaResultEntryView()
+        }
+        .sheet(item: $editTarget) { result in
+            DexaResultEntryView(editing: result)
         }
         .confirmationDialog(
             "Delete this DEXA result?",
@@ -1812,6 +1823,14 @@ private struct DexaDetailContent: View {
                 if isExpanded {
                     Divider()
                     dexaResultDetail(result)
+                    // Patch 295: edit in place — before, a
+                    // wrong entry could only be deleted and
+                    // re-logged field by field.
+                    Button("Edit this result") { editTarget = result }
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .buttonStyle(.plain)
                     Button("Delete this result", role: .destructive) {
                         deleteTarget = result
                         showDeleteConfirm = true
@@ -1993,6 +2012,10 @@ struct DexaDetailView: View {
 /// file), not `platonSheetTopChrome`: that chrome is for
 /// pushed pages, and this window is a sheet.
 private struct DexaResultEntryView: View {
+    /// Patch 295: the result being edited, or nil to log a
+    /// new one. Edit prefills every field; blanking a field
+    /// clears it back to not entered.
+    var editing: DEXAResult? = nil
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
 
@@ -2016,6 +2039,8 @@ private struct DexaResultEntryView: View {
     @State private var entryDate = Date()
     @State private var weightText = ""
     @State private var fieldTexts: [String: String] = [:]
+    @State private var didPrefill = false
+    @State private var initialSnapshot = ""
 
     /// Patch 105: keyboard lift state, mirroring Patch 104.3's
     /// `AddFoodView` wiring — the shared
@@ -2132,7 +2157,7 @@ private struct DexaResultEntryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 HStack {
-                    Text("Log a past result")
+                    Text(editing == nil ? "Log a past result" : "Edit result")
                         .font(.system(size: PlatonType.title3, weight: .bold))
                         .foregroundStyle(PlatonColor.text)
                     Spacer()
@@ -2159,7 +2184,7 @@ private struct DexaResultEntryView: View {
                 entrySection(title: "Indices", fields: indicesFields)
                 entrySection(title: "Android–Gynoid", fields: distributionFields)
                 entrySection(title: "Bone", fields: boneFields)
-                Button("Save result") { saveResult() }
+                Button(editing == nil ? "Save result" : "Save changes") { saveResult() }
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(PlatonGradient.primaryButton)
@@ -2217,6 +2242,7 @@ private struct DexaResultEntryView: View {
         // discard guard as Cancel — a dirty form cannot be
         // swiped away silently.
         .interactiveDismissDisabled(dexaHasUnsavedEntry)
+        .onAppear { prefillFromEditing() }
         // Patch 152 (W4-17): the Cancel discard guard, mirroring
         // the Nutrition targets / step-3 guards — a custom
         // centered dialog, not a system alert (Patch 126).
@@ -2226,7 +2252,7 @@ private struct DexaResultEntryView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Your DEXA entry has not been saved.")
                             .font(.system(size: PlatonType.body))
-                            .lineSpacing(16 * 0.55)
+                            .lineSpacing(PlatonType.body * 0.55)
                             .padding(.top, 8)
                         Button("Discard changes") {
                             showDexaDiscardAlert = false
@@ -2239,7 +2265,7 @@ private struct DexaResultEntryView: View {
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 11)
                     }
                 }
@@ -2256,7 +2282,7 @@ private struct DexaResultEntryView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(message)
                             .font(.system(size: PlatonType.body))
-                            .lineSpacing(16 * 0.55)
+                            .lineSpacing(PlatonType.body * 0.55)
                             .padding(.top, 8)
                         Button("OK") { dexaValidationMessage = nil }
                             .platonPopStart()
@@ -2271,8 +2297,69 @@ private struct DexaResultEntryView: View {
     /// field holds text; an untouched form dismisses at once.
     /// The scan date alone does not count — it is not typed.
     private var dexaHasUnsavedEntry: Bool {
+        if editing != nil {
+            return didPrefill && currentSnapshot != initialSnapshot
+        }
         if !weightText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
         return fieldTexts.values.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    private var currentSnapshot: String {
+        ([entryDate.dayStart.description, weightText]
+            + fieldTexts.keys.sorted().map { "\($0)=\(fieldTexts[$0] ?? "")" })
+            .joined(separator: "|")
+    }
+
+    /// Patch 295: seed the form from the stored result,
+    /// masses converted to the display unit.
+    private func prefillFromEditing() {
+        guard let editing, !didPrefill else { return }
+        didPrefill = true
+        entryDate = editing.date
+        // Full precision, never cleanNumber (1 decimal would
+        // truncate BMD/visceral values on an untouched save).
+        func precise(_ value: Double) -> String {
+            var text = String(format: "%.4f", value)
+            while text.hasSuffix("0") { text.removeLast() }
+            if text.hasSuffix(".") { text.removeLast() }
+            return text
+        }
+        weightText = precise(entryIsMetric ? lbsToKg(editing.weightLbs) : editing.weightLbs)
+        let values: [String: Double?] = [
+            "bodyFatPct": editing.bodyFatPct, "fatMassLbs": editing.fatMassLbs,
+            "leanMassLbs": editing.leanMassLbs, "visceralFatLbs": editing.visceralFatLbs,
+            "armsFatPct": editing.armsFatPct, "armsFatLbs": editing.armsFatLbs,
+            "armsFatLeftLbs": editing.armsFatLeftLbs, "armsFatRightLbs": editing.armsFatRightLbs,
+            "armsLeanPct": editing.armsLeanPct, "armsLeanLbs": editing.armsLeanLbs,
+            "armsLeanLeftLbs": editing.armsLeanLeftLbs, "armsLeanRightLbs": editing.armsLeanRightLbs,
+            "trunkFatPct": editing.trunkFatPct, "trunkFatLbs": editing.trunkFatLbs,
+            "trunkFatLeftLbs": editing.trunkFatLeftLbs, "trunkFatRightLbs": editing.trunkFatRightLbs,
+            "trunkLeanPct": editing.trunkLeanPct, "trunkLeanLbs": editing.trunkLeanLbs,
+            "trunkLeanLeftLbs": editing.trunkLeanLeftLbs, "trunkLeanRightLbs": editing.trunkLeanRightLbs,
+            "legsFatPct": editing.legsFatPct, "legsFatLbs": editing.legsFatLbs,
+            "legsFatLeftLbs": editing.legsFatLeftLbs, "legsFatRightLbs": editing.legsFatRightLbs,
+            "legsLeanPct": editing.legsLeanPct, "legsLeanLbs": editing.legsLeanLbs,
+            "legsLeanLeftLbs": editing.legsLeanLeftLbs, "legsLeanRightLbs": editing.legsLeanRightLbs,
+            "almi": editing.almi, "ffmi": editing.ffmi, "agRatio": editing.agRatio,
+            "androidFatPct": editing.androidFatPct, "gynoidFatPct": editing.gynoidFatPct,
+            "boneMineralLbs": editing.boneMineralLbs, "tScore": editing.tScore,
+            "zScore": editing.zScore, "totalBMD": editing.totalBMD,
+            "totalBMDPercentile": editing.totalBMDPercentile, "trunkBMD": editing.trunkBMD,
+            "trunkBMDPercentile": editing.trunkBMDPercentile, "headBMD": editing.headBMD,
+            "headBMDPercentile": editing.headBMDPercentile, "armsBMD": editing.armsBMD,
+            "armsBMDPercentile": editing.armsBMDPercentile, "legsBMD": editing.legsBMD,
+            "legsBMDPercentile": editing.legsBMDPercentile, "ribsBMD": editing.ribsBMD,
+            "ribsBMDPercentile": editing.ribsBMDPercentile, "spineBMD": editing.spineBMD,
+            "spineBMDPercentile": editing.spineBMDPercentile, "pelvisBMD": editing.pelvisBMD,
+            "pelvisBMDPercentile": editing.pelvisBMDPercentile,
+        ]
+        for (key, value) in values {
+            guard let value else { continue }
+            let shown = (entryIsMetric && Self.dexaMassKeys.contains(key))
+                ? lbsToKg(value) : value
+            fieldTexts[key] = precise(shown)
+        }
+        initialSnapshot = currentSnapshot
     }
 
     private func dexaCancelTapped() {
@@ -2287,7 +2374,7 @@ private struct DexaResultEntryView: View {
     /// label, action, styling, and weight-required guard as the
     /// in-flow button. It exists only while the keyboard is up.
     private var floatingSaveButton: some View {
-        Button("Save result") { saveResult() }
+        Button(editing == nil ? "Save result" : "Save changes") { saveResult() }
             .font(.system(size: PlatonType.body, weight: .semibold))
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(PlatonGradient.primaryButton)
@@ -2338,6 +2425,8 @@ private struct DexaResultEntryView: View {
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .tracking(PlatonType.trackingRow)
                 .foregroundStyle(PlatonColor.text)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             // Patch 206 (F204): the decimal pad has no minus
             // key, so signed scores get a ± toggle.
@@ -2359,7 +2448,7 @@ private struct DexaResultEntryView: View {
                 .accessibilityLabel("Toggle negative sign for \(label)")
             }
             // Patch 206 (F227): numbers take PlatonPInput.
-            PlatonPInput(placeholder: placeholder, text: text, width: 132)
+            PlatonPInput(placeholder: placeholder, text: text, width: 110)
         }
         .frame(minHeight: 44)
     }
@@ -2509,8 +2598,10 @@ private struct DexaResultEntryView: View {
             dexaValidationMessage = "Scan date is in the future. Pick the date the scan was taken."
             return
         }
-        if existingResults.contains(where: { $0.date.isSameDay(as: entryDate) }) {
-            dexaValidationMessage = "A DEXA result is already logged for this date. Delete it first if this scan replaces it."
+        if existingResults.contains(where: {
+            $0.date.isSameDay(as: entryDate) && $0 !== editing
+        }) {
+            dexaValidationMessage = "A DEXA result is already logged for this date. Edit that result instead, or pick another date."
             return
         }
         // Patch 191 (F135): an out-of-range optional field
@@ -2526,7 +2617,9 @@ private struct DexaResultEntryView: View {
         // preference unit; stored values stay lbs, so a metric
         // user typing 68 stores ~149.9 lbs, never 68 lbs.
         let weightLbs = entryIsMetric ? kgToLbs(weight) : weight
-        let result = DEXAResult(date: entryDate, weightLbs: weightLbs)
+        let result = editing ?? DEXAResult(date: entryDate, weightLbs: weightLbs)
+        result.date = entryDate
+        result.weightLbs = weightLbs
         result.bodyFatPct = parsedValue(for: "bodyFatPct")
         result.fatMassLbs = parsedMassValue(for: "fatMassLbs")
         result.leanMassLbs = parsedMassValue(for: "leanMassLbs")
@@ -2579,9 +2672,9 @@ private struct DexaResultEntryView: View {
         result.spineBMDPercentile = parsedValue(for: "spineBMDPercentile")
         result.pelvisBMD = parsedValue(for: "pelvisBMD")
         result.pelvisBMDPercentile = parsedValue(for: "pelvisBMDPercentile")
-        modelContext.insert(result)
-        modelContext.platonSaveChecked()
-        dismiss()
+        if editing == nil { modelContext.insert(result) }
+        // Patch 295: stay open on a failed save.
+        if modelContext.platonSaveChecked() { dismiss() }
     }
 }
 
@@ -2645,9 +2738,9 @@ private func mesoDateField(_ text: String) -> some View {
         .padding(.vertical, 10)
         .padding(.horizontal, PlatonLayout.margin)
         .background(PlatonColor.surface2)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
                 .stroke(PlatonColor.line, lineWidth: 1)
         )
 }
@@ -2670,6 +2763,10 @@ func mesoPctRow(labels: [String], selectedIndex: Int?, onSelect: @escaping (Int)
         ForEach(labels.indices, id: \.self) { index in
             let isSelected = selectedIndex == index
             Button {
+                // Patch 295: re-tapping the selected option
+                // must not re-run onSelect — setup unit rows
+                // converted the draft again (150 lb -> 330).
+                guard !isSelected else { return }
                 onSelect(index)
             } label: {
                 Text(labels[index])
@@ -2684,9 +2781,9 @@ func mesoPctRow(labels: [String], selectedIndex: Int?, onSelect: @escaping (Int)
                     .padding(.horizontal, PlatonLayout.margin)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(isSelected ? PlatonColor.linkSoft2 : PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: PlatonLayout.radiusMD)
+                        RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
                             .stroke(isSelected ? PlatonColor.glassLine : PlatonColor.line, lineWidth: 1)
                     )
             }
@@ -2817,7 +2914,7 @@ private struct EquipmentProfileDetailView: View {
             action: action
         )
         .background(isSelected ? Color.clear : PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
     }
 }
 
@@ -2893,7 +2990,7 @@ private struct NutritionDetailPage: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Your nutrition override edits have not been saved.")
                             .font(.system(size: PlatonType.body))
-                            .lineSpacing(16 * 0.55)
+                            .lineSpacing(PlatonType.body * 0.55)
                             .padding(.top, 8)
                         Button("Discard changes") {
                             showDiscardAlert = false
@@ -2907,7 +3004,7 @@ private struct NutritionDetailPage: View {
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 11)
                     }
                 }
@@ -3124,11 +3221,11 @@ struct MesocycleDetailView: View {
                             .fill(isDeload ? PlatonColor.aqua.opacity(0.22) : PlatonColor.linkSoft)
                             .frame(width: 19, height: 19)
                     }
-                    RoundedRectangle(cornerRadius: isDeload ? 4 : 6.5)
+                    RoundedRectangle(cornerRadius: isDeload ? 4 : 6.5, style: .continuous)
                         .fill(fill)
                         .frame(width: 13, height: 13)
                         .overlay(
-                            RoundedRectangle(cornerRadius: isDeload ? 4 : 6.5)
+                            RoundedRectangle(cornerRadius: isDeload ? 4 : 6.5, style: .continuous)
                                 .stroke(border, lineWidth: 1)
                         )
                 }
@@ -3173,7 +3270,7 @@ struct MesocycleDetailView: View {
                                 Image(systemName: "minus")
                                     .font(.system(size: PlatonType.title3, weight: .bold))
                                     .foregroundStyle(PlatonColor.text)
-                                    .frame(width: 40, height: 40)
+                                    .frame(width: 44, height: 44)
                                     .background(PlatonColor.surface2)
                                     .clipShape(Circle())
                                     .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
@@ -3192,7 +3289,7 @@ struct MesocycleDetailView: View {
                                 Image(systemName: "plus")
                                     .font(.system(size: PlatonType.title3, weight: .bold))
                                     .foregroundStyle(PlatonColor.text)
-                                    .frame(width: 40, height: 40)
+                                    .frame(width: 44, height: 44)
                                     .background(PlatonColor.surface2)
                                     .clipShape(Circle())
                                     .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
@@ -3220,7 +3317,7 @@ struct MesocycleDetailView: View {
                                 Image(systemName: "minus")
                                     .font(.system(size: PlatonType.title3, weight: .bold))
                                     .foregroundStyle(PlatonColor.text)
-                                    .frame(width: 40, height: 40)
+                                    .frame(width: 44, height: 44)
                                     .background(PlatonColor.surface2)
                                     .clipShape(Circle())
                                     .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
@@ -3239,7 +3336,7 @@ struct MesocycleDetailView: View {
                                 Image(systemName: "plus")
                                     .font(.system(size: PlatonType.title3, weight: .bold))
                                     .foregroundStyle(PlatonColor.text)
-                                    .frame(width: 40, height: 40)
+                                    .frame(width: 44, height: 44)
                                     .background(PlatonColor.surface2)
                                     .clipShape(Circle())
                                     .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
@@ -3257,11 +3354,25 @@ struct MesocycleDetailView: View {
                 prowRow {
                     // Patch 67 (V-85): label "Cycle start"
                     // (mesocycle panel L4496).
+                    // Patch 295: a cleared start shows as
+                    // unset, not today — the picker binding
+                    // fell back to Date() and read as set.
                     PlatonLabeledRow(label: "Cycle start") {
-                        DatePicker("", selection: startDateBinding, displayedComponents: .date)
-                            .labelsHidden()
-                            .datePickerStyle(.compact)
+                        if profile.mesocycleStartDate != nil {
+                            DatePicker("", selection: startDateBinding, displayedComponents: .date)
+                                .labelsHidden()
+                                .datePickerStyle(.compact)
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                        } else {
+                            Button("Set start date") {
+                                profile.mesocycleStartDate = Date().dayStart
+                                modelContext.platonSaveChecked()
+                            }
                             .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.accent)
+                            .frame(minHeight: 44)
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
                 // Patch 206 (W5-22): a set start date can be
@@ -3279,8 +3390,9 @@ struct MesocycleDetailView: View {
                 // Patch 59 (M-07): the two end-date rows are KEPT
                 // — the user explicitly requested them Nov 30
                 // (Patch 48). Intentional, not a divergence.
-                if let hardEnd = mesocycleHardTrainingEndDate(startDate: profile.mesocycleStartDate ?? Date(), hardWeeks: profile.mesocycleHardWeeks),
-                   let deloadEnd = mesocycleDeloadEndDate(startDate: profile.mesocycleStartDate ?? Date(), hardWeeks: profile.mesocycleHardWeeks, deloadWeeks: profile.mesocycleDeloadWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) {
+                if let cycleStart = profile.mesocycleStartDate,
+                   let hardEnd = mesocycleHardTrainingEndDate(startDate: cycleStart, hardWeeks: profile.mesocycleHardWeeks),
+                   let deloadEnd = mesocycleDeloadEndDate(startDate: cycleStart, hardWeeks: profile.mesocycleHardWeeks, deloadWeeks: profile.mesocycleDeloadWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) {
                     prowRow {
                         HStack {
                             Text("Hard training ends")
@@ -3305,7 +3417,11 @@ struct MesocycleDetailView: View {
                 // Patch 59 (M-09): `.meso-dots` directly under
                 // the Cycle card (the 12pt stack gap is the
                 // reference margin-top).
-                mesoDots
+                if profile.mesocycleStartDate != nil {
+                    mesoDots
+                } else {
+                    setNoteText("No cycle start date is set, so no week is current. Set a start date above to begin the cycle.")
+                }
 
                 // Patch 268: ramp-up. Off by default; when on,
                 // hard weeks scale reps from the start % in
@@ -3965,7 +4081,7 @@ struct NutritionTargetsDetailView: View {
                         case .confirmOverride:
                             Text("Your nutrition targets on the Nutrition tab will use these values.")
                                 .font(.system(size: PlatonType.body))
-                                .lineSpacing(16 * 0.55)
+                                .lineSpacing(PlatonType.body * 0.55)
                                 .padding(.top, 8)
                             Button("Save") {
                                 save()
@@ -3978,12 +4094,12 @@ struct NutritionTargetsDetailView: View {
                                 .foregroundStyle(PlatonColor.text)
                                 .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                                 .padding(.top, 11)
                         case .confirmClear:
                             Text("Your hand-set override will be cleared and the recommendation used again. Unsaved edits in the field will also be discarded.")
                                 .font(.system(size: PlatonType.body))
-                                .lineSpacing(16 * 0.55)
+                                .lineSpacing(PlatonType.body * 0.55)
                                 .padding(.top, 8)
                             Button("Use recommendation") {
                                 clearOverride()
@@ -3996,12 +4112,12 @@ struct NutritionTargetsDetailView: View {
                                 .foregroundStyle(PlatonColor.text)
                                 .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                                 .padding(.top, 11)
                         case .holdSaved:
                             Text(savedMessage ?? Self.savedMessageText)
                                 .font(.system(size: PlatonType.body))
-                                .lineSpacing(16 * 0.55)
+                                .lineSpacing(PlatonType.body * 0.55)
                                 .padding(.top, 8)
                             Button("OK") {
                                 holdDidSave = false
@@ -4047,7 +4163,10 @@ struct NutritionTargetsDetailView: View {
             // a completed hold never raises the Save/Cancel
             // dialog the hold just replaced.
             if canSave, !holdDidSave {
-                targetsAlert = .confirmOverride
+                // Patch 295: blank calories CLEARS the
+                // override — the dialog must say so, not
+                // "Save this override?".
+                targetsAlert = calorieBlank ? .confirmClear : .confirmOverride
             }
         }) {
             Text(isHolding ? "Keep holding…" : "Save Changes (Hold)")
@@ -4159,6 +4278,8 @@ struct NutritionTargetsDetailView: View {
                     Text(value)
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
+                        .monospacedDigit()
+                        .frame(minWidth: 44, alignment: .trailing)
                     // Patch 106.5 (F42): the unit is plain text,
                     // not a unit pill — a pill here reads as an
                     // editable field, and these values cannot
@@ -4204,7 +4325,11 @@ struct NutritionTargetsDetailView: View {
         profile.customProteinTop = Double(derived.protein.upperBound)
         profile.customCarbsTop = Double(derived.carbs.upperBound)
         profile.customFatTop = Double(derived.fat.upperBound)
-        modelContext.platonSaveChecked()
+        guard modelContext.platonSaveChecked() else {
+            savedMessage = "Could not save — your targets were not changed. Try again."
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            return
+        }
         calorieText = center.cleanNumber
         proteinText = (profile.customProteinTop ?? 0).cleanNumber
         carbsText = (profile.customCarbsTop ?? 0).cleanNumber
@@ -4219,11 +4344,15 @@ struct NutritionTargetsDetailView: View {
         profile.customProteinTop = nil
         profile.customCarbsTop = nil
         profile.customFatTop = nil
+        guard modelContext.platonSaveChecked() else {
+            savedMessage = "Could not clear — your override was not changed. Try again."
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            return
+        }
         calorieText = ""
         proteinText = ""
         carbsText = ""
         fatText = ""
-        modelContext.platonSaveChecked()
         savedMessage = "Override cleared — the recommendation is used again."
         onSaved?()
         UINotificationFeedbackGenerator().notificationOccurred(.success)

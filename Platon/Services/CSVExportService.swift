@@ -194,13 +194,16 @@ enum CSVExportService {
         // feedback) are APPEND-ONLY columns, same rule as
         // above: older exports still parse, and import keeps
         // stored values when a column is absent.
-        var rows = ["date,workout_name,duration_minutes,exercise,set_index,set_type,weight_lbs,reps,effort,is_complete,set_note,exercise_note,is_superset_with_next,is_outside_workout,removed_exercise_ids,exercise_id,exercise_feedback"]
+        // Patch 295: `is_accessory_workout` append-only —
+        // accessory sessions restored as main workouts before.
+        var rows = ["date,workout_name,duration_minutes,exercise,set_index,set_type,weight_lbs,reps,effort,is_complete,set_note,exercise_note,is_superset_with_next,is_outside_workout,removed_exercise_ids,exercise_id,exercise_feedback,is_accessory_workout"]
         for session in sessions.sorted(by: { $0.date < $1.date }) {
             let removedIds = removedExerciseIdsField(session.removedExerciseIds)
             if session.exercises.isEmpty {
                 rows.append([isoDate(session.date), session.workoutName,
                              optionalInt(session.durationMinutes), "", "", "", "", "", "", "", "", "", "",
-                             session.isOutsideWorkout ? "true" : "false", removedIds, "", ""]
+                             session.isOutsideWorkout ? "true" : "false", removedIds, "", "",
+                             session.isAccessoryWorkout == true ? "true" : "false"]
                     .map(escape).joined(separator: ","))
             }
             for exercise in session.exercises {
@@ -214,7 +217,8 @@ enum CSVExportService {
                                  "", "", "", "", "", "", "", exercise.note ?? "",
                                  exercise.isSupersetWithNext ? "true" : "false",
                                  session.isOutsideWorkout ? "true" : "false", removedIds,
-                                 exercise.exerciseId, exercise.feedback?.rawValue ?? ""]
+                                 exercise.exerciseId, exercise.feedback?.rawValue ?? "",
+                                 session.isAccessoryWorkout == true ? "true" : "false"]
                         .map(escape).joined(separator: ","))
                 }
                 for (index, set) in exercise.sets.enumerated() {
@@ -236,6 +240,7 @@ enum CSVExportService {
                         removedIds,
                         exercise.exerciseId,
                         exercise.feedback?.rawValue ?? "",
+                        session.isAccessoryWorkout == true ? "true" : "false",
                     ].map(escape).joined(separator: ","))
                 }
             }
@@ -865,6 +870,10 @@ enum CSVExportService {
     static let lastUsedAmountsDefaultsKey = "platon.lastUsedAmounts.v1"
     static let favoriteDrinkNamesDefaultsKey = "platonFavoriteDrinkNames"
     static let liveFoodCacheDefaultsKey = "platon.liveFoodCache.v1"
+    /// Patch 295: custom exercises (ExerciseLibrary store)
+    /// ride the backup as `custom_exercise` rows; before,
+    /// Export All silently omitted them.
+    static let customExercisesDefaultsKey = "platon.customExercises.v1"
     /// Patch 275: AppStorage/settings keys that ride the
     /// backup as `app_storage` rows (unit = value type).
     /// Transient/live keys (in-progress workout, rest
@@ -974,6 +983,17 @@ enum CSVExportService {
                   let json = String(data: data, encoding: .utf8) else { continue }
             rows.append(["live_food", foodKey, "", json]
                 .map(escape).joined(separator: ","))
+        }
+        // Patch 295: custom exercises, one JSON entry per
+        // row (key = exercise id), same shape as live_food.
+        if let data = defaults.data(forKey: customExercisesDefaultsKey),
+           let decoded = try? JSONDecoder().decode([ExerciseEntry].self, from: data) {
+            for entry in decoded where entry.isCustomExercise && !entry.name.isEmpty {
+                guard let entryData = try? JSONEncoder().encode(entry),
+                      let json = String(data: entryData, encoding: .utf8) else { continue }
+                rows.append(["custom_exercise", entry.id, "", json]
+                    .map(escape).joined(separator: ","))
+            }
         }
         // Patch 275: settings/AppStorage backup rows.
         for key in appStorageBackupKeys {
@@ -1725,13 +1745,10 @@ enum CSVImportService {
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter
     }()
-    private static let dateOnlyFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        return formatter
-    }()
+    // Patch 295: no GMT date-only formatter — midnight UTC
+    // is the previous evening in US time zones, so a
+    // hand-edited yyyy-MM-dd imported a day early. Date-only
+    // values parse as local calendar days below.
 
     private static func startOfDay(_ date: Date) -> Date {
         gregorianCalendar.startOfDay(for: date)
@@ -1745,7 +1762,19 @@ enum CSVImportService {
               !trimmed.isEmpty else { return nil }
         if let date = isoFormatter.date(from: trimmed) { return date }
         if let date = isoFractionalFormatter.date(from: trimmed) { return date }
-        return dateOnlyFormatter.date(from: trimmed)
+        // Patch 295: yyyy-MM-dd as a LOCAL day, validated by
+        // round-tripping the components (2026-02-31 is nil).
+        let parts = trimmed.split(separator: "-")
+        guard parts.count == 3, parts[0].count == 4,
+              let year = Int(parts[0]), let month = Int(parts[1]),
+              let day = Int(parts[2]) else { return nil }
+        var components = DateComponents()
+        components.year = year; components.month = month; components.day = day
+        let calendar = Calendar.current
+        guard let date = calendar.date(from: components) else { return nil }
+        let back = calendar.dateComponents([.year, .month, .day], from: date)
+        guard back.year == year, back.month == month, back.day == day else { return nil }
+        return calendar.startOfDay(for: date)
     }
 
     /// Finite numbers only: "nan"/"inf" never become data.
@@ -2137,6 +2166,10 @@ enum CSVImportService {
         // (including empty) applies exactly.
         var removedExerciseIds: [String]? = nil
         var hasRemovedExerciseIdsValue: Bool = false
+        // Patch 295: accessory flag, first row wins; nil =
+        // column absent (older export), keep stored value.
+        var isAccessoryWorkout: Bool? = nil
+        var hasAccessoryValue: Bool = false
     }
 
     static func importWorkouts(_ rows: [[String: String]], existing: [WorkoutSession]) -> ImportOutcome<WorkoutSession> {
@@ -2168,6 +2201,7 @@ enum CSVImportService {
         // Patch 265 (P1-14): same absent-column rule.
         let hasExerciseIdColumn = rows.contains { $0["exercise_id"] != nil }
         let hasFeedbackColumn = rows.contains { $0["exercise_feedback"] != nil }
+        let hasAccessoryColumn = rows.contains { $0["is_accessory_workout"] != nil }
         var outcome = ImportOutcome<WorkoutSession>()
         var sessions: [PendingSession] = []
         var sessionIndexes: [SessionKey: Int] = [:]
@@ -2220,6 +2254,11 @@ enum CSVImportService {
             if !sessions[sessionIndex].hasOutsideWorkoutValue {
                 sessions[sessionIndex].isOutsideWorkout = parseBool(row["is_outside_workout"]) ?? false
                 sessions[sessionIndex].hasOutsideWorkoutValue = true
+            }
+            if hasAccessoryColumn, !sessions[sessionIndex].hasAccessoryValue {
+                sessions[sessionIndex].hasAccessoryValue = true
+                sessions[sessionIndex].isAccessoryWorkout =
+                    parseBool(row["is_accessory_workout"]) ?? false
             }
             guard let exerciseName = nonEmptyString(row, "exercise") else {
                 // Placeholder row for a session with no exercises.
@@ -2363,19 +2402,62 @@ enum CSVImportService {
             let isOutsideWorkout = hasOutsideWorkoutColumn
                 ? pending.isOutsideWorkout
                 : (match?.isOutsideWorkout ?? false)
+            // Patch 295: a partial grouped import must not
+            // replace a complete record. File exercises
+            // substitute same-name occurrences in place;
+            // stored exercises the file never mentions are
+            // kept, and a matched exercise keeps stored sets
+            // beyond the file's set count. New file exercises
+            // append. (Import deletes nothing.)
+            var mergedExercises = exercises
+            if let match {
+                var fileByName: [String: [LoggedExercise]] = [:]
+                for exercise in exercises {
+                    fileByName[exercise.exerciseName, default: []].append(exercise)
+                }
+                var usedByName: [String: Int] = [:]
+                mergedExercises = match.exercises.map { stored in
+                    let occurrence = usedByName[stored.exerciseName, default: 0]
+                    usedByName[stored.exerciseName] = occurrence + 1
+                    guard let candidates = fileByName[stored.exerciseName],
+                          occurrence < candidates.count else { return stored }
+                    var merged = candidates[occurrence]
+                    if merged.sets.count < stored.sets.count {
+                        merged.sets += stored.sets[merged.sets.count...]
+                    }
+                    return merged
+                }
+                var appendedByName: [String: Int] = [:]
+                for exercise in exercises {
+                    let occurrence = appendedByName[exercise.exerciseName, default: 0]
+                    appendedByName[exercise.exerciseName] = occurrence + 1
+                    let storedCount = match.exercises.filter {
+                        $0.exerciseName == exercise.exerciseName
+                    }.count
+                    if occurrence >= storedCount {
+                        mergedExercises.append(exercise)
+                    }
+                }
+            }
             // Patch 206 (F213): parsed tombstones apply exactly
             // (empty clears); absent/unparseable keeps the
             // stored list on upsert and stays empty on insert.
             let removedIds = pending.removedExerciseIds
             if let match {
-                let firstDate = pending.firstDate
-                let duration = pending.durationMinutes
+                let duration = pending.durationMinutes ?? match.durationMinutes
                 let outsideWorkout = isOutsideWorkout
+                let accessory = pending.isAccessoryWorkout
+                let finalExercises = mergedExercises
                 outcome.toUpdate.append((existing: match, apply: { session in
-                    session.date = firstDate
+                    // Same day by construction; keep the
+                    // stored timestamp and duration when the
+                    // file carries neither (Patch 295).
                     session.durationMinutes = duration
                     session.isOutsideWorkout = outsideWorkout
-                    session.exercises = exercises
+                    session.exercises = finalExercises
+                    if let accessory {
+                        session.isAccessoryWorkout = accessory ? true : nil
+                    }
                     if let removedIds {
                         session.removedExerciseIds = removedIds
                     }
@@ -2385,7 +2467,8 @@ enum CSVImportService {
                 let session = WorkoutSession(date: pending.firstDate, workoutName: pending.name,
                                              isOutsideWorkout: isOutsideWorkout,
                                              durationMinutes: pending.durationMinutes, exercises: exercises,
-                                             removedExerciseIds: removedIds ?? [])
+                                             removedExerciseIds: removedIds ?? [],
+                                             isAccessoryWorkout: pending.isAccessoryWorkout == true ? true : nil)
                 outcome.toInsert.append(session)
                 outcome.counts.inserted += 1
             }
@@ -3033,13 +3116,13 @@ enum CSVImportService {
             try requireSane(mesocycleRampStartRepsPct, 0...2, "mesocycle_ramp_start_reps_pct")
             try requireSane(mesocycleRampEndRepsPct, 0...2, "mesocycle_ramp_end_reps_pct")
             try requireSaneInt(restSecondsPreference, 0...3600, "rest_seconds_preference")
-            // Empty columns leave the existing value untouched:
-            // the exporter writes empty for "never set", which
-            // cannot mean "clear this". Only non-empty, valid
-            // fields are applied. Peloton fields are never
-            // touched — profile-targets.csv has no Peloton
-            // columns (FLAGGED: a fresh profile from import has
-            // Peloton off by default, as in a fresh install).
+            // Patch 295: a column PRESENT in the file with an
+            // empty value clears that optional (the exporter
+            // writes empty for "never set", and a restore must
+            // be able to return to never-set); a column ABSENT
+            // from the file (older export) leaves the stored
+            // value untouched. Non-optional fields still only
+            // apply when non-empty.
             let apply: (Profile) -> Void = { profile in
                 if let firstName { profile.firstName = firstName }
                 if let sex { profile.sex = sex }
@@ -3089,6 +3172,30 @@ enum CSVImportService {
                 // fresh-insert path below, so ordering by
                 // `createdAt` matches after a restore.
                 if let createdAt { profile.createdAt = createdAt }
+                // Patch 295: clear optionals whose column is
+                // present but empty (see above).
+                func clearIfPresentEmpty(_ column: String, _ clear: () -> Void) {
+                    if let raw = row[column],
+                       raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        clear()
+                    }
+                }
+                clearIfPresentEmpty("sex") { profile.sex = nil }
+                clearIfPresentEmpty("age_years") { profile.ageYears = nil }
+                clearIfPresentEmpty("height_inches") { profile.heightInches = nil }
+                clearIfPresentEmpty("weight_lbs") { profile.weightLbs = nil }
+                clearIfPresentEmpty("custom_calorie_center") { profile.customCalorieCenter = nil }
+                clearIfPresentEmpty("custom_protein_top") { profile.customProteinTop = nil }
+                clearIfPresentEmpty("custom_carbs_top") { profile.customCarbsTop = nil }
+                clearIfPresentEmpty("custom_fat_top") { profile.customFatTop = nil }
+                clearIfPresentEmpty("dexa_date") { profile.dexaDate = nil }
+                clearIfPresentEmpty("mesocycle_start_date") { profile.mesocycleStartDate = nil }
+                clearIfPresentEmpty("mesocycle_deload_extension_weeks") { profile.mesocycleDeloadExtensionWeeks = nil }
+                clearIfPresentEmpty("peloton_account_email") { profile.pelotonAccountEmail = nil }
+                clearIfPresentEmpty("peloton_last_sync_at") { profile.pelotonLastSyncAt = nil }
+                clearIfPresentEmpty("equipment_profile_tags") { profile.equipmentProfileTags = "" }
+                clearIfPresentEmpty("injury_areas") { profile.injuryAreasRaw = "" }
+                clearIfPresentEmpty("age_recorded_at") { profile.ageRecordedAt = nil }
             }
             if let existingProfile = existing.first {
                 outcome.toUpdate.append((existing: existingProfile, apply: apply))
@@ -3201,7 +3308,36 @@ enum CSVImportService {
         return outcome
     }
 
-    // MARK: Saved meals (upsert by name + created_at; snapshot replaced)
+    /// Patch 295: merge a grouped snapshot import into the
+    /// stored items — file items substitute same-name
+    /// occurrences in place, stored items the file never
+    /// mentions are kept, new file items append. A partial
+    /// file can no longer shrink a complete record.
+    private static func mergedSnapshotItems(
+        file: [SavedMealItem], stored: [SavedMealItem]
+    ) -> [SavedMealItem] {
+        var fileByName: [String: [SavedMealItem]] = [:]
+        for item in file { fileByName[item.name, default: []].append(item) }
+        var usedByName: [String: Int] = [:]
+        var merged = stored.map { storedItem in
+            let occurrence = usedByName[storedItem.name, default: 0]
+            usedByName[storedItem.name] = occurrence + 1
+            guard let candidates = fileByName[storedItem.name],
+                  occurrence < candidates.count else { return storedItem }
+            return candidates[occurrence]
+        }
+        var appendedByName: [String: Int] = [:]
+        for item in file {
+            let occurrence = appendedByName[item.name, default: 0]
+            appendedByName[item.name] = occurrence + 1
+            if occurrence >= stored.filter({ $0.name == item.name }).count {
+                merged.append(item)
+            }
+        }
+        return merged
+    }
+
+    // MARK: Saved meals (upsert by name + created_at; snapshot merged, Patch 295)
 
     private struct PendingMealGroup {
         let name: String
@@ -3306,7 +3442,10 @@ enum CSVImportService {
                 $0.name == group.name
                     && keyDate($0.createdAt) == keyDate(group.createdAt)
             }) {
-                let items = group.items
+                // Patch 295: partial group merges — stored
+                // items the file never mentions are kept.
+                let items = mergedSnapshotItems(file: group.items,
+                                                stored: match.snapshotEntries)
                 let createdAt = group.createdAt
                 outcome.toUpdate.append((existing: match, apply: { meal in
                     meal.snapshotEntries = items
@@ -3322,7 +3461,33 @@ enum CSVImportService {
         return outcome
     }
 
-    // MARK: Training programs (upsert by name + created_at; days/routines replaced)
+    /// Patch 295: program-exercise merge, same rule as
+    /// `mergedSnapshotItems`, keyed by exercise id.
+    private static func mergedProgramExercises(
+        file: [ProgramExercise], stored: [ProgramExercise]
+    ) -> [ProgramExercise] {
+        var fileById: [String: [ProgramExercise]] = [:]
+        for exercise in file { fileById[exercise.exerciseId, default: []].append(exercise) }
+        var usedById: [String: Int] = [:]
+        var merged = stored.map { storedExercise in
+            let occurrence = usedById[storedExercise.exerciseId, default: 0]
+            usedById[storedExercise.exerciseId] = occurrence + 1
+            guard let candidates = fileById[storedExercise.exerciseId],
+                  occurrence < candidates.count else { return storedExercise }
+            return candidates[occurrence]
+        }
+        var appendedById: [String: Int] = [:]
+        for exercise in file {
+            let occurrence = appendedById[exercise.exerciseId, default: 0]
+            appendedById[exercise.exerciseId] = occurrence + 1
+            if occurrence >= stored.filter({ $0.exerciseId == exercise.exerciseId }).count {
+                merged.append(exercise)
+            }
+        }
+        return merged
+    }
+
+    // MARK: Training programs (upsert by name + created_at; days/routines merged, Patch 295)
 
     private struct PendingProgramDay {
         let weekday: Int
@@ -3431,11 +3596,48 @@ enum CSVImportService {
             }
         }
         for pending in programs {
-            let days = pending.days.map {
+            let fileDays = pending.days.map {
                 ProgramDay(weekday: $0.weekday, workoutName: $0.workoutName, isRest: $0.isRest, exercises: $0.exercises)
             }
-            let routines = pending.routines.map {
+            let fileRoutines = pending.routines.map {
                 AccessoryRoutine(name: $0.name, exercises: $0.exercises)
+            }
+            // Patch 295: partial group merges into a matched
+            // program — stored days/routines (and exercises
+            // within them) the file never mentions are kept.
+            // A fresh insert takes the file as-is.
+            let match = existing.first(where: {
+                $0.name == pending.name
+                    && keyDate($0.createdAt) == keyDate(pending.createdAt)
+            })
+            let days: [ProgramDay]
+            let routines: [AccessoryRoutine]
+            if let match {
+                days = match.days.map { storedDay in
+                    guard let fileDay = fileDays.first(where: {
+                        $0.weekday == storedDay.weekday
+                    }) else { return storedDay }
+                    var merged = fileDay
+                    merged.exercises = mergedProgramExercises(
+                        file: fileDay.exercises, stored: storedDay.exercises)
+                    return merged
+                } + fileDays.filter { fileDay in
+                    !match.days.contains { $0.weekday == fileDay.weekday }
+                }
+                routines = match.accessoryRoutines.map { storedRoutine in
+                    guard let fileRoutine = fileRoutines.first(where: {
+                        $0.name == storedRoutine.name
+                    }) else { return storedRoutine }
+                    var merged = fileRoutine
+                    merged.exercises = mergedProgramExercises(
+                        file: fileRoutine.exercises, stored: storedRoutine.exercises)
+                    return merged
+                } + fileRoutines.filter { fileRoutine in
+                    !match.accessoryRoutines.contains { $0.name == fileRoutine.name }
+                }
+            } else {
+                days = fileDays
+                routines = fileRoutines
             }
             let isCustom = pending.isCustom
             let isActive = pending.isActive
@@ -3448,10 +3650,7 @@ enum CSVImportService {
                 program.accessoryRoutines = routines
             }
             var target: TrainingProgram?
-            if let match = existing.first(where: {
-                $0.name == pending.name
-                    && keyDate($0.createdAt) == keyDate(pending.createdAt)
-            }) {
+            if let match {
                 outcome.toUpdate.append((existing: match, apply: apply))
                 outcome.counts.updated += 1
                 target = match
@@ -3603,7 +3802,9 @@ enum CSVImportService {
             }) {
                 let servings = group.servings
                 let totalWeight = group.totalWeightGrams
-                let items = group.items
+                // Patch 295: partial group merges.
+                let items = mergedSnapshotItems(file: group.items,
+                                                stored: match.ingredientItems)
                 let instructions = group.instructions
                 outcome.toUpdate.append((existing: match, apply: { recipe in
                     recipe.servings = servings
@@ -3689,7 +3890,17 @@ enum CSVImportService {
         var outcome = ImportOutcome<DEXAResult>()
         var insertedByDay: [Date: DEXAResult] = [:]
         for row in rows {
-            guard let date = parseDate(row["date"]),
+            // Patch 295: a present-but-invalid optional cell
+            // skips the whole row. Before, it parsed to nil
+            // and the replace-all apply erased the stored
+            // marker. Empty still means not entered.
+            let hasInvalidCell = row.contains { key, value in
+                key != "date" && key != "weight_lbs"
+                    && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    && parseDouble(value) == nil
+            }
+            guard !hasInvalidCell,
+                  let date = parseDate(row["date"]),
                   let weight = parseDouble(row["weight_lbs"]),
                   // Patch 206 (W6-14): same body-weight range
                   // as weigh-ins. Optional markers keep their
@@ -3944,27 +4155,55 @@ enum CSVImportService {
     ) -> UserDefaultsImport {
         var counts = ImportCounts()
 
+        // Patch 295: a stored blob that will not decode is
+        // CORRUPT, not empty. Remember which stores are
+        // corrupt (and their bytes) so apply never writes
+        // an empty merge over them; when imported rows do
+        // change such a store, the original bytes are
+        // quarantined first (see apply below).
+        var corruptBlobs: [String: Data] = [:]
+        func noteCorrupt(_ key: String) {
+            if let data = defaults.data(forKey: key), !data.isEmpty {
+                corruptBlobs[key] = data
+            }
+        }
         var customUnits: [String: [String: Double]] = [:]
-        if let data = defaults.data(forKey: CSVExportService.customFoodUnitsDefaultsKey),
-           let decoded = try? JSONDecoder().decode([String: [String: Double]].self, from: data) {
-            customUnits = decoded
+        if let data = defaults.data(forKey: CSVExportService.customFoodUnitsDefaultsKey) {
+            if let decoded = try? JSONDecoder().decode([String: [String: Double]].self, from: data) {
+                customUnits = decoded
+            } else { noteCorrupt(CSVExportService.customFoodUnitsDefaultsKey) }
         }
         var lastUsed: [String: CSVExportService.LastUsedServingRecord] = [:]
-        if let data = defaults.data(forKey: CSVExportService.lastUsedAmountsDefaultsKey),
-           let decoded = try? JSONDecoder().decode(
-               [String: CSVExportService.LastUsedServingRecord].self, from: data) {
-            lastUsed = decoded
+        if let data = defaults.data(forKey: CSVExportService.lastUsedAmountsDefaultsKey) {
+            if let decoded = try? JSONDecoder().decode(
+                [String: CSVExportService.LastUsedServingRecord].self, from: data) {
+                lastUsed = decoded
+            } else { noteCorrupt(CSVExportService.lastUsedAmountsDefaultsKey) }
         }
         var favoriteDrinks: [String] = []
-        if let raw = defaults.string(forKey: CSVExportService.favoriteDrinkNamesDefaultsKey),
-           let data = raw.data(using: .utf8),
-           let decoded = try? JSONDecoder().decode([String].self, from: data) {
-            favoriteDrinks = decoded.filter { !$0.isEmpty }
+        if let raw = defaults.string(forKey: CSVExportService.favoriteDrinkNamesDefaultsKey) {
+            if let data = raw.data(using: .utf8),
+               let decoded = try? JSONDecoder().decode([String].self, from: data) {
+                favoriteDrinks = decoded.filter { !$0.isEmpty }
+            } else { noteCorrupt(CSVExportService.favoriteDrinkNamesDefaultsKey) }
         }
+        // Patch 295: custom exercises merge by id.
+        var customExercises: [ExerciseEntry] = []
+        if let data = defaults.data(forKey: CSVExportService.customExercisesDefaultsKey) {
+            if let decoded = try? JSONDecoder().decode([ExerciseEntry].self, from: data) {
+                customExercises = decoded.filter { $0.isCustomExercise && !$0.name.isEmpty }
+            } else { noteCorrupt(CSVExportService.customExercisesDefaultsKey) }
+        }
+        var changedStores: Set<String> = []
         // Patch 208: the current live-food cache, decoded with
         // the owning reader's validity rule.
         var liveCache = LiveFoodCache.decode(
             defaults.data(forKey: CSVExportService.liveFoodCacheDefaultsKey))
+        if let data = defaults.data(forKey: CSVExportService.liveFoodCacheDefaultsKey),
+           !data.isEmpty,
+           (try? JSONDecoder().decode([String: LiveFoodCache.Entry].self, from: data)) == nil {
+            noteCorrupt(CSVExportService.liveFoodCacheDefaultsKey)
+        }
         // Patch 265 (P0-2): quarantine copies to restore on
         // apply, keyed so a repeated row counts once.
         var quarantineRestores: [String: Data] = [:]
@@ -4000,6 +4239,7 @@ enum CSVImportService {
                     counts.inserted += 1
                 }
                 customUnits[key] = units
+                changedStores.insert(CSVExportService.customFoodUnitsDefaultsKey)
             case "last_used_serving":
                 guard !key.isEmpty, !unit.isEmpty,
                       let amount = parseDouble(row["value"]),
@@ -4017,6 +4257,7 @@ enum CSVImportService {
                     counts.inserted += 1
                 }
                 lastUsed[key] = CSVExportService.LastUsedServingRecord(amount: amount, unit: unit)
+                changedStores.insert(CSVExportService.lastUsedAmountsDefaultsKey)
             case "favorite_drink":
                 guard !key.isEmpty else {
                     counts.skipped += 1
@@ -4027,6 +4268,7 @@ enum CSVImportService {
                 } else {
                     favoriteDrinks.append(key)
                     counts.inserted += 1
+                    changedStores.insert(CSVExportService.favoriteDrinkNamesDefaultsKey)
                 }
             case "live_food":
                 // Patch 208: value is the cached entry as JSON.
@@ -4054,6 +4296,7 @@ enum CSVImportService {
                     counts.inserted += 1
                 }
                 liveCache[key] = entry
+                changedStores.insert(CSVExportService.liveFoodCacheDefaultsKey)
             case "blob_quarantine":
                 // Patch 265 (P0-2): value is the preserved
                 // blob, base64; key must be a quarantine key.
@@ -4097,6 +4340,31 @@ enum CSVImportService {
                     counts.inserted += 1
                 }
                 appStorageRestores.append((key: key, value: restored))
+            case "custom_exercise":
+                // Patch 295: value is the entry as JSON; the
+                // row key must be its id and it must be a
+                // well-formed custom entry.
+                guard !key.isEmpty,
+                      let json = row["value"],
+                      let data = json.data(using: .utf8),
+                      let entry = try? JSONDecoder().decode(ExerciseEntry.self, from: data),
+                      entry.isCustomExercise, !entry.name.isEmpty,
+                      entry.id == key else {
+                    counts.skipped += 1
+                    continue
+                }
+                if let found = customExercises.firstIndex(where: { $0.id == entry.id }) {
+                    if customExercises[found] == entry {
+                        counts.skipped += 1
+                        continue
+                    }
+                    customExercises[found] = entry
+                    counts.updated += 1
+                } else {
+                    customExercises.append(entry)
+                    counts.inserted += 1
+                }
+                changedStores.insert(CSVExportService.customExercisesDefaultsKey)
             default:
                 counts.skipped += 1
             }
@@ -4106,21 +4374,44 @@ enum CSVImportService {
         let mergedLastUsed = lastUsed
         let mergedFavoriteDrinks = favoriteDrinks
         let mergedLiveCache = LiveFoodCache.capped(liveCache)
+        let mergedCustomExercises = customExercises
         let mergedQuarantineRestores = quarantineRestores
         let mergedAppStorageRestores = appStorageRestores
+        let mergedCorruptBlobs = corruptBlobs
+        let mergedChangedStores = changedStores
         return UserDefaultsImport(counts: counts) {
-            if let data = try? JSONEncoder().encode(mergedCustomUnits) {
+            // Patch 295: write a store only when imported
+            // rows changed it or it decoded cleanly. A
+            // corrupt store the file never touched stays
+            // byte-identical; one the file does change is
+            // quarantined first, and skipped entirely if
+            // the quarantine copy cannot be verified.
+            func mayWrite(_ key: String) -> Bool {
+                guard let corrupt = mergedCorruptBlobs[key] else { return true }
+                guard mergedChangedStores.contains(key) else { return false }
+                return BlobQuarantine.preserve(corrupt, field: key)
+            }
+            if mayWrite(CSVExportService.customFoodUnitsDefaultsKey),
+               let data = try? JSONEncoder().encode(mergedCustomUnits) {
                 defaults.set(data, forKey: CSVExportService.customFoodUnitsDefaultsKey)
             }
-            if let data = try? JSONEncoder().encode(mergedLastUsed) {
+            if mayWrite(CSVExportService.lastUsedAmountsDefaultsKey),
+               let data = try? JSONEncoder().encode(mergedLastUsed) {
                 defaults.set(data, forKey: CSVExportService.lastUsedAmountsDefaultsKey)
             }
-            if let data = try? JSONEncoder().encode(mergedFavoriteDrinks),
+            if mayWrite(CSVExportService.favoriteDrinkNamesDefaultsKey),
+               let data = try? JSONEncoder().encode(mergedFavoriteDrinks),
                let text = String(data: data, encoding: .utf8) {
                 defaults.set(text, forKey: CSVExportService.favoriteDrinkNamesDefaultsKey)
             }
-            if let data = try? JSONEncoder().encode(mergedLiveCache) {
+            if mayWrite(CSVExportService.liveFoodCacheDefaultsKey),
+               let data = try? JSONEncoder().encode(mergedLiveCache) {
                 defaults.set(data, forKey: CSVExportService.liveFoodCacheDefaultsKey)
+            }
+            if mergedChangedStores.contains(CSVExportService.customExercisesDefaultsKey),
+               mayWrite(CSVExportService.customExercisesDefaultsKey),
+               let data = try? JSONEncoder().encode(mergedCustomExercises) {
+                defaults.set(data, forKey: CSVExportService.customExercisesDefaultsKey)
             }
             for (key, data) in mergedQuarantineRestores {
                 BlobQuarantine.restore(key: key, data: data, defaults: defaults)

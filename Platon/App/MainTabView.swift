@@ -13,10 +13,12 @@ struct MainTabView: View {
     /// per-tab, because only the selected tab is visible and
     /// each tab re-reports on appear.
     @State private var tabBarHidden = false
-    /// Patch 265: plain alerts for checked-save failures and
-    /// quarantined unreadable data (see platonSaveChecked /
-    /// BlobQuarantine). One message at a time, user-dismissed.
-    @State private var saveFailedShown = false
+    /// Patch 265: plain alert for quarantined unreadable
+    /// data (see BlobQuarantine). Checked-save failures
+    /// present from the topmost view controller instead
+    /// (Patch 295, below) — a SwiftUI alert here sat UNDER
+    /// any open sheet, so the failure was invisible exactly
+    /// where drafts live.
     @State private var quarantineMessage: String?
     /// Patch 270: the saved in-progress workout (same key
     /// WorkoutView/LiveWorkoutView use), read here so the
@@ -135,23 +137,21 @@ struct MainTabView: View {
         .onReceive(NotificationCenter.default.publisher(for: .platonOpenProgressPhotos)) { _ in
             selectTabWithoutCrossFade(4)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .platonOpenWorkoutTab)) { _ in
+            selectTabWithoutCrossFade(3)
+        }
         // Patch 80: re-assert on every foreground return, matching
         // the Dashboard's greeting re-check. Never prompts.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             Task { await WeighInReminderService.reassertFromStoredValues() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .platonSaveFailed)) { _ in
-            saveFailedShown = true
+            Self.presentSaveFailureAlert()
         }
         .onReceive(NotificationCenter.default.publisher(for: .platonBlobQuarantined)) { _ in
             quarantineMessage = BlobQuarantine.userMessage
         }
-        .alert("Couldn't save", isPresented: $saveFailedShown) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Your last change could not be saved and was undone. Please try again.")
-        }
-        .alert("Saved data protected", isPresented: Binding(
+         .alert("Saved data protected", isPresented: Binding(
             get: { quarantineMessage != nil },
             set: { if !$0 { quarantineMessage = nil } }
         )) {
@@ -239,6 +239,35 @@ struct MainTabView: View {
     /// Dec 16 video. Setting selection inside a nil-animation
     /// transaction cuts the content instantly; the bar's own
     /// pill still springs via its value-scoped animation.
+    /// Patch 295: the checked-save failure alert, presented
+    /// from the TOPMOST view controller so it is visible over
+    /// sheets and full-screen covers (where the drafts it
+    /// protects actually are). Callers keep their drafts —
+    /// platonSaveChecked rolled the change back and they do
+    /// not dismiss — this only makes the failure seen. A
+    /// short delay lets any presentation/dismissal settle;
+    /// an already-showing alert is never stacked on.
+    private static func presentSaveFailureAlert() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            let scenes = UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .filter { $0.activationState == .foregroundActive }
+            guard var top = scenes.first?.windows.first(where: { $0.isKeyWindow })?.rootViewController
+                    ?? scenes.first?.windows.first?.rootViewController
+            else { return }
+            while let presented = top.presentedViewController {
+                top = presented
+            }
+            guard !(top is UIAlertController), !top.isBeingDismissed else { return }
+            let alert = UIAlertController(
+                title: "Couldn't save",
+                message: "Your last change could not be saved and was undone. What you entered is still here — please try again.",
+                preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+            top.present(alert, animated: true)
+        }
+    }
+
     private func selectTabWithoutCrossFade(_ tag: Int) {
         var transaction = Transaction()
         transaction.animation = nil
@@ -428,10 +457,10 @@ private struct PlatonFloatingTabBar: View {
         // tint sits directly behind the content with the
         // material behind it, so the field blurs through the
         // 0.55 tint as in the reference.
-        .background(PlatonColor.tabbarBg, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusL))
-        .background(AnyShapeStyle(Material.ultraThin), in: RoundedRectangle(cornerRadius: PlatonLayout.radiusL))
+        .background(PlatonColor.tabbarBg, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusL, style: .continuous))
+        .background(AnyShapeStyle(Material.ultraThin), in: RoundedRectangle(cornerRadius: PlatonLayout.radiusL, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: PlatonLayout.radiusL)
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusL, style: .continuous)
                 .stroke(PlatonFloatingTabBarStyle.borderColor(isDark: isDark), lineWidth: 1)
         )
         .shadow(color: PlatonFloatingTabBarStyle.shadowColor(isDark: isDark), radius: 40, x: 0, y: 16)
@@ -440,7 +469,7 @@ private struct PlatonFloatingTabBar: View {
         // `radiusL` corner radius so it spans the straight top
         // edge.
         .overlay(alignment: .top) {
-            RoundedRectangle(cornerRadius: 1)
+            RoundedRectangle(cornerRadius: 1, style: .continuous)
                 .fill(Color.white.opacity(0.18))
                 .frame(height: 1)
                 .padding(.horizontal, PlatonLayout.radiusL)

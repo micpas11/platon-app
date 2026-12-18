@@ -144,7 +144,9 @@ struct WrapUpView: View {
     var savedExerciseCount: Int? = nil
     /// Patch 246: post-workout feedback write-back
     /// (exerciseId, feedback; nil clears). Nil = chips hidden.
-    var onFeedback: ((String, ExerciseFeedback?) -> Void)? = nil
+    /// Patch 295: returns whether the write saved; a
+    /// failed save reverts the chip.
+    var onFeedback: ((String, ExerciseFeedback?) -> Bool)? = nil
 
     /// Expanded exercise rows, by row index. Collapsed by
     /// default, matching the app's collapsed-by-default
@@ -212,8 +214,8 @@ struct WrapUpView: View {
                     .padding(PlatonLayout.gap)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(PlatonColor.amberSoft)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
-                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD).stroke(PlatonColor.amber.opacity(0.35), lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous).stroke(PlatonColor.amber.opacity(0.35), lineWidth: 1))
                     .padding(.top, 13)
                 }
 
@@ -315,7 +317,7 @@ struct WrapUpView: View {
                                 }
                             }
                             }
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                         }
                     }
                 } else {
@@ -385,12 +387,11 @@ struct WrapUpView: View {
             ForEach(ExerciseFeedback.allCases, id: \.self) { option in
                 let selected = feedbackByExercise[exerciseId] == option
                 Button(option.label) {
-                    if selected {
-                        feedbackByExercise[exerciseId] = nil
-                        onFeedback?(exerciseId, nil)
-                    } else {
-                        feedbackByExercise[exerciseId] = option
-                        onFeedback?(exerciseId, option)
+                    let previous = feedbackByExercise[exerciseId]
+                    let next: ExerciseFeedback? = selected ? nil : option
+                    feedbackByExercise[exerciseId] = next
+                    if onFeedback?(exerciseId, next) == false {
+                        feedbackByExercise[exerciseId] = previous
                     }
                 }
                 .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -513,7 +514,7 @@ struct WrapUpView: View {
         }
         .padding(PlatonLayout.gap)
         .background(PlatonColor.surface2)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
     }
 
     /// This session's value for one set card: mm:ss for holds
@@ -780,6 +781,6 @@ struct WrapUpView: View {
             .foregroundStyle(PlatonColor.amber)
             .padding(.vertical, 3)
             .padding(.horizontal, PlatonLayout.compactPadH)
-            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS).stroke(PlatonColor.amber, lineWidth: 1.5))
+            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous).stroke(PlatonColor.amber, lineWidth: 1.5))
     }
 }

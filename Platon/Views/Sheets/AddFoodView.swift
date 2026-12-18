@@ -61,6 +61,13 @@ struct AddFoodView: View {
     @State private var amountText: String = ""
     @State private var selectedUnit: String = ""
     @State private var isFavorite: Bool = false
+    /// Patch 295: prefill runs once. A re-appear (returning
+    /// from the edit-values sheet) must not reset the amount,
+    /// unit, or star the user already set on this page.
+    @State private var didPrefill = false
+    /// Patch 295: delete confirmation for the entry being
+    /// edited (Edit food had no delete path; swipe-only).
+    @State private var showingDeleteEntryConfirmation = false
     /// Patch 264: `platonSave()` failed — say so plainly. The
     /// sheet already stayed open on the same values (Patch
     /// 150); without this it read as a dead button.
@@ -187,7 +194,12 @@ struct AddFoodView: View {
     /// same way, so re-editing updates the copy instead of
     /// making another. Nil when no copy exists yet.
     private var matchingCustomFood: CustomFood? {
-        if let barcode = food.barcode, !barcode.isEmpty,
+        // Patch 295: after a rename the record carries the
+        // EDITED name/brand/barcode — match that identity
+        // first, or re-opening the pencil would draft a
+        // second copy of the same food.
+        let identity = editedFood ?? food
+        if let barcode = identity.barcode, !barcode.isEmpty,
            let match = customFoods.first(where: {
                guard let candidate = $0.barcode, !candidate.isEmpty else { return false }
                return FoodDatabase.normalizedBarcode(candidate) == FoodDatabase.normalizedBarcode(barcode)
@@ -195,7 +207,7 @@ struct AddFoodView: View {
             return match
         }
         return customFoods.first {
-            $0.name == food.name && ($0.brand ?? "") == (food.brand ?? "")
+            $0.name == identity.name && ($0.brand ?? "") == (identity.brand ?? "")
         }
     }
 
@@ -250,7 +262,9 @@ struct AddFoodView: View {
     /// record carries. Editing scales through `effectiveFood` (see
     /// above), so the per-one-serving invariant holds on edits too.
     private var scale: Double? {
-        guard let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        // Patch 295: bounded amount (see conversion text).
+        guard let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)),
+              amount > 0, amount <= 1_000_000 else { return nil }
         return scaleForAmount(
             amount: amount,
             selectedUnit: selectedUnit,
@@ -283,6 +297,11 @@ struct AddFoodView: View {
         }
         if amount <= 0 {
             return "Enter an amount greater than 0."
+        }
+        // Patch 295: unbounded amounts stored absurd/inf
+        // totals; a million units is beyond any real portion.
+        if amount > 1_000_000 {
+            return "That amount is too large — check the number."
         }
         if isVolumeUnit(selectedUnit) {
             return "Volume units can't convert to weight without this food's density for this unit, which isn't listed. Choose \(effectiveFood.servingUnit) to log it."
@@ -349,19 +368,22 @@ struct AddFoodView: View {
                     if existingEntry == nil {
                         Button {
                         if matchingCustomFood == nil {
+                            // Patch 295: draft from the effective
+                            // (possibly already edited) food.
+                            let base = effectiveFood
                             overrideDraft = CustomFood(
-                                name: food.name, brand: food.brand,
-                                servingAmount: food.serving, servingUnit: food.servingUnit,
-                                servingWeightGrams: food.servingWeightGrams,
-                                calories: food.calories, protein: food.protein,
-                                carbs: food.carbs ?? 0, fat: food.fat ?? 0,
-                                fiber: food.fiber, sugar: food.sugar, sodium: food.sodium,
-                                barcode: food.barcode,
-                                cholesterol: food.cholesterol, vitaminC: food.vitaminC,
-                                vitaminD: food.vitaminD, vitaminB12: food.vitaminB12,
-                                calcium: food.calcium, iron: food.iron,
-                                magnesium: food.magnesium, potassium: food.potassium,
-                                zinc: food.zinc
+                                name: base.name, brand: base.brand,
+                                servingAmount: base.serving, servingUnit: base.servingUnit,
+                                servingWeightGrams: base.servingWeightGrams,
+                                calories: base.calories, protein: base.protein,
+                                carbs: base.carbs ?? 0, fat: base.fat ?? 0,
+                                fiber: base.fiber, sugar: base.sugar, sodium: base.sodium,
+                                barcode: base.barcode,
+                                cholesterol: base.cholesterol, vitaminC: base.vitaminC,
+                                vitaminD: base.vitaminD, vitaminB12: base.vitaminB12,
+                                calcium: base.calcium, iron: base.iron,
+                                magnesium: base.magnesium, potassium: base.potassium,
+                                zinc: base.zinc
                             )
                         }
                         showingCustomFoodEditor = true
@@ -372,28 +394,52 @@ struct AddFoodView: View {
                                 .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                                 .background(Circle().fill(PlatonColor.surfaceSecondary))
                                 .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                                // Patch 295: 44pt hit target, same visual.
+                                .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Edit food values")
                     }
+                    // Patch 295: Edit food gains a delete path
+                    // (was swipe-only on the meal list).
+                    if existingEntry != nil {
+                        Button { showingDeleteEntryConfirmation = true } label: {
+                            Image(systemName: "trash")
+                                .font(.system(size: PlatonLayout.tileLargeGlyph))
+                                .foregroundStyle(PlatonColor.danger)
+                                .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                                .background(Circle().fill(PlatonColor.surfaceSecondary))
+                                .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                                .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Delete this food entry")
+                    }
                     if genuineFavoriteKey {
-                        Button { isFavorite.toggle() } label: {
+                        // Patch 295: the star persists on tap,
+                        // not only when the food is logged —
+                        // backing out used to lose it silently.
+                        Button { toggleFavorite() } label: {
                             Image(systemName: "star.fill")
                                 .font(.system(size: PlatonLayout.tileLargeGlyph))
                                 .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.muted)
                                 .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                                 .background(Circle().fill(PlatonColor.surfaceSecondary))
                                 .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                                .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Favorite this food")
+                        .accessibilityLabel(isFavorite ? "Unstar this food" : "Star this food")
                     }
                 }
                 // "Listed serving" line: EXCLUDED (§10) — wording
                 // and styling left exactly as they were. Patch 120
                 // (N-33): shown for custom foods only — database
                 // foods carry the serving in the facts below.
-                if food.source == "Custom food" {
+                if effectiveFood.source == "Custom food" {
                     Text(listedServingText)
                         .font(.system(size: PlatonType.sub)).foregroundStyle(PlatonColor.muted)
                 }
@@ -445,14 +491,20 @@ struct AddFoodView: View {
                                 }
                             }
                         } label: {
+                            // Patch 295: a long custom unit name
+                            // truncates inside the pill instead
+                            // of breaking the portion row.
                             PlatonUnitPill(text: selectedUnit)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .frame(maxWidth: 130)
                         }
                     }
                 }
                 .padding(.horizontal, PlatonLayout.cardPadH)
                 .padding(.vertical, PlatonLayout.cardPadV)
                 .background(PlatonColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
 
                 // Patch 197: the one-tap household suggestion and
                 // the custom-unit affordance. The suggestion only
@@ -491,7 +543,7 @@ struct AddFoodView: View {
                                 .padding(.horizontal, PlatonLayout.pillPadH)
                                 .padding(.vertical, 10)
                                 .background(PlatonColor.surfaceSecondary)
-                                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+                                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                                 .buttonStyle(.plain)
                                 .disabled(!customUnitFormValid)
                         }
@@ -515,7 +567,7 @@ struct AddFoodView: View {
                     .padding(.horizontal, PlatonLayout.cardPadH)
                     .padding(.vertical, PlatonLayout.cardPadV)
                     .background(PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 } else {
                     HStack(spacing: PlatonLayout.gapRow) {
                         if let suggestion = householdSuggestion {
@@ -531,12 +583,16 @@ struct AddFoodView: View {
                                     .foregroundStyle(PlatonColor.muted)
                             }
                             .buttonStyle(.plain)
+                            .frame(minHeight: PlatonLayout.hitTarget)
+                            .contentShape(Rectangle())
                         }
                         Spacer()
                         Button("Custom unit") { openCustomUnitEditor() }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.accent)
                             .buttonStyle(.plain)
+                            .frame(minHeight: PlatonLayout.hitTarget)
+                            .contentShape(Rectangle())
                     }
                     .padding(.top, 2)
                 }
@@ -584,13 +640,13 @@ struct AddFoodView: View {
                             .padding(.horizontal, PlatonLayout.pillPadH)
                             .padding(.vertical, 10)
                             .background(PlatonColor.surfaceSecondary)
-                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                         }
                     }
                     .padding(.horizontal, PlatonLayout.cardPadH)
                     .padding(.vertical, PlatonLayout.cardPadV)
                     .background(PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
 
                 // Facts: heading margin 24/0/2 (12pt stack gap +
                 // 12pt top / 2pt bottom padding); rows flex
@@ -617,14 +673,16 @@ struct AddFoodView: View {
                     factRow(label: "Sodium", value: factValue(scale.flatMap { $0 * (effectiveFood.sodium ?? 0) }, listed: effectiveFood.sodium != nil, unit: "mg"), isSub: true)
                     factRow(label: "Fiber", value: factValue(scale.flatMap { $0 * (effectiveFood.fiber ?? 0) }, listed: effectiveFood.fiber != nil, unit: "g"), isSub: true)
                     factRow(label: "Sugar", value: factValue(scale.flatMap { $0 * (effectiveFood.sugar ?? 0) }, listed: effectiveFood.sugar != nil, unit: "g"), isSub: true)
-                    if let barcode = food.barcode, !barcode.isEmpty {
+                    // Patch 295: facts read the effective
+                    // (edited) identity, not the original.
+                    if let barcode = effectiveFood.barcode, !barcode.isEmpty {
                         factRow(label: "Barcode", value: barcode)
                     }
-                    if !food.source.isEmpty {
+                    if !effectiveFood.source.isEmpty {
                         // Patch 120 (N-33): custom foods read "My
                         // foods" here — the database source label
                         // ("Custom food") is not user-facing copy.
-                        factRow(label: "Source", value: food.source == "Custom food" ? "My foods" : food.source)
+                        factRow(label: "Source", value: effectiveFood.source == "Custom food" ? "My foods" : effectiveFood.source)
                     }
                 }
 
@@ -663,6 +721,11 @@ struct AddFoodView: View {
                             meal: meal, date: date,
                             editing: record,
                             onEdited: { updated in
+                                // Patch 295: capture the old
+                                // identity before the rename
+                                // lands, to move star/units.
+                                let oldKey = effectiveFoodKey
+                                let oldUnit = effectiveFood.servingUnit
                                 editedFood = FoodItem(
                                     name: updated.name, brand: updated.brand,
                                     serving: updated.servingAmount, servingUnit: updated.servingUnit,
@@ -677,7 +740,43 @@ struct AddFoodView: View {
                                     magnesium: updated.magnesium, potassium: updated.potassium,
                                     zinc: updated.zinc
                                 )
-                                if !units.contains(selectedUnit), units.contains("g") { selectedUnit = "g" }
+                                // Patch 295: a rename changes
+                                // the key — star, custom units
+                                // and last-used serving move to
+                                // the new key instead of staying
+                                // on the original identity.
+                                let newKey = effectiveFoodKey
+                                if !foodKeysAreEquivalent(oldKey, newKey) {
+                                    for (unitName, grams) in loadCustomUnits(foodKey: oldKey, from: .standard) {
+                                        storeCustomUnit(foodKey: newKey, unitName: unitName, grams: grams, in: .standard)
+                                    }
+                                    if let last = loadLastUsedServing(foodKey: oldKey, from: .standard) {
+                                        storeLastUsedServing(foodKey: newKey, serving: last, in: .standard)
+                                    }
+                                    let wasFavorite = favorites.contains {
+                                        foodKeysAreEquivalent($0.foodKey, oldKey)
+                                    }
+                                    if wasFavorite || isFavorite {
+                                        for favorite in favorites where foodKeysAreEquivalent(favorite.foodKey, oldKey) {
+                                            modelContext.delete(favorite)
+                                        }
+                                        if isFavorite {
+                                            modelContext.insert(FavoriteFood(foodKey: newKey))
+                                        }
+                                        if !modelContext.platonSave() {
+                                            showSaveFailedAlert = true
+                                        }
+                                    }
+                                }
+                                isFavorite = favorites.contains {
+                                    foodKeysAreEquivalent($0.foodKey, newKey)
+                                }
+                                pendingCustomUnits = loadCustomUnits(foodKey: newKey, from: .standard)
+                                storedCustomUnits = pendingCustomUnits
+                                if selectedUnit == oldUnit, updated.servingUnit != oldUnit {
+                                    selectedUnit = updated.servingUnit
+                                    amountText = exactNumberText(updated.servingAmount)
+                                } else if !units.contains(selectedUnit), units.contains("g") { selectedUnit = "g" }
                             },
                             // Patch 233: the food was deleted —
                             // this Add food page's food no longer
@@ -743,6 +842,17 @@ struct AddFoodView: View {
                     // above the keyboard.
             }
         }
+        // Patch 295: Edit food delete, confirmed first.
+        .confirmationDialog(
+            "Delete this food entry?",
+            isPresented: $showingDeleteEntryConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Delete entry", role: .destructive) { deleteExistingEntry() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes the entry from the meal. The food itself stays in search.")
+        }
         // Patch 264: plain save-failure message (see
         // `showSaveFailedAlert`).
         .overlay {
@@ -761,6 +871,9 @@ struct AddFoodView: View {
             }
         }
         .onAppear {
+            // Patch 295: prefill once only (see didPrefill).
+            guard !didPrefill else { return }
+            didPrefill = true
             // Patch 208: opening a live (Open Food Facts) food
             // caches it on-device, so logging or favoriting it
             // from here still renders in Recents/Favorites
@@ -917,7 +1030,11 @@ struct AddFoodView: View {
     }
 
     private var foodKey: String {
-        addFoodFavoriteKey(barcode: food.barcode, source: food.source, name: food.name, brand: food.brand)
+        // Patch 295: identity follows the effective food —
+        // after a rename, entries/favorites/custom units key
+        // to the renamed food, not the original.
+        let identity = effectiveFood
+        return addFoodFavoriteKey(barcode: identity.barcode, source: identity.source, name: identity.name, brand: identity.brand)
     }
 
     /// The favorites key for this sheet: the stored key when editing
@@ -1011,11 +1128,12 @@ struct AddFoodView: View {
         // a suggestion here would name the wrong grams. The
         // manual custom-unit editor stays available on edits.
         guard existingEntry == nil else { return nil }
-        guard let weight = food.servingWeightGrams, weight > 0, weight.isFinite else { return nil }
+        // Patch 295: the effective (edited) food, not the original.
+        guard let weight = effectiveFood.servingWeightGrams, weight > 0, weight.isFinite else { return nil }
         guard !hasNamedHouseholdUnit(effectiveUnitWeights) else { return nil }
-        guard food.serving == 1 else { return nil }
-        guard let unit = suggestedHouseholdUnit(foodName: food.name) else { return nil }
-        let servingUnit = food.servingUnit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard effectiveFood.serving == 1 else { return nil }
+        guard let unit = suggestedHouseholdUnit(foodName: effectiveFood.name) else { return nil }
+        let servingUnit = effectiveFood.servingUnit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard servingUnit == unit || servingUnit == unit + "s" else { return nil }
         return (unit, weight)
     }
@@ -1087,8 +1205,9 @@ struct AddFoodView: View {
     /// positive finite grams weight.
     private var customUnitFormValid: Bool {
         guard isValidCustomUnitName(customUnitName), !customUnitNameIsServingUnit else { return false }
+        // Patch 295: bounded grams (100 kg per unit is a typo).
         guard let grams = Double(customUnitGramsText.trimmingCharacters(in: .whitespacesAndNewlines)),
-              grams > 0, grams.isFinite else { return false }
+              grams > 0, grams.isFinite, grams <= 100_000 else { return false }
         return true
     }
 
@@ -1130,6 +1249,39 @@ struct AddFoodView: View {
         customUnitGramsText = ""
     }
 
+    /// Patch 295: star/unstar persists immediately (the
+    /// save-time reconciliation in save() stays idempotent).
+    private func toggleFavorite() {
+        let key = effectiveFoodKey
+        if isFavorite {
+            for favorite in favorites where foodKeysAreEquivalent(favorite.foodKey, key) {
+                modelContext.delete(favorite)
+            }
+        } else {
+            if !favorites.contains(where: { foodKeysAreEquivalent($0.foodKey, key) }) {
+                modelContext.insert(FavoriteFood(foodKey: key))
+            }
+            LiveFoodCache.store(effectiveFood)
+        }
+        guard modelContext.platonSave() else {
+            showSaveFailedAlert = true
+            return
+        }
+        isFavorite.toggle()
+    }
+
+    /// Patch 295: delete the entry being edited; a failed
+    /// save keeps the page (and the entry) in place.
+    private func deleteExistingEntry() {
+        guard let existingEntry else { return }
+        modelContext.delete(existingEntry)
+        guard modelContext.platonSave() else {
+            showSaveFailedAlert = true
+            return
+        }
+        dismiss()
+    }
+
     private func save() {
         // Calories/protein are required: FoodItem always carries
         // them. Carbs/fat may be unlisted: FoodEntry's schema stores
@@ -1140,8 +1292,8 @@ struct AddFoodView: View {
         // FoodEntry.carbs/fat optional needs a schema change, which
         // is out of scope here — flagged as a seam note.
         guard let scale,
-              let calories = scaledCalories,
-              let protein = scaledProtein,
+              let calories = scaledCalories, calories.isFinite,
+              let protein = scaledProtein, protein.isFinite,
               let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)) else { return }
         let carbs = scaledCarbs ?? 0
         let fat = scaledFat ?? 0
@@ -1584,8 +1736,11 @@ func addFoodFavoriteKey(barcode: String?, source: String, name: String, brand: S
 /// FoodSearchView all resolve through it.
 func gramsPerMassUnit(_ unit: String) -> Double? {
     switch unit {
-    case "g": return 1
-    case "oz": return 28.3495
+    // Patch 295: database aliases — "gr"/"gm" rows are grams
+    // and "oza" rows (7,916, mostly drinks) are ounces by
+    // weight; both were non-convertible before.
+    case "g", "gr", "gm": return 1
+    case "oz", "oza": return 28.3495
     case "lb": return 453.592
     case "kg": return 1000
     default: return nil
@@ -1694,7 +1849,7 @@ private let customFoodUnitsDefaultsKey = "platon.customFoodUnits.v1"
 /// meanings the scale engine already owns. Defining one would
 /// shadow a conversion branch.
 func isReservedUnitName(_ name: String) -> Bool {
-    ["g", "oz", "lb", "kg", "ml", "l", "fl oz", "cup", "cups", "tbsp", "tsp", "serving"]
+    ["g", "gr", "gm", "oz", "oza", "lb", "kg", "ml", "l", "fl oz", "cup", "cups", "tbsp", "tsp", "serving"]
         .contains(name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
 }
 

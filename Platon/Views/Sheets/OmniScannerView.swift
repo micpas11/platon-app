@@ -5,6 +5,7 @@ import AVFoundation
 @preconcurrency import Vision
 import Speech
 import PhotosUI
+import ImageIO
 
 // MARK: - Patch 225: omni-scanner
 //
@@ -41,6 +42,8 @@ import PhotosUI
 /// a value the OCR did not prove stays blank, never guessed.
 struct LabelPrefill: Hashable {
     var name: String = ""
+    /// Patch 295: brand for a found-but-no-nutrition product.
+    var brand: String = ""
     var servingAmount: String = ""
     var servingUnit: String = ""
     var servingWeight: String = ""
@@ -117,6 +120,14 @@ struct OmniScannerPage: View {
     // hands off immediately (Patch 244).
     @State private var barcodeText = ""
     @State private var barcodeNotFound = false
+    /// Patch 295: product found live but with no listed
+    /// nutrition — prefill for custom entry, never logged
+    /// as a 0-calorie food.
+    @State private var noNutritionPrefill: LabelPrefill?
+    /// Patch 295: the mode a shutter/gallery photo was taken
+    /// FOR, captured at tap/pick time. Delivery after a mode
+    /// switch must not route the photo into the new mode.
+    @State private var pendingPhotoMode: OmniScanMode?
     /// Patch 240: live lookup timed out / unavailable — a
     /// distinct retry state, never a frozen checking phase.
     @State private var lookupFailed = false
@@ -143,6 +154,9 @@ struct OmniScannerPage: View {
                     // Switching modes never tears down the
                     // camera; staged results from the old mode
                     // are dropped so nothing stale confirms.
+                    // Patch 295: a photo still in flight keeps
+                    // its captured mode (pendingPhotoMode) and
+                    // is dropped on delivery, never misrouted.
                     resetStaging()
                     status = newMode.statusIdle
                 }
@@ -178,6 +192,9 @@ struct OmniScannerPage: View {
                 Text(status)
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
+                    // Patch 295: reserve two lines so status
+                    // changes do not shift the chrome below.
+                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
 
                 if phase == .checking || phase == .capturing {
                     HStack(spacing: PlatonLayout.gapRow) {
@@ -203,13 +220,26 @@ struct OmniScannerPage: View {
         .onChange(of: galleryItem) { _, item in
             guard let item else { return }
             galleryItem = nil
+            // Patch 295: route by the mode at pick time, not
+            // whatever mode is showing when the load lands.
+            let pickedMode = mode
+            pendingPhotoMode = pickedMode
             Task { @MainActor in
                 if let data = try? await item.loadTransferable(type: Data.self) {
-                    processPhoto(data: data)
+                    processPhoto(data: data, photoMode: pickedMode)
                 } else {
+                    pendingPhotoMode = nil
                     message = "That photo could not be loaded. Try another, or use the camera."
                 }
             }
+        }
+        // Patch 295: camera-denied must not go stale — if the
+        // user allowed access in Settings and returns, the
+        // camera comes back without reopening the scanner.
+        .onAppear { refreshCameraDenied() }
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIApplication.willEnterForegroundNotification)) { _ in
+            refreshCameraDenied()
         }
     }
 
@@ -233,11 +263,19 @@ struct OmniScannerPage: View {
                 lookUp(code: code)
             },
             onPhoto: { data in
-                processPhoto(data: data)
+                // Patch 295: route by the mode captured at
+                // shutter time (see pendingPhotoMode).
+                processPhoto(data: data, photoMode: pendingPhotoMode ?? mode)
             },
             onPhotoError: {
                 // Patch 279 (QA N8): capture failure releases
                 // the phase machine with a plain message.
+                // Patch 295: an error for a capture from a
+                // mode the user already left says nothing in
+                // the new mode.
+                let capturedMode = pendingPhotoMode
+                pendingPhotoMode = nil
+                guard capturedMode == nil || capturedMode == mode else { return }
                 phase = .idle
                 status = mode.statusIdle
                 message = "That photo could not be captured. Try again."
@@ -251,7 +289,7 @@ struct OmniScannerPage: View {
         .frame(maxWidth: .infinity)
         .aspectRatio(4 / 3, contentMode: .fit)
         .background(Color.black)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         .overlay(OmniGuideOverlay(mode: mode))
         .overlay(alignment: .bottomTrailing) {
             if let stagedPhoto, phase == .staging {
@@ -259,7 +297,7 @@ struct OmniScannerPage: View {
                     .resizable()
                     .scaledToFill()
                     .frame(width: 72, height: 72)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                     .padding(10)
             }
         }
@@ -284,6 +322,7 @@ struct OmniScannerPage: View {
             if mode != .barcode {
                 Button {
                     guard phase == .idle else { return }
+                    pendingPhotoMode = mode
                     phase = .capturing
                     status = "Capturing…"
                     captureRequest += 1
@@ -319,6 +358,10 @@ struct OmniScannerPage: View {
             .accessibilityLabel("Choose a photo")
         }
         .foregroundStyle(PlatonColor.accent)
+        // Patch 295: one controls height in every mode (the
+        // 64pt shutter sets it), so switching modes does not
+        // shift the status/body below.
+        .frame(minHeight: 64)
     }
 
     // MARK: Per-mode staging / fallbacks
@@ -344,6 +387,12 @@ struct OmniScannerPage: View {
                 Button("Retry lookup") {
                     suppressedCode = nil
                     lookUp(code: barcodeText)
+                }
+                .platonSecondary()
+            }
+            if let noNutritionPrefill {
+                Button("Add as a custom food") {
+                    onAddCustom(noNutritionPrefill)
                 }
                 .platonSecondary()
             }
@@ -373,8 +422,9 @@ struct OmniScannerPage: View {
                     .foregroundStyle(PlatonColor.accent)
                     .padding(.horizontal, PlatonLayout.pillPadH)
                     .padding(.vertical, 10)
+                    .frame(minHeight: PlatonLayout.hitTarget)
                     .background(PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                     .opacity(barcodeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || phase == .checking ? PlatonOpacity.disabled : 1)
                     .disabled(barcodeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || phase == .checking)
             }
@@ -424,10 +474,22 @@ struct OmniScannerPage: View {
 
     // MARK: State transitions
 
+    /// Patch 295: re-check camera permission; clear a stale
+    /// denied state once access is granted.
+    private func refreshCameraDenied() {
+        guard cameraDenied,
+              AVCaptureDevice.authorizationStatus(for: .video) == .authorized
+        else { return }
+        cameraDenied = false
+        message = nil
+        status = mode.statusIdle
+    }
+
     private func resetStaging() {
         lookupGeneration += 1
         phase = .idle
         barcodeNotFound = false
+        noNutritionPrefill = nil
         lookupFailed = false
         suppressedCode = nil
         labelPrefill = nil
@@ -467,6 +529,7 @@ struct OmniScannerPage: View {
         phase = .checking
         status = "Checking barcode \(code)…"
         barcodeNotFound = false
+        noNutritionPrefill = nil
         lookupFailed = false
         message = nil
         Task { @MainActor in
@@ -533,6 +596,18 @@ struct OmniScannerPage: View {
             case .success(let item):
                 selectFound(item, generation: generation)
                 return
+            case .failure(.noNutrition(let name, let brand, let foundCode)):
+                // Patch 295: found, but nothing to log — say
+                // so plainly and offer custom entry prefilled
+                // with what the live record does know.
+                var prefill = LabelPrefill()
+                prefill.name = name
+                prefill.brand = brand ?? ""
+                prefill.barcode = foundCode
+                noNutritionPrefill = prefill
+                suppressedCode = code
+                message = "Found \(name), but no nutrition values are listed for it, so it can't be logged as-is. Add it as a custom food with the values from its label."
+                status = "Found, but no nutrition listed."
             case .failure(.notFound):
                 barcodeNotFound = true
                 message = "No match for this barcode in the built-in or live database."
@@ -557,7 +632,17 @@ struct OmniScannerPage: View {
     /// A captured or picked photo, routed by the current mode.
     /// Barcode mode decodes a code from the photo on-device;
     /// label mode OCRs it; meal mode only stages it.
-    private func processPhoto(data: Data) {
+    private func processPhoto(data: Data, photoMode: OmniScanMode) {
+        pendingPhotoMode = nil
+        // Patch 295: a photo taken/picked for a mode the user
+        // has since left is dropped plainly, never routed
+        // into the new mode's flow.
+        guard photoMode == mode else {
+            phase = .idle
+            status = mode.statusIdle
+            message = "That photo was for \(photoMode.label) mode, so it wasn't used. Take or pick it again in this mode."
+            return
+        }
         guard phase == .idle || phase == .capturing else {
             // Patch 279 (QA N18): never silently drop a pick.
             message = "Wait for the current scan to finish, then pick that photo again."
@@ -565,12 +650,15 @@ struct OmniScannerPage: View {
         }
         lookupGeneration += 1
         let generation = lookupGeneration
-        let photoMode = mode
         guard let image = UIImage(data: data), let cgImage = image.cgImage else {
             phase = .idle
             message = "That photo could not be read. Try again."
             return
         }
+        // Patch 295: gallery/camera photos carry EXIF
+        // orientation; Vision must be told, or sideways
+        // labels/barcodes read as nothing.
+        let orientation = CGImagePropertyOrientation(image.imageOrientation)
         stagedPhoto = image
         switch photoMode {
         case .meal:
@@ -584,7 +672,7 @@ struct OmniScannerPage: View {
             phase = .checking
             status = "Reading barcode from photo…"
             Task { @MainActor in
-                let code = await OmniVision.decodeBarcode(in: cgImage)
+                let code = await OmniVision.decodeBarcode(in: cgImage, orientation: orientation)
                 guard generation == lookupGeneration, mode == photoMode else { return }
                 if let code {
                     barcodeText = code
@@ -600,7 +688,7 @@ struct OmniScannerPage: View {
             phase = .checking
             status = "Reading the label on this device…"
             Task { @MainActor in
-                let lines = await OmniVision.recognizeText(in: cgImage)
+                let lines = await OmniVision.recognizeText(in: cgImage, orientation: orientation)
                 guard generation == lookupGeneration, mode == photoMode else { return }
                 let prefill = LabelOCRParser.parse(lines: lines)
                 if prefill == LabelPrefill() {
@@ -637,7 +725,7 @@ private struct OmniGuideOverlay: View {
                     path.addRoundedRect(in: guide, cornerSize: CGSize(width: 14, height: 14))
                 }
                 .fill(Color.black.opacity(0.30), style: FillStyle(eoFill: true))
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusMD)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
                     .stroke(Color.white.opacity(0.92), lineWidth: 2.5)
                     .frame(width: guide.width, height: guide.height)
                     .position(x: guide.midX, y: guide.midY)
@@ -913,6 +1001,24 @@ private final class OmniPreviewView: UIView {
     var previewLayer: AVCaptureVideoPreviewLayer? { layer as? AVCaptureVideoPreviewLayer }
 }
 
+/// Patch 295: UIImage orientation -> the EXIF orientation
+/// Vision expects (the raw values differ between the two).
+private extension CGImagePropertyOrientation {
+    init(_ orientation: UIImage.Orientation) {
+        switch orientation {
+        case .up: self = .up
+        case .down: self = .down
+        case .left: self = .left
+        case .right: self = .right
+        case .upMirrored: self = .upMirrored
+        case .downMirrored: self = .downMirrored
+        case .leftMirrored: self = .leftMirrored
+        case .rightMirrored: self = .rightMirrored
+        @unknown default: self = .up
+        }
+    }
+}
+
 // MARK: - On-device Vision (barcode decode + label OCR)
 
 enum OmniVision {
@@ -933,7 +1039,7 @@ enum OmniVision {
         }
     }
 
-    static func decodeBarcode(in cgImage: CGImage) async -> String? {
+    static func decodeBarcode(in cgImage: CGImage, orientation: CGImagePropertyOrientation = .up) async -> String? {
         await withCheckedContinuation { continuation in
             let once = ResumeOnce(continuation)
             let request = VNDetectBarcodesRequest { request, _ in
@@ -942,7 +1048,7 @@ enum OmniVision {
                     .first { !$0.isEmpty }
                 once.resume(returning: code)
             }
-            let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+            let handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation, options: [:])
             DispatchQueue.global(qos: .userInitiated).async {
                 do { try handler.perform([request]) }
                 catch { once.resume(returning: nil) }
@@ -950,7 +1056,7 @@ enum OmniVision {
         }
     }
 
-    static func recognizeText(in cgImage: CGImage) async -> [String] {
+    static func recognizeText(in cgImage: CGImage, orientation: CGImagePropertyOrientation = .up) async -> [String] {
         await withCheckedContinuation { continuation in
             let once = ResumeOnce(continuation)
             let request = VNRecognizeTextRequest { request, _ in
@@ -960,7 +1066,7 @@ enum OmniVision {
             }
             request.recognitionLevel = .accurate
             request.usesLanguageCorrection = false
-            let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+            let handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation, options: [:])
             DispatchQueue.global(qos: .userInitiated).async {
                 do { try handler.perform([request]) }
                 catch { once.resume(returning: []) }
@@ -979,50 +1085,116 @@ enum LabelOCRParser {
         var prefill = LabelPrefill()
         let lowered = lines.map { $0.lowercased() }
 
+        // Patch 295: one number token, read the way labels
+        // print it — thousands commas ("1,200mg" is 1200, not
+        // 1.2), decimal commas ("1,5"), fractions ("2/3 cup"
+        // is 0.67, not 2) and mixed numbers ("1 1/2").
         func number(in text: String) -> String? {
-            // First number token, comma decimals normalized.
+            let chars = Array(text)
+            var i = 0
+            while i < chars.count, !chars[i].isNumber { i += 1 }
+            guard i < chars.count else { return nil }
             var token = ""
-            var started = false
-            for character in text {
-                if character.isNumber || (started && (character == "." || character == ",")) {
-                    token.append(character)
-                    started = true
-                } else if started {
-                    break
-                }
+            while i < chars.count,
+                  chars[i].isNumber || chars[i] == "." || chars[i] == "," || chars[i] == "/" {
+                token.append(chars[i])
+                i += 1
             }
-            guard started, Double(token.replacingOccurrences(of: ",", with: ".")) != nil else { return nil }
-            return token.replacingOccurrences(of: ",", with: ".")
+            // Trim trailing separators the scan ran into.
+            while let last = token.last, last == "." || last == "," || last == "/" {
+                token.removeLast()
+            }
+            guard !token.isEmpty else { return nil }
+            var value: Double?
+            if token.contains("/") {
+                let parts = token.split(separator: "/")
+                if parts.count == 2,
+                   let numerator = Double(parts[0]),
+                   let denominator = Double(parts[1]), denominator != 0 {
+                    value = numerator / denominator
+                }
+            } else if let whole = Double(token), whole == whole.rounded(),
+                      i + 2 < chars.count, chars[i] == " ", chars[i + 1].isNumber {
+                // Mixed number "1 1/2": the scan stopped at
+                // the whole part; a fraction directly after
+                // the space completes it. Anything else after
+                // the space leaves the whole number alone.
+                var j = i + 1
+                var fraction = ""
+                while j < chars.count,
+                      chars[j].isNumber || chars[j] == "/" {
+                    fraction.append(chars[j])
+                    j += 1
+                }
+                let parts = fraction.split(separator: "/")
+                if parts.count == 2,
+                   let numerator = Double(parts[0]),
+                   let denominator = Double(parts[1]), denominator != 0 {
+                    value = whole + numerator / denominator
+                } else {
+                    value = whole
+                }
+            } else if token.range(of: #"^\d{1,3}(,\d{3})+(\.\d+)?$"#,
+                                   options: .regularExpression) != nil {
+                value = Double(token.replacingOccurrences(of: ",", with: ""))
+            } else {
+                value = Double(token.replacingOccurrences(of: ",", with: "."))
+            }
+            guard let value, value.isFinite, value >= 0 else { return nil }
+            return trim2String(value)
         }
 
-        func value(for keywords: [String]) -> String {
-            for (index, line) in lowered.enumerated() {
-                guard keywords.contains(where: { line.contains($0) }) else { continue }
-                // Number after the keyword on the same line.
-                if let keyword = keywords.first(where: { line.contains($0) }),
-                   let range = line.range(of: keyword) {
+        // Patch 295: keyword priority across ALL lines first
+        // ("total fat" anywhere beats an earlier "saturated
+        // fat"; "total sugars" beats "added sugars"), then
+        // line order. `excluding` drops lines that name a
+        // different quantity ("calories from fat").
+        func value(for keywords: [String], excluding: [String] = []) -> String {
+            for keyword in keywords {
+                for (index, line) in lowered.enumerated() {
+                    guard line.contains(keyword),
+                          !excluding.contains(where: { line.contains($0) }),
+                          let range = line.range(of: keyword) else { continue }
                     let tail = String(line[range.upperBound...])
                     if let found = number(in: tail) { return found }
-                }
-                // Two-column layout: value on the next line.
-                if index + 1 < lines.count, let found = number(in: lines[index + 1]) {
-                    return found
+                    // Two-column layout: value on the next line.
+                    if index + 1 < lines.count,
+                       let found = number(in: lines[index + 1]) {
+                        return found
+                    }
                 }
             }
             return ""
         }
 
-        prefill.calories = value(for: ["calories", "energy"])
+        // Patch 295: "Calories from Fat 90" is not calories;
+        // an energy line in kJ converts to kcal instead of
+        // being taken at face value.
+        prefill.calories = value(for: ["calories"], excluding: ["from fat"])
+        if prefill.calories.isEmpty {
+            for (index, line) in lowered.enumerated() where line.contains("energy") {
+                let tail = line.range(of: "energy").map { String(line[$0.upperBound...]) } ?? line
+                let source = number(in: tail)
+                    ?? (index + 1 < lines.count ? number(in: lines[index + 1]) : nil)
+                guard let source, let parsed = Double(source) else { continue }
+                let isKJ = line.contains("kj") && !line.contains("kcal")
+                prefill.calories = trim2String(isKJ ? parsed / 4.184 : parsed)
+                break
+            }
+        }
         prefill.protein = value(for: ["protein"])
         prefill.carbs = value(for: ["total carbohydrate", "carbohydrate", "carbs"])
-        prefill.fat = value(for: ["total fat", "fat"])
-        prefill.fiber = value(for: ["dietary fiber", "fiber", "fibre"])
-        prefill.sugar = value(for: ["total sugars", "sugars", "sugar"])
+        prefill.fat = value(for: ["total fat", "fat"],
+                                excluding: ["saturated", "trans", "from fat"])
+        prefill.fiber = value(for: ["dietary fiber", "dietary fibre", "fiber", "fibre"])
+        prefill.sugar = value(for: ["total sugars", "sugars", "sugar"],
+                              excluding: ["added"])
         prefill.sodium = value(for: ["sodium"])
 
         // Serving size: "Serving size 2 tbsp (32g)" /
-        // "Serving size: 30 g". Amount+unit when they parse,
-        // gram weight only from an explicit gram amount.
+        // "Serving size: 30 g" / "Serving size 2/3 cup (55g)".
+        // Amount+unit when they parse, gram weight only from
+        // an explicit gram amount.
         for (index, line) in lowered.enumerated() where line.contains("serving size") {
             var text = lines[index]
             if number(in: text) == nil, index + 1 < lines.count {

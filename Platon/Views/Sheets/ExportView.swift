@@ -99,7 +99,7 @@ struct ExportView: View {
                 // (the web prototype); native data persists on
                 // the device, so the session wording would be
                 // wrong here.
-                Text("Export All writes one CSV file with every section, in order — each section keeps its own header row, and sections with no entries export headers only. Your data stays on your device; sharing sends the file only where you choose. Tap a row to select it, then share just the selected sections as individual CSV files below — or export everything at once.")
+                Text("Export All writes one CSV file with every section, in order — each section keeps its own header row, and sections with no entries export headers only. Custom exercises are included. Progress photo files are not in the CSV — only their filenames and measurements are, so keep the app (or its photo files) if you need the photos themselves. Your data stays on your device; sharing sends the file only where you choose. Tap a row to select it, then share just the selected sections as individual CSV files below — or export everything at once.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)
@@ -121,7 +121,25 @@ struct ExportView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(PlatonLayout.gap)
                     .background(PlatonColor.amber.opacity(0.18))
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+                }
+
+                // Patch 295: warn before sharing when photo
+                // files exist that the CSV cannot carry.
+                if photoSets.contains(where: { !$0.photoFilenames.isEmpty }) {
+                    HStack(alignment: .top, spacing: PlatonLayout.gap) {
+                        Image(systemName: "photo.on.rectangle.angled")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.amber)
+                        Text("Your progress photos themselves are not included in any CSV export — only their filenames, dates, and tape measurements. Restoring this file on a new phone will not bring the photo files back.")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(PlatonColor.text)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(PlatonLayout.gap)
+                    .background(PlatonColor.amber.opacity(0.18))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 }
 
                 // Patch 103.1: Export All sits at the top, right
@@ -138,6 +156,16 @@ struct ExportView: View {
                 // waits on review — it would export the
                 // unsaved, unconfirmed data.
                 .disabled(isExporting || isImporting || pendingImport != nil)
+
+                if isExporting || isImporting {
+                    HStack(spacing: PlatonLayout.gapRow) {
+                        ProgressView()
+                        Text(isExporting ? "Preparing export…" : "Preparing import…")
+                            .font(.system(size: PlatonType.sub))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
 
                 // Patch 67 (V-81): each section is a `.set-row`
                 // BUTTON (min-height 56, 14/16, r18) with `.tn`
@@ -186,7 +214,7 @@ struct ExportView: View {
                         .padding(.horizontal, PlatonLayout.cardPadH)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .background(PlatonColor.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .disabled(isExporting || isImporting || pendingImport != nil)
@@ -213,21 +241,11 @@ struct ExportView: View {
                     .padding(.horizontal, PlatonLayout.cardPadH)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .background(PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .disabled(selectedFilenames.isEmpty || isExporting || isImporting || pendingImport != nil)
                 .opacity(selectedFilenames.isEmpty || isExporting || isImporting || pendingImport != nil ? PlatonOpacity.disabled : 1)
-
-                if isExporting {
-                    HStack(spacing: PlatonLayout.gapRow) {
-                        ProgressView()
-                        Text("Preparing export…")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(PlatonColor.muted)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
 
                 // Patch 100: CSV import (backup/restore). Same
                 // heading/note/row treatment as the export
@@ -260,20 +278,11 @@ struct ExportView: View {
                     .padding(.horizontal, PlatonLayout.cardPadH)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .background(PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .disabled(isImporting || pendingImport != nil)
 
-                if isImporting {
-                    HStack(spacing: PlatonLayout.gapRow) {
-                        ProgressView()
-                        Text("Preparing import…")
-                            .font(.system(size: PlatonType.sub))
-                            .foregroundStyle(PlatonColor.muted)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.margin)
@@ -307,7 +316,7 @@ struct ExportView: View {
                         ScrollView {
                             Text(pendingImport.previewText)
                                 .font(.system(size: PlatonType.body))
-                                .lineSpacing(16 * 0.55)
+                                .lineSpacing(PlatonType.body * 0.55)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .frame(maxHeight: 300)
@@ -320,7 +329,7 @@ struct ExportView: View {
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 11)
                     }
                 }
@@ -329,7 +338,7 @@ struct ExportView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Nothing was changed.")
                             .font(.system(size: PlatonType.body))
-                            .lineSpacing(16 * 0.55)
+                            .lineSpacing(PlatonType.body * 0.55)
                             .padding(.top, 8)
                         Button("OK") { showImportCancelled = false }
                             .platonPopStart()
@@ -341,7 +350,7 @@ struct ExportView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("No files could be written. Nothing was shared — try again.")
                             .font(.system(size: PlatonType.body))
-                            .lineSpacing(16 * 0.55)
+                            .lineSpacing(PlatonType.body * 0.55)
                             .padding(.top, 8)
                         Button("OK") { showExportError = false }
                             .platonPopStart()
@@ -354,7 +363,7 @@ struct ExportView: View {
                         ScrollView {
                             Text(importSummaryText)
                                 .font(.system(size: PlatonType.body))
-                                .lineSpacing(16 * 0.55)
+                                .lineSpacing(PlatonType.body * 0.55)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .frame(maxHeight: 300)
@@ -370,7 +379,7 @@ struct ExportView: View {
                         ScrollView {
                             Text(importErrorText)
                                 .font(.system(size: PlatonType.body))
-                                .lineSpacing(16 * 0.55)
+                                .lineSpacing(PlatonType.body * 0.55)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .frame(maxHeight: 300)
@@ -410,16 +419,18 @@ struct ExportView: View {
     /// exact. After a download, the "Downloaded · …" wording.
     private func sectionDetail(for section: ExportSection) -> String {
         let count = section.rowCount
+        // Patch 295: counts are CSV data rows (a workout
+        // session is one row per set), so say rows.
         if downloadedFilenames.contains(section.filename) {
             if count == 0 {
                 return "Downloaded · headers only — nothing logged yet"
             }
-            return "Downloaded · \(count) \(count == 1 ? "entry" : "entries")"
+            return "Downloaded · \(count) \(count == 1 ? "row" : "rows")"
         }
         if count == 0 {
             return "Nothing logged yet · CSV with headers only"
         }
-        return "\(count) \(count == 1 ? "entry logged" : "entries logged") · CSV"
+        return "\(count) \(count == 1 ? "row" : "rows") · CSV"
     }
 
     /// One section's CSV definition: its display name, filename
@@ -515,7 +526,9 @@ struct ExportView: View {
 
     /// Data rows in user-defaults.csv (header excluded).
     private var userDefaultsRowCount: Int {
-        max(0, CSVExportService.userDefaultsCSV().components(separatedBy: "\n").count - 1)
+        // Patch 295: parse, don't count lines — quoted
+        // values may contain newlines.
+        (try? CSVImportService.parseRows(CSVExportService.userDefaultsCSV()).count) ?? 0
     }
 
     private var tapeRowCount: Int {
@@ -588,7 +601,11 @@ struct ExportView: View {
         isExporting = true
         Task { @MainActor in
             await Task.yield()
-            let files = sections.map { ($0.filename, $0.buildCSV()) }
+            var files: [(filename: String, csv: String)] = []
+            for section in sections {
+                files.append((section.filename, section.buildCSV()))
+                await Task.yield()
+            }
             writeAndShareSections(files: files, sections: sections)
         }
     }
@@ -642,7 +659,11 @@ struct ExportView: View {
         isExporting = true
         Task { @MainActor in
             await Task.yield()
-            let files = exportSections.map { ($0.filename, $0.buildCSV()) }
+            var files: [(filename: String, csv: String)] = []
+            for section in exportSections {
+                files.append((section.filename, section.buildCSV()))
+                await Task.yield()
+            }
             let allSections = exportSections
             // Patch 206 (W6-16): merged join + file write off
             // the main actor, into a unique temp directory.
@@ -948,7 +969,7 @@ struct ExportView: View {
         case "weigh-ins.csv":
             return "Weigh-ins on days you already have will be replaced."
         case "workouts.csv":
-            return "Workouts with the same day and name will be replaced."
+            return "Workouts with the same day and name will merge with yours — exercises and sets only in your current data are kept."
         case "tape-measurements.csv":
             return "Tape measurements and photo references for days you already have will be updated."
         case "check-ins.csv":
@@ -962,13 +983,13 @@ struct ExportView: View {
         case "custom-foods.csv":
             return "Custom foods with the same name and brand will be replaced."
         case "saved-meals.csv":
-            return "Saved meals with the same name and creation date will be replaced."
+            return "Saved meals with the same name and creation date will merge — items only in your current meal are kept."
         case "training-programs.csv":
-            return "Programs with the same name and creation date will be replaced, and an active program in the file will become your active program."
+            return "Programs with the same name and creation date will merge — days, routines, and exercises only in your current program are kept. An active program in the file will become your active program."
         case "custom-drinks.csv":
             return "Custom drinks with the same name and brand will be replaced."
         case "recipes.csv":
-            return "Matching recipes will be replaced."
+            return "Matching recipes will merge — ingredients only in your current recipe are kept."
         case "dexa-results.csv":
             return "DEXA results on days you already have will be replaced."
         case "steps.csv":
@@ -976,7 +997,7 @@ struct ExportView: View {
         case CSVExportService.dayPlanFilename:
             return "Day-plan additions and day names you already have will be replaced."
         case CSVExportService.userDefaultsFilename:
-            return "Saved units, last-used servings, favorite drinks, and cached foods will merge with yours."
+            return "Saved units, last-used servings, favorite drinks, cached foods, and custom exercises will merge with yours."
         default:
             return nil
         }
@@ -996,6 +1017,10 @@ struct ExportView: View {
         lines.append("Nothing is saved until you tap Import.")
         lines.append("")
         lines.append("\(added) added, \(updated) updated, \(skipped) skipped. Nothing is deleted.")
+        if skipped > 0 {
+            // Patch 295: skipped was a bare number.
+            lines.append("Skipped rows were duplicates, or had missing or invalid values, and will not be imported.")
+        }
         var seenWording: Set<String> = []
         for entry in entries where entry.counts.updated > 0
             // An inserted active program still deactivates

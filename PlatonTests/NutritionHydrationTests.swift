@@ -293,7 +293,12 @@ final class NutritionHydrationTests: XCTestCase {
 
     func testQuickLogValidationError() {
         XCTAssertNotNil(quickLogValidationError(name: "  ", caloriesText: "250"))
-        XCTAssertNotNil(quickLogValidationError(name: "Soup", caloriesText: "0"))
+        // Patch 295: zero calories is valid (diet soda);
+        // infinite/absurd is not.
+        XCTAssertNil(quickLogValidationError(name: "Diet soda", caloriesText: "0"))
+        XCTAssertNotNil(quickLogValidationError(name: "Soup", caloriesText: "inf"))
+        XCTAssertNotNil(quickLogValidationError(name: "Soup", caloriesText: "99999999"))
+        XCTAssertNotNil(quickLogValidationError(name: "Soup", caloriesText: "250", proteinText: "inf"))
         XCTAssertNotNil(quickLogValidationError(name: "Soup", caloriesText: "-5"))
         XCTAssertNotNil(quickLogValidationError(name: "Soup", caloriesText: "abc"))
         XCTAssertNil(quickLogValidationError(name: " Soup ", caloriesText: "250"))
@@ -306,7 +311,10 @@ final class NutritionHydrationTests: XCTestCase {
         XCTAssertNotNil(customFoodValidationError(name: "Soup", servingAmount: "-1", servingUnit: "serving", servingWeight: "", calories: "100"))
         XCTAssertNotNil(customFoodValidationError(name: "Soup", servingAmount: "1", servingUnit: "  ", servingWeight: "", calories: "100"))
         XCTAssertNotNil(customFoodValidationError(name: "Soup", servingAmount: "1", servingUnit: "serving", servingWeight: "abc", calories: "100"))
-        XCTAssertNotNil(customFoodValidationError(name: "Soup", servingAmount: "1", servingUnit: "serving", servingWeight: "", calories: "0"))
+        // Patch 295: zero-calorie custom food is valid.
+        XCTAssertNil(customFoodValidationError(name: "Black coffee", servingAmount: "1", servingUnit: "cup", servingWeight: "", calories: "0"))
+        XCTAssertNotNil(customFoodValidationError(name: "Soup", servingAmount: "inf", servingUnit: "serving", servingWeight: "", calories: "100"))
+        XCTAssertNotNil(customFoodValidationError(name: "Soup", servingAmount: "1", servingUnit: "serving", servingWeight: "", calories: "inf"))
         XCTAssertNil(customFoodValidationError(name: "Soup", servingAmount: "1", servingUnit: "serving", servingWeight: "", calories: "100"))
         XCTAssertNil(customFoodValidationError(name: "Soup", servingAmount: "1", servingUnit: "serving", servingWeight: "60", calories: "100"))
     }
@@ -946,6 +954,43 @@ final class MicroTargetsTests: XCTestCase {
         XCTAssertNil(value(teen, for: .vitaminD))
         XCTAssertNil(value(teen, for: .calcium))
         XCTAssertNil(value(teen, for: .vitaminC)) // Patch 206 (W2-13): no adult targets under 19
+    }
+
+    // MARK: - Patch 295 label OCR + unit aliases
+
+    func testLabelOCRThousandsFractionAndPriority() {
+        let prefill = LabelOCRParser.parse(lines: [
+            "Nutrition Facts",
+            "Serving size 2/3 cup (55g)",
+            "Calories from Fat 90",
+            "Calories 230",
+            "Saturated Fat 3g",
+            "Total Fat 8g",
+            "Added Sugars 5g",
+            "Total Sugars 12g",
+            "Sodium 1,200mg",
+            "Protein 10g",
+        ])
+        XCTAssertEqual(prefill.calories, "230")
+        XCTAssertEqual(prefill.fat, "8")
+        XCTAssertEqual(prefill.sugar, "12")
+        XCTAssertEqual(prefill.sodium, "1200")
+        XCTAssertEqual(prefill.servingUnit, "cup")
+        XCTAssertEqual(Double(prefill.servingAmount) ?? 0, 2.0 / 3.0, accuracy: 0.01)
+        XCTAssertEqual(prefill.servingWeight, "55")
+    }
+
+    func testLabelOCRMixedNumberAndKilojoules() {
+        let mixed = LabelOCRParser.parse(lines: ["Serving size 1 1/2 cup (240g)"])
+        XCTAssertEqual(mixed.servingAmount, "1.5")
+        let kj = LabelOCRParser.parse(lines: ["Energy 836 kJ", "Protein 5g"])
+        XCTAssertEqual(Double(kj.calories) ?? 0, 200, accuracy: 1)
+    }
+
+    func testMassUnitAliasesConvert() {
+        XCTAssertEqual(gramsPerMassUnit("oza"), gramsPerMassUnit("oz"))
+        XCTAssertEqual(gramsPerMassUnit("gr"), 1)
+        XCTAssertEqual(gramsPerMassUnit("gm"), 1)
     }
 
     func testMicroDaySumsNilNeverZero() {

@@ -88,6 +88,8 @@ struct ProgressView: View {
     /// page and saving wrote a NEW current-week record while
     /// the old one stayed.
     @State private var editingCheckInRecord: CheckInRecord?
+    /// Patch 295: check-in record pending delete confirmation.
+    @State private var checkInRecordToDelete: CheckInRecord?
     /// Reports pushed-ness to MainTabView (Patch 93.3): the
     /// floating tab bar hides on any pushed page. Defaults to
     /// always-false so standalone/preview construction is
@@ -533,11 +535,11 @@ struct ProgressView: View {
                             PlatonCard {
                                 HStack(spacing: PlatonLayout.gap) {
                                     ZStack {
-                                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                             .fill(PlatonColor.linkSoft)
                                             .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
                                             .overlay(
-                                                RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                                                RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                                     .stroke(PlatonColor.glassLine, lineWidth: 1)
                                             )
                                         Image(systemName: "camera")
@@ -599,6 +601,7 @@ struct ProgressView: View {
                                         VStack(alignment: .leading, spacing: 2) {
                                             HStack(spacing: 10) {
                                                 Text("Check-in · \(record.weekStartDate, style: .date)")
+                                                    .lineLimit(1)
                                                     // Patch 112.1 (F50): title in
                                                     // the default text color, bold —
                                                     // like the Progress Photos title.
@@ -617,6 +620,18 @@ struct ProgressView: View {
                                                 }
                                                 .buttonStyle(.plain)
                                                 .accessibilityLabel("Open check-in")
+                                                // Patch 295: check-in
+                                                // records had no delete
+                                                // path. Confirmed below.
+                                                Button { checkInRecordToDelete = record } label: {
+                                                    Image(systemName: "trash")
+                                                        .font(.system(size: PlatonType.sub))
+                                                        .foregroundStyle(PlatonColor.muted)
+                                                        .frame(width: 44, height: 44)
+                                                        .contentShape(Rectangle())
+                                                }
+                                                .buttonStyle(.plain)
+                                                .accessibilityLabel("Delete check-in")
                                             }
                                             Text(record.verdict)
                                                 .font(.system(size: PlatonType.sub, weight: .medium))
@@ -665,6 +680,24 @@ struct ProgressView: View {
             .overlay {
                 tileInfoDialogs
             }
+            .confirmationDialog("Delete this check-in?", isPresented: Binding(
+                get: { checkInRecordToDelete != nil },
+                set: { if !$0 { checkInRecordToDelete = nil } }
+            ), titleVisibility: .visible) {
+                Button("Delete check-in", role: .destructive) {
+                    if let record = checkInRecordToDelete {
+                        modelContext.delete(record)
+                        // Patch 295: failure rolls back and
+                        // the MainTabView alert shows (no
+                        // sheet is up here).
+                        _ = modelContext.platonSaveChecked()
+                    }
+                    checkInRecordToDelete = nil
+                }
+                Button("Cancel", role: .cancel) { checkInRecordToDelete = nil }
+            } message: {
+                Text("This check-in record will be removed. Your calorie target does not change.")
+            }
             .onAppear {
                 // Collapsed-by-default on TAB return (P-05 +
                 // Patch 206 W4-27): popping back from a pushed
@@ -685,7 +718,25 @@ struct ProgressView: View {
             .navigationDestination(for: ProgressPage.self) { page in
                 switch page {
                 case .goal:
-                    if let profile { GoalPickerPage(profile: profile).platonSheetTopChrome(title: "Goal") }
+                    // Patch 295: no profile used to push a
+                    // blank dead page. Say so and offer the
+                    // one tap that creates the singleton
+                    // profile (as MainTabView does at
+                    // launch); the destination then swaps
+                    // to the goal picker on its own.
+                    if let profile {
+                        GoalPickerPage(profile: profile).platonSheetTopChrome(title: "Goal")
+                    } else {
+                        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                            PlatonEmptyState(message: "No profile yet, so there is no goal to change.", compact: true, showsIcon: false)
+                            Button("Create profile") {
+                                _ = ensureProfile(in: modelContext, existing: profiles)
+                            }
+                            .platonPrimary()
+                        }
+                        .padding(PlatonLayout.margin)
+                        .platonSheetTopChrome(title: "Goal")
+                    }
                 case .progressEntries:
                     ProgressEntriesListView(onOpenForm: { id in path.append(.progressEntryForm(id)) })
                         .platonSheetTopChrome(title: "Progress Entries")
@@ -771,11 +822,11 @@ struct ProgressView: View {
                 } label: {
                     HStack(spacing: PlatonLayout.gapRow) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                 .fill(PlatonColor.linkSoft)
                                 .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                         .stroke(PlatonColor.glassLine, lineWidth: 1)
                                 )
                             // `.pg-ic` glyphs are 25×25 SVGs
@@ -803,6 +854,7 @@ struct ProgressView: View {
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
                                 .lineSpacing(12 * 0.3)
                                 .foregroundStyle(PlatonColor.muted)
+                                .lineLimit(2)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         VStack(alignment: .trailing, spacing: 4) {
@@ -816,6 +868,8 @@ struct ProgressView: View {
                                 .lineSpacing(12 * 0.3)
                                 .foregroundStyle(PlatonColor.muted)
                                 .multilineTextAlignment(.trailing)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                         Image(systemName: "chevron.down")
                             .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
@@ -1064,11 +1118,11 @@ struct ProgressView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: PlatonLayout.gap) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                 .fill(PlatonColor.linkSoft)
                                 .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                         .stroke(PlatonColor.glassLine, lineWidth: 1)
                                 )
                             Image(systemName: "figure.walk")
@@ -1111,23 +1165,30 @@ struct ProgressView: View {
                     Text(title)
                         .font(.system(size: PlatonType.footnote, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
-                    Spacer()
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
                     Image(systemName: "info.circle")
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(PlatonColor.faint)
                         .frame(width: 14, height: 14)
                 }
+                // Patch 295: tiles wrapped value/subline at
+                // the 293 scale — one line, slight shrink.
                 Text(value)
                     .font(.system(size: PlatonType.title2, weight: .bold))
                     .tracking(PlatonType.trackingValue)
                     .lineSpacing(20 * 0.1)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .padding(.top, 5)
                 if let subline {
                     Text(subline)
                         .font(.system(size: PlatonType.footnote, weight: .medium))
                         .lineSpacing(12 * 0.35)
                         .foregroundStyle(PlatonColor.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .padding(.top, 3)
                 }
             }
@@ -1235,7 +1296,7 @@ struct FlatTilePressedButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .overlay(
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                     .fill(configuration.isPressed ? PlatonColor.surface3 : .clear)
             )
     }
@@ -1468,6 +1529,12 @@ private struct GoalPickerPage: View {
                             Text("Pace needs to be at least \(displayPace(0.1).cleanNumber) \(paceUnit) per week.")
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.danger)
+                        } else if paceInvalid {
+                            // Patch 295: empty / zero / unreadable
+                            // pace disabled Save silently.
+                            Text("Enter a pace between \(displayPace(0.1).cleanNumber) and \(displayPace(2.0).cleanNumber) \(paceUnit) per week, or pick one above.")
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.danger)
                         }
                     }
                     goalSaveButton
@@ -1545,7 +1612,9 @@ private struct GoalPickerPage: View {
             } else if let paceLbsValue, paceLbsValue > 0, !paceOverCap, !paceTooSmall {
                 profile.paceLbsPerWeek = paceLbsValue
             }
-            modelContext.platonSaveChecked()
+            // Patch 295: stay on the page when the save
+            // fails (draft intact, alert visible).
+            guard modelContext.platonSaveChecked() else { return }
             dismiss()
         }
         .platonPrimary()
@@ -1727,7 +1796,8 @@ private struct StepGoalDetailView: View {
                 Image(systemName: "chevron.left")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
-                    .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Previous day")
@@ -1739,7 +1809,8 @@ private struct StepGoalDetailView: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
-                    .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Next day")
@@ -1762,7 +1833,8 @@ private struct StepGoalDetailView: View {
                     Image(systemName: "pencil")
                         .font(.system(size: PlatonType.sub))
                         .foregroundStyle(PlatonColor.muted)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Edit steps")
@@ -1798,7 +1870,8 @@ private struct StepGoalDetailView: View {
                         Image(systemName: "pencil")
                             .font(.system(size: PlatonType.sub))
                             .foregroundStyle(PlatonColor.muted)
-                            .frame(width: 32, height: 32)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Edit daily step goal")
@@ -1911,13 +1984,18 @@ private struct StepGoalDetailView: View {
                 Text(label)
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(2, reservesSpace: true)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(value)
                         .font(.system(size: PlatonType.title2, weight: .bold))
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                     Text(unit)
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                     if let delta {
                         Spacer()
                         HStack(spacing: 2) {
@@ -1947,7 +2025,11 @@ private struct StepGoalDetailView: View {
             get: { profile.healthSyncEnabled },
             set: {
                 profile.healthSyncEnabled = $0
-                modelContext.platonSaveChecked()
+                // Patch 295: a failed save rolls the flag
+                // back — don't request authorization or
+                // show a status note for a change that
+                // didn't stick.
+                guard modelContext.platonSaveChecked() else { return }
                 if $0 {
                     Task {
                         healthStatus = await HealthKitService().requestAuthorization()
@@ -1965,7 +2047,7 @@ private struct StepGoalDetailView: View {
             Toggle(isOn: healthSyncBinding(profile: profile)) {
                 HStack(spacing: 12) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                             .fill(PlatonColor.surfaceSecondary)
                             .frame(width: PlatonLayout.tileLarge, height: PlatonLayout.tileLarge)
                         Image(systemName: "heart.fill")
@@ -2028,6 +2110,9 @@ private struct StepCountEditSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text: String = ""
     @FocusState private var fieldFocused: Bool
+    /// Patch 295 (save-failure class): local alert — the
+    /// MainTabView alert sits behind this sheet.
+    @State private var showSaveFailed = false
 
     /// Parsed value within the 0–200,000 guard, nil otherwise.
     private var parsedValue: Int? {
@@ -2036,47 +2121,83 @@ private struct StepCountEditSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            Text("Steps for \(day.formatted(.dateTime.month(.abbreviated).day().year()))")
-                .font(.system(size: PlatonType.title3, weight: .semibold))
-            PlatonTextInput(placeholder: "Steps", text: $text, keyboardType: .numberPad)
-                .focused($fieldFocused)
-            Button("Save") {
-                guard let parsedValue else { return }
-                if let existing {
-                    existing.steps = parsedValue
-                } else {
-                    modelContext.insert(StepEntry(date: day, steps: parsedValue))
+        // Patch 295: buttons ride a bottom safe-area inset
+        // so the number pad (focused on open) never covers
+        // Save / Remove / Cancel; the field scrolls above.
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                Text("Steps for \(day.formatted(.dateTime.month(.abbreviated).day().year()))")
+                    .font(.system(size: PlatonType.title3, weight: .semibold))
+                PlatonTextInput(placeholder: "Steps", text: $text, keyboardType: .numberPad)
+                    .focused($fieldFocused)
+                if parsedValue == nil {
+                    // Patch 295: say why Save is disabled.
+                    Text("Enter a whole number of steps, from 0 to 200,000.")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.danger)
                 }
-                // Patch 206 (W4-23): saving the day's total folds
-                // duplicate same-day rows into the kept row, so
-                // the summed display and the stored rows agree.
-                // (User-initiated save only; nothing is merged
-                // silently on read.)
-                if let existing {
-                    for duplicate in duplicates where duplicate !== existing {
-                        modelContext.delete(duplicate)
-                    }
-                }
-                modelContext.platonSaveChecked()
-                dismiss()
             }
-            .platonPrimary()
-            .disabled(parsedValue == nil)
-            if existing != nil {
-                Button("Remove entry", role: .destructive) {
-                    if let existing { modelContext.delete(existing) }
-                    modelContext.platonSaveChecked()
+            .padding(PlatonLayout.margin)
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: PlatonLayout.gapRow) {
+                Button("Save") {
+                    guard let parsedValue else { return }
+                    if let existing {
+                        existing.steps = parsedValue
+                    } else {
+                        modelContext.insert(StepEntry(date: day, steps: parsedValue))
+                    }
+                    // Patch 206 (W4-23): saving the day's total folds
+                    // duplicate same-day rows into the kept row, so
+                    // the summed display and the stored rows agree.
+                    // (User-initiated save only; nothing is merged
+                    // silently on read.)
+                    if let existing {
+                        for duplicate in duplicates where duplicate !== existing {
+                            modelContext.delete(duplicate)
+                        }
+                    }
+                    guard modelContext.platonSave() else {
+                        showSaveFailed = true
+                        return
+                    }
                     dismiss()
                 }
-                .frame(maxWidth: .infinity)
+                .platonPrimary()
+                .disabled(parsedValue == nil)
+                if existing != nil || !duplicates.isEmpty {
+                    Button("Remove entry", role: .destructive) {
+                        // Patch 295 (P1): remove EVERY same-day
+                        // row — deleting only `existing` left
+                        // duplicate rows behind, so the day
+                        // still showed steps after removal.
+                        for row in duplicates { modelContext.delete(row) }
+                        if let existing, !duplicates.contains(where: { $0 === existing }) {
+                            modelContext.delete(existing)
+                        }
+                        guard modelContext.platonSave() else {
+                            showSaveFailed = true
+                            return
+                        }
+                        dismiss()
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                Button("Cancel") { dismiss() }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
-            Button("Cancel") { dismiss() }
-                .buttonStyle(.plain)
-                .foregroundStyle(PlatonColor.accent)
-                .frame(maxWidth: .infinity)
+            .padding(.horizontal, PlatonLayout.margin)
+            .padding(.vertical, PlatonLayout.gapRow)
+            .background(PlatonColor.sheetBg)
         }
-        .padding(PlatonLayout.margin)
+        .alert("Couldn't save", isPresented: $showSaveFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Your change could not be saved and was undone. Please try again.")
+        }
         .onAppear {
             text = duplicates.isEmpty
                 ? (existing.map { "\($0.steps)" } ?? "")
@@ -2096,6 +2217,9 @@ private struct StepGoalEditSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text: String = ""
     @FocusState private var fieldFocused: Bool
+    /// Patch 295 (save-failure class): local alert — the
+    /// MainTabView alert sits behind this sheet.
+    @State private var showSaveFailed = false
 
     private var parsedValue: Int? {
         guard let value = Int(text.trimmingCharacters(in: .whitespaces)), (1000...50000).contains(value) else { return nil }
@@ -2103,28 +2227,52 @@ private struct StepGoalEditSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            Text("Daily step goal")
-                .font(.system(size: PlatonType.title3, weight: .semibold))
-            Text("Applies to today and going forward")
-                .font(.system(size: PlatonType.sub, weight: .medium))
-                .foregroundStyle(PlatonColor.muted)
-            PlatonTextInput(placeholder: "Steps per day", text: $text, keyboardType: .numberPad)
-                .focused($fieldFocused)
-            Button("Save") {
-                guard let parsedValue else { return }
-                profile.dailyStepGoal = parsedValue
-                modelContext.platonSaveChecked()
-                dismiss()
+        // Patch 295: bottom safe-area inset buttons, like
+        // the step-count sheet — keyboard never covers them.
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                Text("Daily step goal")
+                    .font(.system(size: PlatonType.title3, weight: .semibold))
+                Text("Applies to today and going forward")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                PlatonTextInput(placeholder: "Steps per day", text: $text, keyboardType: .numberPad)
+                    .focused($fieldFocused)
+                if parsedValue == nil {
+                    Text("Enter a goal from 1,000 to 50,000 steps per day.")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.danger)
+                }
             }
-            .platonPrimary()
-            .disabled(parsedValue == nil)
-            Button("Cancel") { dismiss() }
-                .buttonStyle(.plain)
-                .foregroundStyle(PlatonColor.accent)
-                .frame(maxWidth: .infinity)
+            .padding(PlatonLayout.margin)
         }
-        .padding(PlatonLayout.margin)
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: PlatonLayout.gapRow) {
+                Button("Save") {
+                    guard let parsedValue else { return }
+                    profile.dailyStepGoal = parsedValue
+                    guard modelContext.platonSave() else {
+                        showSaveFailed = true
+                        return
+                    }
+                    dismiss()
+                }
+                .platonPrimary()
+                .disabled(parsedValue == nil)
+                Button("Cancel") { dismiss() }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .padding(.horizontal, PlatonLayout.margin)
+            .padding(.vertical, PlatonLayout.gapRow)
+            .background(PlatonColor.sheetBg)
+        }
+        .alert("Couldn't save", isPresented: $showSaveFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Your change could not be saved and was undone. Please try again.")
+        }
         .onAppear {
             text = "\(profile.dailyStepGoal)"
             fieldFocused = true
@@ -2407,9 +2555,9 @@ private struct CheckInPage: View {
                         .padding(.horizontal, PlatonLayout.cardPadH)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(PlatonColor.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                                 .stroke(PlatonColor.glassLine, lineWidth: 1)
                         )
                         .padding(.top, 15)
@@ -2486,6 +2634,12 @@ private struct CheckInPage: View {
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.danger)
                     }
+                    if profile == nil {
+                        // Patch 295: say why Save is disabled.
+                        Text("No profile yet, so this check-in can't be recorded.")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.danger)
+                    }
                     Text("Recording a suggestion does not change your calorie target.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
@@ -2519,7 +2673,8 @@ private struct CheckInPage: View {
                                 ))
                             }
                         }
-                        modelContext.platonSaveChecked()
+                        // Patch 295: stay when the save fails.
+                        guard modelContext.platonSaveChecked() else { return }
                         dismiss()
                     }
                     .platonPrimary()
@@ -2695,9 +2850,9 @@ private struct ProgressEntriesListView: View {
                 .padding(.horizontal, PlatonLayout.cardPadH)
                 .frame(minHeight: 44)
                 .background(PlatonColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                         .stroke(PlatonColor.glassLine, lineWidth: 1)
                 )
             }
@@ -2737,12 +2892,14 @@ private struct ProgressEntriesListView: View {
                                 Text("\(set.date.formatted(date: .abbreviated, time: .omitted)) Progress Entry")
                                     .font(.system(size: PlatonType.body, weight: .semibold))
                                     .foregroundStyle(PlatonColor.muted)
-                                Spacer()
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
                                 Button { onOpenForm(set.persistentModelID) } label: {
                                     Image(systemName: "square.and.pencil")
                                         .font(.system(size: PlatonType.sub))
                                         .foregroundStyle(PlatonColor.muted)
-                                        .frame(width: 32, height: 32)
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Edit progress entry")
@@ -2793,10 +2950,13 @@ private struct ProgressEntriesListView: View {
             Text(label)
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.accent)
-            Spacer()
+                .lineLimit(1)
+            Spacer(minLength: 0)
             Text(value)
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.top, 15)
     }
@@ -2842,10 +3002,14 @@ private struct ProgressEntriesListView: View {
 private struct ProgressEntryPhotoView: View {
     var filename: String
     @State private var image: UIImage?
+    /// Patch 295: distinguishes still-loading from a file
+    /// that is actually missing (the placeholder used to
+    /// read "Photo" forever, hiding the loss).
+    @State private var loadFinished = false
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
                 .fill(PlatonColor.surfaceSecondary)
             if let image {
                 Image(uiImage: image)
@@ -2853,23 +3017,27 @@ private struct ProgressEntryPhotoView: View {
                     .scaledToFill()
             } else {
                 VStack(spacing: 6) {
-                    Image(systemName: "camera")
-                    Text("Photo")
+                    Image(systemName: loadFinished ? "photo.badge.exclamationmark" : "camera")
+                    Text(loadFinished ? "Photo missing" : "Photo")
                         .font(.system(size: PlatonType.caption, weight: .semibold))
                         .tracking(PlatonType.trackingCaption)
+                        .multilineTextAlignment(.center)
                 }
+                .padding(4)
                 .foregroundStyle(PlatonColor.muted)
             }
         }
         .aspectRatio(3 / 3.3, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
         // Patch 264: downsampled thumbnail, decoded off the
         // main actor; the placeholder shows until it lands.
         .task(id: filename) {
             let name = filename
+            loadFinished = false
             image = await Task.detached(priority: .userInitiated) {
                 ProgressPhotoStore.loadThumbnail(filename: name)
             }.value
+            loadFinished = true
         }
     }
 }
@@ -2914,6 +3082,13 @@ private struct ProgressEntryFormView: View {
     /// Height text as prefilled, so the profile-height prefill
     /// alone never counts as entry content (F158).
     private let initialHeightText: String
+    /// Patch 295: field texts as prefilled, so an untouched
+    /// tape site keeps its ORIGINAL two readings at save —
+    /// editing an entry used to collapse first/second into
+    /// their average (first == second == average).
+    private let initialWaistText: String
+    private let initialNeckText: String
+    private let initialHipText: String
     @State private var saveError: String?
     @State private var waistText: String
     @State private var neckText: String
@@ -3012,6 +3187,9 @@ private struct ProgressEntryFormView: View {
         }())
         _hipText = State(initialValue: tapeNumber("Hip"))
         self.initialHeightText = _heightText.wrappedValue
+        self.initialWaistText = _waistText.wrappedValue
+        self.initialNeckText = _neckText.wrappedValue
+        self.initialHipText = _hipText.wrappedValue
     }
 
     private var isFemale: Bool { profile?.sex == .female }
@@ -3188,8 +3366,16 @@ private struct ProgressEntryFormView: View {
         }
         .sheet(isPresented: $showCamera) {
             ProgressCameraPicker { image in
+                // Patch 295 (P1): a nil jpegData used to place
+                // the image in the slot with no data behind
+                // it — Save then silently kept the old photo
+                // (or none). Refuse the photo and say so.
+                guard let data = image.jpegData(compressionQuality: 0.85) else {
+                    saveError = "That photo couldn't be prepared, so it wasn't added. Try taking it again."
+                    return
+                }
                 slotImages[pickerSlot] = image
-                slotNewData[pickerSlot] = image.jpegData(compressionQuality: 0.85)
+                slotNewData[pickerSlot] = data
             }
         }
         .onChange(of: pickerItem) { _, item in
@@ -3198,10 +3384,14 @@ private struct ProgressEntryFormView: View {
             pickerItem = nil
             Task {
                 let data = try? await item.loadTransferable(type: Data.self)
-                if let data, let image = UIImage(data: data) {
-                    await MainActor.run {
+                await MainActor.run {
+                    // Patch 295: a failed/unreadable pick used
+                    // to do nothing at all, silently.
+                    if let data, let image = UIImage(data: data) {
                         slotImages[slot] = image
                         slotNewData[slot] = data
+                    } else {
+                        saveError = "That photo couldn't be loaded, so it wasn't added. Try a different photo."
                     }
                 }
             }
@@ -3237,7 +3427,7 @@ private struct ProgressEntryFormView: View {
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 11)
                     }
                 }
@@ -3272,7 +3462,7 @@ private struct ProgressEntryFormView: View {
     private var visualSection: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             ZStack {
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                     .fill(PlatonColor.surfaceSecondary)
                 if sliderTouched, let uiImage = UIImage(named: bodyFatComparisonAssetName(for: sliderPercent)) {
                     Image(uiImage: uiImage)
@@ -3286,7 +3476,7 @@ private struct ProgressEntryFormView: View {
             }
             .frame(maxWidth: .infinity)
             .frame(maxHeight: 420)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
             if sliderTouched {
                 Text("\(Int(sliderPercent))%")
                     .font(.system(size: PlatonType.hero, weight: .bold))
@@ -3354,12 +3544,30 @@ private struct ProgressEntryFormView: View {
                 showPhotoSourceDialog = true
             } label: {
                 ZStack {
-                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                         .fill(PlatonColor.surfaceSecondary)
                     if let image = slotImages[index] {
                         Image(uiImage: image)
                             .resizable()
                             .scaledToFill()
+                    } else if slotFilenames[index] != nil {
+                        // Patch 295: stored filename but the
+                        // file is gone — say so (it rendered
+                        // as an empty slot, invisible and,
+                        // with no ×, unremovable).
+                        VStack(spacing: 5) {
+                            Image(systemName: "photo.badge.exclamationmark")
+                                .font(.system(size: PlatonType.title3))
+                                .foregroundStyle(PlatonColor.danger)
+                            Text("Photo missing")
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.danger)
+                                .multilineTextAlignment(.center)
+                            Text(label)
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                        .padding(4)
                     } else {
                         VStack(spacing: 5) {
                             ZStack {
@@ -3377,18 +3585,19 @@ private struct ProgressEntryFormView: View {
                     }
                 }
                 .aspectRatio(3 / 3.1, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
             }
             .buttonStyle(.plain)
-            if slotImages[index] != nil {
+            if slotImages[index] != nil || slotFilenames[index] != nil {
                 Button { clearSlot(index) } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: PlatonType.title3))
                         .foregroundStyle(PlatonColor.text)
                         .background(Circle().fill(PlatonColor.surface))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(6)
                 .accessibilityLabel("Remove \(label) photo")
             }
         }
@@ -3402,6 +3611,20 @@ private struct ProgressEntryFormView: View {
     }
 
     private func save() {
+        // Patch 295: a typed-but-invalid measurement used to
+        // be silently dropped at save (the entry saved
+        // without it). Validate BEFORE writing any photo
+        // files, naming the offending field.
+        let measurementFields: [(String, String)] = [("Waist", waistText), ("Neck", neckText), ("Height", heightText)]
+            + (isFemale ? [("Hip", hipText)] : [])
+        for (site, text) in measurementFields {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            guard let value = inchesValue(text), value.isFinite, value > 0 else {
+                saveError = "The \(site.lowercased()) measurement can't be read — type it like 32 or 32.5, or clear the field. Nothing was saved."
+                return
+            }
+        }
         // Patch 206 (F146, P0): write replacement photos FIRST.
         // Any failed write aborts the save with an error, removes
         // the new files just written, and keeps every original —
@@ -3411,8 +3634,26 @@ private struct ProgressEntryFormView: View {
         var slotLabels: [String] = []
         var newlyWritten: [String] = []
         for index in 0..<3 {
-            if let data = slotNewData[index] {
-                let jpeg = (UIImage(data: data)?.jpegData(compressionQuality: 0.85)) ?? data
+            // Patch 295: an image in the slot with neither new
+            // data nor a stored filename must encode here or
+            // abort — never save silently without the photo.
+            var slotData = slotNewData[index]
+            if slotData == nil, slotFilenames[index] == nil, let image = slotImages[index] {
+                guard let encoded = image.jpegData(compressionQuality: 0.85) else {
+                    for written in newlyWritten { ProgressPhotoStore.delete(filename: written) }
+                    saveError = "A photo couldn't be prepared, so nothing was changed. Remove it and add it again."
+                    return
+                }
+                slotData = encoded
+            }
+            if let data = slotData {
+                // Patch 295: never write unreadable data as a
+                // .jpg — abort with the originals intact.
+                guard let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.85) else {
+                    for written in newlyWritten { ProgressPhotoStore.delete(filename: written) }
+                    saveError = "A photo couldn't be prepared, so nothing was changed. Remove it and add it again."
+                    return
+                }
                 guard let name = ProgressPhotoStore.saveJPEG(jpeg) else {
                     for written in newlyWritten { ProgressPhotoStore.delete(filename: written) }
                     saveError = "A photo couldn't be saved to this device, so nothing was changed. Free up some space and try again."
@@ -3431,13 +3672,31 @@ private struct ProgressEntryFormView: View {
         // Managed sites are rewritten from the fields; every
         // other stored site (legacy tape entries) is kept.
         var tapes = editingSet?.tapeMeasurements ?? []
-        tapes.removeAll { ["Waist", "Neck", "Height", "Hip"].contains($0.site) }
-        let fields: [(String, String)] = [("Waist", waistText), ("Neck", neckText), ("Height", heightText)]
-            + (isFemale ? [("Hip", hipText)] : [])
-        for (site, text) in fields {
+        // Patch 295: Hip is only managed for female profiles —
+        // a stored Hip tape on a male profile is legacy data
+        // and must survive an edit, not be deleted by it.
+        tapes.removeAll { ["Waist", "Neck", "Height"].contains($0.site) || (isFemale && $0.site == "Hip") }
+        let fields: [(String, String, String)] = [
+            ("Waist", waistText, initialWaistText),
+            ("Neck", neckText, initialNeckText),
+            ("Height", heightText, initialHeightText),
+        ] + (isFemale ? [("Hip", hipText, initialHipText)] : [])
+        for (site, text, initialText) in fields {
+            // Patch 295: untouched field — keep the original
+            // tape record exactly (both readings, stored
+            // unit). The profile-height prefill has no
+            // original, so it no longer saves itself as a
+            // measurement just because other content saved.
+            if text == initialText {
+                if let original = editingSet?.tapeMeasurements.first(where: { $0.site == site }) {
+                    tapes.append(original)
+                }
+                continue
+            }
             // Patch 124: field texts are display units — a
             // metric entry converts back to the stored inches
             // here, so the stored unit stays "in" either way.
+            // (Validity was checked at the top of save().)
             if let value = inchesValue(text), value > 0 {
                 // One entered reading: first == second, so the
                 // average is exactly the entered value. No
@@ -3782,7 +4041,7 @@ private struct ProgressPhotoCompareCard: View {
                 ProgressEntryPhotoView(filename: filename)
             } else {
                 ZStack {
-                    RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
                         .fill(PlatonColor.surfaceSecondary)
                     VStack(spacing: 6) {
                         Image(systemName: "camera")

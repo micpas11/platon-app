@@ -549,18 +549,26 @@ struct DashboardView: View {
     /// away for the day, exactly like the Weekly check-in
     /// row, and returns tomorrow. One per day; not editable
     /// from the Dashboard once done (weekly-row behaviour).
-    private var mesocycleCheckInDue: Bool {
+    private var mesocycleCheckInActiveToday: Bool {
         guard let profile else { return false }
         guard selectedDay.isSameDay(as: Date()) else { return false }
-        guard mesocycleIsActive(
+        return mesocycleIsActive(
             enabled: profile.mesocycleEnabled,
             startDate: profile.mesocycleStartDate,
             today: Date(),
             hardWeeks: profile.mesocycleHardWeeks,
             deloadWeeks: profile.mesocycleDeloadWeeks,
             extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)
-        ) else { return false }
-        return !mesocycleCheckInRecorded(raw: mesocycleCheckInDaysRaw, on: Date())
+        )
+    }
+
+    private var mesocycleCheckInDoneToday: Bool {
+        mesocycleCheckInActiveToday
+            && mesocycleCheckInRecorded(raw: mesocycleCheckInDaysRaw, on: Date())
+    }
+
+    private var mesocycleCheckInDue: Bool {
+        mesocycleCheckInActiveToday && !mesocycleCheckInDoneToday
     }
 
     // Patch 255 (rec 3) supersedes Patch 59/D19: a missed
@@ -794,11 +802,13 @@ struct DashboardView: View {
                             Text("Passed \(date.formatted(date: .abbreviated, time: .omitted))")
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
+                                .lineLimit(2, reservesSpace: true)
                         }
                     }
                 }
-                .frame(maxHeight: .infinity, alignment: .top)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
+            .frame(maxHeight: .infinity)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("DEXA date passed \(abs(days)) days ago — set a new date in Settings")
@@ -847,11 +857,13 @@ struct DashboardView: View {
                             Text(date.formatted(date: .abbreviated, time: .omitted))
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
+                                .lineLimit(2, reservesSpace: true)
                         }
                     }
                 }
-                .frame(maxHeight: .infinity, alignment: .top)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
+            .frame(maxHeight: .infinity)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(days == 0 ? "DEXA is today — open Settings" : "\(days) \(days == 1 ? "day" : "days") to next DEXA, \(date.formatted(date: .abbreviated, time: .omitted)) — open Settings")
@@ -989,15 +1001,18 @@ struct DashboardView: View {
                             Text("Complete any task to keep it going!")
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
+                                // Patch 295: reserve both lines so
+                                // this tile matches the DEXA tile.
+                                .lineLimit(2, reservesSpace: true)
                         }
                     }
                 }
-                .frame(maxHeight: .infinity, alignment: .top)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             if profile?.dexaEnabled == true, profile?.dexaDate != nil {
                 dexaCountdownTile
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
@@ -1053,7 +1068,7 @@ struct DashboardView: View {
                                 // Patch 206 (F233): height capped so
                                 // the header row is not inflated by
                                 // the 44pt hit frame; width keeps 44.
-                                .frame(minWidth: 44, minHeight: 36)
+                                .frame(minWidth: 44, minHeight: 44)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Previous week")
@@ -1064,7 +1079,7 @@ struct DashboardView: View {
                             Image(systemName: "chevron.right")
                                 .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                                 .foregroundStyle(weekOffset == 0 ? PlatonColor.muted : PlatonColor.accent)
-                                .frame(minWidth: 44, minHeight: 36)
+                                .frame(minWidth: 44, minHeight: 44)
                         }
                         .buttonStyle(.plain)
                         .disabled(weekOffset == 0)
@@ -1072,7 +1087,10 @@ struct DashboardView: View {
                         .accessibilityLabel("Next week")
                     }
                 }
-                HStack(spacing: 4) {
+                // Patch 295: 2pt gaps give each day column
+                // >=44pt at 375pt wide, so the selected ring
+                // (41pt, DayCircle) never overlaps neighbours.
+                HStack(spacing: 2) {
                     ForEach(snap.weekDays.indices, id: \.self) { dayIndex in
                         let day = snap.weekDays[dayIndex]
                         let state = snap.weekStates[dayIndex]
@@ -1127,9 +1145,9 @@ struct DashboardView: View {
                     }
                     .padding(.vertical, 9)
                     .padding(.horizontal, PlatonLayout.margin)
-                    .background(PlatonColor.linkSoft, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
+                    .background(PlatonColor.linkSoft, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                             .stroke(PlatonColor.line, lineWidth: 1)
                     )
                     .padding(.bottom, 14)
@@ -1153,22 +1171,41 @@ struct DashboardView: View {
                     subline: snap.workoutRowSubline,
                     isDone: snap.workoutDone,
                     status: checklistStatus(isDone: snap.workoutDone, index: 1)
-                ) { var t = Transaction(); t.animation = nil; withTransaction(t) { tabSelection.wrappedValue = 3 } } // Patch 272: instant tab cut, no cross-fade
+                ) {
+                    // Patch 295: hand the viewed day over,
+                    // like Nutrition — a past-day row no
+                    // longer just lands on today.
+                    NotificationCenter.default.post(
+                        name: .platonOpenWorkoutTab, object: selectedDay)
+                }
                 checklistDivider
                 ChecklistRow(
                     title: "Nutrition",
                     subline: snap.nutritionRowSubline,
                     isDone: snap.nutritionDone,
                     status: checklistStatus(isDone: snap.nutritionDone, index: 2),
-                    isLast: !snap.mesocycleDue && !snap.checkInDue
-                ) { var t = Transaction(); t.animation = nil; withTransaction(t) { tabSelection.wrappedValue = 1 } } // Patch 272: instant tab cut, no cross-fade
-                if snap.mesocycleDue {
+                    isLast: !snap.mesocycleDue && !snap.mesocycleDone && !snap.checkInDue
+                ) {
+                    // Patch 295: hand the VIEWED day to
+                    // Nutrition (past-day browsing landed on
+                    // today there). MainTabView switches the
+                    // tab; NutritionView sets its pager day
+                    // from the payload.
+                    NotificationCenter.default.post(
+                        name: .platonOpenNutritionTab, object: selectedDay)
+                }
+                if snap.mesocycleDue || snap.mesocycleDone {
                     checklistDivider
+                    // Patch 295: done today stays tappable
+                    // to edit today's answers (was: row
+                    // vanished, no edit path).
                     ChecklistRow(
                         title: "Daily check-in",
-                        subline: "Soreness, sleep & effort",
-                        isDone: false,
-                        status: checklistStatus(isDone: false, index: 3),
+                        subline: snap.mesocycleDone
+                            ? "Done today · tap to edit"
+                            : "Soreness, sleep & effort",
+                        isDone: snap.mesocycleDone,
+                        status: checklistStatus(isDone: snap.mesocycleDone, index: 3),
                         isLast: !snap.checkInDue
                     ) { showMesocycleCheckIn = true }
                 }
@@ -1222,6 +1259,7 @@ struct DashboardView: View {
         var workoutDone: Bool = false
         var nutritionDone: Bool = false
         var mesocycleDue: Bool = false
+        var mesocycleDone: Bool = false
         var checkInDue: Bool = false
         var weightRowTitle: String = ""
         var weightRowSubline: String = ""
@@ -1247,10 +1285,11 @@ struct DashboardView: View {
         let calories = selectedDayCalories
         snap.nutritionDone = calories > 0
         snap.mesocycleDue = mesocycleCheckInDue
+        snap.mesocycleDone = mesocycleCheckInDoneToday
         snap.checkInDue = checkInDue
-        snap.checklistDoneCount = [snap.weighedIn, snap.workoutDone, snap.nutritionDone]
+        snap.checklistDoneCount = [snap.weighedIn, snap.workoutDone, snap.nutritionDone, snap.mesocycleDone]
             .filter { $0 }.count
-        snap.checklistRowCount = 3 + (snap.mesocycleDue ? 1 : 0) + (snap.checkInDue ? 1 : 0)
+        snap.checklistRowCount = 3 + ((snap.mesocycleDue || snap.mesocycleDone) ? 1 : 0) + (snap.checkInDue ? 1 : 0)
         snap.weightRowTitle = weightRowTitle
         snap.weightRowSubline = weightRowSubline
         let selectedState = weekDayState(for: selectedDay, taskDays: taskDays, program: program)
@@ -1616,6 +1655,13 @@ private struct DailyWeighInSheet: View {
     @State private var notificationsDenied = false
     @State private var periodLoggedForDay: Bool
     @State private var showTimePicker = false
+    /// Patch 295 (save-failure class): this sheet saves with
+    /// `platonSave()` + a LOCAL alert — the MainTabView alert
+    /// sits behind this sheet, and dismissing anyway lost
+    /// the typed weight with no visible reason.
+    @State private var showSaveFailed = false
+    @State private var showDeleteWeighInConfirm = false
+    @State private var showRemovePeriodConfirm = false
 
     init(lastWeighIn: WeighIn?, day: Date, dayWeighIn: WeighIn?, profile: Profile?, cycleState: CycleState?) {
         self.lastWeighIn = lastWeighIn
@@ -1900,7 +1946,25 @@ private struct DailyWeighInSheet: View {
         } else {
             modelContext.insert(WeighIn(date: day, weightLbs: lbs, periodStarted: periodStarted))
         }
-        modelContext.platonSaveChecked()
+        guard modelContext.platonSave() else {
+            showSaveFailed = true
+            return
+        }
+        dismiss()
+    }
+
+    /// Patch 295: delete this day's weigh-in (there was no
+    /// delete path — a mistyped weight could only be
+    /// overwritten, never removed). Confirmed in the body;
+    /// a failed save keeps the sheet and says so locally.
+    private func deleteWeighIn() {
+        guard let existing = dayWeighIn, existing.date.isSameDay(as: day) else { return }
+        modelContext.delete(existing)
+        guard modelContext.platonSave() else {
+            showSaveFailed = true
+            return
+        }
+        dayWeighIn = nil
         dismiss()
     }
 
@@ -1925,8 +1989,29 @@ private struct DailyWeighInSheet: View {
             starts.append(start)
         }
         state.periodStarts = starts
-        modelContext.platonSaveChecked()
+        guard modelContext.platonSave() else {
+            showSaveFailed = true
+            return
+        }
         periodLoggedForDay = true
+    }
+
+    /// Patch 295: undo a period log for this day (it was
+    /// irreversible from here). Removes the CycleState start
+    /// for the day and clears the weigh-in's flag; confirmed
+    /// in the body, local alert on save failure.
+    private func removePeriodStart() {
+        if let cycleState {
+            cycleState.periodStarts = cycleState.periodStarts.filter { !$0.isSameDay(as: day) }
+        }
+        if let existing = dayWeighIn, existing.date.isSameDay(as: day) {
+            existing.periodStarted = false
+        }
+        guard modelContext.platonSave() else {
+            showSaveFailed = true
+            return
+        }
+        periodLoggedForDay = false
     }
 
     var body: some View {
@@ -1959,6 +2044,13 @@ private struct DailyWeighInSheet: View {
                 deniedRemindersNote
             }
             saveButton
+            if dayWeighIn != nil {
+                Button("Remove weigh-in", role: .destructive) {
+                    showDeleteWeighInConfirm = true
+                }
+                .font(.system(size: PlatonType.sub, weight: .semibold))
+                .frame(maxWidth: .infinity, minHeight: 44)
+            }
             if cycleVisible {
                 periodRow
             }
@@ -1999,6 +2091,36 @@ private struct DailyWeighInSheet: View {
         .sheet(isPresented: $showTimePicker) {
             timePickerSheet
         }
+        // Patch 295: local save-failure alert (see
+        // `showSaveFailed`) + destructive confirmations.
+        .alert("Couldn't save", isPresented: $showSaveFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Your change could not be saved and was undone. Please try again.")
+        }
+        .confirmationDialog("Remove this weigh-in?", isPresented: $showDeleteWeighInConfirm, titleVisibility: .visible) {
+            Button("Remove weigh-in", role: .destructive) { deleteWeighIn() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The weight logged for \(dayLabel) will be removed.")
+        }
+        .confirmationDialog("Remove period log?", isPresented: $showRemovePeriodConfirm, titleVisibility: .visible) {
+            Button("Remove period log", role: .destructive) { removePeriodStart() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The period start logged for \(dayLabel) will be removed.")
+        }
+        // Patch 295: floating Done pill while typing (the
+        // keyboard Done toolbar is removed app-wide, Patch
+        // 91.7 — this sheet still carried one). The pill
+        // commits the typed weight; Save/steppers/focus loss
+        // commit too, as before.
+        .overlay(alignment: .bottomTrailing) {
+            if isEditingWeight {
+                PlatonDonePill { commitTypedWeight() }
+                    .padding(PlatonLayout.margin)
+            }
+        }
     }
 
     private var header: some View {
@@ -2020,7 +2142,8 @@ private struct DailyWeighInSheet: View {
                 Image(systemName: "xmark")
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
-                    .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Close")
         }
@@ -2068,14 +2191,9 @@ private struct DailyWeighInSheet: View {
                     .onChange(of: weightFieldFocused) { _, focused in
                         if !focused { commitTypedWeight() }
                     }
-                    .toolbar {
-                        ToolbarItemGroup(placement: .keyboard) {
-                            Spacer()
-                            Button("Done") { commitTypedWeight() }
-                                .font(.system(size: PlatonType.body, weight: .semibold))
-                                .foregroundStyle(PlatonColor.accent)
-                        }
-                    }
+                    // Patch 295: no keyboard Done toolbar
+                    // (removed app-wide, Patch 91.7) — the
+                    // floating Done pill in `body` replaces it.
                     .accessibilityLabel("Weight, type a value in \(unitLabel)")
             } else {
                 Button(action: { withAnimation(PlatonMotion.spring) { beginEditingWeight() } }) {
@@ -2112,9 +2230,9 @@ private struct DailyWeighInSheet: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 10)
-        .background(PlatonColor.surface2, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .background(PlatonColor.surface2, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                 .stroke(PlatonColor.line, lineWidth: 1)
         )
     }
@@ -2127,6 +2245,8 @@ private struct DailyWeighInSheet: View {
             Button("Edit") { showTimePicker = true }
                 .font(.system(size: PlatonType.body, weight: .medium))
                 .foregroundStyle(PlatonColor.accent)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
             Spacer()
             Toggle("", isOn: reminderToggleBinding)
                 .labelsHidden()
@@ -2173,13 +2293,19 @@ private struct DailyWeighInSheet: View {
     }
 
     private var periodRow: some View {
-        Button(periodLoggedForDay ? "Period logged for \(dayLabel) ✓" : "Period started? → Log it") {
-            logPeriodStart()
+        // Patch 295: a logged period can be removed again
+        // (confirmed) — it was irreversible from this sheet.
+        Button(periodLoggedForDay ? "Period logged for \(dayLabel) ✓ · Remove" : "Period started? → Log it") {
+            if periodLoggedForDay {
+                showRemovePeriodConfirm = true
+            } else {
+                logPeriodStart()
+            }
         }
         .font(.system(size: PlatonType.sub, weight: .semibold))
         .foregroundStyle(periodLoggedForDay ? PlatonColor.volt : PlatonColor.accent)
-        .frame(maxWidth: .infinity)
-        .disabled(periodLoggedForDay || isFutureDay)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .disabled(isFutureDay)
     }
 
     private var timePickerSheet: some View {
@@ -2214,13 +2340,12 @@ private struct DayCircle: View {
 
     var body: some View {
         // Patch 59 (D08–D13): the `.day` column — gap 7,
-        // padding 6 top / 2 bottom. Balls are a fixed 40×40
-        // (never shrunk: no sub-40 value exists); at narrow
-        // widths the 40pt ball overflows its flexible column
-        // symmetrically into the card padding, as the
-        // reference 7-column grid does. The column itself
-        // stays flexible (`maxWidth: .infinity`) with the
-        // 4pt grid gap from the parent HStack.
+        // padding 6 top / 2 bottom. Patch 295: ball 36×36
+        // with a 41pt selected ring — the old 40pt ball /
+        // 46.5pt ring overlapped neighbouring columns at
+        // 375pt wide (column ≈44.7pt with the 2pt gaps).
+        // The column stays flexible (`maxWidth: .infinity`)
+        // and the whole column is the tap target.
         VStack(spacing: 7) {
             Text(day, format: .dateTime.weekday(.abbreviated))
                 .textCase(.uppercase)
@@ -2250,20 +2375,21 @@ private struct DayCircle: View {
                 if isSelected {
                     Circle()
                         .stroke(PlatonColor.bg, lineWidth: 2)
-                        .frame(width: 42, height: 42)
+                        .frame(width: 38, height: 38)
                     Circle()
                         .stroke(PlatonColor.accent, lineWidth: 2.5)
-                        .frame(width: 46.5, height: 46.5)
+                        .frame(width: 41, height: 41)
                 }
                 Text(day, format: .dateTime.day())
                     .font(.system(size: PlatonType.body, weight: isToday ? .bold : .semibold).monospacedDigit())
                     .foregroundStyle(ballTextColor)
             }
-            .frame(width: 40, height: 40)
+            .frame(width: 36, height: 36)
         }
         .padding(.top, 6)
         .padding(.bottom, 2)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .contentShape(Rectangle())
     }
 
     private var dowColor: Color {
@@ -2363,15 +2489,21 @@ private struct ChecklistRow: View {
                 // haptic when the row completes while mounted.
                 PlatonCompletionCheck(isComplete: isDone)
                 VStack(alignment: .leading, spacing: 2) {
+                    // Patch 295: one line each, truncating —
+                    // long workout names squeezed the status
+                    // word / chevron at the 293 scale.
                     Text(title)
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .tracking(PlatonType.trackingRow)
                         .foregroundStyle(isDone ? PlatonColor.muted : PlatonColor.text)
+                        .lineLimit(1)
                     Text(subline)
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
+                        .lineLimit(1)
                 }
-                Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Spacer(minLength: 0)
                 // Trailing status word — shown only when the
                 // row carries one ("Log"/"Start"). Completed
                 // rows show NO word: the checked box already
@@ -2381,6 +2513,7 @@ private struct ChecklistRow: View {
                 if status != .done && status != .none {
                     Text(status.label)
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .font(.system(size: PlatonType.footnote, weight: .semibold))
                         .foregroundStyle(status.color)
                 }
