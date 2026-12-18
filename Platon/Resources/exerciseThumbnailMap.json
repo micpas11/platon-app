@@ -59,6 +59,11 @@
   "peak": "cheat-curl-peak.jpg",
   "start": "cheat-curl-start.jpg"
  },
+ "barbell-deadlift-progression": {
+  "muscle": "Glutes",
+  "peak": "deadlift-peak.jpg",
+  "start": "deadlift-start.jpg"
+ },
  "barbell-good-mornings": {
   "muscle": "Hamstrings",
   "peak": "bodyweight-good-morning-start.jpg",
@@ -199,6 +204,56 @@
   "peak": "chin-ups-peak.jpg",
   "start": "chin-ups-start.jpg"
  },
+ "close-grip-barbell-bench-press": {
+  "muscle": "Triceps",
+  "peak": "close-grip-bench-press-peak.jpg",
+  "start": "close-grip-bench-press-start.jpg"
+ },
+ "close-grip-dumbbell-press": {
+  "muscle": "Pec Major",
+  "peak": "close-grip-db-bench-press-peak.jpg",
+  "start": "close-grip-db-bench-press-start.jpg"
+ },
+ "close-grip-lat-pulldown": {
+  "muscle": "Lats",
+  "peak": "close-grip-lat-pulldown-peak.jpg",
+  "start": "close-grip-lat-pulldown-start.jpg"
+ },
+ "close-grip-underhand-lat-pulldown": {
+  "muscle": "Lats",
+  "peak": "close-grip-lat-pulldown-peak.jpg",
+  "start": "close-grip-lat-pulldown-start.jpg"
+ },
+ "conventional-barbell-deadlift": {
+  "muscle": "Glutes",
+  "peak": "deadlift-peak.jpg",
+  "start": "deadlift-start.jpg"
+ },
+ "dead-bug-bodyweight": {
+  "muscle": "Transverse Abdominis",
+  "peak": "dead-bug-peak.jpg",
+  "start": "dead-bug-start.jpg"
+ },
+ "dead-hang": {
+  "muscle": "Forearms",
+  "peak": "dead-hang-main.jpg",
+  "start": null
+ },
+ "decline-barbell-bench-press": {
+  "muscle": "Pec Major",
+  "peak": "decline-bench-press-barbell-peak.jpg",
+  "start": "decline-bench-press-barbell-start.jpg"
+ },
+ "decline-weighted-sit-ups": {
+  "muscle": "Rectus Abdominis",
+  "peak": "decline-crunch-peak.jpg",
+  "start": null
+ },
+ "dumbbell-bench-press": {
+  "muscle": "Pec Major",
+  "peak": "db-bench-press-peak.jpg",
+  "start": null
+ },
  "dumbbell-chest-supported-row-mid-upper-back": {
   "muscle": "Rhomboids",
   "peak": "chest-supported-db-row-peak.jpg",
@@ -229,6 +284,26 @@
   "peak": "chest-supported-dumbbell-shrug-peak.jpg",
   "start": "chest-supported-dumbbell-shrug-start.jpg"
  },
+ "dumbbell-step-up-box": {
+  "muscle": "Quadriceps",
+  "peak": "db-step-up-to-balance-peak.jpg",
+  "start": "db-step-up-to-balance-start.jpg"
+ },
+ "ez-bar-curl": {
+  "muscle": "Biceps",
+  "peak": "close-grip-ez-bar-curl-peak.jpg",
+  "start": "close-grip-ez-bar-curl-start.jpg"
+ },
+ "goblet-squat-dumbbell-kettlebell": {
+  "muscle": "Quadriceps",
+  "peak": "db-squat-peak.jpg",
+  "start": "db-squat-start.jpg"
+ },
+ "hammer-curl-dumbbell": {
+  "muscle": "Brachialis",
+  "peak": "cross-body-hammer-curl-start.jpg",
+  "start": null
+ },
  "hanging-knee-raise": {
   "muscle": "Rectus Abdominis",
   "peak": "captains-chair-knee-raise-peak.jpg",
@@ -238,6 +313,11 @@
   "muscle": "Glutes",
   "peak": "back-extension-peak.jpg",
   "start": "back-extension-start.jpg"
+ },
+ "incline-barbell-bench-press": {
+  "muscle": "Pec Major",
+  "peak": "close-grip-incline-bench-peak.jpg",
+  "start": "close-grip-incline-bench-start.jpg"
  },
  "lateral-band-walk-resistance-band": {
   "muscle": "Gluteus Medius",
@@ -284,6 +364,11 @@
   "peak": "behind-the-neck-pull-ups-peak.jpg",
   "start": "behind-the-neck-pull-ups-start.jpg"
  },
+ "push-up-bodyweight": {
+  "muscle": "Pec Major",
+  "peak": "clap-push-ups-peak.jpg",
+  "start": "clap-push-ups-start.jpg"
+ },
  "resistance-band-pull-apart": {
   "muscle": "Posterior Deltoid",
   "peak": "band-pull-apart-peak.jpg",
@@ -313,6 +398,16 @@
   "muscle": "Biceps",
   "peak": "cable-curl-peak.jpg",
   "start": "cable-curl-start.jpg"
+ },
+ "single-leg-romanian-deadlift": {
+  "muscle": "Hamstrings",
+  "peak": "db-kickstand-deadlift-start.jpg",
+  "start": null
+ },
+ "skull-crusher-lying-ez-bar-triceps-extension": {
+  "muscle": "Triceps",
+  "peak": "db-skull-crusher-peak.jpg",
+  "start": null
  },
  "smith-machine-row-bent-over": {
   "muscle": "Lats",
