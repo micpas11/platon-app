@@ -1136,14 +1136,12 @@ struct DashboardView: View {
         // reads 3 when the check-in row is not rendered.
         PlatonCard {
             VStack(spacing: 0) {
-                // Patch 313 (user, Dec 18, 2026): same row height
-                // as the "This week" header above (its chevrons
-                // carry 44pt hit frames), so "Today" / "2 of 4
-                // done" centre in the row instead of hugging the
-                // card's top corners. Same component, same type
-                // tokens as "This week" — only the row height
-                // differed.
-                PlatonSectionHeader(title: snap.checklistTitle, trailing: "\(snap.checklistDoneCount) of \(snap.checklistRowCount) done", minRowHeight: PlatonLayout.hitTarget)
+                // Patch 313/314 (user, Dec 18, 2026): the shared
+                // header's row is always 44pt with the title
+                // centred (the "This week" look), so "Today" /
+                // "2 of 4 done" centre identically instead of
+                // hugging the card's top corners.
+                PlatonSectionHeader(title: snap.checklistTitle, trailing: "\(snap.checklistDoneCount) of \(snap.checklistRowCount) done")
                 // Patch 78 (D-07): the `.dash-daybar` sits INSIDE
                 // the checklist card, between the head and the
                 // rows — link-soft fill, 1px line border, radius

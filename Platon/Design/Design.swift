@@ -1653,32 +1653,20 @@ struct PlatonSectionHeader: View {
     /// Hydration headings migrate onto this). Default 0 keeps
     /// every existing call site's geometry.
     var topPadding: CGFloat = 0
-    /// Patch 313 (user, Dec 18, 2026): optional floor for the
-    /// header row height. A header whose trailing view carries
-    /// 44pt hit frames (Dashboard "This week" chevrons) renders
-    /// a 44pt row with the title centred in it; a text-only
-    /// header ("Today" + "2 of 4 done") renders text-height and
-    /// hugs the card's top corners. Passing the same height
-    /// centres both identically. Default nil keeps every other
-    /// call site's geometry.
-    var minRowHeight: CGFloat?
-
-    init(title: String, trailing: String? = nil, topPadding: CGFloat = 0, minRowHeight: CGFloat? = nil) {
+    init(title: String, trailing: String? = nil, topPadding: CGFloat = 0) {
         self.title = title
         self.trailing = trailing
         self.trailingView = nil
         self.topPadding = topPadding
-        self.minRowHeight = minRowHeight
     }
 
     /// Trailing-view initializer (Patch 107.2, F47): same
     /// `.card-head` spec; the view replaces the muted label.
-    init<Content: View>(title: String, topPadding: CGFloat = 0, minRowHeight: CGFloat? = nil, @ViewBuilder trailing: () -> Content) {
+    init<Content: View>(title: String, topPadding: CGFloat = 0, @ViewBuilder trailing: () -> Content) {
         self.title = title
         self.trailing = nil
         self.trailingView = AnyView(trailing())
         self.topPadding = topPadding
-        self.minRowHeight = minRowHeight
     }
 
     var body: some View {
@@ -1686,6 +1674,17 @@ struct PlatonSectionHeader: View {
         // `trackingSection`, trailing muted sub medium, `gap`
         // bottom margin. (Patch 206: the trailing ink is
         // `muted`; an earlier comment here wrongly said faint.)
+        // Patch 314 (user, Dec 18, 2026): the row is ALWAYS
+        // `hitTarget` (44pt) tall, title centred — the uniform
+        // look. Patch 313 made this an opt-in for Dashboard
+        // "Today" (text-only headers hugged the card's top
+        // corners while "This week" centred in the 44pt row
+        // its chevron hit frames imposed); the user asked for
+        // it everywhere, so the height is the component's own
+        // spec now, not a caller option. Headers whose
+        // trailing control already carries a 44pt frame
+        // (filter menus, week chevrons) are unchanged; every
+        // text-only header gains the same centred row.
         HStack {
             Text(title)
                 .font(.system(size: PlatonType.body, weight: .bold))
@@ -1700,7 +1699,7 @@ struct PlatonSectionHeader: View {
                     .foregroundStyle(PlatonColor.muted)
             }
         }
-        .frame(minHeight: minRowHeight)
+        .frame(minHeight: PlatonLayout.hitTarget)
         .padding(.top, topPadding)
         .padding(.bottom, PlatonLayout.gap)
     }
