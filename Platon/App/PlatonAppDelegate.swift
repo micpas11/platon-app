@@ -79,4 +79,10 @@ extension Notification.Name {
     /// the viewed day. MainTabView selects Workout (tag 3),
     /// WorkoutView expands that day when in the current week.
     static let platonOpenWorkoutTab = Notification.Name("platon.openWorkoutTab")
+    /// Patch 304.3: posted by ExportView's "Choose CSV files"
+    /// button. MainTabView presents the import host as a
+    /// root-level fullScreenCover, outside the Dashboard ->
+    /// Settings -> Export navigation stack, so the document
+    /// picker's dismissal has no stack to unwind.
+    static let platonOpenCSVImport = Notification.Name("platon.openCSVImport")
 }

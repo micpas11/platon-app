@@ -14,6 +14,14 @@ import UniformTypeIdentifiers
 /// `presentShareSheet`, Patch 122): UIActivityViewController
 /// has no push equivalent and is a share action, not a menu.
 struct ExportView: View {
+    /// Patch 304.3: true only for the root-level import host
+    /// MainTabView presents as a fullScreenCover. The pushed
+    /// Settings instance leaves this false and its import
+    /// button hands off to the root instead of presenting
+    /// the picker from inside the navigation stack.
+    var importHost = false
+    @Environment(\.dismiss) private var dismiss
+    @State private var didAutoPresentImportPicker = false
     @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
     @Query(sort: \FoodEntry.date) private var foodEntries: [FoodEntry]
     @Query(sort: \WorkoutSession.date) private var sessions: [WorkoutSession]
@@ -265,7 +273,18 @@ struct ExportView: View {
                     .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)
                 Button {
-                    presentImportPicker()
+                    // Patch 304.3: the pushed page never
+                    // presents the picker itself — it asks
+                    // MainTabView for the root import cover.
+                    // Only the host instance (already in that
+                    // cover) presents directly, e.g. retrying
+                    // after a cancelled review.
+                    if importHost {
+                        presentImportPicker()
+                    } else {
+                        NotificationCenter.default.post(
+                            name: .platonOpenCSVImport, object: nil)
+                    }
                 } label: {
                     HStack(spacing: PlatonLayout.gap) {
                         Text("Choose CSV files")
@@ -344,13 +363,13 @@ struct ExportView: View {
                     }
                 }
             } else if showImportCancelled {
-                PlatonPopDialog(title: "Import cancelled", onClose: { showImportCancelled = false }) {
+                PlatonPopDialog(title: "Import cancelled", onClose: { showImportCancelled = false; closeImportHostIfNeeded() }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Nothing was changed.")
                             .font(.system(size: PlatonType.body))
                             .lineSpacing(PlatonType.body * 0.55)
                             .padding(.top, 8)
-                        Button("OK") { showImportCancelled = false }
+                        Button("OK") { showImportCancelled = false; closeImportHostIfNeeded() }
                             .platonPopStart()
                             .padding(.top, 11)
                     }
@@ -368,7 +387,7 @@ struct ExportView: View {
                     }
                 }
             } else if showImportSummary {
-                PlatonPopDialog(title: "Import complete", onClose: { showImportSummary = false }) {
+                PlatonPopDialog(title: "Import complete", onClose: { showImportSummary = false; closeImportHostIfNeeded() }) {
                     VStack(alignment: .leading, spacing: 0) {
                         ScrollView {
                             Text(importSummaryText)
@@ -378,13 +397,13 @@ struct ExportView: View {
                         }
                         .frame(maxHeight: 300)
                         .padding(.top, 8)
-                        Button("OK") { showImportSummary = false }
+                        Button("OK") { showImportSummary = false; closeImportHostIfNeeded() }
                             .platonPopStart()
                             .padding(.top, 11)
                     }
                 }
             } else if showImportError {
-                PlatonPopDialog(title: "Import failed", onClose: { showImportError = false }) {
+                PlatonPopDialog(title: "Import failed", onClose: { showImportError = false; closeImportHostIfNeeded() }) {
                     VStack(alignment: .leading, spacing: 0) {
                         ScrollView {
                             Text(importErrorText)
@@ -394,7 +413,7 @@ struct ExportView: View {
                         }
                         .frame(maxHeight: 300)
                         .padding(.top, 8)
-                        Button("OK") { showImportError = false }
+                        Button("OK") { showImportError = false; closeImportHostIfNeeded() }
                             .platonPopStart()
                             .padding(.top, 11)
                     }
@@ -404,7 +423,22 @@ struct ExportView: View {
         // Patch 265 (P0-2): refresh the quarantine notice on
         // appear and whenever a blob is quarantined while
         // this page is up.
-        .onAppear { quarantineNotice = BlobQuarantine.userMessage }
+        .onAppear {
+            quarantineNotice = BlobQuarantine.userMessage
+            // Patch 304.3: the root host opens the picker
+            // itself once the cover has settled, so the
+            // user lands straight in Files. The picker is
+            // presented from the cover's hierarchy — its
+            // dismissal returns here, never to a popped
+            // Settings stack, and the review gate below
+            // shows inside the cover.
+            if importHost, !didAutoPresentImportPicker {
+                didAutoPresentImportPicker = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    presentImportPicker()
+                }
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .platonBlobQuarantined)) { _ in
             quarantineNotice = BlobQuarantine.userMessage
         }
@@ -1119,6 +1153,14 @@ struct ExportView: View {
         showImportCancelled = true
     }
 
+    /// Patch 304.3: closes the root import cover (summary /
+    /// error / cancelled acknowledged, or picker cancelled),
+    /// returning to the pushed Export page exactly as left.
+    /// No-op on the pushed instance, whose dismiss would pop.
+    private func closeImportHostIfNeeded() {
+        if importHost { dismiss() }
+    }
+
     private func handleImportResult(_ result: Result<[URL], Error>) {
         switch result {
         case .failure(let error):
@@ -1163,6 +1205,10 @@ struct ExportView: View {
             onCancel: {
                 Task { @MainActor in
                     self.importPickerCoordinator = nil
+                    // Patch 304.3: cancelling the picker in
+                    // the root host closes the cover and
+                    // returns to Export untouched.
+                    self.closeImportHostIfNeeded()
                 }
             }
         )

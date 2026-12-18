@@ -29,6 +29,11 @@ struct MainTabView: View {
     @AppStorage("platon.inProgressWorkout.v1") private var inProgressWorkoutJSON = ""
     @State private var returnBarCache = ReturnBarCache()
     @State private var showDiscardWorkoutConfirm = false
+    /// Patch 304.3: root-level CSV import host. Presented
+    /// here, above every tab's navigation stack, so picking
+    /// a file can never pop Settings/Export (304/304.1/304.2
+    /// all still unwound to Dashboard on the phone).
+    @State private var showCSVImport = false
 
     /// Patch 270: name/start/progress decoded from the stored
     /// snapshot, cached by exact JSON (261 lesson: never
@@ -139,6 +144,15 @@ struct MainTabView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .platonOpenWorkoutTab)) { _ in
             selectTabWithoutCrossFade(3)
+        }
+        // Patch 304.3: CSV import lives at the root. The
+        // cover is outside the Settings navigation stack;
+        // closing it returns to Export exactly as left.
+        .onReceive(NotificationCenter.default.publisher(for: .platonOpenCSVImport)) { _ in
+            showCSVImport = true
+        }
+        .fullScreenCover(isPresented: $showCSVImport) {
+            ExportView(importHost: true)
         }
         // Patch 80: re-assert on every foreground return, matching
         // the Dashboard's greeting re-check. Never prompts.
