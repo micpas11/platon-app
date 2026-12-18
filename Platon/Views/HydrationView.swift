@@ -622,15 +622,28 @@ struct HydrationView: View {
                                             .foregroundStyle(PlatonColor.accent)
                                     }
                                     // Patch 206 (W3-11): 44pt hit
-                                    // target; the 36pt circle stays
-                                    // centred in it (top inset 8 -> 4
-                                    // keeps the circle where it was).
-                                    .frame(width: 44, height: 44)
+                                    // target around the smaller
+                                    // circle. Patch 293.2: the hit
+                                    // frame is offset by half the
+                                    // size difference on both axes
+                                    // (below) so the CIRCLE — not
+                                    // the hit frame — sits exactly
+                                    // over the spacer reserved in
+                                    // the header label: flush with
+                                    // the rows' trailing edge and
+                                    // centred on the "Drinks" title.
+                                    // The old fixed 4pt top inset
+                                    // assumed a 36pt circle; after
+                                    // the 293 scale-down (30pt) it
+                                    // left the circle 7pt in from
+                                    // the edge and 3pt low.
+                                    .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Add a drink")
-                                .padding(.top, 4)
+                                .padding(.top, PlatonLayout.gapRow - (PlatonLayout.hitTarget - PlatonLayout.iconButtonSize) / 2)
+                                .offset(x: (PlatonLayout.hitTarget - PlatonLayout.iconButtonSize) / 2)
                             }
 
                             if drinksExpanded {
