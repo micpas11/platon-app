@@ -595,7 +595,12 @@ struct HydrationView: View {
                             Button {
                                 drinksExpanded.toggle()
                             } label: {
-                                HStack(spacing: PlatonLayout.gapRow) {
+                                // Patch 307: title/chevron nudged
+                                // 2pt in from the card edge (the
+                                // "+" moves 2pt in from its edge
+                                // below), and the row is explicitly
+                                // centre-aligned top-to-bottom.
+                                HStack(alignment: .center, spacing: PlatonLayout.gapRow) {
                                     Text("Drinks")
                                         .font(.system(size: PlatonType.body, weight: .bold))
                                         .tracking(PlatonType.trackingSection)
@@ -610,7 +615,8 @@ struct HydrationView: View {
                                     Color.clear
                                         .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 2)
+                                .frame(maxWidth: .infinity, minHeight: PlatonLayout.iconButtonSize, alignment: .leading)
                                 // Patch 110.2 (F48): hit shape INSIDE the label — the
                                 // Button-level contentShape did not make the Spacer gap
                                 // tappable on the phone; the label itself must hit-test
@@ -618,29 +624,14 @@ struct HydrationView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            // Patch 91.8: 8pt of extra top inset so
-                            // the 36pt "+" circle reads clearly
-                            // inside the card instead of creeping
-                            // onto the top-right corner arc
-                            // (measured ~19pt diagonal gap at the
-                            // reference 14/16pt insets). Deliberate
-                            // deviation from the reference geometry
-                            // (v.126 L129-130, L1154, L1520) — the
-                            // button keeps its size, glyph, action,
-                            // and title-row alignment, in both log
-                            // states (this header is shared).
-                            .padding(.top, PlatonLayout.gapRow)
-                            // Patch 93.2: the 8pt top inset above
-                            // pushed this row 8pt low in the card
-                            // (22pt above the row, 14pt below: card
-                            // padding 14 + inset 8 vs padding 14
-                            // alone), so the collapsed card read
-                            // bottom-aligned. A matching 8pt bottom
-                            // inset ONLY when collapsed centres the
-                            // row (22/22); the expanded state is
-                            // pixel-identical, and the 91.8 corner
-                            // clearance is untouched in both states.
-                            .padding(.bottom, drinksExpanded ? 0 : 8)
+                            // Patch 307: no extra top inset.
+                            // The card's own vertical padding
+                            // (cardPadV) is now the space above
+                            // the header and, collapsed, below
+                            // it too; expanded, the rows' top
+                            // padding matches cardPadV — so the
+                            // header sits centred top-to-bottom
+                            // in both states instead of low.
                             .contentShape(Rectangle())
                             .overlay(alignment: .topTrailing) {
                                 Button { path.append(.beverages(date: selectedDate)) } label: {
@@ -679,8 +670,12 @@ struct HydrationView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Add a drink")
-                                .padding(.top, PlatonLayout.gapRow - (PlatonLayout.hitTarget - PlatonLayout.iconButtonSize) / 2)
-                                .offset(x: (PlatonLayout.hitTarget - PlatonLayout.iconButtonSize) / 2)
+                                // Patch 307: circle top aligns with the
+                                // header row top, and the circle
+                                // sits 2pt in from the trailing
+                                // edge (was flush with the rows).
+                                .offset(x: (PlatonLayout.hitTarget - PlatonLayout.iconButtonSize) / 2 - 2,
+                                        y: -(PlatonLayout.hitTarget - PlatonLayout.iconButtonSize) / 2)
                             }
 
                             if drinksExpanded {
@@ -754,7 +749,9 @@ struct HydrationView: View {
                                             )
                                         }
                                     }
-                                    .padding(.top, PlatonLayout.gapRow)
+                                    // Patch 307: matches cardPadV
+                                    // above the header, centring it.
+                                    .padding(.top, PlatonLayout.cardPadV)
                                 }
                                 // Reference count line (Patch 45): at
                                 // the BOTTOM of the expanded card, not
