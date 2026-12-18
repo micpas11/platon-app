@@ -1077,7 +1077,7 @@ struct DashboardView: View {
                                 // Patch 206 (F233): height capped so
                                 // the header row is not inflated by
                                 // the 44pt hit frame; width keeps 44.
-                                .frame(minWidth: 44, minHeight: 44)
+                                .frame(minWidth: PlatonLayout.hitTarget, minHeight: PlatonLayout.hitTarget)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Previous week")
@@ -1088,7 +1088,7 @@ struct DashboardView: View {
                             Image(systemName: "chevron.right")
                                 .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                                 .foregroundStyle(weekOffset == 0 ? PlatonColor.muted : PlatonColor.accent)
-                                .frame(minWidth: 44, minHeight: 44)
+                                .frame(minWidth: PlatonLayout.hitTarget, minHeight: PlatonLayout.hitTarget)
                         }
                         .buttonStyle(.plain)
                         .disabled(weekOffset == 0)
@@ -1136,7 +1136,14 @@ struct DashboardView: View {
         // reads 3 when the check-in row is not rendered.
         PlatonCard {
             VStack(spacing: 0) {
-                PlatonSectionHeader(title: snap.checklistTitle, trailing: "\(snap.checklistDoneCount) of \(snap.checklistRowCount) done")
+                // Patch 313 (user, Dec 18, 2026): same row height
+                // as the "This week" header above (its chevrons
+                // carry 44pt hit frames), so "Today" / "2 of 4
+                // done" centre in the row instead of hugging the
+                // card's top corners. Same component, same type
+                // tokens as "This week" — only the row height
+                // differed.
+                PlatonSectionHeader(title: snap.checklistTitle, trailing: "\(snap.checklistDoneCount) of \(snap.checklistRowCount) done", minRowHeight: PlatonLayout.hitTarget)
                 // Patch 78 (D-07): the `.dash-daybar` sits INSIDE
                 // the checklist card, between the head and the
                 // rows — link-soft fill, 1px line border, radius
