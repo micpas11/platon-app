@@ -3945,26 +3945,31 @@ enum PlatonSegmentSize {
 /// the label at the segment's type size) and a `size:`
 /// parameter — the Progress/Exercise segment clones migrate
 /// onto this one control. Options size to content
-/// (inline-flex); callers that need equal full-width segments
-/// own that layout.
+/// (inline-flex) by default; Patch 303.1: `fillsWidth`
+/// stretches the track to the proposed width with equal
+/// segments (the weight full view's range pill spans the
+/// chart instead of cramming to the left).
 struct PlatonSegmentControl<Value: Hashable>: View {
     let options: [Value]
     @Binding var selection: Value
     let title: (Value) -> String
     var icon: ((Value) -> String?)? = nil
     var size: PlatonSegmentSize = .regular
+    var fillsWidth: Bool = false
 
     init(
         options: [Value],
         selection: Binding<Value>,
         icon: ((Value) -> String?)? = nil,
         size: PlatonSegmentSize = .regular,
+        fillsWidth: Bool = false,
         title: @escaping (Value) -> String
     ) {
         self.options = options
         self._selection = selection
         self.icon = icon
         self.size = size
+        self.fillsWidth = fillsWidth
         self.title = title
     }
 
@@ -3973,12 +3978,14 @@ struct PlatonSegmentControl<Value: Hashable>: View {
         options: [String],
         selection: Binding<String>,
         icon: ((String) -> String?)? = nil,
-        size: PlatonSegmentSize = .regular
+        size: PlatonSegmentSize = .regular,
+        fillsWidth: Bool = false
     ) where Value == String {
         self.options = options
         self._selection = selection
         self.icon = icon
         self.size = size
+        self.fillsWidth = fillsWidth
         self.title = { $0 }
     }
 
@@ -4015,14 +4022,22 @@ struct PlatonSegmentControl<Value: Hashable>: View {
                     // size values.
                     .padding(.vertical, padV)
                     .padding(.horizontal, padH)
-                    .frame(minHeight: segmentMinHeight)
+                    // Patch 303.1: equal segments when the
+                    // track fills the width; nil keeps the
+                    // content-sized segment everywhere else.
+                    .frame(
+                        maxWidth: fillsWidth ? .infinity : nil,
+                        minHeight: segmentMinHeight
+                    )
                     .background(isActive ? PlatonColor.linkSoft2 : .clear)
                     .foregroundStyle(isActive ? PlatonColor.accent : PlatonColor.muted)
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .frame(maxWidth: fillsWidth ? .infinity : nil)
             }
         }
+        .frame(maxWidth: fillsWidth ? .infinity : nil)
         .padding(4)
         .background(PlatonColor.surfaceSecondary)
         .clipShape(Capsule())

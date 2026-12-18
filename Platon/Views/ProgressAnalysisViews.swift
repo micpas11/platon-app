@@ -882,10 +882,17 @@ struct WeightChartView: View {
                     compact: true, showsIcon: false
                 )
                 if !weighIns.isEmpty {
+                    // Patch 303.1: in the full view the range
+                    // pill spans the chart width, segments
+                    // spread evenly; the 16pt inset matches
+                    // the chart card's content edge (this
+                    // empty state sits outside that card).
                     PlatonSegmentControl(
                         options: ["14d", "30d", "6mo", "All"],
-                        selection: $range
+                        selection: $range,
+                        fillsWidth: mode == .analysis
                     )
+                    .padding(.horizontal, mode == .analysis ? 16 : 0)
                     .onChange(of: range) { _, _ in selectedDate = nil }
                 }
             }
@@ -1027,10 +1034,14 @@ struct WeightChartView: View {
                     // Patch 262: legend row dropped — callout +
                     // color hierarchy already say it. Range pills
                     // stay below the chart, the one placement
-                    // every chart now shares.
+                    // every chart now shares. Patch 303.1: in
+                    // the full view the pill covers the full
+                    // chart width, 14d/30d/6mo/All spread
+                    // evenly instead of cramming to the left.
                     PlatonSegmentControl(
                         options: ["14d", "30d", "6mo", "All"],
-                        selection: $range
+                        selection: $range,
+                        fillsWidth: mode == .analysis
                         )
                     .padding(.top, PlatonLayout.cardPadV)
                     // Patch 206 (W4-21): a selection from another
