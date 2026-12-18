@@ -374,11 +374,11 @@ struct WorkoutView: View {
                         PlatonCard(density: .row, minHeight: 44) {
                             HStack(spacing: PlatonLayout.gap) {
                                 ZStack {
-                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                         .fill(PlatonColor.linkSoft)
                                         .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
                                         .overlay(
-                                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                                 .stroke(PlatonColor.glassLine, lineWidth: 1)
                                         )
                                     Image(systemName: "book.fill")
@@ -898,7 +898,7 @@ struct WorkoutView: View {
                                 .foregroundStyle(PlatonColor.text)
                                 .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                                 .padding(.top, 11)
                             Button("Discard & start this workout") {
                                 showOverwriteWarning = false
@@ -918,7 +918,7 @@ struct WorkoutView: View {
                                 .foregroundStyle(PlatonColor.text)
                                 .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                                 .padding(.top, 11)
                         }
                     }
@@ -948,7 +948,7 @@ struct WorkoutView: View {
                                 .foregroundStyle(PlatonColor.text)
                                 .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                                 .padding(.top, 11)
                         }
                     }
@@ -2284,7 +2284,7 @@ struct WorkoutView: View {
                                 ForEach(dayActivities, id: \.persistentModelID) { activity in
                                     HStack(spacing: PlatonLayout.gap) {
                                         ZStack {
-                                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                                 .fill(PlatonColor.surfaceSecondary)
                                                 .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
                                             Image(systemName: activityIconName(activity))
@@ -2428,11 +2428,11 @@ struct WorkoutView: View {
                             } label: {
                                 HStack(spacing: 11) {
                                     ZStack {
-                                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                             .fill(isCompleted ? PlatonColor.voltSoft : (plan.isRest ? PlatonColor.surfaceSecondary : PlatonColor.linkSoft))
                                             .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
                                             .overlay(
-                                                RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                                                RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                                     .stroke(PlatonColor.glassLine, lineWidth: 1)
                                             )
                                         Image(systemName: plan.isRest ? "figure.run" : "dumbbell.fill")
@@ -2830,9 +2830,9 @@ struct WorkoutView: View {
                             .padding(.horizontal, PlatonLayout.cardPadH)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(PlatonColor.amberSoft)
-                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                                RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                                     .stroke(PlatonColor.amber.opacity(0.5), lineWidth: 1)
                             )
                             .padding(.top, 12)
@@ -2868,9 +2868,9 @@ struct WorkoutView: View {
                             .padding(.horizontal, PlatonLayout.margin)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(PlatonColor.amberSoft)
-                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                                RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                                     .stroke(PlatonColor.amber.opacity(0.5), lineWidth: 1)
                             )
                             .padding(.top, 12)
@@ -2991,7 +2991,7 @@ struct WorkoutView: View {
 
     private func mesoDotShape(deload: Bool) -> some Shape {
         if deload {
-            return AnyShape(RoundedRectangle(cornerRadius: 4))
+            return AnyShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         }
         return AnyShape(Circle())
     }
@@ -3604,9 +3604,9 @@ struct FatigueCheckInSheet: View {
                         .padding(.vertical, PlatonLayout.cardPadV)
                         .padding(.horizontal, PlatonLayout.margin)
                         .background(selected ? PlatonColor.linkSoft : PlatonColor.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: PlatonLayout.radiusMD)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
                                 .stroke(selected ? PlatonColor.glassLine : PlatonColor.line, lineWidth: 1)
                         )
                 }
@@ -4128,7 +4128,7 @@ struct AddActivityView: View {
                                     .foregroundStyle(PlatonColor.text)
                                     .padding(PlatonLayout.dialogButtonPad)
                                     .frame(maxWidth: .infinity, minHeight: 44)
-                                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                                     .padding(.top, 11)
                             }
                         }
@@ -4186,7 +4186,7 @@ struct AddActivityView: View {
         .padding(.horizontal, PlatonLayout.cardPadH)
         .frame(maxWidth: .infinity)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 
     /// `.prow` with a `.pinput.grow` field: full-width,
@@ -4214,7 +4214,7 @@ struct AddActivityView: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .frame(maxWidth: .infinity)
                 .background(PlatonColor.surfaceSecondary)
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                 .onChange(of: text.wrappedValue) { _, newValue in
                     // Typing hides the save-time error (reference
                     // hides its error element on input).
@@ -4227,7 +4227,7 @@ struct AddActivityView: View {
         .padding(.horizontal, PlatonLayout.cardPadH)
         .frame(maxWidth: .infinity)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 
     /// `.prow` Note row (Bike / Treadmill / Full / Accessory):
@@ -4289,7 +4289,7 @@ struct AddActivityView: View {
         .padding(.horizontal, PlatonLayout.cardPadH)
         .frame(maxWidth: .infinity)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 
     private func save() {
@@ -5531,7 +5531,7 @@ struct LiveWorkoutView: View {
                         .foregroundStyle(PlatonColor.text)
                         .padding(PlatonLayout.dialogButtonPad)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                         .padding(.top, 11)
                 }
             }
@@ -5588,7 +5588,7 @@ struct LiveWorkoutView: View {
                         .foregroundStyle(PlatonColor.text)
                         .padding(PlatonLayout.dialogButtonPad)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                         .padding(.top, 11)
                 }
             }
@@ -5611,7 +5611,7 @@ struct LiveWorkoutView: View {
                         .foregroundStyle(PlatonColor.text)
                         .padding(PlatonLayout.dialogButtonPad)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                         .padding(.top, 11)
                 }
             }
@@ -5635,7 +5635,7 @@ struct LiveWorkoutView: View {
                         .foregroundStyle(PlatonColor.text)
                         .padding(PlatonLayout.dialogButtonPad)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                         .padding(.top, 11)
                 }
             }
@@ -5890,9 +5890,9 @@ struct LiveWorkoutView: View {
             .padding(11)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusMD)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
                     .strokeBorder(PlatonColor.line, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
             )
             .buttonStyle(.plain)
@@ -6679,16 +6679,16 @@ struct LiveWorkoutView: View {
                                 startPoint: .top, endPoint: .bottom
                             )
                         )
-                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                             .fill(PlatonColor.linkSoft)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.glassLine, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.glassLine, lineWidth: 1))
                             .frame(height: 40)
                             .padding(.horizontal, PlatonLayout.compactPadH)
                             .allowsHitTesting(false)
                     }
                     .frame(maxWidth: .infinity)
                     .background(PlatonColor.surfaceSecondary)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
                     .padding(.top, 13)
                     Button("Start rest") {
                         closeLiveOverlays()
@@ -6810,7 +6810,7 @@ struct LiveWorkoutView: View {
                     // typing, clear of the indicator when not.
                     .padding(.bottom, min(proxy.safeAreaInsets.bottom, 34))
                     .background(PlatonColor.surfaceSolid)
-                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: PlatonLayout.radiusRow, topTrailingRadius: PlatonLayout.radiusRow))
+                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: PlatonLayout.radiusRow, topTrailingRadius: PlatonLayout.radiusRow, style: .continuous))
                     .overlay(alignment: .top) {
                         Rectangle().fill(PlatonColor.glassLine).frame(height: 1)
                     }
@@ -6873,8 +6873,8 @@ struct LiveWorkoutView: View {
             .background(PlatonColor.surfaceSolid)
             // Patch 206 (F230): one rest radius (the bar's
             // radiusRow) + the shared menu shadow.
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
-            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow).stroke(PlatonColor.volt.opacity(0.45), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous).stroke(PlatonColor.volt.opacity(0.45), lineWidth: 1))
             .platonShadow(.menu)
             .padding(.horizontal, PlatonLayout.margin)
             .padding(.top, 10)
@@ -6955,17 +6955,20 @@ struct LiveWorkoutView: View {
     /// trailing spacers mirror the play button and delete
     /// cell so TIME centers over its cell.
     private func setTableHeader(groupLetter: String?, timed: Bool = false) -> some View {
+        // Patch 294: LBS/REPS flex to card width (rows stopped
+        // short, dead space right); PREVIOUS 68 / EFFORT 48 so
+        // headers stay one line and 12.5 × 7 never truncates.
         // Patch 293.1: fixed narrow columns, arrow own column,
         // no delete column (delete lives in set-number dialog).
         HStack(spacing: 6) {
             Text("SET").frame(width: groupLetter == nil ? 28 : 40, alignment: .leading)
-            Text("PREVIOUS").frame(width: 54, alignment: .leading)
+            Text("PREVIOUS").lineLimit(1).fixedSize().frame(width: 68, alignment: .leading)
             if timed {
                 Text("TIME").frame(maxWidth: .infinity, alignment: .center)
                 Text("").frame(width: 40)
             } else {
-                Text("LBS").frame(width: 62, alignment: .center)
-                Text("REPS").frame(width: 52, alignment: .center)
+                Text("LBS").frame(maxWidth: .infinity, alignment: .center)
+                Text("REPS").frame(maxWidth: .infinity, alignment: .center)
                 // Patch 206 (W1-16): the suggestion slot is
                 // always reserved in set rows, so the header
                 // reserves it too — columns never shift.
@@ -6974,7 +6977,7 @@ struct LiveWorkoutView: View {
                 // with 4px right padding, inside the 52pt
                 // column (padding applied BEFORE the frame
                 // so the 4px sits inside the column).
-                Text("EFFORT").frame(width: 40, alignment: .center)
+                Text("EFFORT").lineLimit(1).fixedSize().frame(width: 48, alignment: .center)
             }
         }
         .font(.system(size: PlatonType.caption, weight: .bold))
@@ -7360,8 +7363,8 @@ struct LiveWorkoutView: View {
                 .padding(.vertical, 8)
                 .padding(.horizontal, PlatonLayout.margin)
                 .background(PlatonColor.effortMax.opacity(0.14))
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
-                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.effortMax.opacity(0.45), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.effortMax.opacity(0.45), lineWidth: 1))
             let lastSet = exercises[index].sets[exercises[index].sets.count - 1]
             if lastSet.isComplete, lastSet.weight > 0, lastSet.reps > 0 {
                 // Shared Epley rule (Patch 93.4): the inline
@@ -7379,8 +7382,8 @@ struct LiveWorkoutView: View {
                 .padding(.vertical, 8)
                 .padding(.horizontal, PlatonLayout.margin)
                 .background(PlatonColor.linkSoft)
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
-                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.glassLine, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.glassLine, lineWidth: 1))
             }
         }
     }
@@ -7550,7 +7553,7 @@ struct LiveWorkoutView: View {
                     .foregroundStyle(PlatonColor.buttonInk)
                     .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                     .background(PlatonColor.accent)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                     .padding(.top, 7)
             }
             Button {
@@ -7598,7 +7601,7 @@ struct LiveWorkoutView: View {
         // (`ExerciseReorder`).
         .overlay {
             if dragTargetExerciseID == exercise.id {
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                     .stroke(PlatonColor.volt, lineWidth: 2)
             }
         }
@@ -7616,7 +7619,7 @@ struct LiveWorkoutView: View {
             }
             .padding(10)
             .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
         }
         .dropDestination(for: String.self) { items, location in
             guard let key = items.first,
@@ -7844,13 +7847,13 @@ struct LiveWorkoutView: View {
         // ~6pt of clearance.
         .padding(.vertical, 3)
         .padding(.horizontal, PlatonLayout.compactPadH)
-        .frame(minHeight: 44, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         // Done + warmup/deload rows keep the surface background
         // (the reference overrides the volt fill there); done
         // working/drop rows take the volt 13% fill. Warmup and
         // deload rows render at 0.62 opacity, done or not.
         .background(isDone ? (isMutedType ? PlatonColor.surface : PlatonColor.voltSoft) : PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         .opacity(isMutedType ? 0.62 : 1)
     }
 
@@ -7921,11 +7924,11 @@ struct LiveWorkoutView: View {
             .padding(.horizontal, 2)
             // Patch 274: full 44pt field height — at 36 the edited
             // row read as a tiny line squeezed over the keyboard.
-            .frame(width: isWeight ? 62 : 52, height: 40)
+            .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40)
             .background(PlatonColor.well)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
                     // Patch 178.2 (T1): borderless solid boxes
                     // (reference) — no stroke when unfocused;
                     // the accent stroke stays when focused.
@@ -7978,7 +7981,7 @@ struct LiveWorkoutView: View {
                     .frame(width: 6, height: 6)
             }
         }
-        .frame(width: 54, alignment: .leading)
+        .frame(width: 68, alignment: .leading)
     }
 
     // MARK: - Timed holds (Patch 185)
@@ -8045,7 +8048,7 @@ struct LiveWorkoutView: View {
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, minHeight: 36)
             .background(PlatonColor.well)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
             // Patch 178.2 (T1): no stroke — the TIME cell is
             // never a focused field, so the borderless-box
             // treatment of `setFieldCell` leaves it stroke-free.
@@ -8161,9 +8164,9 @@ struct LiveWorkoutView: View {
                         startPoint: .top, endPoint: .bottom
                     )
                 )
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                     .fill(PlatonColor.linkSoft)
-                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.glassLine, lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.glassLine, lineWidth: 1))
                     .frame(height: 40)
                     .padding(.horizontal, PlatonLayout.compactPadH)
                     .allowsHitTesting(false)
@@ -8177,7 +8180,7 @@ struct LiveWorkoutView: View {
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.accent)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.accent, lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.accent, lineWidth: 1))
                 Button("Save") {
                     saveEditTime(exerciseIndex: exerciseIndex, setIndex: setIndex)
                 }
@@ -8223,7 +8226,7 @@ struct LiveWorkoutView: View {
         // 52pt EFFORT column so it aligns under the header.
         // Patch 196: the button's hit frame is 44pt tall, matching
         // the other row controls; the circle itself is unchanged.
-        .frame(width: 40, height: 44)
+        .frame(width: 48, height: 44)
         .accessibilityLabel("Effort\(set.effort.map { ": \($0.label)" } ?? "")")
     }
 
@@ -8403,7 +8406,7 @@ struct LiveWorkoutView: View {
         case .deload: "L"
         }
         return ZStack {
-            RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                 .fill(fill)
             if type == .working {
                 Circle().fill(Color.white).frame(width: 11, height: 11)
@@ -9030,7 +9033,7 @@ private struct SetTypeBadgeButton: View {
                         .font(.system(size: PlatonLayout.glyphChevron))
                         .foregroundStyle(PlatonColor.amber)
                 } else {
-                    RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
                         .fill(badgeFill)
                     Text(badgeText)
                         .font(.system(size: PlatonType.body, weight: badgeWeight))
@@ -9210,7 +9213,7 @@ private struct SupersetPickerSheet: View {
         .padding(.horizontal, PlatonLayout.cardPadH)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous))
     }
 }
 
@@ -9249,7 +9252,7 @@ private struct CreateCustomExerciseRow: View {
             .padding(.horizontal, PlatonLayout.cardPadH)
             .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
             .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -9420,7 +9423,7 @@ private struct CreateCustomExerciseView: View {
             .padding(.horizontal, PlatonLayout.cardPadH)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -9579,7 +9582,7 @@ private struct AddExerciseSheet: View {
                                     libAddIsAdded: isSelected(entry),
                                     onLibAdd: { toggle(entry) }
                                 )
-                                .contentShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
+                                .contentShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous))
                                 .onTapGesture { detailEntry = entry }
                                 .accessibilityAddTraits(.isButton)
                                 .accessibilityLabel("\(entry.name). Open form guide.")
@@ -9613,7 +9616,7 @@ private struct AddExerciseSheet: View {
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 11)
                     }
                 }
@@ -9785,8 +9788,8 @@ private struct NotesHistoryView: View {
                         .padding(.vertical, PlatonLayout.gap)
                         .padding(.horizontal, PlatonLayout.pillPadH)
                         .background(PlatonColor.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
-                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                     Button("Add") { addNote() }
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .padding(.vertical, PlatonLayout.gap)
@@ -9794,7 +9797,7 @@ private struct NotesHistoryView: View {
                         .frame(minHeight: 44)
                         .background(PlatonGradient.primaryButton)
                         .foregroundStyle(PlatonColor.buttonInk)
-                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
                         .disabled(newNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .opacity(newNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? PlatonOpacity.disabled : 1)
                 }
@@ -9849,7 +9852,7 @@ private struct NotesHistoryView: View {
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                             .padding(.top, 11)
                     }
                 }
@@ -9916,7 +9919,7 @@ private struct NotesHistoryView: View {
         .padding(.horizontal, PlatonLayout.cardPadH)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 
     private func noteRow(index: Int) -> some View {
@@ -9948,8 +9951,8 @@ private struct NotesHistoryView: View {
                     .padding(.vertical, 11)
                     .padding(.horizontal, PlatonLayout.margin)
                     .background(PlatonColor.surfaceSecondary)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
-                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                     .padding(.top, 8)
                 // `.note-acts` (W-44): flex 1, surface-2, line
                 // border, r12, 600/14, 12/10 padding, 52pt
@@ -9964,7 +9967,7 @@ private struct NotesHistoryView: View {
                         .padding(.horizontal, PlatonLayout.compactPadH)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(PlatonColor.surfaceSecondary)
-                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                         .disabled(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .opacity(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? PlatonOpacity.disabled : 1)
                     Button("Cancel") {
@@ -9976,7 +9979,7 @@ private struct NotesHistoryView: View {
                     .padding(.horizontal, PlatonLayout.compactPadH)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(PlatonColor.surfaceSecondary)
-                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                 }
                 .padding(.top, 8)
             } else {
@@ -10001,7 +10004,7 @@ private struct NotesHistoryView: View {
                     .padding(.horizontal, PlatonLayout.compactPadH)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(PlatonColor.surfaceSecondary)
-                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                     Button("Delete", role: .destructive) {
                         pendingDeleteIndex = index
                         showDeleteAlert = true
@@ -10012,7 +10015,7 @@ private struct NotesHistoryView: View {
                     .padding(.horizontal, PlatonLayout.compactPadH)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(PlatonColor.surfaceSecondary)
-                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                 }
                 .padding(.top, 8)
             }
@@ -10024,7 +10027,7 @@ private struct NotesHistoryView: View {
         .padding(.horizontal, PlatonLayout.cardPadH)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 
     private func saveEdit(at index: Int) {
@@ -10720,7 +10723,7 @@ private struct MuscleArtTile: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: cornerRadius)
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(PlatonColor.surface2)
             if let assetName = muscleTileAssetName(for: muscleName),
                let uiImage = UIImage(named: assetName) {
@@ -10728,7 +10731,7 @@ private struct MuscleArtTile: View {
                     .resizable()
                     .scaledToFill()
                     .frame(width: tile, height: tile)
-                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             } else if let region = region(for: muscleName) {
                 zoomedFigure(region: region)
             } else {
@@ -10753,7 +10756,7 @@ private struct MuscleArtTile: View {
                     .padding(4)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 
     /// The region's figure at zoom: base space 100x200 (the
@@ -10823,9 +10826,9 @@ struct DayTargetMuscleChip: View {
         .frame(width: 120)
         .background(AnyShapeStyle(Material.ultraThin))
         .background(PlatonCardBackground())
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: PlatonLayout.radiusXS)
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
                 .stroke(PlatonColor.glassLine, lineWidth: 1)
         )
         .platonShadow(.card)
@@ -11032,7 +11035,7 @@ private struct LibraryDayChooserView: View {
                         }
                         .padding(PlatonLayout.margin)
                         .background(isSelected ? PlatonColor.surface2 : PlatonColor.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                         // Patch 291: rest row reads as
                         // unavailable, not tappable.
                         .opacity(day.isRest ? 0.55 : 1)
@@ -11778,7 +11781,7 @@ struct ExerciseBrowserView: View {
         .padding(.horizontal, PlatonLayout.cardPadH)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous))
     }
 
     private func cardList(_ entries: [ExerciseEntry], emptyText: String = "No exercises match that search.") -> some View {
@@ -12065,10 +12068,10 @@ struct ExerciseThumbnailView: View {
                 // the single generic dumbbell. The old amber
                 // circle is gone.
                 ZStack {
-                    RoundedRectangle(cornerRadius: PlatonLayout.radiusMD)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
                         .fill(PlatonColor.surfaceSecondary)
                         .overlay(
-                            RoundedRectangle(cornerRadius: PlatonLayout.radiusMD)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
                                 .stroke(PlatonColor.line.opacity(0.5), lineWidth: showsFallbackBorder ? 1 : 0)
                         )
                     EquipmentGlyphView(kind: thumbnailGlyph(forEquipment: ExerciseLibrary.loadAll().first { $0.id == exerciseId }?.equipment ?? ""))
@@ -12076,7 +12079,7 @@ struct ExerciseThumbnailView: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
         .onAppear { load() }
         // Patch 93.4: reload when the exercise changes. Swapping
         // an exercise mutates `exerciseId` in place at the same
@@ -12218,9 +12221,9 @@ private struct ExercisePhotoView: View {
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: showingStart)
                     .aspectRatio(4 / 3, contentMode: .fit)
                         .frame(maxWidth: .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                                 .stroke(PlatonColor.line.opacity(0.5), lineWidth: 1)
                         )
                     HStack(spacing: 6) {
@@ -12257,7 +12260,7 @@ private struct ExercisePhotoView: View {
                     }
                     .padding(10)
                 }
-                .contentShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+                .contentShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 .onTapGesture {
                     guard hasPair else { return }
                     if reduceMotion {
@@ -12781,8 +12784,8 @@ struct ExerciseDetailView: View {
         .padding(.vertical, PlatonLayout.cardPadV)
         .padding(.horizontal, PlatonLayout.cardPadH)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
-        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow).stroke(PlatonColor.amber.opacity(0.65), lineWidth: 1.5))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous).stroke(PlatonColor.amber.opacity(0.65), lineWidth: 1.5))
     }
 
     private func histRows(
@@ -12906,7 +12909,7 @@ struct ExerciseDetailView: View {
                                             .foregroundStyle(row.badgeColor)
                                             .frame(width: 26, height: 26)
                                             .background(row.badgeColor.opacity(0.18))
-                                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
+                                            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                                     }
                                     if row.isPR {
                                         Image(systemName: "trophy.fill")
@@ -12945,8 +12948,8 @@ struct ExerciseDetailView: View {
         .padding(.vertical, PlatonLayout.cardPadV)
         .padding(.horizontal, PlatonLayout.cardPadH)
         .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
-        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow).stroke(PlatonColor.line, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
     }
 }
 
@@ -13048,7 +13051,7 @@ private struct WkOptRow: View {
             .padding(.horizontal, PlatonLayout.cardPadH)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -13075,9 +13078,9 @@ private struct MesoStrip<Content: View>: View {
             .padding(.horizontal, PlatonLayout.cardPadH)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(PlatonColor.linkSoft)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusRow)
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous)
                     .stroke(PlatonColor.line, lineWidth: 1)
             )
     }
@@ -13237,11 +13240,11 @@ private struct EffOptRow: View {
             .padding(.horizontal, PlatonLayout.cardPadH)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(tint.opacity(fillOpacity))
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
-            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS).stroke(tint.opacity(borderOpacity), lineWidth: 1.5))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous).stroke(tint.opacity(borderOpacity), lineWidth: 1.5))
             .overlay {
                 if isSelected {
-                    RoundedRectangle(cornerRadius: PlatonLayout.radiusS).strokeBorder(PlatonColor.text, lineWidth: 1.5)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous).strokeBorder(PlatonColor.text, lineWidth: 1.5)
                 }
             }
         }
@@ -13375,7 +13378,7 @@ private struct ExRowView: View {
         .padding(.horizontal, PlatonLayout.cardPadH)
         .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
         .background(isSelected ? PlatonColor.linkSoft : PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous))
     }
 }
 
@@ -13437,7 +13440,7 @@ private struct VideoFacadeView: View {
                     .padding(.top, 13)
                     .padding(.horizontal, PlatonLayout.cardPadH)
                     ZStack {
-                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
+                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                             .fill(Color(red: 1, green: 0, blue: 0.2))
                             .frame(width: 66, height: 46)
                             .shadow(color: .black.opacity(0.45), radius: 26, x: 0, y: 10)
@@ -13476,8 +13479,8 @@ private struct VideoFacadeView: View {
                 }
             }
             .aspectRatio(16 / 9, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
-            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS).stroke(PlatonColor.line, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .disabled(url == nil)
@@ -13506,8 +13509,8 @@ private struct WkKindCell: View {
                 .padding(.horizontal, compact ? 6 : 12)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(isSelected ? PlatonColor.linkSoft : PlatonColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
-                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD).stroke(isSelected ? PlatonColor.glassLine : Color.clear, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous).stroke(isSelected ? PlatonColor.glassLine : Color.clear, lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
