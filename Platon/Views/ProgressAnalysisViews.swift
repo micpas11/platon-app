@@ -638,11 +638,178 @@ struct AnalysisLinkButton: View {
     }
 }
 
-/// One PR row: thumbnail, name + date, `W × R` badge, green
-/// delta pill vs the previous best (only when a previous best
-/// exists and the delta is positive), "Max Weight" caption.
-/// Shared by the Workouts card's Recent PRs and the destination
-/// history rows.
+/// Patch 306: the one "Show all / Show less" toggle for capped
+/// Progress lists (PRs, muscle metric rows, volume rows) —
+/// 44pt hit target, count in the label so the cap is honest.
+struct AnalysisShowAllButton: View {
+    var isShowingAll: Bool
+    var totalCount: Int
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Text(isShowingAll ? "Show less" : "Show all \(totalCount)")
+                Image(systemName: isShowingAll ? "chevron.up" : "chevron.down")
+                    .font(.system(size: PlatonType.footnote, weight: .bold))
+            }
+            .font(.system(size: PlatonType.sub, weight: .semibold))
+            .foregroundStyle(PlatonColor.accent)
+            .frame(maxWidth: .infinity, minHeight: PlatonLayout.hitTarget)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(isShowingAll ? "Expanded" : "Collapsed")
+    }
+}
+
+/// Patch 306: a collapsible section on the full Workout
+/// analysis page. The header is one summary row (title +
+/// one-line summary + chevron); the content only renders
+/// when open, so the page opens calm instead of showing
+/// every chart, figure, and list at once. Content is an
+/// `AnyView` section boundary (stack-depth rule).
+struct AnalysisSectionDisclosure: View {
+    var title: String
+    var summary: String
+    @Binding var isExpanded: Bool
+    var content: AnyView
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            Button { isExpanded.toggle() } label: {
+                HStack(spacing: PlatonLayout.gapRow) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .platonEyebrow()
+                        Text(summary)
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                        .foregroundStyle(PlatonColor.faint)
+                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                }
+                .frame(minHeight: PlatonLayout.hitTarget)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+            if isExpanded {
+                content
+            }
+        }
+    }
+}
+
+/// Patch 306: the expanded Workouts card, redesigned calm —
+/// one consistency summary (percent + capped bar + this-week
+/// chip), three stat tiles, then Recent PRs capped at the
+/// newest five with Show all / Show less. Named child view
+/// so the Progress root body stays shallow.
+struct WorkoutProgressSummaryView: View {
+    var consistency: AnalysisConsistency
+    var finishedCount: Int
+    var monthlySets: Int
+    var records: [AnalysisPR]
+    var onOpen: () -> Void
+
+    @State private var showAllPRs = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
+                VStack(alignment: .leading, spacing: 1) {
+                    (Text("\(consistency.percent)%")
+                        .font(.system(size: PlatonType.title, weight: .bold))
+                        .monospacedDigit()
+                     + Text(" consistent")
+                        .font(.system(size: PlatonType.body, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted))
+                        .lineLimit(1)
+                    Text("Last 4 weeks")
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+                Spacer(minLength: 0)
+                PlatonChip(
+                    text: "\(consistency.sessionsThisWeek) this week",
+                    color: PlatonColor.amber,
+                    systemImage: "trophy.fill"
+                )
+            }
+            .padding(.top, 12)
+            PlatonBar(
+                value: Double(consistency.percent),
+                topOfRange: 100,
+                fillColor: PlatonColor.volt,
+                height: 6
+            )
+            .padding(.top, 10)
+            HStack(spacing: PlatonLayout.gap) {
+                AnalysisStatTile(
+                    title: "Streak",
+                    valueText: "\(consistency.streakWeeks) wk",
+                    subline: "Best \(consistency.bestWeeks) wk",
+                    deltaText: nil
+                )
+                AnalysisStatTile(
+                    title: "Workouts",
+                    valueText: "\(finishedCount)",
+                    subline: "All time",
+                    deltaText: nil
+                )
+                AnalysisStatTile(
+                    title: "Sets",
+                    valueText: "\(monthlySets)",
+                    subline: "This month",
+                    deltaText: nil
+                )
+            }
+            .padding(.top, 12)
+            HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.gapRow) {
+                Text("Recent PRs")
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .tracking(PlatonType.trackingSection)
+                Spacer(minLength: 0)
+                if !records.isEmpty {
+                    Text("\(records.count)")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(PlatonColor.muted)
+                }
+            }
+            .padding(.top, PlatonLayout.margin)
+            .padding(.bottom, 2)
+            if records.isEmpty {
+                PlatonEmptyState(message: "No personal records yet.", compact: true, showsIcon: false)
+            } else {
+                // Patch 306: newest five only until Show all —
+                // records arrive newest-first from
+                // `analysisPersonalRecords`.
+                ForEach(showAllPRs ? records : Array(records.prefix(5))) { record in
+                    AnalysisPRRow(record: record)
+                }
+                if records.count > 5 {
+                    AnalysisShowAllButton(isShowingAll: showAllPRs, totalCount: records.count) {
+                        showAllPRs.toggle()
+                    }
+                }
+            }
+            AnalysisLinkButton(title: "See Full Workout Analysis", action: onOpen)
+        }
+    }
+}
+
+/// One PR row (Patch 306, calmer): thumbnail, name + one
+/// date/delta subline, `W × R` badge. The stacked delta pill
+/// and "Max Weight" caption are gone — the delta rides the
+/// subline. Shared by the Workouts card's Recent PRs and the
+/// destination history rows.
 struct AnalysisPRRow: View {
     var record: AnalysisPR
 
@@ -661,44 +828,42 @@ struct AnalysisPRRow: View {
 
     var body: some View {
         HStack(spacing: PlatonLayout.gap) {
-            ExerciseThumbnailView(exerciseId: record.exerciseId, size: 44)
+            ExerciseThumbnailView(exerciseId: record.exerciseId, size: 40)
             VStack(alignment: .leading, spacing: 1) {
                 Text(record.name)
                     .font(.system(size: PlatonType.body, weight: .semibold))
-                    .lineSpacing(16 * 0.3)
-                Text(record.date, style: .date)
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                // Patch 306: date and the vs-previous-best delta
+                // share one subline (delta in volt when present).
+                HStack(spacing: 5) {
+                    Text(record.date, style: .date)
+                        .foregroundStyle(PlatonColor.muted)
+                    if let previous = record.previousBest, record.estimate - previous > 0 {
+                        Text("· \(deltaText(previous: previous))")
+                            .fontWeight(.bold)
+                            .foregroundStyle(PlatonColor.volt)
+                    }
+                }
+                .font(.system(size: PlatonType.footnote, weight: .medium))
+                .monospacedDigit()
+                .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .trailing, spacing: 4) {
-                // Patch 206 (F157): badge weight in the preference
-                // unit, labelled — it was unlabelled pounds.
-                Text("\((isMetric ? lbsToKg(record.weight) : record.weight).cleanNumber) \(isMetric ? "kg" : "lb") × \(record.reps)")
-                    .font(.system(size: PlatonType.footnote, weight: .bold))
-                    .monospacedDigit()
-                    .padding(.horizontal, PlatonLayout.compactPadH)
-                    .padding(.vertical, 4)
-                    .background(PlatonColor.voltSoft)
-                    .foregroundStyle(PlatonColor.volt)
-                    .clipShape(Capsule())
-                if let previous = record.previousBest, record.estimate - previous > 0 {
-                    Text(deltaText(previous: previous))
-                        .font(.system(size: PlatonType.footnote, weight: .bold))
-                        .monospacedDigit()
-                        .padding(.horizontal, PlatonLayout.compactPadH)
-                        .padding(.vertical, 4)
-                        .background(PlatonColor.voltSoft)
-                        .foregroundStyle(PlatonColor.volt)
-                        .clipShape(Capsule())
-                }
-                Text("Max Weight")
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
-            }
+            // Patch 206 (F157): badge weight in the preference
+            // unit, labelled — it was unlabelled pounds.
+            Text("\((isMetric ? lbsToKg(record.weight) : record.weight).cleanNumber) \(isMetric ? "kg" : "lb") × \(record.reps)")
+                .font(.system(size: PlatonType.footnote, weight: .bold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, PlatonLayout.compactPadH)
+                .padding(.vertical, 4)
+                .background(PlatonColor.voltSoft)
+                .foregroundStyle(PlatonColor.volt)
+                .clipShape(Capsule())
         }
-        .padding(.vertical, 9)
+        .padding(.vertical, 8)
         .padding(.horizontal, PlatonLayout.cardPadH)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
@@ -716,8 +881,9 @@ enum WeightChartMode {
 /// The weigh-in chart, shared by the card and the destination.
 /// Patch 303 hierarchy (user: dots + a green line read ugly):
 /// summary header (current trend, range change, latest scale),
-/// accent trend line primary with soft area gradient, daily
-/// weigh-ins as one faint connected line (no dot field),
+/// thick blue accent trend line primary with soft area
+/// gradient, daily weigh-ins as one thin amber line on top
+/// (Patch 306 — was blue-grey, two blues; no dot field),
 /// latest + selection halos only, small legend, callout follows
 /// the scrub side. 6mo/All bucket to weekly medians.
 /// Card 168pt, analysis 210pt.
@@ -800,15 +966,24 @@ struct WeightChartView: View {
 
     /// Y domain padded around the plotted values (F46). Charts
     /// defaults to including zero, which flattens a 142–146 lb
-    /// series into a flat line at the top of the chart. Padding
-    /// is 25% of the plotted span, at least 1 lb each side, so
-    /// day-to-day changes register; trend values are included
-    /// so the Trend line is never clipped.
+    /// series into a flat line at the top of the chart.
+    /// Patch 306: padding is 15% of the span (was 25%, which
+    /// squashed the lines into the middle band), at least
+    /// 1 lb / 0.5 kg each side, then both ends round OUTWARD
+    /// to a clean step so axis labels land on round numbers
+    /// instead of 141.37-style ticks. Trend values are
+    /// included so the Trend line is never clipped, and a
+    /// flat series still gets a real span.
     private func yDomain(points: [ChartPoint]) -> ClosedRange<Double> {
         let values = points.flatMap { [$0.weight, $0.trend] }
         guard let low = values.min(), let high = values.max() else { return 0...1 }
-        let pad = max((high - low) * 0.25, isMetric ? 0.5 : 1.0)
-        return max(0, low - pad)...(high + pad)
+        let span = high - low
+        let pad = max(span * 0.15, isMetric ? 0.5 : 1.0)
+        let step: Double = span <= 2 ? 0.5 : span <= 5 ? 1 : span <= 20 ? 2 : 5
+        let floorValue = max(0, ((low - pad) / step).rounded(.down) * step)
+        var ceilValue = ((high + pad) / step).rounded(.up) * step
+        if ceilValue <= floorValue { ceilValue = floorValue + step * 2 }
+        return floorValue...ceilValue
     }
 
     /// Patch 262: the callout snaps to the plotted point nearest
@@ -882,15 +1057,17 @@ struct WeightChartView: View {
                     compact: true, showsIcon: false
                 )
                 if !weighIns.isEmpty {
-                    // Patch 303.1: in the full view the range
-                    // pill spans the chart width, segments
-                    // spread evenly; the 16pt inset matches
+                    // Patch 306: the range pill spans the
+                    // full width in BOTH the card and the full
+                    // view (303.1 did the full view only, so
+                    // the card's pill bunched on the left);
+                    // the 16pt inset in analysis mode matches
                     // the chart card's content edge (this
                     // empty state sits outside that card).
                     PlatonSegmentControl(
                         options: ["14d", "30d", "6mo", "All"],
                         selection: $range,
-                        fillsWidth: mode == .analysis
+                        fillsWidth: true
                     )
                     .padding(.horizontal, mode == .analysis ? 16 : 0)
                     .onChange(of: range) { _, _ in selectedDate = nil }
@@ -902,13 +1079,17 @@ struct WeightChartView: View {
                     chartHeader(points: chartPoints)
                     ZStack(alignment: calloutOnTrailing ? .topTrailing : .topLeading) {
                         Chart {
-                            // Patch 303: soft area under an accent
-                            // trend line; daily weigh-ins ride as
-                            // one faint connected line underneath
-                            // (separate ForEach per series, the
-                            // DEXA-chart pattern), never a field
-                            // of dots. Only the latest point and
-                            // the scrub selection get markers.
+                            // Patch 306: soft area under a thick
+                            // BLUE trend line; daily weigh-ins
+                            // ride on top as one thin AMBER line.
+                            // The daily line used to be blue-grey
+                            // (`faint`) next to the blue trend —
+                            // two blues, unreadable. Amber vs
+                            // blue + thick vs thin separates them
+                            // at a glance. Separate ForEach per
+                            // series, never a field of dots; only
+                            // the latest point and the scrub
+                            // selection get markers.
                             ForEach(Array(chartPoints.enumerated()), id: \.offset) { _, point in
                                 AreaMark(
                                     x: .value("Date", point.date),
@@ -938,11 +1119,11 @@ struct WeightChartView: View {
                                 )
                                 .interpolationMethod(.monotone)
                                 .lineStyle(StrokeStyle(
-                                    lineWidth: 1.25,
+                                    lineWidth: 1.5,
                                     lineCap: .round,
                                     lineJoin: .round
                                 ))
-                                .foregroundStyle(PlatonColor.faint.opacity(0.55))
+                                .foregroundStyle(PlatonColor.amber.opacity(0.9))
                                 if showPeriodMarkers, isPeriodDay(date: point.date, starts: periodStarts, averageLength: averageCycleLengthDays) {
                                     PointMark(
                                         x: .value("Date", point.date),
@@ -961,7 +1142,7 @@ struct WeightChartView: View {
                                     y: .value("Weight", only.weight)
                                 )
                                 .symbolSize(PlatonChartStyle.endpointDotSize)
-                                .foregroundStyle(PlatonColor.faint)
+                                .foregroundStyle(PlatonColor.amber)
                             }
                             if let last = chartPoints.last {
                                 PointMark(
@@ -986,7 +1167,7 @@ struct WeightChartView: View {
                                     y: .value("Weight", callout.weight)
                                 )
                                 .symbolSize(52)
-                                .foregroundStyle(PlatonColor.faint)
+                                .foregroundStyle(PlatonColor.amber)
                                 PointMark(
                                     x: .value("Date", callout.date),
                                     y: .value("Trend", callout.trend)
@@ -1022,7 +1203,7 @@ struct WeightChartView: View {
                                         value: "\(callout.trend.cleanNumber) \(weightUnit)"
                                     ),
                                     PlatonChartCalloutRow(
-                                        color: PlatonColor.faint,
+                                        color: PlatonColor.amber,
                                         label: "Scale weight",
                                         value: "\(callout.weight.cleanNumber) \(weightUnit)"
                                     )
@@ -1031,17 +1212,16 @@ struct WeightChartView: View {
                         }
                     }
 
-                    // Patch 262: legend row dropped — callout +
-                    // color hierarchy already say it. Range pills
-                    // stay below the chart, the one placement
-                    // every chart now shares. Patch 303.1: in
-                    // the full view the pill covers the full
-                    // chart width, 14d/30d/6mo/All spread
-                    // evenly instead of cramming to the left.
+                    // Range pills stay below the chart, the
+                    // one placement every chart now shares.
+                    // Patch 306: the pill covers the full
+                    // chart width on the card too (303.1 was
+                    // full-view only), 14d/30d/6mo/All spread
+                    // evenly instead of bunching on the left.
                     PlatonSegmentControl(
                         options: ["14d", "30d", "6mo", "All"],
                         selection: $range,
-                        fillsWidth: mode == .analysis
+                        fillsWidth: true
                         )
                     .padding(.top, PlatonLayout.cardPadV)
                     // Patch 206 (W4-21): a selection from another
@@ -1090,10 +1270,11 @@ struct WeightChartView: View {
                 }
             }
             HStack(spacing: 14) {
-                legendItem(color: PlatonColor.accent, label: "Trend")
+                legendItem(color: PlatonColor.accent, label: "Trend", thickness: 4)
                 legendItem(
-                    color: PlatonColor.faint.opacity(0.55),
-                    label: isBucketed ? "Weekly weigh-ins" : "Daily weigh-ins"
+                    color: PlatonColor.amber,
+                    label: isBucketed ? "Weekly weigh-ins" : "Daily weigh-ins",
+                    thickness: 2
                 )
                 Spacer(minLength: 0)
             }
@@ -1102,11 +1283,11 @@ struct WeightChartView: View {
         }
     }
 
-    private func legendItem(color: Color, label: String) -> some View {
+    private func legendItem(color: Color, label: String, thickness: CGFloat) -> some View {
         HStack(spacing: 6) {
             Capsule()
                 .fill(color)
-                .frame(width: 18, height: 3)
+                .frame(width: 18, height: thickness)
             Text(label)
                 .font(.system(size: PlatonType.footnote, weight: .semibold))
                 .foregroundStyle(PlatonColor.muted)
@@ -1877,9 +2058,13 @@ struct WeeklyMacroChartView: View {
                     .foregroundStyle(PlatonColor.muted)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 9)
+                    // Patch 306: full-width pill, evenly spread
+                    // (was bunched on the left like the weight
+                    // card's range pill).
                     PlatonSegmentControl(
                         options: MacroChartMetric.allCases,
-                        selection: $metric
+                        selection: $metric,
+                        fillsWidth: true
                         ) { $0.label }
                     .padding(.top, 13)
                     .onChange(of: metric) { _, _ in selectedDate = nil }
@@ -2649,6 +2834,8 @@ struct SessionStatTile: View {
                 Text(value)
                     .font(.system(size: PlatonType.title2, weight: .bold))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -2760,9 +2947,12 @@ struct HighlightsLineView: View {
                 Image(systemName: "trophy.fill")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .foregroundStyle(PlatonColor.amber)
-                Text("Highlights: \(names.joined(separator: ", "))")
+                // Patch 306: cap at two names + "+n more" —
+                // a big PR day used to wrap into a paragraph.
+                Text("Highlights: \(names.prefix(2).joined(separator: ", "))\(names.count > 2 ? " +\(names.count - 2) more" : "")")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(2)
             }
         }
     }
@@ -3037,13 +3227,16 @@ struct ExerciseProgressSectionView: View {
                 }
             }
 
+            // Patch 306: both pills full width, evenly spread.
             PlatonSegmentControl(
                 options: ExerciseProgressMetric.allCases,
-                selection: $metric
+                selection: $metric,
+                fillsWidth: true
                 ) { $0.label }
             PlatonSegmentControl(
                 options: ["14d", "30d", "6mo", "All"],
-                selection: $range
+                selection: $range,
+                fillsWidth: true
                 )
 
             PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
@@ -3059,8 +3252,17 @@ struct ExerciseProgressSectionView: View {
                     let values = ranged.map { chartValue(from: $0) }
                     let low = values.min() ?? 0
                     let high = values.max() ?? 1
-                    let pad = max((high - low) * 0.2, high * 0.02, 1)
-                    let domain = max(0, low - pad)...(high + pad)
+                    // Patch 306: pad 15% of span, then round
+                    // both ends outward to a clean step so the
+                    // axis labels are round numbers; a flat
+                    // series still gets a real span.
+                    let span = high - low
+                    let pad = max(span * 0.15, high * 0.02, 1)
+                    let step: Double = span <= 5 ? 1 : span <= 20 ? 2 : span <= 100 ? 5 : span <= 500 ? 25 : 100
+                    let domainLow = max(0, ((low - pad) / step).rounded(.down) * step)
+                    var domainHigh = ((high + pad) / step).rounded(.up) * step
+                    if domainHigh <= domainLow { domainHigh = domainLow + step * 2 }
+                    let domain = domainLow...domainHigh
                     let scrubIndex: Int? = selectedDate.flatMap { date in
                         ranged.indices.min(by: {
                             abs(ranged[$0].date.timeIntervalSince(date))
@@ -3127,7 +3329,11 @@ struct ExerciseProgressSectionView: View {
                             }
                         }
                         .chartYScale(domain: domain)
-                        .platonChartMonthAxis()
+                        // Patch 306: automatic date axis (4
+                        // labels) at every range — the monthly
+                        // stride left 14d/30d with almost no
+                        // date labels.
+                        .platonChartXAxis(desiredCount: 4)
                         .platonChartYAxis(format: { $0.cleanNumber })
                         .chartXSelection(value: $selectedDate)
                         .animation(PlatonChartStyle.animation, value: metric)
@@ -3198,6 +3404,8 @@ struct MuscleFigureBlockView: View {
     @Binding var weekOffset: Int
     @Binding var showBackFigure: Bool
     @Binding var muscleMetric: MuscleMetric
+    /// Patch 306: per-workout metric rows cap at four.
+    @State private var showAllMetricRows = false
 
     /// Patch 152 (W4-16): the unit preference for the volume
     /// metric row; stored volumes stay lbs.
@@ -3260,10 +3468,12 @@ struct MuscleFigureBlockView: View {
                 }
             }
         }
+        // Patch 306: most-trained muscle first, so the list
+        // reads top-down instead of fixed anatomy order.
         let rows = muscles.compactMap { name -> (name: String, count: Double)? in
             let count = counts[name] ?? 0
             return count > 0 ? (name, count) : nil
-        }
+        }.sorted { $0.count != $1.count ? $0.count > $1.count : $0.name < $1.name }
         let covered: Double = muscles.reduce(0.0) { partial, name in
             partial + min(1, (counts[name] ?? 0) / 10)
         }
@@ -3325,17 +3535,24 @@ struct MuscleFigureBlockView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.bottom, 4)
-            (Text("\(blockCoverage.pct)%")
-                .font(.system(size: PlatonType.sub, weight: .heavy))
-                + Text(" complete")
-                    .font(.system(size: PlatonType.sub, weight: .semibold)))
-                .padding(.horizontal, PlatonLayout.margin)
-                .padding(.vertical, 7)
-                .background(PlatonColor.linkSoft)
-                .foregroundStyle(PlatonColor.linkLight)
-                .clipShape(Capsule())
-                .padding(.top, PlatonLayout.gap)
-            Text("Target: 10 weighted sets per muscle this week — primary muscle counts 1, secondary counts ½.")
+            HStack(spacing: PlatonLayout.gapRow) {
+                (Text("\(blockCoverage.pct)%")
+                    .font(.system(size: PlatonType.sub, weight: .heavy))
+                    + Text(" complete")
+                        .font(.system(size: PlatonType.sub, weight: .semibold)))
+                    .padding(.horizontal, PlatonLayout.margin)
+                    .padding(.vertical, 7)
+                    .background(PlatonColor.linkSoft)
+                    .foregroundStyle(PlatonColor.linkLight)
+                    .clipShape(Capsule())
+                Spacer(minLength: 0)
+                Text("Target 10 sets / muscle")
+                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(1)
+            }
+            .padding(.top, PlatonLayout.gap)
+            Text("Weighted sets — primary muscle counts 1, secondary counts ½.")
                 .font(.system(size: PlatonType.footnote, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
                 .padding(.top, PlatonLayout.gapRow)
@@ -3348,27 +3565,7 @@ struct MuscleFigureBlockView: View {
                             .padding(.vertical, 9)
                     } else {
                         ForEach(blockCoverage.rows, id: \.name) { row in
-                            VStack(alignment: .leading, spacing: 0) {
-                                (Text(row.name + " | ")
-                                    .font(.system(size: PlatonType.body, weight: .semibold))
-                                    + Text("\(row.count.cleanNumber)")
-                                        .font(.system(size: PlatonType.body, weight: .bold))
-                                    + Text(" of 10 weighted sets")
-                                        .font(.system(size: PlatonType.sub, weight: .medium))
-                                        .foregroundStyle(PlatonColor.muted))
-                                    .monospacedDigit()
-                                    .lineLimit(1)
-                                HStack(spacing: 4) {
-                                    ForEach(0..<10, id: \.self) { index in
-                                        RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
-                                            .fill(Double(index) < min(row.count, 10) ? PlatonColor.accent : PlatonColor.surface3)
-                                            .frame(maxWidth: 15)
-                                            .frame(height: 21)
-                                    }
-                                }
-                                .padding(.top, 8)
-                            }
-                            .padding(.vertical, 9)
+                            MuscleCoverageRowView(name: row.name, count: row.count)
                         }
                     }
                 }
@@ -3376,11 +3573,11 @@ struct MuscleFigureBlockView: View {
                     VStack(spacing: 4) {
                         HumanSilhouette(isBack: showBackFigure)
                             .fill(PlatonColor.figFill)
-                            .frame(width: 118, height: 246)
+                            .frame(width: 92, height: 192)
                             .overlay(
                                 HumanSilhouette(isBack: showBackFigure)
                                     .stroke(PlatonColor.accent, lineWidth: 2)
-                                    .frame(width: 118, height: 246)
+                                    .frame(width: 92, height: 192)
                             )
                         Text(showBackFigure ? "BACK" : "FRONT")
                             .font(.system(size: PlatonType.micro, weight: .bold))
@@ -3404,17 +3601,17 @@ struct MuscleFigureBlockView: View {
                     .padding(.top, 2)
                     .accessibilityLabel(showBackFigure ? "Show front figure" : "Show back figure")
                 }
-                .frame(width: 118)
+                .frame(width: 92)
             }
             .padding(.top, 6)
-            HStack(spacing: PlatonLayout.gapRow) {
-                PlatonSegmentControl(
-                    options: MuscleMetric.allCases,
-                    selection: $muscleMetric
-                    ) { $0.label }
-            }
+            PlatonSegmentControl(
+                options: MuscleMetric.allCases,
+                selection: $muscleMetric,
+                fillsWidth: true
+                ) { $0.label }
             .padding(.top, 12)
-            ForEach(metricRows, id: \.workoutName) { row in
+            // Patch 306: newest four workouts until Show all.
+            ForEach(showAllMetricRows ? metricRows : Array(metricRows.prefix(4)), id: \.workoutName) { row in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Text(row.workoutName)
@@ -3436,15 +3633,72 @@ struct MuscleFigureBlockView: View {
                         .frame(height: 1)
                 }
             }
+            if metricRows.count > 4 {
+                AnalysisShowAllButton(isShowingAll: showAllMetricRows, totalCount: metricRows.count) {
+                    showAllMetricRows.toggle()
+                }
+            }
         }
+    }
+}
+
+/// Patch 306: one muscle-coverage summary row — name, clean
+/// value, capped bar. Over target (e.g. Back at 32.5 weighted
+/// sets) the bar simply sits full in volt with a check and
+/// the value reads "32.5 sets"; under target it reads
+/// "6.5 / 10" with the bar part-full. No "32.5 of 10" text,
+/// no ten-pip row. Counts are the existing weighted shares
+/// (primary 1.0, secondary 0.5 per set).
+private struct MuscleCoverageRowView: View {
+    var name: String
+    var count: Double
+
+    private var targetMet: Bool { count >= 10 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Text(name)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if targetMet {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.volt)
+                }
+                Text(targetMet ? "\(count.cleanNumber) sets" : "\(count.cleanNumber) / 10")
+                    .font(.system(size: PlatonType.sub, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(targetMet ? PlatonColor.volt : PlatonColor.muted)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            // PlatonBar caps its fill at full (barFill clamps
+            // to 0...1), so 32.5/10 can never overflow.
+            PlatonBar(
+                value: count,
+                topOfRange: 10,
+                fillColor: targetMet ? PlatonColor.volt : PlatonColor.accent,
+                height: 6
+            )
+        }
+        .padding(.vertical, 7)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(name), \(count.cleanNumber) weighted sets\(targetMet ? ", target met" : " of 10")")
     }
 }
 
 // MARK: - Volume trend (moved to the bottom of the destination)
 
-/// The volume trend block: per-workout latest vs previous
-/// working volume, each workout compared only with its own
-/// previous session. Patch 262 adds the session bar visual.
+/// The volume trend block (Patch 306, visual first): one
+/// summary row per workout — name, latest volume, a % delta
+/// pill vs its own previous session, session bars, one
+/// footer line. The old block opened with a two-line text
+/// wall and repeated every number as "Latest · …" /
+/// "Previous · …" sentences under each chart. Rows cap at
+/// four workouts until Show all. The section title/summary
+/// live on the disclosure header in `WorkoutsAnalysisView`.
 struct VolumeTrendSectionView: View {
     var sessions: [WorkoutSession]
 
@@ -3453,6 +3707,8 @@ struct VolumeTrendSectionView: View {
     /// the existing `lbsToKg` helper.
     @Query private var profiles: [Profile]
     private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
+    /// Patch 306: cap at four workouts until Show all.
+    @State private var showAllRows = false
 
     var body: some View {
         // Patch 261/262: trend rows + per-workout session series
@@ -3473,15 +3729,11 @@ struct VolumeTrendSectionView: View {
             )
         }
         return VStack(alignment: .leading, spacing: 0) {
-            Text("Volume trend")
-                .font(.system(size: PlatonType.body, weight: .bold))
-                .tracking(PlatonType.trackingSection)
-                .padding(.top, 13)
-                .padding(.bottom, 10)
-            Text("Working volume counts completed working and drop sets only — warmup and deload sets are excluded. Each workout is compared only with its own previous session.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
+            Text("Working + drop sets only · each workout vs its own previous session")
+                .font(.system(size: PlatonType.footnote, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
-            ForEach(trend, id: \.workoutName) { row in
+                .lineLimit(2)
+            ForEach(showAllRows ? trend : Array(trend.prefix(4)), id: \.workoutName) { row in
                 VolumeTrendRowView(
                     workoutName: row.workoutName,
                     latestDate: row.latestDate,
@@ -3492,14 +3744,19 @@ struct VolumeTrendSectionView: View {
                     isMetric: isMetric
                 )
             }
+            if trend.count > 4 {
+                AnalysisShowAllButton(isShowingAll: showAllRows, totalCount: trend.count) {
+                    showAllRows.toggle()
+                }
+            }
         }
     }
 }
 
-/// One volume-trend row (Patch 262): latest-vs-previous text
-/// plus a small session bar chart (last 10 sessions of this
-/// workout, latest bar accent, earlier bars faint) with scrub
-/// — the visual the text-only row never had.
+/// One volume-trend summary row (Patch 306): name + latest
+/// volume + delta pill, session bars (last 10, latest solid
+/// accent, earlier accent at 35% — was blue-grey `faint`),
+/// one footer line. Scrub callout unchanged.
 private struct VolumeTrendRowView: View {
     var workoutName: String
     var latestDate: Date
@@ -3516,6 +3773,13 @@ private struct VolumeTrendRowView: View {
         return "\(display.cleanNumber) \(isMetric ? "kg" : "lb")·reps"
     }
 
+    /// % vs the previous session of the same workout; nil for
+    /// a first session or a zero previous volume.
+    private var deltaPercent: Double? {
+        guard let previousVolume, previousVolume > 0 else { return nil }
+        return (latestVolume - previousVolume) / previousVolume * 100
+    }
+
     var body: some View {
         let scrubIndex: Int? = selectedDate.flatMap { date in
             series.indices.min(by: {
@@ -3524,14 +3788,26 @@ private struct VolumeTrendRowView: View {
             })
         }
         VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.gapRow) {
                 Text(workoutName)
-                    .font(.system(size: PlatonType.sub, weight: .bold))
-                Spacer()
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Spacer(minLength: 0)
                 Text(volumeText(latestVolume))
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .font(.system(size: PlatonType.sub, weight: .bold))
                     .monospacedDigit()
-                    .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                if let deltaPercent {
+                    PlatonChip(
+                        text: String(format: "%+.0f%%", deltaPercent),
+                        color: deltaPercent >= 0 ? PlatonColor.volt : PlatonColor.amber,
+                        systemImage: deltaPercent >= 0 ? "arrow.up.right" : "arrow.down.right"
+                    )
+                } else {
+                    PlatonChip(text: "First", color: PlatonColor.muted)
+                }
             }
             if series.count >= 2 {
                 ZStack(alignment: (scrubIndex ?? 0) * 2 < series.count ? .topTrailing : .topLeading) {
@@ -3546,7 +3822,7 @@ private struct VolumeTrendRowView: View {
                             .foregroundStyle(
                                 index == series.count - 1
                                     ? PlatonColor.accent
-                                    : PlatonColor.faint.opacity(0.55)
+                                    : PlatonColor.accent.opacity(0.35)
                             )
                             .opacity(scrubIndex == nil || scrubIndex == index ? 1 : 0.45)
                         }
@@ -3556,9 +3832,12 @@ private struct VolumeTrendRowView: View {
                                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [6, 4]))
                         }
                     }
-                    .frame(height: 64)
+                    .frame(height: 72)
                     .chartYAxis(.hidden)
-                    .platonChartMonthAxis()
+                    // Patch 306: automatic date labels — the
+                    // monthly stride left short histories
+                    // with almost no labels.
+                    .platonChartXAxis(desiredCount: 3)
                     .chartXSelection(value: $selectedDate)
                     .animation(PlatonChartStyle.animation, value: series.count)
 
@@ -3577,21 +3856,24 @@ private struct VolumeTrendRowView: View {
                 }
                 .padding(.vertical, 6)
             }
-            Text("Latest · \(latestDate, style: .date): \(volumeText(latestVolume))")
-                .font(.system(size: PlatonType.sub, weight: .medium))
-                .monospacedDigit()
-                .foregroundStyle(PlatonColor.muted)
-            if let previousDate, let previousVolume {
-                let change = latestVolume - previousVolume
-                Text("Previous · \(previousDate, style: .date): \(volumeText(previousVolume)) · \(volumeChangeText(change, isMetric: isMetric))")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(PlatonColor.muted)
-            } else {
-                Text("First logged session for this workout — no previous volume to compare.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
+            // One footer line: latest date left, previous
+            // volume + absolute change right. No sentences.
+            HStack(spacing: PlatonLayout.gapRow) {
+                Text("Latest \(latestDate.formatted(.dateTime.month(.abbreviated).day()))")
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if let previousDate, let previousVolume {
+                    Text("Prev \(previousDate.formatted(.dateTime.month(.abbreviated).day())) · \(volumeText(previousVolume)) · \(volumeChangeText(latestVolume - previousVolume, isMetric: isMetric))")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                } else {
+                    Text("No previous session")
+                        .lineLimit(1)
+                }
             }
+            .font(.system(size: PlatonType.footnote, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(PlatonColor.muted)
         }
         .padding(.vertical, PlatonLayout.gap)
         .overlay(alignment: .top) {
@@ -3604,9 +3886,13 @@ private struct VolumeTrendRowView: View {
 
 // MARK: - Workouts destination page (F38)
 
-/// Order: HISTORY (Last Completed + Recent Workouts), PERSONAL
-/// RECORDS (Exercise Progress), MUSCLE COVERAGE (figure block),
-/// Volume trend at the bottom (spec §5).
+/// Patch 306: four collapsible summary sections instead of
+/// everything expanded at once ("too much going on").
+/// History and Personal Records open by default; Muscle
+/// Coverage and Volume Trend start as one summary row each
+/// and open on tap. Order unchanged: HISTORY, PERSONAL
+/// RECORDS, MUSCLE COVERAGE, VOLUME TREND. Each section is
+/// an AnyView boundary (stack-depth rule).
 struct WorkoutsAnalysisView: View {
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
     @Query private var profiles: [Profile]
@@ -3616,6 +3902,10 @@ struct WorkoutsAnalysisView: View {
     @State private var muscleWeekOffset = 0
     @State private var showBackFigure = false
     @State private var muscleMetric: MuscleMetric = .volume
+    @State private var historyExpanded = true
+    @State private var recordsExpanded = true
+    @State private var muscleExpanded = false
+    @State private var volumeExpanded = false
 
     private var profile: Profile? { profiles.first }
 
@@ -3637,34 +3927,49 @@ struct WorkoutsAnalysisView: View {
             if finishedSessions.isEmpty {
                 PlatonEmptyState(message: "No finished workouts yet.", compact: true, showsIcon: false)
             } else {
-                AnyView(sectionEyebrow("HISTORY"))
-                if let last = lastCompleted {
-                    AnyView(LastCompletedCardView(session: last, previousSession: previousSameName))
-                }
-                AnyView(RecentWorkoutsListView(sessions: finishedSessions))
-                AnyView(sectionEyebrow("PERSONAL RECORDS"))
-                AnyView(ExerciseProgressSectionView(
-                    sessions: finishedSessions,
-                    onOpenExerciseHistory: onOpenExerciseHistory
+                AnyView(AnalysisSectionDisclosure(
+                    title: "HISTORY",
+                    summary: lastCompleted.map {
+                        "\(finishedSessions.count) workouts · last \($0.workoutName)"
+                    } ?? "\(finishedSessions.count) workouts",
+                    isExpanded: $historyExpanded,
+                    content: AnyView(VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                        if let last = lastCompleted {
+                            AnyView(LastCompletedCardView(session: last, previousSession: previousSameName))
+                        }
+                        AnyView(RecentWorkoutsListView(sessions: finishedSessions))
+                    })
                 ))
-                AnyView(sectionEyebrow("MUSCLE COVERAGE"))
-                AnyView(MuscleFigureBlockView(
-                    sessions: finishedSessions,
-                    weekStart: profile?.weekStart ?? .monday,
-                    weekOffset: $muscleWeekOffset,
-                    showBackFigure: $showBackFigure,
-                    muscleMetric: $muscleMetric
+                AnyView(AnalysisSectionDisclosure(
+                    title: "PERSONAL RECORDS",
+                    summary: "Exercise progress chart",
+                    isExpanded: $recordsExpanded,
+                    content: AnyView(ExerciseProgressSectionView(
+                        sessions: finishedSessions,
+                        onOpenExerciseHistory: onOpenExerciseHistory
+                    ))
                 ))
-                AnyView(VolumeTrendSectionView(sessions: finishedSessions))
+                AnyView(AnalysisSectionDisclosure(
+                    title: "MUSCLE COVERAGE",
+                    summary: "\(muscleWeekOffset == 0 ? "This week" : "Last week") · target 10 sets per muscle",
+                    isExpanded: $muscleExpanded,
+                    content: AnyView(MuscleFigureBlockView(
+                        sessions: finishedSessions,
+                        weekStart: profile?.weekStart ?? .monday,
+                        weekOffset: $muscleWeekOffset,
+                        showBackFigure: $showBackFigure,
+                        muscleMetric: $muscleMetric
+                    ))
+                ))
+                AnyView(AnalysisSectionDisclosure(
+                    title: "VOLUME TREND",
+                    summary: "Latest vs previous, by workout",
+                    isExpanded: $volumeExpanded,
+                    content: AnyView(VolumeTrendSectionView(sessions: finishedSessions))
+                ))
             }
         }
         .platonPushedPage()
-    }
-
-    private func sectionEyebrow(_ title: String) -> some View {
-        Text(title)
-            .platonEyebrow()
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

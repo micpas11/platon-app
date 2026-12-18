@@ -1151,71 +1151,26 @@ struct ProgressView: View {
         sessions.filter { !$0.exercises.isEmpty && $0.date.dayStart <= Date().dayStart }
     }
 
-    /// F38: the expanded Workouts card is the consistency header
-    /// (weeks-trained % over the last 4 weeks + this week's
-    /// finished-session trophy pill), three stat tiles (week
-    /// streak + best / all-time workouts / monthly set count),
-    /// the Recent PRs list, and the "See Full Workout Analysis"
-    /// button. The consistency explainer, muscle figure, Recent
-    /// Workouts, full PR list, and volume trend moved to the
-    /// Workouts destination page.
+    /// Patch 306: the expanded Workouts card is one calm
+    /// summary (`WorkoutProgressSummaryView` — consistency
+    /// percent + bar, three tiles, Recent PRs capped at the
+    /// newest five with Show all, then the full-analysis
+    /// link). It used to render every PR ever set, so the
+    /// card grew into a wall. AnyView boundary keeps the
+    /// root body shallow (stack-depth rule).
     private var workoutsSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        Group {
             if finishedSessions.isEmpty {
                 PlatonEmptyState(message: "No finished workouts yet.", compact: true, showsIcon: false)
             } else {
-                let consistency = analysisConsistency(sessions: finishedSessions, weekStart: profile?.weekStart ?? .monday)
-                HStack(spacing: PlatonLayout.gapRow) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        (Text("\(consistency.percent)%")
-                            .font(.system(size: PlatonType.body, weight: .bold))
-                            + Text(" consistent")
-                                .font(.system(size: PlatonType.body, weight: .medium)))
-                        Text("Last 4 weeks")
-                            .font(.system(size: PlatonType.footnote, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
-                    }
-                    Spacer()
-                    PlatonChip(text: "\(consistency.sessionsThisWeek)", color: PlatonColor.amber, systemImage: "trophy.fill")
-                }
-                .padding(.top, 12)
-                HStack(spacing: PlatonLayout.gap) {
-                    AnalysisStatTile(
-                        title: "Streak",
-                        valueText: "\(consistency.streakWeeks) wk",
-                        subline: "Best \(consistency.bestWeeks) wk",
-                        deltaText: nil
-                    )
-                    AnalysisStatTile(
-                        title: "All Time",
-                        valueText: "\(finishedSessions.count)",
-                        subline: "Workouts",
-                        deltaText: nil
-                    )
-                    AnalysisStatTile(
-                        title: "Monthly Vol.",
-                        valueText: "\(analysisMonthlyCountingSets(sessions: finishedSessions))",
-                        subline: "sets this month",
-                        deltaText: nil
-                    )
-                }
-                .padding(.top, 12)
-                Text("Recent PRs")
-                    .font(.system(size: PlatonType.body, weight: .bold))
-                    .tracking(PlatonType.trackingSection)
-                    .padding(.top, PlatonLayout.margin)
-                    .padding(.bottom, 10)
-                let records = analysisPersonalRecords(sessions: finishedSessions)
-                if records.isEmpty {
-                    PlatonEmptyState(message: "No personal records yet.", compact: true, showsIcon: false)
-                } else {
-                    ForEach(records) { record in
-                        AnalysisPRRow(record: record)
-                    }
-                }
-                AnalysisLinkButton(title: "See Full Workout Analysis") {
+                AnyView(WorkoutProgressSummaryView(
+                    consistency: analysisConsistency(sessions: finishedSessions, weekStart: profile?.weekStart ?? .monday),
+                    finishedCount: finishedSessions.count,
+                    monthlySets: analysisMonthlyCountingSets(sessions: finishedSessions),
+                    records: analysisPersonalRecords(sessions: finishedSessions)
+                ) {
                     path.append(.workoutsAnalysis)
-                }
+                })
             }
         }
     }
