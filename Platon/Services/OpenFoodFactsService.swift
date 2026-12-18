@@ -371,10 +371,13 @@ enum OpenFoodFactsService {
         // Patch 295: no listed energy -> no item. The old
         // `?? 0` logged a found product as 0 cal / 0 protein
         // when OFF simply had no nutriments for it.
-        guard let caloriesPer100g = number("energy-kcal_100g")
+        // Patch 295.1: computed before the guard — `??` plus a
+        // trailing `.map { }` closure inside `guard let` breaks
+        // Swift's parser ("Expected 'else' after 'guard'").
+        let listedCaloriesPer100g = number("energy-kcal_100g")
             ?? number("energy_100g").map { $0 / 4.184 }
             ?? number("energy-kj_100g").map { $0 / 4.184 }
-        else { return nil }
+        guard let caloriesPer100g = listedCaloriesPer100g else { return nil }
         // Patch 206 (W2-9): the product's canonical code wins
         // over the scanned code, so the same product scanned
         // in a different GTIN padding keeps one identity.
