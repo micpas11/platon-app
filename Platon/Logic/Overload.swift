@@ -194,6 +194,11 @@ public func isTimedHold(entry: ExerciseEntry) -> Bool {
 /// Ranges are inclusive ClosedRanges. Timed holds return nil.
 public func defaultRepRange(for entry: ExerciseEntry) -> ClosedRange<Int>? {
     if isTimedHold(entry: entry) { return nil }
+    // Patch 312: a standard the user set on their own
+    // exercise beats every consensus rule below — it is
+    // their target, and every consumer (program add, live
+    // subline, overload arrows) reads through here.
+    if let standard = entry.standardRepRange { return standard }
     let group = entry.group
     if group == "CARDIO" || group == "FUNCTIONAL" || group == "RECOVERY" { return nil }
 

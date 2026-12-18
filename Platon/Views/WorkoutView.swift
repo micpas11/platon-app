@@ -9632,6 +9632,11 @@ private struct CreateCustomExerciseView: View {
     @State private var primaryMuscle: String?
     @State private var equipment: String?
     @State private var type: CustomExerciseType = .weightReps
+    /// Patch 312: standard rep range, typed as numbers.
+    /// Pre-filled 8–12 (the usual standard) or the range
+    /// already saved on the exercise being edited.
+    @State private var repLowerText: String
+    @State private var repUpperText: String
     @State private var saveError: String?
 
     init(initialName: String = "", editingEntry: ExerciseEntry? = nil, onCreated: @escaping (ExerciseEntry) -> Void) {
@@ -9642,6 +9647,18 @@ private struct CreateCustomExerciseView: View {
         _primaryMuscle = State(initialValue: editingEntry?.primaryMuscles.first)
         _equipment = State(initialValue: editingEntry?.equipment)
         _type = State(initialValue: editingEntry?.customType ?? .weightReps)
+        _repLowerText = State(initialValue: String(editingEntry?.standardRepRange?.lowerBound ?? 8))
+        _repUpperText = State(initialValue: String(editingEntry?.standardRepRange?.upperBound ?? 12))
+    }
+
+    /// Patch 312: the typed standard, when it is a real
+    /// range (1–100, low not above high).
+    private var standardRange: ClosedRange<Int>? {
+        guard let lower = Int(repLowerText), let upper = Int(repUpperText),
+              (1...100).contains(lower), (1...100).contains(upper),
+              lower <= upper
+        else { return nil }
+        return lower...upper
     }
 
     private var trimmedName: String {
@@ -9657,6 +9674,7 @@ private struct CreateCustomExerciseView: View {
     private var canCreate: Bool {
         !trimmedName.isEmpty && duplicate == nil
             && primaryMuscle != nil && equipment != nil
+            && (type == .timed || standardRange != nil)
     }
 
     var body: some View {
@@ -9713,6 +9731,38 @@ private struct CreateCustomExerciseView: View {
                         }
                     }
 
+                    // Patch 312: the standard rep range —
+                    // weight-and-reps and bodyweight only;
+                    // a timed hold has seconds, not reps.
+                    if type != .timed {
+                        fieldLabel("Standard reps")
+                        HStack(spacing: 10) {
+                            PlatonPInput(placeholder: "8", text: $repLowerText, width: 72, keyboardType: .numberPad)
+                            Text("to")
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .foregroundStyle(PlatonColor.muted)
+                            PlatonPInput(placeholder: "12", text: $repUpperText, width: 72, keyboardType: .numberPad)
+                            Text("reps")
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .foregroundStyle(PlatonColor.muted)
+                            Spacer()
+                        }
+                        .onChange(of: repLowerText) { _, newValue in
+                            repLowerText = String(newValue.filter(\.isNumber).prefix(3))
+                            saveError = nil
+                        }
+                        .onChange(of: repUpperText) { _, newValue in
+                            repUpperText = String(newValue.filter(\.isNumber).prefix(3))
+                            saveError = nil
+                        }
+                        Text(standardRange == nil
+                            ? "Enter a range like 8 to 12 — the low number can't be above the high one."
+                            : "Your target every set. Adding this exercise to a program or workout starts from this range.")
+                            .font(.system(size: PlatonType.sub, weight: standardRange == nil ? .semibold : .medium))
+                            .foregroundStyle(standardRange == nil ? PlatonColor.danger : PlatonColor.muted)
+                            .lineSpacing(3)
+                    }
+
                     if let saveError {
                         Text(saveError)
                             .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -9726,8 +9776,8 @@ private struct CreateCustomExerciseView: View {
                         .padding(.top, 6)
                     if !canCreate && duplicate == nil {
                         Text(editingEntry == nil
-                            ? "Add a name, a primary muscle, and equipment to create it."
-                            : "Add a name, a primary muscle, and equipment to save it.")
+                            ? "Add a name, a primary muscle, equipment, and a standard rep range to create it."
+                            : "Add a name, a primary muscle, equipment, and a standard rep range to save it.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                             .frame(maxWidth: .infinity, alignment: .center)
@@ -9798,14 +9848,16 @@ private struct CreateCustomExerciseView: View {
                 name: trimmedName,
                 primaryMuscle: primaryMuscle,
                 equipment: equipment,
-                type: type
+                type: type,
+                repRange: type == .timed ? nil : standardRange
             )
         } else {
             result = ExerciseLibrary.createCustomExercise(
                 name: trimmedName,
                 primaryMuscle: primaryMuscle,
                 equipment: equipment,
-                type: type
+                type: type,
+                repRange: type == .timed ? nil : standardRange
             )
         }
         switch result {
@@ -9816,6 +9868,8 @@ private struct CreateCustomExerciseView: View {
             saveError = "An exercise named \(existingName) already exists. Pick a different name."
         case .failure(.emptyName):
             saveError = "Give the exercise a name first."
+        case .failure(.invalidRepRange):
+            saveError = "Enter a standard rep range like 8 to 12."
         case .failure:
             saveError = "That exercise could not be saved. Try again."
         }
@@ -11901,7 +11955,14 @@ struct ExerciseBrowserView: View {
                 ) { $0.rawValue }
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, horizontalPadding)
-                    .padding(.top, 12)
+                    // Patch 312 (Dec 18 video): the pill sat
+                    // flush against the list, so scrolling
+                    // rows clipped hard against its bottom
+                    // edge. Moved up a little and given a
+                    // permanent gap below — there is always
+                    // space between the pill and the list.
+                    .padding(.top, 6)
+                    .padding(.bottom, 10)
             }
             ScrollView {
                 VStack(spacing: 0) {
@@ -11910,7 +11971,10 @@ struct ExerciseBrowserView: View {
                     // pick, and swap, searching or not.
                     CreateCustomExerciseRow { showCreateCustom = true }
                         .padding(.horizontal, horizontalPadding)
-                        .padding(.top, 12)
+                        // Patch 312: the pill's bottom gap
+                        // carries the spacing now; 2 here
+                        // keeps the at-rest gap as it was.
+                        .padding(.top, drillBucket == nil ? 2 : 12)
                     contentView
                 }
                 .padding(.bottom, bottomPadding)
@@ -13020,6 +13084,11 @@ struct ExerciseDetailView: View {
                                 if let customType = displayEntry.customType {
                                     Rectangle().fill(PlatonColor.line).frame(height: 1)
                                     factRow(label: "Type", value: customType.label)
+                                }
+                                // Patch 312: the user's standard.
+                                if let standard = displayEntry.standardRepRange {
+                                    Rectangle().fill(PlatonColor.line).frame(height: 1)
+                                    factRow(label: "Standard", value: "\(standard.lowerBound)–\(standard.upperBound) reps")
                                 }
                             }
                         }

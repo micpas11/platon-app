@@ -65,6 +65,21 @@ public struct ExerciseEntry: Codable, Identifiable, Hashable {
     public var customType: CustomExerciseType? {
         exerciseType.flatMap(CustomExerciseType.init(rawValue:))
     }
+
+    /// Patch 312: the standard rep range the user set for a
+    /// custom exercise ("8-12" in `repRange`), parsed. Nil
+    /// for bundled entries (all 381 carry null), timed
+    /// customs, and customs created before this patch.
+    public var standardRepRange: ClosedRange<Int>? {
+        guard isCustomExercise, let repRange else { return nil }
+        let parts = repRange.split(separator: "-")
+        guard parts.count == 2,
+              let lower = Int(parts[0]), let upper = Int(parts[1]),
+              (1...100).contains(lower), (1...100).contains(upper),
+              lower <= upper
+        else { return nil }
+        return lower...upper
+    }
 }
 
 /// Patch 283 (QA W13): how a custom exercise is logged.
@@ -305,6 +320,7 @@ public enum ExerciseLibrary {
         case duplicateName(String)
         case invalidMuscle
         case invalidEquipment
+        case invalidRepRange
         case saveFailed
     }
 
@@ -377,6 +393,22 @@ public enum ExerciseLibrary {
         }
     }
 
+    /// Patch 312: stored form of the user's standard rep
+    /// range, or nil when there is none to store. Timed
+    /// exercises never carry one; a range outside 1–100 or
+    /// upside down is refused (`invalidRepRange`), never
+    /// silently corrected.
+    private static func storedRepRange(
+        _ range: ClosedRange<Int>?,
+        type: CustomExerciseType
+    ) -> Result<String?, CustomExerciseError> {
+        guard type != .timed, let range else { return .success(nil) }
+        guard (1...100).contains(range.lowerBound),
+              (1...100).contains(range.upperBound)
+        else { return .failure(.invalidRepRange) }
+        return .success("\(range.lowerBound)-\(range.upperBound)")
+    }
+
     /// Creates and persists a custom exercise. Name required;
     /// a name any bundled or custom exercise already carries
     /// is refused (`duplicateName`), never silently merged.
@@ -392,6 +424,7 @@ public enum ExerciseLibrary {
         primaryMuscle: String,
         equipment: String,
         type: CustomExerciseType,
+        repRange: ClosedRange<Int>? = nil,
         defaults: UserDefaults = .standard
     ) -> Result<ExerciseEntry, CustomExerciseError> {
         let trimmed = name.split(whereSeparator: { $0.isWhitespace })
@@ -405,6 +438,11 @@ public enum ExerciseLibrary {
         }
         if let existing = existingExercise(named: trimmed, defaults: defaults) {
             return .failure(.duplicateName(existing.name))
+        }
+        let storedRange: String?
+        switch storedRepRange(repRange, type: type) {
+        case .success(let value): storedRange = value
+        case .failure(let error): return .failure(error)
         }
         let slug = normalizedExerciseName(trimmed)
             .map { $0.isLetter || $0.isNumber ? $0 : "-" }
@@ -425,7 +463,7 @@ public enum ExerciseLibrary {
             instructions: [],
             videoURL: nil,
             isVerifiedVideo: false,
-            repRange: nil,
+            repRange: storedRange,
             isCustom: true,
             exerciseType: type.rawValue
         )
@@ -459,6 +497,7 @@ public enum ExerciseLibrary {
         primaryMuscle: String,
         equipment: String,
         type: CustomExerciseType,
+        repRange: ClosedRange<Int>? = nil,
         defaults: UserDefaults = .standard
     ) -> Result<ExerciseEntry, CustomExerciseError> {
         let trimmed = name.split(whereSeparator: { $0.isWhitespace })
@@ -481,8 +520,14 @@ public enum ExerciseLibrary {
         customs[index].name = trimmed
         customs[index].group = group(forPrimaryMuscle: primaryMuscle)
         customs[index].primaryMuscles = [primaryMuscle]
+        let storedRange: String?
+        switch storedRepRange(repRange, type: type) {
+        case .success(let value): storedRange = value
+        case .failure(let error): return .failure(error)
+        }
         customs[index].equipment = equipment
         customs[index].exerciseType = type.rawValue
+        customs[index].repRange = storedRange
         guard let data = try? JSONEncoder().encode(customs) else {
             return .failure(.saveFailed)
         }

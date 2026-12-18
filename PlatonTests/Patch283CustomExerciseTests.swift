@@ -143,6 +143,66 @@ final class Patch283CustomExerciseTests: XCTestCase {
         XCTAssertNotNil(defaultRepRange(for: weighted))
     }
 
+    // Patch 312: the user's standard rep range stores,
+    // round-trips, and drives the default target for
+    // weight-and-reps and bodyweight alike; timed never
+    // carries one.
+    func testStandardRepRangeStoresAndDrivesTarget() throws {
+        let weighted = try ExerciseLibrary.createCustomExercise(
+            name: "Cable Y Raise Variation",
+            primaryMuscle: "lateral deltoid",
+            equipment: "Cable machine",
+            type: .weightReps,
+            repRange: 8...12,
+            defaults: defaults).get()
+        XCTAssertEqual(weighted.standardRepRange, 8...12)
+        XCTAssertEqual(defaultRepRange(for: weighted), 8...12)
+
+        let bodyweight = try ExerciseLibrary.createCustomExercise(
+            name: "Deficit Push-Up Variation",
+            primaryMuscle: "pec major",
+            equipment: "Bodyweight",
+            type: .bodyweight,
+            repRange: 15...25,
+            defaults: defaults).get()
+        XCTAssertEqual(bodyweight.standardRepRange, 15...25)
+        XCTAssertEqual(defaultRepRange(for: bodyweight), 15...25)
+
+        // Editing the standard replaces it in place.
+        let edited = try ExerciseLibrary.updateCustomExercise(
+            id: weighted.id,
+            name: weighted.name,
+            primaryMuscle: "lateral deltoid",
+            equipment: "Cable machine",
+            type: .weightReps,
+            repRange: 6...10,
+            defaults: defaults).get()
+        XCTAssertEqual(edited.standardRepRange, 6...10)
+        XCTAssertEqual(defaultRepRange(for: edited), 6...10)
+
+        // Timed stores no range even if one is passed.
+        let timed = try ExerciseLibrary.createCustomExercise(
+            name: "Wall Sit Standard",
+            primaryMuscle: "quadriceps",
+            equipment: "Bodyweight",
+            type: .timed,
+            repRange: 8...12,
+            defaults: defaults).get()
+        XCTAssertNil(timed.standardRepRange)
+        XCTAssertNil(defaultRepRange(for: timed))
+
+        // Out-of-bounds is refused, nothing saved.
+        XCTAssertEqual(
+            ExerciseLibrary.createCustomExercise(
+                name: "Too Many Reps",
+                primaryMuscle: "biceps",
+                equipment: "Dumbbell",
+                type: .weightReps,
+                repRange: 8...200,
+                defaults: defaults),
+            .failure(.invalidRepRange))
+    }
+
     func testBundledEntriesDecodeWithoutCustomFields() throws {
         // The bundled JSON has no isCustom/exerciseType keys;
         // both must decode as nil, never fail the entry.
