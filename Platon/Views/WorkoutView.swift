@@ -281,6 +281,42 @@ struct WorkoutView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    // Tab header (Patch 91.12): the shared
+                    // `PlatonTabHeader` — the kebab opens the
+                    // Patch 100 anchored popover; the inline "Workout"
+                    // navigation title is gone (it duplicated the
+                    // header). Patch 300: the header is FIRST
+                    // on this tab, like every other tab — the
+                    // mesocycle / no-program cards used to sit
+                    // above it, pushing the title (and the
+                    // first day row) far below the shared
+                    // tab-top line. They now follow the
+                    // header, so whichever card is first
+                    // starts at the same Y as the other tabs.
+                    PlatonTabHeader(title: "This Week's Schedule") {
+                        // Patch 100: no SwiftUI Menu (it never
+                        // presented on-device from pushed pages) —
+                        // the anchored popover (`headerMenuOverlay`)
+                        // carries the five reference rows.
+                        Button {
+                            withAnimation(PlatonMotion.spring) {
+                                menuDayPlan = nil
+                                showHeaderMenu.toggle()
+                            }
+                        } label: {
+                            // Patch 206 (F224/F235): the shared
+                            // kebab glyph at its own 36pt hit
+                            // frame — no outer 44pt frame.
+                            // Patch 300: the fixed-height
+                            // header zone bottom-aligns it with
+                            // the title.
+                            PlatonKebabGlyph()
+                        }
+                        .buttonStyle(.plain)
+                        .anchorPreference(key: HeaderMenuAnchorKey.self, value: .bounds) { [0: $0] }
+                        .accessibilityLabel("Schedule options")
+                    }
+
                     if profile?.mesocycleEnabled == true, let profile {
                         mesocycleBlock(profile: profile)
                     }
@@ -318,40 +354,9 @@ struct WorkoutView: View {
                         }
                         }
                     }
-
-                    // Tab header (Patch 91.12): the shared
-                    // `PlatonTabHeader` — the kebab opens the
-                    // Patch 100 anchored popover; the inline "Workout"
-                    // navigation title is gone (it duplicated the
-                    // header). Title-row gap 12 (`.wk-title-row`,
-                    // L1165). No extra top padding: the parent
-                    // stack's 12pt gap already exceeds the
-                    // reference 5px top margin.
-                    PlatonTabHeader(title: "This Week's Schedule") {
-                        // Patch 100: no SwiftUI Menu (it never
-                        // presented on-device from pushed pages) —
-                        // the anchored popover (`headerMenuOverlay`)
-                        // carries the five reference rows.
-                        Button {
-                            withAnimation(PlatonMotion.spring) {
-                                menuDayPlan = nil
-                                showHeaderMenu.toggle()
-                            }
-                        } label: {
-                            // Patch 206 (F224/F235): the shared
-                            // kebab glyph at its own 36pt hit
-                            // frame — no outer 44pt frame, so
-                            // the header row keeps the other
-                            // tabs' trailing height.
-                            PlatonKebabGlyph()
-                        }
-                        .buttonStyle(.plain)
-                        .anchorPreference(key: HeaderMenuAnchorKey.self, value: .bounds) { [0: $0] }
-                        .accessibilityLabel("Schedule options")
-                    }
                     if weekPlans.isEmpty {
                         // Patch 100 Delta 3 (beauty #11): avatar
-                        // form. The program-setup card below is
+                        // form. The program-setup card above is
                         // the existing action for the no-program
                         // case — no destination invented here.
                         PlatonEmptyState(icon: "philosopher", title: "No Workouts This Week", message: "No workouts scheduled this week.")

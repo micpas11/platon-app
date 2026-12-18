@@ -309,12 +309,18 @@ struct NutritionView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    PlatonTabHeader(title: "Nutrition")
-                    // Patch 206 (F225): the shared day pager,
-                    // including its Back-to-today row (Patch
-                    // 93.3) shown only off today.
-                    dayPager
-                    topControlsRow
+                    // Patch 300 (user, Dec 17, 2026): the
+                    // day pager rides the header's trailing
+                    // slot and the Consumed/Remaining toggle
+                    // + Full Breakdown moved INTO the macro
+                    // card (toggle top, breakdown centred
+                    // below Fat) — the two separate rows
+                    // that pushed this tab's first card
+                    // below every other tab's are gone, so
+                    // the hero starts on the shared line.
+                    PlatonTabHeader(title: "Nutrition") {
+                        dayPager
+                    }
                     calorieHeroCard(snap)
                     mealsCard(snap)
                 }
@@ -638,25 +644,39 @@ struct NutritionView: View {
     /// + small "Kcal" unit, the calorie bar, and the three macro
     /// columns inside this card. Values, the bar rule, and the
     /// remaining/over math are unchanged from the pre-Patch-41
-    /// hero; only placement moved — the segmented control and
-    /// Full Breakdown now sit in `topControlsRow` above the card,
-    /// and the macro columns moved in from the separate row.
+    /// hero; only placement moved — Patch 300 put the
+    /// Consumed/Remaining toggle at the top of this card and
+    /// Full Breakdown centred below the macro columns (they
+    /// were a separate row above the card), and the macro
+    /// columns moved in from the separate row.
     private func calorieHeroCard(_ snap: DaySnapshot) -> some View {
         PlatonCard {
             VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-                // Patch 120 (N-02): hero-top range badge,
-                // right-aligned, 12pt bottom margin (the 8pt stack
-                // gap + 4pt here), shown whenever targets exist.
-                // The reference duplicates the overage in the
-                // badge AND the headline; the beside-numeral chip
-                // is gone.
-                if snap.heroCalorieTop != nil {
+                // Patch 300: back-to-today inside the card
+                // (trailing, top) — it used to be a row
+                // under the pager, pushing the hero down
+                // on off-today days. Card top never moves.
+                if !selectedDate.isSameDay(as: Date()) {
                     HStack {
                         Spacer()
+                        PlatonBackToTodayButton { selectedDate = Date() }
+                    }
+                }
+                // Patch 300: Consumed/Remaining toggle at
+                // the top of the macro section, hero-top
+                // range badge (Patch 120, N-02) right-aligned
+                // on the same row whenever targets exist.
+                // The reference duplicates the overage in the
+                // badge AND the headline; the beside-numeral
+                // chip is gone.
+                HStack(spacing: PlatonLayout.gap) {
+                    PlatonSegmentControl(options: [true, false], selection: $showConsumed) { $0 ? "Consumed" : "Remaining" }
+                    Spacer()
+                    if snap.heroCalorieTop != nil {
                         heroRangeBadge(snap)
                     }
-                    .padding(.bottom, 4)
                 }
+                .padding(.bottom, 4)
                 HStack(alignment: .lastTextBaseline, spacing: 4) {
                     if showConsumed {
                         Text(snap.calories.macroWholeNumber)
@@ -762,6 +782,16 @@ struct NutritionView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.top, snap.heroCalorieTop == nil ? 0 : 4)
+                // Patch 300: Full Breakdown centred at the
+                // bottom of the macro section, below Fat
+                // (user, Dec 17, 2026) — same pill, same
+                // pushed page as the old row above the card.
+                HStack {
+                    Spacer()
+                    fullBreakdownButton
+                    Spacer()
+                }
+                .padding(.top, PlatonLayout.gapRow)
                 if profile == nil, showConsumed {
                     // Reference no-target explainer (Consumed mode;
                     // in Remaining mode it is the headline above).
@@ -774,40 +804,31 @@ struct NutritionView: View {
         }
     }
 
-    /// Row above the hero card (Patch 41, reference layout): the
-    /// Consumed/Remaining segmented control on the left and the
-    /// white pill Full Breakdown button on the right. Both keep
-    /// their existing behavior: the picker is the same
-    /// @AppStorage-backed control that used to sit inside the hero
-    /// card, and the button pushes the same Full Breakdown page.
-
-    private var topControlsRow: some View {
-        HStack(spacing: PlatonLayout.gap) {
-            // D17: `.seg` pill control (shared PlatonSegmentControl),
-            // same @AppStorage-backed `showConsumed` binding.
-            PlatonSegmentControl(options: [true, false], selection: $showConsumed) { $0 ? "Consumed" : "Remaining" }
-            Spacer()
-            Button { path.append(.breakdown(selectedDate)) } label: {
-                // Patch 120 (N-28): text ink (not accent).
-                // Patch 206 (F166): height matches its segment
-                // partner (48), chevron on the glyph token.
-                HStack(spacing: 6) {
-                    Text("Full Breakdown")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
-                }
-                .lineLimit(1)
-                .minimumScaleFactor(0.9)
-                .padding(.horizontal, PlatonLayout.gap)
-                .padding(.vertical, PlatonLayout.gapRow)
-                .frame(minHeight: 44)
-                .background(PlatonColor.surfaceSecondary)
-                .foregroundStyle(PlatonColor.text)
-                .clipShape(Capsule())
+    /// Full Breakdown pill (Patch 300: centred below the
+    /// macro columns inside the hero card; was the right
+    /// half of the deleted row above the card). Same
+    /// behavior: pushes the same Full Breakdown page for
+    /// the viewed day.
+    private var fullBreakdownButton: some View {
+        Button { path.append(.breakdown(selectedDate)) } label: {
+            // Patch 120 (N-28): text ink (not accent).
+            // Patch 206 (F166): chevron on the glyph token.
+            HStack(spacing: 6) {
+                Text("Full Breakdown")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
             }
-            .buttonStyle(.plain)
+            .lineLimit(1)
+            .minimumScaleFactor(0.9)
+            .padding(.horizontal, PlatonLayout.gap)
+            .padding(.vertical, PlatonLayout.gapRow)
+            .frame(minHeight: 44)
+            .background(PlatonColor.surfaceSecondary)
+            .foregroundStyle(PlatonColor.text)
+            .clipShape(Capsule())
         }
+        .buttonStyle(.plain)
     }
 
     /// Meals card header: chips toggle + copy / save actions.
@@ -877,17 +898,17 @@ struct NutritionView: View {
     /// Day pager: the shared `PlatonDayPager` (Patch 206,
     /// F225) — "Today" (or the weekday name off today) above
     /// the short date, chevrons change the day, centre tap
-    /// opens the day-jump calendar popover (Patch 106, F26),
-    /// Back-to-today row while off today. Future days stay
+    /// opens the day-jump calendar popover (Patch 106, F26).
+    /// Patch 300: compact header-slot form; back-to-today
+    /// renders inside the hero card. Future days stay
     /// reachable.
     private var dayPager: some View {
         PlatonDayPager(
             title: dayPagerTitle,
             dateText: selectedDate.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()),
-            showToday: !selectedDate.isSameDay(as: Date()),
+            compact: true,
             onPrev: { moveDay(by: -1) },
             onNext: { moveDay(by: 1) },
-            onToday: { selectedDate = Date() },
             onTitleTap: { showDayJumpCalendar = true }
         )
         .popover(isPresented: $showDayJumpCalendar) {

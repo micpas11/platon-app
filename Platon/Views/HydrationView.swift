@@ -442,16 +442,20 @@ struct HydrationView: View {
                     // gone; the title is in-content like every
                     // other tab, above (never inside) the
                     // day-swipe region below.
-                    PlatonTabHeader(title: "Hydration")
-                    // Day-swipe region (Patch 76, H-09): the swipe
-                    // gesture lives on this wrapper — pager + hero
-                    // only — so a swipe starting on a logged-drink
-                    // row belongs to the row, as in the reference
-                    // (touch handlers exempt `.food` rows).
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    // Patch 300: the day pager rides the
+                    // header's trailing slot (compact form)
+                    // instead of its own row under the title,
+                    // so the hero card starts on the same
+                    // line as every other tab's first card.
+                    // Day-swipe region (Patch 76, H-09): the
+                    // swipe gesture covers header + hero, so
+                    // a swipe starting on a logged-drink row
+                    // still belongs to the row, as in the
+                    // reference (touch handlers exempt
+                    // `.food` rows).
+                    PlatonTabHeader(title: "Hydration") {
                         dayPager
                     }
-                    .frame(maxWidth: .infinity)
                     .simultaneousGesture(daySwipeGesture)
 
                     // Hero wrapper (Patch 76, H-09): the swipe
@@ -475,6 +479,20 @@ struct HydrationView: View {
                     // top paddings, not a uniform VStack spacing.
                     PlatonCard {
                         VStack(alignment: .leading, spacing: 0) {
+                            // Patch 300: back-to-today lives
+                            // inside the hero (trailing, above
+                            // the day/goal row) — it used to
+                            // be a row between pager and hero,
+                            // which pushed the hero down on
+                            // off-today days. The card's top
+                            // edge now never moves.
+                            if !isToday {
+                                HStack {
+                                    Spacer()
+                                    PlatonBackToTodayButton { selectedDate = Date() }
+                                }
+                                .padding(.bottom, PlatonLayout.gapRow)
+                            }
                             HStack {
                                 Text(relativeDayLabel)
                                     .font(.system(size: PlatonType.body, weight: .bold))
@@ -1037,18 +1055,17 @@ struct HydrationView: View {
     /// Patch 206 (F225): the shared `PlatonDayPager` — the
     /// local clone (13pt chevrons, spacing 1) is gone. Centre
     /// tap still opens the day-jump calendar (Patch 106, F26);
-    /// the popover attaches to the pager. Back-to-today rides
-    /// the pager's own row (same spot: below the pager, above
-    /// the hero, trailing).
+    /// the popover attaches to the pager. Patch 300: compact
+    /// header-slot form; back-to-today renders inside the
+    /// hero card (see body), not as a pager row.
     private var dayPager: some View {
         PlatonDayPager(
             title: relativeDayLabel,
             dateText: shortDayDate,
             canGoNext: !isToday,
-            showToday: !isToday,
+            compact: true,
             onPrev: { moveDay(by: -1) },
             onNext: { moveDay(by: 1) },
-            onToday: { selectedDate = Date() },
             onTitleTap: { showDayJumpCalendar = true }
         )
         .popover(isPresented: $showDayJumpCalendar, attachmentAnchor: .point(.bottom), arrowEdge: .top) {

@@ -68,6 +68,22 @@ enum PlatonLayout {
     // app felt crammed; noticeably roomier chosen.
     static let margin: CGFloat = 12
     static let gap: CGFloat = 9.5
+    /// Patch 300 (user, Dec 17, 2026): ONE tab-top line.
+    /// Flipping tabs, the first card/section started at a
+    /// different height on every tab (extra control rows,
+    /// taller/shorter headers, cards above the Workout
+    /// header), so the app read as three different menus.
+    /// Every tab root now opens with the same fixed-height
+    /// header zone (`PlatonTabHeader`, bottom-aligned so
+    /// titles share one baseline line), then `gap`, then
+    /// the first card — its top edge lands at
+    /// margin + tabHeaderHeight + gap on all five tabs.
+    /// 46 is the Dashboard header's existing height (44pt
+    /// trailing buttons + their 2pt top offset, eyebrow +
+    /// title stack inside it); no tab's chrome grows past
+    /// what Dashboard already used. Scale (+5%, Patch 296),
+    /// radii, margin 12, and hitTarget 44 are untouched.
+    static let tabHeaderHeight: CGFloat = 46
     static let bottomClearance: CGFloat = 82
     /// `--row-pad-v: 9px` (row-card vertical padding).
     static let rowPadV: CGFloat = 6.5
@@ -278,7 +294,14 @@ struct PlatonTabHeader<Trailing: View>: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: PlatonLayout.gap) {
+        // Patch 300: fixed-height, bottom-aligned header
+        // zone (see `PlatonLayout.tabHeaderHeight`). Titles
+        // share one baseline line on every tab — Dashboard's
+        // eyebrow sits above its title inside the same zone,
+        // the Hydration/Nutrition day pager rides the
+        // trailing slot — and the first card below starts
+        // at the same Y everywhere.
+        HStack(alignment: .bottom, spacing: PlatonLayout.gap) {
             VStack(alignment: .leading, spacing: 5) {
                 if let eyebrow = eyebrow {
                     Text(eyebrow)
@@ -289,10 +312,13 @@ struct PlatonTabHeader<Trailing: View>: View {
                     .tracking(PlatonType.trackingPageTitle)
                     .foregroundStyle(PlatonColor.text)
                     .lineSpacing(-2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
             Spacer()
             trailing()
         }
+        .frame(minHeight: PlatonLayout.tabHeaderHeight, alignment: .bottom)
     }
 }
 
@@ -1965,6 +1991,14 @@ struct PlatonDayPager: View {
     var canGoPrev: Bool = true
     var canGoNext: Bool = true
     var showToday: Bool = false
+    /// Patch 300: compact form for the tab-header trailing
+    /// slot (Hydration/Nutrition) — chevrons hug the centre
+    /// label instead of pinning to the screen edges, and
+    /// the back-to-today row is NOT rendered here (callers
+    /// place `PlatonBackToTodayButton` inside the first
+    /// card, so the card's top edge never moves). Same
+    /// 44pt chevron circles, same centre tap.
+    var compact: Bool = false
     let onPrev: () -> Void
     let onNext: () -> Void
     var onToday: (() -> Void)? = nil
@@ -1976,6 +2010,7 @@ struct PlatonDayPager: View {
         canGoPrev: Bool = true,
         canGoNext: Bool = true,
         showToday: Bool = false,
+        compact: Bool = false,
         onPrev: @escaping () -> Void,
         onNext: @escaping () -> Void,
         onToday: (() -> Void)? = nil,
@@ -1986,6 +2021,7 @@ struct PlatonDayPager: View {
         self.canGoPrev = canGoPrev
         self.canGoNext = canGoNext
         self.showToday = showToday
+        self.compact = compact
         self.onPrev = onPrev
         self.onNext = onNext
         self.onToday = onToday
@@ -1993,17 +2029,16 @@ struct PlatonDayPager: View {
     }
 
     var body: some View {
-        VStack(spacing: PlatonLayout.gap) {
-            HStack {
+        if compact {
+            // Patch 300: header-slot form (see `compact`).
+            HStack(spacing: 2) {
                 chevronButton(
                     systemName: "chevron.left",
                     enabled: canGoPrev,
                     label: "Previous day",
                     action: onPrev
                 )
-                Spacer()
                 centerLabel
-                Spacer()
                 chevronButton(
                     systemName: "chevron.right",
                     enabled: canGoNext,
@@ -2011,10 +2046,30 @@ struct PlatonDayPager: View {
                     action: onNext
                 )
             }
-            if showToday, let onToday {
+        } else {
+            VStack(spacing: PlatonLayout.gap) {
                 HStack {
+                    chevronButton(
+                        systemName: "chevron.left",
+                        enabled: canGoPrev,
+                        label: "Previous day",
+                        action: onPrev
+                    )
                     Spacer()
-                    PlatonBackToTodayButton(action: onToday)
+                    centerLabel
+                    Spacer()
+                    chevronButton(
+                        systemName: "chevron.right",
+                        enabled: canGoNext,
+                        label: "Next day",
+                        action: onNext
+                    )
+                }
+                if showToday, let onToday {
+                    HStack {
+                        Spacer()
+                        PlatonBackToTodayButton(action: onToday)
+                    }
                 }
             }
         }
@@ -2037,6 +2092,11 @@ struct PlatonDayPager: View {
                     .font(.system(size: PlatonType.body, weight: .bold))
                     .tracking(PlatonType.trackingRow)
                     .foregroundStyle(PlatonColor.text)
+                    // Patch 300: one line in the header slot —
+                    // a long weekday shrinks a touch instead
+                    // of wrapping or squeezing the tab title.
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 Image(systemName: "chevron.down")
                     .font(.system(size: PlatonType.micro, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
@@ -2044,6 +2104,8 @@ struct PlatonDayPager: View {
             Text(dateText)
                 .font(.system(size: PlatonType.footnote, weight: .semibold))
                 .foregroundStyle(PlatonColor.muted)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
         }
     }
 
