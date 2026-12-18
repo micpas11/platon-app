@@ -44,6 +44,11 @@
   "peak": "banded-standing-hip-abduction-peak.jpg",
   "start": "banded-standing-hip-abduction-start.jpg"
  },
+ "barbell-back-box-squat": {
+  "muscle": "Quadriceps",
+  "peak": "box-squat-peak.jpg",
+  "start": "box-squat-start.jpg"
+ },
  "barbell-bench-press-flat": {
   "muscle": "Pec Major",
   "peak": "bench-press-peak.jpg",
@@ -52,6 +57,11 @@
  "barbell-curl": {
   "muscle": "Biceps",
   "peak": "barbell-curl-start.jpg",
+  "start": null
+ },
+ "barbell-good-mornings": {
+  "muscle": "Hamstrings",
+  "peak": "bodyweight-good-morning-start.jpg",
   "start": null
  },
  "barbell-row-lat-focused": {
@@ -99,15 +109,85 @@
   "peak": "bench-hollow-hold-main.jpg",
   "start": null
  },
+ "box-jump": {
+  "muscle": "Quadriceps",
+  "peak": "box-jump-peak.jpg",
+  "start": "box-jump-start.jpg"
+ },
+ "bulgarian-split-squat-dumbbell": {
+  "muscle": "Quadriceps",
+  "peak": "bulgarian-split-squat-peak.jpg",
+  "start": "bulgarian-split-squat-start.jpg"
+ },
+ "bulgarian-split-squat-glute-focused": {
+  "muscle": "Glutes",
+  "peak": "bulgarian-split-squat-peak.jpg",
+  "start": "bulgarian-split-squat-start.jpg"
+ },
+ "bulgarian-split-squat-quad-focused": {
+  "muscle": "Quadriceps",
+  "peak": "bulgarian-split-squat-peak.jpg",
+  "start": "bulgarian-split-squat-start.jpg"
+ },
+ "burpee": {
+  "muscle": "Quadriceps",
+  "peak": "burpees-main.jpg",
+  "start": null
+ },
+ "cable-crunch-kneeling": {
+  "muscle": "Rectus Abdominis",
+  "peak": "cable-crunch-peak.jpg",
+  "start": "cable-crunch-start.jpg"
+ },
+ "cable-curl-straight-bar": {
+  "muscle": "Biceps",
+  "peak": "cable-curl-peak.jpg",
+  "start": "cable-curl-start.jpg"
+ },
+ "cable-external-rotation": {
+  "muscle": "Rotator Cuff",
+  "peak": "cable-external-rotation-peak.jpg",
+  "start": "cable-external-rotation-start.jpg"
+ },
+ "cable-glute-kickback": {
+  "muscle": "Glutes",
+  "peak": "cable-kickback-peak.jpg",
+  "start": "cable-kickback-start.jpg"
+ },
+ "cable-kickback-single-arm": {
+  "muscle": "Triceps",
+  "peak": "cable-tricep-kickback-peak.jpg",
+  "start": "cable-tricep-kickback-start.jpg"
+ },
+ "cable-lateral-raise-single-arm": {
+  "muscle": "Lateral Deltoid",
+  "peak": "cable-lateral-raise-peak.jpg",
+  "start": "cable-lateral-raise-start.jpg"
+ },
+ "cable-pull-through": {
+  "muscle": "Glutes",
+  "peak": "cable-pull-through-peak.jpg",
+  "start": "cable-pull-through-start.jpg"
+ },
+ "cable-reverse-fly-standing": {
+  "muscle": "Posterior Deltoid",
+  "peak": "cable-reverse-fly-peak.jpg",
+  "start": "cable-reverse-fly-start.jpg"
+ },
  "dumbbell-front-raise": {
   "muscle": "Anterior Deltoid",
-  "peak": "barbell-front-raise-peak.jpg",
-  "start": "barbell-front-raise-start.jpg"
+  "peak": "cable-front-raise-peak.jpg",
+  "start": "cable-front-raise-start.jpg"
+ },
+ "dumbbell-lateral-raise": {
+  "muscle": "Lateral Deltoid",
+  "peak": "bodyweight-lateral-raise-peak.jpg",
+  "start": "bodyweight-lateral-raise-start.jpg"
  },
  "dumbbell-overhead-tricep-extensions": {
   "muscle": "Triceps",
-  "peak": "barbell-overhead-extension-peak.jpg",
-  "start": "barbell-overhead-extension-start.jpg"
+  "peak": "cable-overhead-tricep-extension-peak.jpg",
+  "start": "cable-overhead-tricep-extension-start.jpg"
  },
  "dumbbell-pullover": {
   "muscle": "Pec Major",
@@ -141,8 +221,8 @@
  },
  "pallof-press-cable-band": {
   "muscle": "Transverse Abdominis",
-  "peak": "banded-pallof-press-peak.jpg",
-  "start": "banded-pallof-press-start.jpg"
+  "peak": "cable-pallof-press-peak.jpg",
+  "start": "cable-pallof-press-start.jpg"
  },
  "plank-bodyweight": {
   "muscle": "Transverse Abdominis",
@@ -166,18 +246,43 @@
  },
  "reverse-lunges": {
   "muscle": "Quadriceps",
-  "peak": "barbell-reverse-lunge-peak.jpg",
-  "start": "barbell-reverse-lunge-start.jpg"
+  "peak": "bodyweight-reverse-lunge-peak.jpg",
+  "start": "bodyweight-reverse-lunge-start.jpg"
+ },
+ "rope-hammer-curl-cable": {
+  "muscle": "Brachialis",
+  "peak": "cable-hammer-curl-peak.jpg",
+  "start": "cable-hammer-curl-start.jpg"
  },
  "seal-row": {
   "muscle": "Upper Back",
   "peak": "bench-pull-peak.jpg",
   "start": "bench-pull-start.jpg"
  },
+ "seated-flat-cable-press": {
+  "muscle": "Pec Major",
+  "peak": "cable-chest-press-peak.jpg",
+  "start": "cable-chest-press-start.jpg"
+ },
+ "single-arm-cable-curl-d-handle": {
+  "muscle": "Biceps",
+  "peak": "cable-curl-peak.jpg",
+  "start": "cable-curl-start.jpg"
+ },
  "standing-banded-shoulder-press": {
   "muscle": "Anterior Deltoid",
   "peak": "banded-overhead-press-peak.jpg",
   "start": "banded-overhead-press-start.jpg"
+ },
+ "standing-cable-chest-fly-mid-height": {
+  "muscle": "Pec Major",
+  "peak": "cable-fly-peak.jpg",
+  "start": "cable-fly-start.jpg"
+ },
+ "standing-dumbbell-shoulder-press": {
+  "muscle": "Anterior Deltoid",
+  "peak": "bodyweight-overhead-press-peak.jpg",
+  "start": "bodyweight-overhead-press-start.jpg"
  },
  "standing-leg-curl-machine": {
   "muscle": "Hamstrings",
