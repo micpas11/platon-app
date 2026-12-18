@@ -7273,10 +7273,11 @@ struct LiveWorkoutView: View {
             } else {
                 Text("LBS").frame(maxWidth: .infinity, alignment: .center)
                 Text("REPS").frame(maxWidth: .infinity, alignment: .center)
-                // Patch 206 (W1-16): the suggestion slot is
-                // always reserved in set rows, so the header
-                // reserves it too — columns never shift.
-                Text("").frame(width: 28)
+                // Patch 298: the up/down weight-arrow pair is
+                // always reserved in set rows (54pt), so the
+                // header reserves it too — columns never shift.
+                // LBS/REPS flex absorbs the wider slot.
+                Text("").frame(width: 54)
                 // `span.r` (L1669 + JS L37131): right-aligned
                 // with 4px right padding, inside the 52pt
                 // column (padding applied BEFORE the frame
@@ -8114,25 +8115,19 @@ struct LiveWorkoutView: View {
             } else {
                 setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.weight > 0 ? $0.weight.cleanNumber : nil })
                 setFieldCell(kind: .reps, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.reps > 0 ? String($0.reps) : nil })
-                if showSuggestion, let suggestion {
-                    Button {
-                        exercises[exerciseIndex].sets[setIndex].weight = suggestion.weight
-                        exercises[exerciseIndex].sets[setIndex].reps = suggestion.reps
-                    } label: {
-                        Image(systemName: suggestionUp ? "chevron.up.2" : suggestionDown ? "chevron.down.2" : "equal")
-                            .font(.system(size: PlatonType.sub, weight: .bold))
-                            .foregroundStyle(PlatonColor.accent)
-                            .frame(width: 28, height: 40)
-                            .background(PlatonColor.linkSoft)
-                            .clipShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(suggestionLabel(weightArrow: weightArrow, repsArrow: repsArrow, suggestion: suggestion))
-                } else {
-                    // Patch 206 (W1-16): reserve the suggestion
-                    // slot so fields/effort/delete never shift.
-                    Color.clear.frame(width: 28, height: 40)
-                }
+                // Patch 298 (user Dec 17, 2026: "just make
+                // boxes smaller to fit arrows"): BOTH weight
+                // arrows on every row — up and down steppers
+                // in a 54pt slot; the flexing LBS/REPS boxes
+                // shrink to make room. Step = equipment
+                // increment (machine/barbell 5, dumbbell 2.5,
+                // bodyweight/other 2.5 so the arrows always
+                // move something). A blank field steps from
+                // the grayed previous weight. The overload
+                // suggestion now only highlights its direction
+                // (accent) — the old one-tap apply-suggestion
+                // chevron is replaced by the steppers.
+                weightArrowPair(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet, highlightUp: showSuggestion && suggestionUp, highlightDown: showSuggestion && suggestionDown)
                 effortCircleButton(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet)
             }
         }
@@ -8161,6 +8156,44 @@ struct LiveWorkoutView: View {
         .background(isDone ? (isMutedType ? PlatonColor.surface : PlatonColor.voltSoft) : PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         .opacity(isMutedType ? 0.62 : 1)
+    }
+
+    /// Patch 298: the up/down weight steppers for one set
+    /// row — two 25×40 buttons in the 54pt slot between
+    /// REPS and EFFORT. The suggested direction (when an
+    /// overload suggestion applies) renders accent; the
+    /// other stays muted, so guidance survives without
+    /// hiding either arrow.
+    private func weightArrowPair(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet?, highlightUp: Bool, highlightDown: Bool) -> some View {
+        let kind = LiveExerciseLookup.byId[exercises[exerciseIndex].exerciseId]
+            .map { equipmentKind(forEquipment: $0.equipment) } ?? .other
+        let step: Double = switch kind {
+        case .machine, .barbell: 5
+        case .dumbbell, .bodyweight, .other: 2.5
+        }
+        func arrow(up: Bool, highlighted: Bool) -> some View {
+            Button {
+                let current = exercises[exerciseIndex].sets[setIndex].weight
+                let base = current > 0 ? current : (previousSet?.weight ?? 0)
+                exercises[exerciseIndex].sets[setIndex].weight =
+                    max(0, base + (up ? step : -step))
+            } label: {
+                Image(systemName: up ? "chevron.up" : "chevron.down")
+                    // Arrows 1pt smaller (user Dec 17, 2026).
+                    .font(.system(size: PlatonType.sub - 1, weight: .bold))
+                    .foregroundStyle(highlighted ? PlatonColor.accent : PlatonColor.muted)
+                    .frame(width: 25, height: 40)
+                    .background(PlatonColor.linkSoft)
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(up ? "Increase" : "Decrease") weight by \(step.cleanNumber) pounds")
+        }
+        return HStack(spacing: 4) {
+            arrow(up: true, highlighted: highlightUp)
+            arrow(up: false, highlighted: highlightDown)
+        }
+        .frame(width: 54, height: 40)
     }
 
     /// The floating Done pill (Patch 175): capsule styling
