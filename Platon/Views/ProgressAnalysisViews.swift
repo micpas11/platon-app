@@ -1079,27 +1079,17 @@ struct WeightChartView: View {
                     chartHeader(points: chartPoints)
                     ZStack(alignment: calloutOnTrailing ? .topTrailing : .topLeading) {
                         Chart {
-                            // Patch 306: soft area under a thick
-                            // BLUE trend line; daily weigh-ins
-                            // ride on top as one thin AMBER line.
-                            // The daily line used to be blue-grey
-                            // (`faint`) next to the blue trend —
-                            // two blues, unreadable. Amber vs
-                            // blue + thick vs thin separates them
-                            // at a glance. Separate ForEach per
-                            // series, never a field of dots; only
-                            // the latest point and the scrub
-                            // selection get markers.
+                            // Patch 309: ONE line only. The
+                            // shaded area (306) plus a connected
+                            // daily line read as three lines and
+                            // Michael called the graph
+                            // unreadable. Now: thick blue trend
+                            // line, daily weigh-ins as amber
+                            // dots with NO connecting line, no
+                            // area fill. Separate ForEach per
+                            // series so Charts never joins the
+                            // dots into a line.
                             ForEach(Array(chartPoints.enumerated()), id: \.offset) { _, point in
-                                AreaMark(
-                                    x: .value("Date", point.date),
-                                    yStart: .value("Base", domain.lowerBound),
-                                    yEnd: .value("Trend", point.trend)
-                                )
-                                .interpolationMethod(.catmullRom)
-                                .foregroundStyle(
-                                    PlatonChartStyle.areaGradient(PlatonColor.accent)
-                                )
                                 LineMark(
                                     x: .value("Date", point.date),
                                     y: .value("Trend", point.trend)
@@ -1113,17 +1103,12 @@ struct WeightChartView: View {
                                 .foregroundStyle(PlatonColor.accent)
                             }
                             ForEach(Array(chartPoints.enumerated()), id: \.offset) { _, point in
-                                LineMark(
+                                PointMark(
                                     x: .value("Date", point.date),
                                     y: .value("Weight", point.weight)
                                 )
-                                .interpolationMethod(.monotone)
-                                .lineStyle(StrokeStyle(
-                                    lineWidth: 1.5,
-                                    lineCap: .round,
-                                    lineJoin: .round
-                                ))
-                                .foregroundStyle(PlatonColor.amber.opacity(0.9))
+                                .symbolSize(30)
+                                .foregroundStyle(PlatonColor.amber.opacity(0.85))
                                 if showPeriodMarkers, isPeriodDay(date: point.date, starts: periodStarts, averageLength: averageCycleLengthDays) {
                                     PointMark(
                                         x: .value("Date", point.date),
@@ -1271,10 +1256,12 @@ struct WeightChartView: View {
             }
             HStack(spacing: 14) {
                 legendItem(color: PlatonColor.accent, label: "Trend", thickness: 4)
-                legendItem(
+                // Patch 309: legend matches the marks —
+                // a line swatch for the trend, a dot for
+                // weigh-ins (no daily line anymore).
+                legendDotItem(
                     color: PlatonColor.amber,
-                    label: isBucketed ? "Weekly weigh-ins" : "Daily weigh-ins",
-                    thickness: 2
+                    label: isBucketed ? "Weekly weigh-ins" : "Daily weigh-ins"
                 )
                 Spacer(minLength: 0)
             }
@@ -1288,6 +1275,22 @@ struct WeightChartView: View {
             Capsule()
                 .fill(color)
                 .frame(width: 18, height: thickness)
+            Text(label)
+                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                .foregroundStyle(PlatonColor.muted)
+                .lineLimit(1)
+        }
+    }
+
+    /// Patch 309: dot swatch for the weigh-in dots, sized
+    /// to sit on the same baseline rhythm as the line
+    /// swatch beside it.
+    private func legendDotItem(color: Color, label: String) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(color)
+                .frame(width: 7, height: 7)
+                .frame(width: 18)
             Text(label)
                 .font(.system(size: PlatonType.footnote, weight: .semibold))
                 .foregroundStyle(PlatonColor.muted)
